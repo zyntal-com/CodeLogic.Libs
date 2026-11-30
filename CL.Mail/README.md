@@ -119,7 +119,7 @@ Full guide: **[CL.Mail documentation](https://zyntal-com.github.io/CodeLogic.Lib
 ## Requirements
 
 - [CodeLogic 5.0+](https://github.com/zyntal-com/CodeLogic) · .NET 11
-- MailKit 4.x · MimeKit 4.x
+- MailKit 5.0.0 · MimeKit 5.0.0
 
 ## License
 

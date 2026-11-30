@@ -1,5 +1,9 @@
 # Changelog
 
+## 5.0 dependency refresh
+
+- Upgrade Npgsql from 10.0.3 to 11.0.0. Npgsql 11 removes multiplexing. Legacy `postgreSql.multiplexing` and connection-string multiplexing settings are accepted for configuration compatibility and are ignored. Existing connections use regular pooling.
+
 ## 5.0 maintenance update
 
 ### Fixed

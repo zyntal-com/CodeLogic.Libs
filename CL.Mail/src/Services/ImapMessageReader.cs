@@ -91,6 +91,6 @@ internal static class ImapMessageReader
     {
         "base64" => ContentEncoding.Base64, "quoted-printable" => ContentEncoding.QuotedPrintable,
         "7bit" => ContentEncoding.SevenBit, "8bit" => ContentEncoding.EightBit, "binary" => ContentEncoding.Binary,
-        "x-uuencode" or "uuencode" => ContentEncoding.UUEncode, _ => ContentEncoding.Default
+        "x-uuencode" or "uuencode" => ContentEncoding.UUEncode, _ => ContentEncoding.Unspecified
     };
 }

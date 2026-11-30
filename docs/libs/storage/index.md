@@ -10,6 +10,7 @@
 | **Library class** | `CL.Storage.StorageLibrary` |
 | **Config files** | `config.storage.json` · `config.storage.<provider>.json` |
 | **Target** | .NET 11 / CodeLogic 5 |
+| **Updated provider dependencies** | AWSSDK.S3 4.1.3 · Azure.Storage.Blobs 12.30.2 · SSH.NET 2026.0.1 |
 | **Result model** | `Result` and `Result<T>`; connection calls throw `OperationCanceledException` on cancel, while `StorageLibrary.CopyAsync`/`MoveAsync` and an applying sync report it |
 
 This overview covers loading, the mount model, configuration, and the everyday API. The rest lives on

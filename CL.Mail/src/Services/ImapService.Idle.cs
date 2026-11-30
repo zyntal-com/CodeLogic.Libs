@@ -59,7 +59,7 @@ public sealed partial class ImapService
             {
                 var client = await EnsureConnectedAsync(cancellationToken).ConfigureAwait(false);
 
-                if (!client.Capabilities.HasFlag(ImapCapabilities.Idle))
+                if (!client.Capabilities.Contains(ImapCapability.Idle))
                 {
                     _logger?.Warning("IMAP server does not support IDLE");
                     return MailErrors.Internal(MailErrorCodes.ImapError, "Server does not support IDLE");

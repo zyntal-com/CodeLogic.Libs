@@ -9,7 +9,7 @@
 | **Package** | [`CodeLogic.TwoFactorAuth`](https://www.nuget.org/packages/CodeLogic.TwoFactorAuth) |
 | **Library class** | `CL.TwoFactorAuth.TwoFactorAuthLibrary` |
 | **Config file** | `config.twofactorauth.json` |
-| **Dependencies** | Otp.NET 1.x · QRCoder 1.x |
+| **Dependencies** | Otp.NET 1.4.1 · QRCoder 1.9.0 |
 
 ## Install & load
 

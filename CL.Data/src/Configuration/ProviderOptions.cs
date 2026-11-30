@@ -81,14 +81,14 @@ public sealed class PostgreSqlOptions
     [ConfigField(Label = "Auto Prepare Min Usages", Min = 1, RequiresRestart = true, Order = 2)]
     public int AutoPrepareMinUsages { get; set; } = 3;
 
-    /// <summary>Npgsql multiplexing: many commands share fewer physical connections.</summary>
-    [ConfigField(Label = "Multiplexing", RequiresRestart = true, Order = 3)]
+    /// <summary>Legacy configuration setting. Npgsql 11 uses regular connection pooling regardless of its value.</summary>
+    [ConfigField(Label = "Legacy Multiplexing (Ignored)", Order = 3)]
     public bool Multiplexing { get; set; }
 
     /// <summary>
     /// When pooled connections are reset. <see cref="ConnectionResetMode.WhenDirty"/> (the default) skips Npgsql's reset on
     /// every close (<c>DISCARD ALL</c> or its equivalent, sent with the next command) and resets a connection only when it may
-    /// carry session state. Overrides a <c>No Reset On Close</c> key in the connection string; ignored with multiplexing.
+    /// carry session state. Overrides a <c>No Reset On Close</c> key in the connection string.
     /// </summary>
     [ConfigField(Label = "Connection Reset", RequiresRestart = true, Order = 4)]
     public ConnectionResetMode ConnectionReset { get; set; } = ConnectionResetMode.WhenDirty;

@@ -39,7 +39,7 @@ All packages target **.NET 11** and depend on **CodeLogic 5.0** (range `[5.0.37,
 
 Every library and the CodeLogic framework itself share one version line: **`5.0.<patch>`** (4.9 on the .NET 10 maintenance line).
 The `major.minor` is hand-controlled in the repo-root `version.txt`; the patch is the CI run
-number. See [Versioning](docs/versioning.md) for the full scheme.
+number. See [Versioning](docs/versioning.md) for the full scheme and [release notes](https://github.com/zyntal-com/CodeLogic.Libs/releases) for dependency upgrades and migration details.
 
 ## Quick start
 

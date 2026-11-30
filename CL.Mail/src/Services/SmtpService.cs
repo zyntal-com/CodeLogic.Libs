@@ -1,6 +1,7 @@
 using CL.Mail.Models;
 using CodeLogic.Core.Logging;
 using CodeLogic.Core.Results;
+using MailKit;
 using MailKit.Net.Smtp;
 using MailKit.Security;
 using MimeKit;

@@ -128,7 +128,12 @@ public sealed class PostgreSqlDataProvider : DataProvider
         NpgsqlConnectionStringBuilder builder;
         try
         {
-            builder = new NpgsqlConnectionStringBuilder(node.ConnectionString ?? "");
+            var settings = new DbConnectionStringBuilder { ConnectionString = node.ConnectionString ?? "" };
+            // Accept connection strings from Npgsql 10, including strings that explicitly disabled multiplexing.
+            settings.Remove("Multiplexing");
+            settings.Remove("Write Coalescing Buffer Threshold Bytes");
+            settings.Remove("WriteCoalescingBufferThresholdBytes");
+            builder = new NpgsqlConnectionStringBuilder(settings.ConnectionString);
         }
         catch (ArgumentException ex)
         {
@@ -156,10 +161,9 @@ public sealed class PostgreSqlDataProvider : DataProvider
         builder.CommandTimeout = config.CommandTimeoutSeconds;
         builder.MaxAutoPrepare = config.PrepareStatements ? options.MaxAutoPrepare : 0;
         builder.AutoPrepareMinUsages = Math.Max(1, options.AutoPrepareMinUsages);
-        builder.Multiplexing = options.Multiplexing;
         // Npgsql's reset on close (DISCARD ALL or its equivalent) costs server work on every command; with WhenDirty CL.Data
         // resets only dirty sessions.
-        builder.NoResetOnClose = !options.Multiplexing && options.ConnectionReset != ConnectionResetMode.Always;
+        builder.NoResetOnClose = options.ConnectionReset != ConnectionResetMode.Always;
 
         switch (config.SslMode)
         {
@@ -189,8 +193,7 @@ public sealed class PostgreSqlDataProvider : DataProvider
 
     /// <inheritdoc />
     public override bool ResetsDirtySessions(DataConnectionConfig config) =>
-        config.Pooling && config.PostgreSql is not { Multiplexing: true }
-        && (config.PostgreSql?.ConnectionReset ?? ConnectionResetMode.WhenDirty) == ConnectionResetMode.WhenDirty;
+        config.Pooling && (config.PostgreSql?.ConnectionReset ?? ConnectionResetMode.WhenDirty) == ConnectionResetMode.WhenDirty;
 
     /// <inheritdoc />
     public override bool MayChangeSession(string sql) => SessionRules.MayChangeSession(sql);

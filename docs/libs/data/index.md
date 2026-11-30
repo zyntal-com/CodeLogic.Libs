@@ -9,7 +9,7 @@
 | **Packages** | [`CodeLogic.Data`](https://www.nuget.org/packages/CodeLogic.Data) plus one provider: `CodeLogic.Data.MySql`, `CodeLogic.Data.PostgreSql`, `CodeLogic.Data.SqlServer`, `CodeLogic.Data.Sqlite` |
 | **Library class** | `CL.Data.Hosting.DataLibrary`, plus each provider's library (`CL.Data.MySql.MySqlDataLibrary`, ...) |
 | **Config files** | `config.data.json` (connections), `config.data.cache.json` (result cache) |
-| **Target** | .NET 11 / CodeLogic 5, Native AOT compatible |
+| **Target** | .NET 11 / CodeLogic 5, Native AOT compatible, with a Roslyn 5.12 source generator |
 | **Result model** | `Result` and `Result<T>` for every expected failure (`data.*` error codes); exceptions only for bugs |
 
 CL.Data replaces the 4.x libraries CL.MySQL2, CL.MSSQL, CL.PostgreSQL and CL.SQLite.

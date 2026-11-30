@@ -1,5 +1,9 @@
 # Changelog
 
+## 5.0 dependency refresh
+
+- Upgrade Microsoft.Data.SqlClient and Microsoft.Data.SqlClient.Extensions.Azure from 7.1.1 to 8.0.0. Pool acquisition and login now share the connection timeout by default.
+
 ## 5.0 maintenance update
 
 ### Fixed
