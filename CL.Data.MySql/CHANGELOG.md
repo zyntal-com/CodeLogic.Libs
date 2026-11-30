@@ -1,5 +1,10 @@
 # Changelog
 
+## 5.0 dependency refresh
+
+- Upgrade MySqlConnector from 2.6.2 to 3.0.0.
+- Retire pooled sessions after a caller could prepare statements, or after a failed reset, so stale driver handles cannot reach the next caller.
+
 ## 5.0 maintenance update
 
 ### Fixed

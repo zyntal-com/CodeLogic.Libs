@@ -1,5 +1,9 @@
 # Changelog
 
+## 5.0 dependency refresh
+
+- Upgrade SkiaSharp and SkiaSharp.NativeAssets.Linux.NoDependencies from 4.154.0 to 4.158.0 together.
+
 ## 5.0 (2026-11-10)
 
 ### Breaking

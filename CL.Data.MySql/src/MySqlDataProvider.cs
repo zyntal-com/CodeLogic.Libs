@@ -187,12 +187,16 @@ public sealed class MySqlDataProvider : DataProvider
     /// locks, rolls back an open transaction and restores session variables to the global defaults. It keeps the current
     /// database and, unlike the driver's own reset, does not restore the connection character set: <c>SET NAMES utf8mb4</c>
     /// follows (what the driver sends after its reset), and the database is switched back when a raw <c>USE</c> changed it.
-    /// When user code had the connection it may have prepared statements, whose handles the driver caches: switching the
-    /// database through <c>ChangeDatabase</c> makes the driver run its full reset, which clears that cache, on the next open.
+    /// When user code could prepare statements, retire sessions through the driver so its cached handles are cleared too.
     /// </remarks>
     public override async Task ResetSessionAsync(DbConnection connection, DataConnectionConfig config, bool handedToUser, CancellationToken ct)
     {
         var mysql = (MySqlConnection)connection;
+        if (handedToUser && config.PrepareStatements)
+        {
+            await MySqlConnection.ClearPoolAsync(mysql, ct).ConfigureAwait(false);
+            return;
+        }
         await mysql.ResetConnectionAsync(ct).ConfigureAwait(false);
         string? current;
         var command = mysql.CreateCommand();
@@ -203,22 +207,16 @@ public sealed class MySqlDataProvider : DataProvider
         }
         var database = new MySqlConnectionStringBuilder(mysql.ConnectionString).Database;
         if (string.IsNullOrEmpty(database)) return;
-        if (!string.Equals(current, database, StringComparison.Ordinal) || (handedToUser && config.PrepareStatements))
+        if (!string.Equals(current, database, StringComparison.Ordinal))
             await mysql.ChangeDatabaseAsync(database, ct).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
     /// <remarks>
-    /// Switching the database sets the driver's database override, and MySqlConnector then runs its full reset
-    /// (<c>COM_CHANGE_USER</c>) when the session is next opened, dropping the session if that fails. (A pool-wide
-    /// <c>ClearPool</c> would not help: it does not reach the pool a <see cref="MySqlDataSource"/> owns.)
+    /// MySqlConnector clears the owning data source's pool, retiring any checked-out sessions when they are returned.
     /// </remarks>
-    public override async Task DiscardSessionAsync(DbConnection connection, DataConnectionConfig config, CancellationToken ct)
-    {
-        var mysql = (MySqlConnection)connection;
-        var database = new MySqlConnectionStringBuilder(mysql.ConnectionString).Database;
-        await mysql.ChangeDatabaseAsync(string.IsNullOrEmpty(database) ? "information_schema" : database, ct).ConfigureAwait(false);
-    }
+    public override Task DiscardSessionAsync(DbConnection connection, DataConnectionConfig config, CancellationToken ct) =>
+        MySqlConnection.ClearPoolAsync((MySqlConnection)connection, ct);
 
     /// <inheritdoc />
     public override object? ReadLastInsertId(DbCommand command) =>

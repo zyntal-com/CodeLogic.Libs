@@ -108,7 +108,7 @@ Full guide: **[CL.TwoFactorAuth documentation](https://zyntal-com.github.io/Code
 ## Requirements
 
 - [CodeLogic 5.0+](https://github.com/zyntal-com/CodeLogic) · .NET 11
-- Otp.NET 1.x · QRCoder 1.x
+- Otp.NET 1.4.1 · QRCoder 1.9.0
 
 ## License
 

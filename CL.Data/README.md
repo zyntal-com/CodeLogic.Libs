@@ -7,9 +7,9 @@ same behaviour everywhere.
 | Package | Database | Driver |
 |---|---|---|
 | `CodeLogic.Data` | core (no driver) | — |
-| `CodeLogic.Data.MySql` | MySQL / MariaDB | MySqlConnector |
-| `CodeLogic.Data.PostgreSql` | PostgreSQL | Npgsql |
-| `CodeLogic.Data.SqlServer` | SQL Server / Azure SQL | Microsoft.Data.SqlClient |
+| `CodeLogic.Data.MySql` | MySQL / MariaDB | MySqlConnector 3.0.0 |
+| `CodeLogic.Data.PostgreSql` | PostgreSQL | Npgsql 11.0.0 |
+| `CodeLogic.Data.SqlServer` | SQL Server / Azure SQL | Microsoft.Data.SqlClient 8.0.0 |
 | `CodeLogic.Data.Sqlite` | SQLite | Microsoft.Data.Sqlite |
 
 ```bash
@@ -36,7 +36,7 @@ var cheap = await db.Query<Product>().WithCache().Where(p => p.Price < 20m).Orde
 - **Entity behaviour:** auditing, optimistic concurrency, multi-tenancy, global filters and interceptors.
 - **Telemetry:** OpenTelemetry spans and metrics, slow-query plans and N+1 detection.
 - **Bulk copy:** native on every provider.
-- **Mapping:** a source generator (shipped in this package) writes it at build time, with no reflection, and CL.Data is Native AOT compatible. Custom types (typed IDs, value objects) use value converters; see [Entities](../docs/libs/data/index.md#value-converters).
+- **Mapping:** a source generator built with Roslyn 5.12 writes the mapping at build time and supports Native AOT. Custom types such as typed IDs and value objects use value converters. [Entities](../docs/libs/data/index.md#value-converters)
 
 **Measured:** within a few percent of raw ADO.NET and Dapper. Against CL.MySQL2 4.9 it uses 20–45% less memory, and cached reads take microseconds.
 

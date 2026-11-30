@@ -11,7 +11,7 @@ There is no standalone DNS-lookup service — DNS resolution is an internal deta
 | **Package** | [`CodeLogic.NetUtils`](https://www.nuget.org/packages/CodeLogic.NetUtils) |
 | **Library class** | `CL.NetUtils.NetUtilsLibrary` |
 | **Config file** | `config.netutils.json` (section `netutils`) |
-| **Dependencies** | MaxMind.GeoIP2 6.x |
+| **Dependencies** | MaxMind.GeoIP2 6.2.0 |
 
 ## Install & load
 

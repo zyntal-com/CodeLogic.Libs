@@ -9,7 +9,7 @@
 Every fallible call returns a CodeLogic `Result` / `Result<T>` whose `Error` carries a stable `imaging.*` code
 (`ImagingErrors`); bad input never throws. Uploads are checked against a pixel limit read from the header *before*
 any pixel memory is allocated, and against a byte limit while reading. Linux servers are covered by
-`SkiaSharp.NativeAssets.Linux.NoDependencies`.
+`SkiaSharp.NativeAssets.Linux.NoDependencies`. Both SkiaSharp packages are pinned to 4.158.0.
 
 Imaging used to live in CodeLogic.Common (`CL.Common.Imaging.CLU_Imaging`); see [MIGRATION.md](MIGRATION.md).
 

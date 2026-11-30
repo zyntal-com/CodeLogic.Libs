@@ -1,5 +1,10 @@
 # Changelog
 
+## 5.0 dependency refresh
+
+- Build the bundled source generator with Roslyn 5.12.0, matching the .NET 11 SDK compiler. The generator remains part of this package.
+- Keep legacy PostgreSQL multiplexing configuration readable. The updated PostgreSQL provider uses regular connection pooling.
+
 ## 5.0 maintenance update
 
 ### Performance
