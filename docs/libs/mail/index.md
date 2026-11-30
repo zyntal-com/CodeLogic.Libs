@@ -9,7 +9,7 @@
 | **Package** | [`CodeLogic.Mail`](https://www.nuget.org/packages/CodeLogic.Mail) |
 | **Library class** | `CL.Mail.MailLibrary` |
 | **Config file** | `config.mail.json` |
-| **Dependencies** | MailKit 4.x · MimeKit 4.x |
+| **Dependencies** | MailKit 5.0.0 · MimeKit 5.0.0 |
 
 This page covers loading, sending, and SMTP configuration. The deep IMAP and template material lives on the sub-page:
 

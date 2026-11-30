@@ -3,6 +3,10 @@
 All notable changes to **CodeLogic.NetUtils** are documented here. Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## 5.0 dependency refresh
+
+- Upgrade MaxMind.GeoIP2 from 6.1.0 to 6.2.0.
+
 ## 5.0 (2026-11-10)
 
 ### Changed

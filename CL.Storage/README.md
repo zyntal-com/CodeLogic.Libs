@@ -280,5 +280,6 @@ Coming from 4.8.93 or from the legacy S3-only package, see [MIGRATION.md](MIGRAT
 
 - CodeLogic 5.0+
 - .NET 11
+- Updated provider libraries include AWSSDK.S3 4.1.3, Azure.Storage.Blobs 12.30.2, and SSH.NET 2026.0.1.
 
 MIT license.

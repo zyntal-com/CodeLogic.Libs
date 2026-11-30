@@ -8,7 +8,7 @@ connection settings, provider options, storage choices and the few provider-only
 | Package | `CodeLogic.Data.MySql` | `CodeLogic.Data.PostgreSql` | `CodeLogic.Data.SqlServer` | `CodeLogic.Data.Sqlite` |
 | Library | `MySqlDataLibrary` | `PostgreSqlDataLibrary` | `SqlServerDataLibrary` | `SqliteDataLibrary` |
 | `"provider"` | `mysql` | `postgresql` | `sqlserver` | `sqlite` |
-| Driver | MySqlConnector | Npgsql | Microsoft.Data.SqlClient | Microsoft.Data.Sqlite |
+| Driver | MySqlConnector 3.0.0 | Npgsql 11.0.0 | Microsoft.Data.SqlClient 8.0.0 | Microsoft.Data.Sqlite 11.0.0 |
 | Upsert | transactional UPDATE + conditional INSERT | `ON CONFLICT` | serializable UPDATE + INSERT | `ON CONFLICT` |
 | Generated values | last insert id | `RETURNING` | `OUTPUT INSERTED` | `RETURNING` |
 | Native bulk copy | `MySqlBulkCopy` (needs local infile) | `COPY ... (FORMAT BINARY)` | `SqlBulkCopy` | prepared inserts in one transaction |
@@ -45,7 +45,8 @@ size themselves to stay under the limit.
 
   The reset (`COM_RESET_CONNECTION`) drops user variables, session settings, temporary tables, locks, prepared statements
   and open transactions at once, so nothing lingers while the connection idles. CL.Data then restores the character set
-  and the database. `connectionReset: "Always"` keeps the driver's reset on every open (the behaviour of the first 5.0 previews), and
+  and the database. When `prepareStatements` is enabled and caller code borrows a connection, CL.Data clears the owning
+  pool on return to retire sessions with cached prepared handles. `connectionReset: "Always"` keeps the driver's reset on every open (the behaviour of the first 5.0 previews), and
   `"Never"` turns resets off completely; only use it when nothing ever changes session state. The option overrides a
   `ConnectionReset` key in `connectionString`. The `cl.data.session.resets` metric counts CL.Data's resets.
   - **Limit:** a stored function that changes session state from inside a plain `SELECT` can't be seen. Use `Always` if
@@ -72,7 +73,7 @@ await db.MySql.AnalyzeTableAsync<Product>();
 ```json
 { "provider": "postgresql", "host": "pg1", "database": "app", "username": "app", "password": "secret",
   "failoverHosts": ["pg2"],
-  "postgreSql": { "defaultSchema": "public", "maxAutoPrepare": 50, "multiplexing": false, "connectionReset": "WhenDirty" } }
+  "postgreSql": { "defaultSchema": "public", "maxAutoPrepare": 50, "connectionReset": "WhenDirty" } }
 ```
 
 - **Connection reset:** Npgsql normally resets a pooled connection on every close (`DISCARD ALL` or its equivalent, sent
@@ -82,12 +83,13 @@ await db.MySql.AnalyzeTableAsync<Product>();
   locks, temporary tables and anything in `pg_temp`, several statements), connections handed to `WithConnectionAsync`,
   locks not released cleanly and interrupted commands. The reset rolls back an open transaction and runs the statements Npgsql uses when it has
   prepared statements, so auto-prepared statements stay valid. `"Always"` keeps Npgsql's reset; `"Never"` turns resets off.
-  The option overrides `No Reset On Close` in `connectionString` and is ignored with `multiplexing`. A lookup by key took
+  The option overrides `No Reset On Close` in `connectionString`. A lookup by key took
   594 µs with the reset and 543 µs without it, against PostgreSQL 18 in Docker Desktop.
   - **Limits:** a function that changes session state from inside a plain `SELECT` (it calls `set_config` or takes a
     session advisory lock itself) can't be seen, and a statement prepared by name with raw `PREPARE` stays prepared on its
     connection (the reset keeps prepared statements; `DEALLOCATE` it yourself). Use `Always` if you rely on either.
 
+- **Pooling:** Npgsql 11 uses regular connection pooling. Remove `postgreSql.multiplexing`, `Multiplexing` and `Write Coalescing Buffer Threshold Bytes` from existing configurations and connection strings. CL.Data accepts and ignores these legacy settings. [Npgsql 11 release notes](https://www.npgsql.org/doc/release-notes/11.0.html)
 - **Failover:** `failoverHosts` maps to Npgsql multi-host with `TargetSessionAttributes=primary`.
 - **Tables** are qualified with `defaultSchema` unless `[Table(Schema = ...)]` says otherwise.
 - **Bulk copy with `KeepIdentity`** advances the owning sequence in the copy transaction when needed. The database role needs permission to alter that sequence.
@@ -108,6 +110,8 @@ the primary and are never retried once sent (as are the MySQL and SQL Server mai
 ## SQL Server
 
 Native bulk copy preserves explicit NULL values in columns with defaults.
+
+SqlClient 8 shares the connection timeout across pool acquisition and login. To restore separate timeouts, set the `Switch.Microsoft.Data.SqlClient.UseOverallConnectTimeoutForPoolWait` AppContext switch to `false` before using the driver. [SqlClient 8 release notes](https://github.com/dotnet/SqlClient/releases/tag/v8.0.0)
 
 ```json
 { "provider": "sqlserver", "host": "sql1", "database": "app", "username": "app", "password": "secret",
