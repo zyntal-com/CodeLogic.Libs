@@ -138,6 +138,7 @@ public sealed class DataBulk<T>
         var started = Stopwatch.GetTimestamp();
         long total = 0;
         var native = false;
+        var attemptedCopy = false;
         try
         {
             List<SqlParameterValue?[]> chunk = new(Math.Min(options.ChunkSize, 1024));
@@ -147,6 +148,7 @@ public sealed class DataBulk<T>
                 if (row.IsFailure) return row.Error!;
                 chunk.Add(row.Value!);
                 if (chunk.Count < options.ChunkSize) continue;
+                attemptedCopy = true;
                 var copied = await CopyChunkAsync(table, columns, maps, chunk, options, ct).ConfigureAwait(false);
                 if (copied.IsFailure) return copied.Error!;
                 (total, native) = (total + copied.Value.Rows, copied.Value.Native);
@@ -154,6 +156,7 @@ public sealed class DataBulk<T>
             }
             if (chunk.Count > 0)
             {
+                attemptedCopy = true;
                 var copied = await CopyChunkAsync(table, columns, maps, chunk, options, ct).ConfigureAwait(false);
                 if (copied.IsFailure) return copied.Error!;
                 (total, native) = (total + copied.Value.Rows, copied.Value.Native);
@@ -161,7 +164,8 @@ public sealed class DataBulk<T>
         }
         finally
         {
-            if (total > 0) _db.InvalidateCache(DataTags.TableOnly(names.Table));
+            // A failed copy can leave committed rows (for example, earlier statements in a batched chunk).
+            if (attemptedCopy) _db.InvalidateCache(DataTags.TableOnly(names.Table));
         }
 
         var receipt = new BulkCopyReceipt(names.Table, total, Stopwatch.GetElapsedTime(started), native);

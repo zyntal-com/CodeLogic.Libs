@@ -74,7 +74,7 @@ await runner.RollbackAsync(new MigrationVersion("2.0.0", 0));         // down to
 
 **How migrations run:**
 - **Versions:** an application version plus an order number.
-- **Tracking:** applied migrations are recorded in `cl_data_migrations` with a checksum. `AppliedAsync()` reports migrations whose code changed after they ran.
+- **Tracking:** applied migrations are recorded in `cl_data_migrations` with a checksum. `AppliedAsync()` reports migrations with a changed version-and-description checksum. Rollback requires every applied migration above the target to be registered and reversible before it changes the database.
 - **The context:** `IMigrationContext` runs SQL, applies schema changes, reads live tables, and can sync an entity's table (`SyncTableAsync<T>()`).
 
 ## Seeding

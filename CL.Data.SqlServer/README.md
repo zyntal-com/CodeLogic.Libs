@@ -11,4 +11,6 @@ dotnet add package CodeLogic.Data.SqlServer
 
 SQL, integrated and Entra ID authentication; bulk copy uses `SqlBulkCopy`; JSON columns get an `ISJSON` check; replicas use `ApplicationIntent=ReadOnly` and report lag from `sys.dm_hadr_database_replica_states`; `sqlServer.multiSubnetFailover` and `sqlServer.failoverPartner` for failover (`failoverHosts` is rejected). Extras: `db.SqlServer.UpdateStatisticsAsync<T>()`.
 
+Native bulk copy preserves explicit NULL values even when a target column has a default.
+
 Documentation: [Providers](../docs/libs/data/providers.md).

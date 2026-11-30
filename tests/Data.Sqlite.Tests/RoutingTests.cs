@@ -14,7 +14,7 @@ public sealed class RoutingTests : IAsyncLifetime
     private readonly List<Database> _created = [];
 
     private (Database Db, FaultyProvider Provider, ManualClock Clock) Create(ReadPreference preference = ReadPreference.PreferReplica,
-        int stickyMs = 0, int maxLagMs = 5000, int r1Weight = 1, int r2Weight = 1, int breaker = 0)
+        int stickyMs = 0, int maxLagMs = 5000, int r1Weight = 1, int r2Weight = 1, int breaker = 0, CL.Data.Caching.DataCache? cache = null)
     {
         var clock = new ManualClock();
         var provider = new FaultyProvider();
@@ -33,7 +33,7 @@ public sealed class RoutingTests : IAsyncLifetime
                 new ReplicaConfig { Name = "r1", Host = "r1", Weight = r1Weight },
                 new ReplicaConfig { Name = "r2", Host = "r2", Weight = r2Weight },
             ],
-        }, new DatabaseOptions { Time = clock }).ValueOrThrow();
+        }, new DatabaseOptions { Time = clock, Cache = cache }).ValueOrThrow();
         _created.Add(db);
         return (db, provider, clock);
     }
@@ -227,6 +227,16 @@ public sealed class RoutingTests : IAsyncLifetime
 
     private static readonly CL.Data.Query.CompiledQuery<WhoRow, int> FromPrimary =
         CL.Data.Query.CompiledQuery.For<WhoRow, int>((q, _) => q.ReadFrom(ReadPreference.Primary));
+
+    [Fact]
+    public async Task Cached_replica_results_cannot_satisfy_an_explicit_primary_read()
+    {
+        var (db, _, _) = Create(ReadPreference.ReplicaOnly, cache: new CL.Data.Caching.DataCache());
+        var query = db.Query<WhoRow>().WithCache();
+        Assert.StartsWith("r", (await query.FirstOrDefaultAsync()).ValueOrThrow()!.Node);
+        Assert.Equal("primary", (await query.ReadFrom(ReadPreference.Primary).FirstOrDefaultAsync()).ValueOrThrow()!.Node);
+        Assert.StartsWith("r", (await query.FirstOrDefaultAsync()).ValueOrThrow()!.Node);
+    }
 
     [Fact]
     public async Task Compiled_queries_keep_their_read_preference()

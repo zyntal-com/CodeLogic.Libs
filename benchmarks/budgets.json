@@ -15,9 +15,9 @@
   // from ~550 to ~165 us while CL.Data's own overhead stayed ~45 us, so the same overhead is a larger ratio (CI 1.24-1.28).
   "benchmarks": {
     "CLData_GetById":            { "maxAllocatedBytes": 8700,   "maxRatio": 1.25 },
-    "CLData_Compiled_GetById":   { "maxAllocatedBytes": 9100,   "maxRatio": 1.25 },
+    "CLData_Compiled_GetById":   { "maxAllocatedBytes": 9000,   "maxRatio": 1.25 },
     "CLData_GetById_Tx":         { "maxAllocatedBytes": 12100,   "maxRatio": 1.25 },
-    "CLData_Compiled_GetById_Tx":{ "maxAllocatedBytes": 12250,   "maxRatio": 1.25 },
+    "CLData_Compiled_GetById_Tx":{ "maxAllocatedBytes": 12150,   "maxRatio": 1.25 },
     "CLData_Cached_GetById":     { "maxAllocatedBytes": 720,    "maxRatio": 0.05 },
     "CLData_Filter100":          { "maxAllocatedBytes": 41000,   "maxRatio": 1.40 },
     "CLData_Compiled_Filter100": { "maxAllocatedBytes": 36700,   "maxRatio": 1.35 },

@@ -138,7 +138,11 @@ public sealed class DialectGoldenTests
             UpdateSet = [new("Hits", B(SqlBinaryOperator.Add, C("Hits"), new ExcludedExpr("Hits")))],
         };
         Golden(upsert,
-            "INSERT INTO `counters` (`Key`, `Hits`) VALUES (@p0, @p1) AS `excluded` ON DUPLICATE KEY UPDATE `counters`.`Hits` = `counters`.`Hits` + `excluded`.`Hits`",
+            "UPDATE `counters` `cl_target` INNER JOIN (SELECT @p0 AS `Key`, @p1 AS `Hits`) AS `excluded` " +
+            "ON `cl_target`.`Key` = `excluded`.`Key` SET `cl_target`.`Hits` = `cl_target`.`Hits` + `excluded`.`Hits`;\n" +
+            "INSERT INTO `counters` (`Key`, `Hits`) SELECT `excluded`.`Key`, `excluded`.`Hits` " +
+            "FROM (SELECT @p2 AS `Key`, @p3 AS `Hits`) AS `excluded` WHERE NOT EXISTS " +
+            "(SELECT 1 FROM `counters` `cl_target` WHERE `cl_target`.`Key` = `excluded`.`Key` FOR UPDATE);\n",
             "INSERT INTO \"counters\" (\"Key\", \"Hits\") VALUES (@p0, @p1) ON CONFLICT (\"Key\") DO UPDATE SET \"Hits\" = \"counters\".\"Hits\" + EXCLUDED.\"Hits\"",
             "UPDATE [counters] SET [counters].[Hits] = [counters].[Hits] + [excluded].[Hits] FROM [counters] WITH (UPDLOCK, SERIALIZABLE) " +
             "INNER JOIN ( VALUES (@p0, @p1)) AS [excluded] ([Key], [Hits]) ON [counters].[Key] = [excluded].[Key];\n" +

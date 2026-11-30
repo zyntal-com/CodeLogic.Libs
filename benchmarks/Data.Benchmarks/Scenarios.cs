@@ -9,6 +9,7 @@ using CL.Data.Configuration;
 using CL.Data.Execution;
 using CL.Data.MySql;
 using CL.Data.PostgreSql;
+using CL.Data.Query;
 using CodeLogic.Core.Results;
 using Dapper;
 using MySqlConnector;
@@ -203,6 +204,8 @@ public class PostgreSqlBenchmarks
 [CategoriesColumn]
 public class SqliteBenchmarks
 {
+    private static readonly CompiledQuery<BenchItem, long> ById = CompiledQuery.For<BenchItem, long>((q, id) => q.Where(i => i.Id == id));
+
     private string _path = null!;
     private string _cs = null!;
     private Database _db = null!;
@@ -244,6 +247,12 @@ public class SqliteBenchmarks
 
     [Benchmark, BenchmarkCategory("SqliteGetById")]
     public async Task<BenchItem?> CLData_GetById() => (await _db.Repository<BenchItem>().GetByIdAsync(_id)).Value;
+
+    [Benchmark, BenchmarkCategory("SqliteGetById")]
+    public async Task<BenchItem?> CLData_Linq_GetById() => (await _db.Query<BenchItem>().Where(i => i.Id == _id).FirstOrDefaultAsync()).Value;
+
+    [Benchmark, BenchmarkCategory("SqliteGetById")]
+    public async Task<BenchItem?> CLData_Compiled_GetById() => (await ById.FirstOrDefaultAsync(_db, _id)).Value;
 
     [Benchmark, BenchmarkCategory("SqliteGetById")]
     public async Task<int> CLData_Filter100()

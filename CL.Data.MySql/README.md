@@ -11,6 +11,8 @@ dotnet add package CodeLogic.Data.MySql
 
 Bulk copy uses `MySqlBulkCopy` (set `mySql.allowLoadLocalInfile` and the server's `local_infile`); slow-query plans use `EXPLAIN FORMAT=TREE`; replica lag comes from `SHOW REPLICA STATUS`; `failoverHosts` enables driver failover. Extras: `db.MySql.OptimizeTableAsync<T>()`, `AnalyzeTableAsync<T>()`.
 
+Native bulk copy uses transactional tables and rolls back the current chunk if MySQL reports a warning. Other tables use batched inserts. Upserts that update existing rows use the selected key. An explicit conflict target must match a mapped primary key or unique index and be present in the insert.
+
 Pooled connections skip MySqlConnector's reset on every open (one round trip per command). CL.Data resets a connection
 before it goes back to the pool only when it may carry session state: raw `SET`/`CALL`/transaction control/user
 variables/locks/temporary tables, `WithConnectionAsync`, interrupted commands. `mySql.connectionReset` (`WhenDirty`,

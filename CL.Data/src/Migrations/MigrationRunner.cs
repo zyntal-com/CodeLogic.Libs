@@ -138,14 +138,16 @@ public sealed class MigrationRunner
 
         var history = await ReadHistoryAsync(ct).ConfigureAwait(false);
         if (history.IsFailure) return history.Error!;
-        var toRevert = _migrations.Where(m => m.Version > target && history.Value!.ContainsKey(m.Version.ToString())).Reverse().ToArray();
-        var blocked = toRevert.Where(m => !m.CanRollback).Select(m => m.Version.ToString()).ToArray();
+        var registered = _migrations.ToDictionary(m => m.Version.ToString(), StringComparer.Ordinal);
+        var newer = history.Value!.Keys.Select(MigrationVersion.Parse).Where(version => version > target).OrderDescending().ToArray();
+        var blocked = newer.Where(version => !registered.TryGetValue(version.ToString(), out var migration) || !migration.CanRollback).ToArray();
         if (blocked.Length > 0)
-            return DataErrors.Unsupported($"Rollback to {target} needs migrations that cannot roll back: {string.Join(", ", blocked)}.");
+            return DataErrors.Unsupported($"Rollback to {target} needs migrations that are unregistered or cannot roll back: {string.Join(", ", blocked.AsEnumerable())}.");
 
         List<MigrationVersion> reverted = [];
-        foreach (var migration in toRevert)
+        foreach (var version in newer)
         {
+            var migration = registered[version.ToString()];
             var started = Stopwatch.GetTimestamp();
             var ran = await RunAsync(migration, up: false, ct).ConfigureAwait(false);
             if (ran.IsFailure) return ran.Error!;

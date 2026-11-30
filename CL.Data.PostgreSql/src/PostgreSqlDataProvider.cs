@@ -394,6 +394,89 @@ public sealed class PostgreSqlBulkCopier : CL.Data.Bulk.BulkCopier
     public override async Task<long?> CopyAsync(CL.Data.Bulk.BulkCopyRequest request, CancellationToken ct)
     {
         var connection = (NpgsqlConnection)request.Connection;
+        var identities = request.KeepIdentity
+            ? request.Columns.Where((_, i) => request.Maps[i].Has(CL.Data.Mapping.ColumnRoles.Identity)).ToArray()
+            : [];
+        if (identities.Length == 0) return await ImportAsync(connection, request, ct).ConfigureAwait(false);
+
+        var owned = request.Transaction is null ? await connection.BeginTransactionAsync(ct).ConfigureAwait(false) : null;
+        var transaction = owned ?? (NpgsqlTransaction)request.Transaction!;
+        var savepoint = owned is null ? $"cl_bulk_{Guid.NewGuid():N}" : null;
+        if (savepoint is not null) await transaction.SaveAsync(savepoint, ct).ConfigureAwait(false);
+        try
+        {
+            // Keep ordinary inserts and other bulk imports from interleaving with the sequence restart.
+            var command = new NpgsqlCommand($"LOCK TABLE {request.QuotedTable} IN SHARE ROW EXCLUSIVE MODE", connection, transaction)
+            {
+                CommandTimeout = request.TimeoutSeconds,
+            };
+            await using var lifetime = command.ConfigureAwait(false);
+            await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+            var rows = await ImportAsync(connection, request, ct).ConfigureAwait(false);
+            foreach (var column in identities)
+                await AdvanceIdentityAsync(command, request, column, ct).ConfigureAwait(false);
+            if (owned is not null) await owned.CommitAsync(ct).ConfigureAwait(false);
+            else await transaction.ReleaseAsync(savepoint!, ct).ConfigureAwait(false);
+            return rows;
+        }
+        catch
+        {
+            if (savepoint is not null)
+            {
+                await transaction.RollbackAsync(savepoint, CancellationToken.None).ConfigureAwait(false);
+                await transaction.ReleaseAsync(savepoint, CancellationToken.None).ConfigureAwait(false);
+            }
+            throw;
+        }
+        finally
+        {
+            if (owned is not null) await owned.DisposeAsync().ConfigureAwait(false);
+        }
+    }
+
+    private static async Task AdvanceIdentityAsync(NpgsqlCommand command, CL.Data.Bulk.BulkCopyRequest request, string column, CancellationToken ct)
+    {
+        command.CommandText = "SELECT pg_get_serial_sequence($1, $2)";
+        command.Parameters.Clear();
+        command.Parameters.Add(new NpgsqlParameter<string> { TypedValue = request.QuotedTable });
+        command.Parameters.Add(new NpgsqlParameter<string> { TypedValue = column });
+        var sequence = await command.ExecuteScalarAsync(ct).ConfigureAwait(false) as string;
+        if (sequence is null) return;
+
+        var quotedColumn = request.Database.Provider.Dialect.QuoteIdentifier(column);
+        // PostgreSQL returns a qualified, quoted sequence identifier. Read its state even before nextval has been called.
+        command.CommandText = $"""
+            SELECT stat.last_value, stat.is_called, s.seqincrement, s.seqmin, s.seqmax, s.seqcache,
+                   (SELECT CASE WHEN s.seqincrement > 0 THEN MAX({quotedColumn}) ELSE MIN({quotedColumn}) END FROM {request.QuotedTable})
+            FROM {sequence} stat CROSS JOIN pg_sequence s
+            WHERE s.seqrelid = to_regclass($1)
+            """;
+        command.Parameters.Clear();
+        command.Parameters.Add(new NpgsqlParameter<string> { TypedValue = sequence });
+        decimal restart;
+        var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        await using (reader.ConfigureAwait(false))
+        {
+            if (!await reader.ReadAsync(ct).ConfigureAwait(false) || reader.IsDBNull(6)) return;
+            var last = (decimal)reader.GetInt64(0);
+            var called = reader.GetBoolean(1);
+            var increment = (decimal)reader.GetInt64(2);
+            var boundary = Convert.ToInt64(reader.GetValue(6), System.Globalization.CultureInfo.InvariantCulture);
+            restart = called ? last + increment : last;
+            var steps = decimal.Floor((boundary - restart) / increment) + 1;
+            if (steps > 0) restart += steps * increment;
+            else if (!called || reader.GetInt64(5) == 1) return;
+            if (restart < reader.GetInt64(3) || restart > reader.GetInt64(4))
+                throw new InvalidOperationException($"The identity sequence for '{column}' cannot advance past the copied values.");
+        }
+
+        command.Parameters.Clear();
+        command.CommandText = FormattableString.Invariant($"ALTER SEQUENCE {sequence} RESTART WITH {restart:0}");
+        await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+    }
+
+    private static async Task<long> ImportAsync(NpgsqlConnection connection, CL.Data.Bulk.BulkCopyRequest request, CancellationToken ct)
+    {
         var dialect = request.Database.Provider.Dialect;
         var types = await ColumnTypesAsync(connection, request.QuotedTable, ct).ConfigureAwait(false);
         var typeNames = new string?[request.Columns.Count];

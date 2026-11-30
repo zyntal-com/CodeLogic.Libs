@@ -4,7 +4,7 @@ namespace CL.Data.MySql;
 
 /// <summary>
 /// MySQL 8 dialect: backtick identifiers, <c>CONCAT</c> (<c>||</c> means OR in MySQL), row-alias upserts
-/// (<c>INSERT ... AS excluded ON DUPLICATE KEY UPDATE</c>), native <c>DELETE ... LIMIT</c>, and <c>!</c> as the
+/// (an update and a conditional insert), native <c>DELETE ... LIMIT</c>, and <c>!</c> as the
 /// LIKE escape so <c>NO_BACKSLASH_ESCAPES</c> cannot change its meaning.
 /// </summary>
 public sealed class MySqlSqlDialect : SqlDialect
@@ -88,34 +88,77 @@ public sealed class MySqlSqlDialect : SqlDialect
     public override void RenderExcluded(SqlWriter w, string column) => w.Identifier(ExcludedAlias).Append('.').Identifier(column);
 
     /// <inheritdoc />
+    public override bool UpsertRequiresTransaction => true;
+
+    /// <inheritdoc />
+    public override int UpsertParameterMultiplier => 2;
+
+    /// <inheritdoc />
+    public override bool UpsertRequiresMappedConflictKey => true;
+
+    /// <inheritdoc />
     public override void RenderUpsert(SqlWriter w, UpsertStatement upsert)
     {
         var insert = upsert.Insert;
-        w.Append("INSERT INTO ").Table(insert.Table, withAlias: false).Append(" (").Identifiers(insert.Columns).Append(')');
-        RenderInsertValues(w, insert);
-        w.Append(" AS ").Identifier(ExcludedAlias).Append(" ON DUPLICATE KEY UPDATE ");
-        // The row alias has the same column names as the table, so target columns are qualified.
-        var table = insert.Table.Name;
         if (upsert.IgnoreOnConflict || upsert.UpdateSet.Count == 0)
         {
             // A no-op assignment ignores only duplicate keys (INSERT IGNORE would also hide truncation and other errors).
+            w.Append("INSERT INTO ").Table(insert.Table, withAlias: false).Append(" (").Identifiers(insert.Columns).Append(')');
+            RenderInsertValues(w, insert);
+            w.Append(" ON DUPLICATE KEY UPDATE ");
+            var table = insert.Table.Name;
             var key = upsert.ConflictColumns.Count > 0 ? upsert.ConflictColumns[0] : insert.Columns[0];
             w.Identifier(table).Append('.').Identifier(key).Append(" = ").Identifier(table).Append('.').Identifier(key);
             return;
         }
-        w.List(upsert.UpdateSet, (writer, s) =>
+
+        // Match only the planned key. A collision on another unique index then fails the plain INSERT.
+        // Process rows in input order so repeated keys still apply each update or increment.
+        const string targetAlias = "cl_target";
+        var target = insert.Table with { Alias = targetAlias };
+        foreach (var row in insert.Rows)
         {
-            writer.Identifier(table).Append('.').Identifier(s.Column).Append(" = ");
-            if (upsert.GuardColumn is not { } guard)
+            w.Append("UPDATE ").Table(target).Append(" INNER JOIN ");
+            Source(w, insert.Columns, row);
+            w.Append(" ON ");
+            KeyMatch(w, targetAlias, upsert.ConflictColumns);
+            if (upsert.GuardColumn is { } guard)
             {
-                writer.Expr(QualifyColumns(s.Value, table));
-                return;
+                w.Append(" AND ");
+                KeyMatch(w, targetAlias, [guard]);
             }
-            // ON DUPLICATE KEY UPDATE has no WHERE: keep every column of a row owned by another tenant unchanged. The guard
-            // column itself is never assigned, so each comparison sees the original owner.
-            writer.Append("IF(").Identifier(table).Append('.').Identifier(guard).Append(" <=> ").Identifier(ExcludedAlias).Append('.').Identifier(guard)
-                .Append(", ").Expr(QualifyColumns(s.Value, table)).Append(", ").Identifier(table).Append('.').Identifier(s.Column).Append(')');
-        });
+            w.Append(" SET ");
+            w.List(upsert.UpdateSet, (writer, s) => writer.Identifier(targetAlias).Append('.').Identifier(s.Column)
+                .Append(" = ").Expr(QualifyColumns(s.Value, targetAlias)));
+            w.Append(";\nINSERT INTO ").Table(target, withAlias: false).Append(" (").Identifiers(insert.Columns).Append(") SELECT ");
+            w.List(insert.Columns, static (writer, c) => writer.Identifier(ExcludedAlias).Append('.').Identifier(c));
+            w.Append(" FROM ");
+            Source(w, insert.Columns, row);
+            w.Append(" WHERE NOT EXISTS (SELECT 1 FROM ").Table(target).Append(" WHERE ");
+            KeyMatch(w, targetAlias, upsert.ConflictColumns);
+            w.Append(" FOR UPDATE);\n");
+        }
+    }
+
+    private static void Source(SqlWriter w, IReadOnlyList<string> columns, IReadOnlyList<SqlExpr> row)
+    {
+        w.Append("(SELECT ");
+        for (var i = 0; i < columns.Count; i++)
+        {
+            if (i > 0) w.Append(", ");
+            w.Expr(row[i]).Append(" AS ").Identifier(columns[i]);
+        }
+        w.Append(") AS ").Identifier(ExcludedAlias);
+    }
+
+    private static void KeyMatch(SqlWriter w, string target, IReadOnlyList<string> keys)
+    {
+        for (var i = 0; i < keys.Count; i++)
+        {
+            if (i > 0) w.Append(" AND ");
+            var key = keys[i];
+            w.Identifier(target).Append('.').Identifier(key).Append(" = ").Identifier(ExcludedAlias).Append('.').Identifier(key);
+        }
     }
 
     /// <inheritdoc />

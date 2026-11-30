@@ -357,9 +357,8 @@ public sealed class Repository<T>
         if (keyWhere.IsFailure) return keyWhere.Error!;
         var select = ReadPlanner.Select(_db, map, keyWhere.Value, includeDeleted: false);
         if (select.IsFailure) return select.Error!;
-        var rows = await _db.QueryAsync(select.Value! with { Limit = Limit(1) }, accessor.Value, names.Table, tags, ct, entityCache)
+        return await _db.QueryFirstAsync(select.Value! with { Limit = Limit(1) }, accessor.Value, names.Table, tags, ct, entityCache)
             .ConfigureAwait(false);
-        return rows.IsSuccess ? Result<T?>.Success(rows.Value!.Count > 0 ? rows.Value[0] : default) : rows.Error!;
     }
 
     /// <summary>Every row (soft-deleted rows excluded).</summary>

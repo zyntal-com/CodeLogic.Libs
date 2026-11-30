@@ -95,6 +95,46 @@ public abstract class BulkConformance(ProviderFixture fixture) : ConformanceSuit
     }
 
     [SkippableFact]
+    public async Task MySql_partial_fallback_invalidates_the_table_even_when_a_later_statement_fails()
+    {
+        RequireProvider();
+        Skip.If(Db.Provider.Name != "mysql", "The MySQL provider supplies a configurable batched fallback.");
+        await using var db = Copy(c => { c.MySql = new(); c.MaxBatchSize = 1; }, cache: new DataCache());
+        var existing = (await db.Repository<Product>().InsertAsync(Rows(1, "duplicate").Single())).ValueOrThrow();
+        var query = db.Query<Product>().WithCache();
+        Assert.Equal(1L, (await query.CountAsync()).ValueOrThrow());
+
+        var result = await db.Bulk<Product>().InsertAsync([Rows(1, "committed").Single(), existing]);
+
+        Assert.True(result.IsFailure);
+        Assert.Equal(2L, (await query.CountAsync()).ValueOrThrow());
+    }
+
+    [SkippableFact]
+    public async Task MySql_native_bulk_warnings_roll_back_the_chunk_even_inside_a_user_transaction()
+    {
+        RequireProvider();
+        Skip.If(Db.Provider.Name != "mysql", "This test exercises MySQL LOAD DATA warnings.");
+        Skip.If((await Db.SqlScalarAsync<long>($"SELECT @@local_infile")).ValueOrThrow() == 0, "MySQL local_infile is off.");
+        var inputs = Rows(2, "warning").ToArray();
+        inputs[1].Name = new string('x', 201);
+
+        var standalone = await Db.Bulk<Product>().InsertAsync(inputs);
+        Assert.True(standalone.IsFailure);
+        Assert.Equal(0L, (await Db.Query<Product>().CountAsync()).ValueOrThrow());
+
+        var tx = (await Db.BeginTransactionAsync()).ValueOrThrow();
+        await using (tx)
+        {
+            (await tx.Db.Repository<Product>().InsertAsync(Rows(1, "prior").Single())).ValueOrThrow();
+            Assert.True((await tx.Db.Bulk<Product>().InsertAsync(inputs)).IsFailure);
+            (await tx.CommitAsync()).ThrowIfFailure();
+        }
+        Assert.Equal("prior-000000", (await Db.Query<Product>().FirstOrDefaultAsync()).ValueOrThrow()!.Sku);
+        Assert.Equal(1L, (await Db.Query<Product>().CountAsync()).ValueOrThrow());
+    }
+
+    [SkippableFact]
     public async Task InsertMany_switches_to_bulk_only_when_nothing_is_read_back()
     {
         RequireProvider();

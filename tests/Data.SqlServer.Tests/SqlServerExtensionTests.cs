@@ -1,4 +1,5 @@
 using CL.Data.SqlServer;
+using CL.Data.Sql;
 using CodeLogic.Core.Results;
 using Data.Conformance;
 
@@ -7,6 +8,24 @@ namespace Data.SqlServer.Tests;
 [Collection("sqlserver")]
 public sealed class SqlServerExtensionTests(SqlServerFixture fixture)
 {
+    [SkippableFact]
+    public async Task Native_bulk_copy_preserves_explicit_nulls_in_columns_with_defaults()
+    {
+        Skip.If(fixture.SkipReason is not null, fixture.SkipReason);
+        await fixture.ResetAsync();
+        var db = fixture.Db;
+        (await db.ExecuteSqlAsync(SqlText.Raw("ALTER TABLE dbo.conf_products ADD CONSTRAINT df_bulk_description DEFAULT 'default' FOR [Description]"))).ValueOrThrow();
+        try
+        {
+            (await db.Bulk<Product>().InsertAsync([new Product { Sku = "null-bulk", Name = "bulk", Description = null }])).ValueOrThrow();
+            Assert.Null((await db.Query<Product>().Where(p => p.Sku == "null-bulk").FirstOrDefaultAsync()).ValueOrThrow()!.Description);
+        }
+        finally
+        {
+            (await db.ExecuteSqlAsync(SqlText.Raw("ALTER TABLE dbo.conf_products DROP CONSTRAINT df_bulk_description"))).ValueOrThrow();
+        }
+    }
+
     [SkippableFact]
     public async Task Update_statistics_runs_on_the_entity_table()
     {
