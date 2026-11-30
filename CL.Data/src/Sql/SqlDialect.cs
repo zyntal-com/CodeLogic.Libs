@@ -236,6 +236,12 @@ public abstract class SqlDialect
     /// <summary>How many times an upsert binds each row's parameters (SQL Server's two-statement upsert binds them twice).</summary>
     public virtual int UpsertParameterMultiplier => 1;
 
+    /// <summary>Whether a conflict target must be declared in the entity's key or unique indexes.</summary>
+    public virtual bool UpsertRequiresMappedConflictKey => false;
+
+    /// <summary>Whether ascending ORDER BY puts NULL before every non-null value.</summary>
+    public virtual bool NullsFirstAscending => true;
+
     /// <summary>
     /// Qualifies bare column references in <paramref name="expression"/> with <paramref name="table"/>, for upserts whose
     /// incoming-row alias has the same column names as the target (MySQL row alias, SQL Server VALUES source).

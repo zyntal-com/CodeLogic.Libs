@@ -1,5 +1,11 @@
 # Changelog
 
+## 5.0 maintenance update
+
+### Fixed
+
+- Preserve explicit NULL values in native bulk copy when target columns have defaults.
+
 ## 5.0 (2026-11-10)
 
 ### Added

@@ -120,6 +120,22 @@ public abstract class MigrationConformance(ProviderFixture fixture) : Conformanc
     }
 
     [SkippableFact]
+    public async Task Rollback_refuses_to_skip_an_unregistered_applied_migration()
+    {
+        RequireProvider();
+        await ResetAsync();
+        var complete = Db.Migrations([CreateTable(), Seed(), AddColumn()]);
+        (await complete.MigrateAsync()).ValueOrThrow();
+
+        var rollback = await Db.Migrations([CreateTable(), Seed()]).RollbackAsync(new MigrationVersion("1.0.0", 1));
+
+        Assert.Equal(DataErrors.UnsupportedCode, rollback.Error?.Code);
+        Assert.Equal(3, (await complete.AppliedAsync()).ValueOrThrow().Count);
+        Assert.NotNull((await ItemsAsync())!.Column("Note"));
+        Assert.Equal(1L, (await Db.Query<MigrationItem>().CountAsync()).ValueOrThrow());
+    }
+
+    [SkippableFact]
     public async Task Rollback_refuses_irreversible_migrations_and_checksums_detect_edits()
     {
         RequireProvider();

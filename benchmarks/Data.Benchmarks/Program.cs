@@ -120,6 +120,9 @@ public class MySqlBenchmarks
     public async Task<BenchItem?> CLData_GetById() => (await _db.Repository<BenchItem>().GetByIdAsync(_id)).Value;
 
     [Benchmark, BenchmarkCategory("GetById")]
+    public async Task<BenchItem?> CLData_Linq_GetById() => (await _db.Query<BenchItem>().Where(i => i.Id == _id).FirstOrDefaultAsync()).Value;
+
+    [Benchmark, BenchmarkCategory("GetById")]
     public async Task<BenchItem?> CLData_Compiled_GetById() => (await ById.FirstOrDefaultAsync(_db, _id)).Value;
 
     [Benchmark, BenchmarkCategory("GetById")]

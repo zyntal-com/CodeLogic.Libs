@@ -403,7 +403,8 @@ public sealed class SqlServerBulkCopier : CL.Data.Bulk.BulkCopier
     /// <inheritdoc />
     public override async Task<long?> CopyAsync(CL.Data.Bulk.BulkCopyRequest request, CancellationToken ct)
     {
-        var options = SqlBulkCopyOptions.CheckConstraints | (request.KeepIdentity ? SqlBulkCopyOptions.KeepIdentity : SqlBulkCopyOptions.Default);
+        var options = SqlBulkCopyOptions.CheckConstraints | SqlBulkCopyOptions.KeepNulls
+            | (request.KeepIdentity ? SqlBulkCopyOptions.KeepIdentity : SqlBulkCopyOptions.Default);
         using var bulk = new SqlBulkCopy((SqlConnection)request.Connection, options, (SqlTransaction?)request.Transaction)
         {
             DestinationTableName = request.QuotedTable,

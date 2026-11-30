@@ -34,6 +34,8 @@ public abstract class QueryConformance(ProviderFixture fixture) : ConformanceSui
         Assert.Equal(["C3", "B2", "D4"], (await query.ToListAsync()).ValueOrThrow().Select(p => p.Sku));
         Assert.Equal(["B2", "D4"], (await query.Skip(1).Take(2).ToListAsync()).ValueOrThrow().Select(p => p.Sku));
         Assert.Equal("C3", (await query.FirstOrDefaultAsync()).ValueOrThrow()!.Sku);
+        Assert.Equal("B2", (await query.Skip(1).FirstOrDefaultAsync()).ValueOrThrow()!.Sku);
+        Assert.Null((await query.Skip(99).FirstOrDefaultAsync()).ValueOrThrow());
         Assert.Equal(3, (await query.ToListAsync()).ValueOrThrow().Count);       // builders are immutable: Take did not stick
     }
 

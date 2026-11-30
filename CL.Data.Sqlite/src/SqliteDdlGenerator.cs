@@ -69,6 +69,78 @@ public sealed class SqliteDdlGenerator(SqlDialect dialect) : DdlGenerator(dialec
     /// <inheritdoc />
     protected override IReadOnlyList<string> DropForeignKey(DropForeignKeyChange change) => Rebuild(change.Desired);
 
+    /// <inheritdoc />
+    public override IReadOnlyList<string> GenerateAll(IReadOnlyList<SchemaChange> changes, TableSchema? actual)
+    {
+        if (actual is null || !changes.Any(c => c is AlterColumnChange or DropColumnChange or AddForeignKeyChange or DropForeignKeyChange))
+            return base.GenerateAll(changes, actual);
+
+        var table = actual;
+        List<string> statements = [];
+        foreach (var change in changes)
+        {
+            switch (change)
+            {
+                case AddColumnChange add:
+                    table = table with { Columns = [.. table.Columns, ColumnToAdd(add.Column)] };
+                    statements.AddRange(Generate(add));
+                    break;
+                case RenameColumnChange rename:
+                    table = Rename(table, rename);
+                    statements.AddRange(Generate(rename));
+                    break;
+                case AlterColumnChange alter:
+                    statements.AddRange(BackfillNulls(alter));
+                    table = table with
+                    {
+                        Columns = table.Columns.Select(c => Same(c.Name, alter.To.Name)
+                            ? c with { StoreType = alter.To.StoreType, Nullable = alter.To.Nullable }
+                            : c).ToArray(),
+                    };
+                    break;
+                case DropColumnChange drop:
+                    table = table with { Columns = table.Columns.Where(c => !Same(c.Name, drop.Column)).ToArray() };
+                    break;
+                case CreateIndexChange create:
+                    table = table with { Indexes = [.. table.Indexes, create.Index] };
+                    break;
+                case DropIndexChange drop:
+                    table = table with { Indexes = table.Indexes.Where(i => !Same(i.Name, drop.Name)).ToArray() };
+                    break;
+                case AddForeignKeyChange add:
+                    table = table with { ForeignKeys = [.. table.ForeignKeys, add.ForeignKey] };
+                    break;
+                case DropForeignKeyChange drop:
+                    table = table with { ForeignKeys = table.ForeignKeys.Where(f => !Same(f.Name, drop.Name)).ToArray() };
+                    break;
+                case CreateTableChange create:
+                    statements.AddRange(Generate(create));
+                    break;
+            }
+        }
+        statements.AddRange(Rebuild(table));
+        return statements;
+    }
+
+    private static TableSchema Rename(TableSchema table, RenameColumnChange change)
+    {
+        string Column(string name) => Same(name, change.From) ? change.To : name;
+        string[] Columns(IReadOnlyList<string> names) => names.Select(Column).ToArray();
+        return table with
+        {
+            Columns = table.Columns.Select(c => Same(c.Name, change.From) ? c with { Name = change.To } : c).ToArray(),
+            PrimaryKey = Columns(table.PrimaryKey),
+            Indexes = table.Indexes.Select(i => i with { Columns = Columns(i.Columns) }).ToArray(),
+            ForeignKeys = table.ForeignKeys.Select(f => f with
+            {
+                Columns = Columns(f.Columns),
+                ReferencedColumns = Same(f.ReferencedTable, table.Name) ? Columns(f.ReferencedColumns) : f.ReferencedColumns,
+            }).ToArray(),
+        };
+    }
+
+    private static bool Same(string left, string right) => string.Equals(left, right, StringComparison.OrdinalIgnoreCase);
+
     /// <summary>The statements that rebuild a table into <paramref name="desired"/>, keeping its rows.</summary>
     public IReadOnlyList<string> Rebuild(TableSchema desired)
     {
@@ -79,7 +151,8 @@ public sealed class SqliteDdlGenerator(SqlDialect dialect) : DdlGenerator(dialec
         statements.Add($"INSERT INTO {Q(temp)} ({columns}) SELECT {columns} FROM {Q(desired.Name)}");
         statements.Add($"DROP TABLE {Q(desired.Name)}");
         statements.Add($"ALTER TABLE {Q(temp)} RENAME TO {Q(desired.Name)}");
-        statements.AddRange(desired.Indexes.Select(i => CreateIndex(desired.Name, null, i)));
+        statements.AddRange(desired.Indexes.Select(i => CreateIndex(desired.Name, null,
+            i.Name.StartsWith("sqlite_", StringComparison.OrdinalIgnoreCase) ? i with { Name = "cl_" + i.Name } : i)));
         return statements;
     }
 

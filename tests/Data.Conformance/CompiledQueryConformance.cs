@@ -46,6 +46,43 @@ public abstract class CompiledQueryConformance(ProviderFixture fixture) : Confor
         Assert.Equal(0L, (await db.Query<Product>().Where(p => p.Sku == "CQ-3").CountAsync()).ValueOrThrow());
     }
 
+    [SkippableFact]
+    public async Task Compiled_cache_tracks_correlated_tables_for_every_terminal()
+    {
+        RequireProvider();
+        var products = await SeedAsync();
+        await using var db = Fixture.CreateDatabase(new CL.Data.Execution.DatabaseOptions { Cache = new CL.Data.Caching.DataCache() });
+        var query = CompiledQuery.For<Product, long>((q, id) =>
+            q.Where(p => p.Id == id).WhereExists<ProductTag>((p, t) => p.Id == t.ProductId).WithCache(null));
+        var product = products[0];
+        Assert.Empty((await query.ToListAsync(db, product.Id)).ValueOrThrow());
+        Assert.Null((await query.FirstOrDefaultAsync(db, product.Id)).ValueOrThrow());
+        Assert.False((await query.AnyAsync(db, product.Id)).ValueOrThrow());
+        Assert.Equal(0L, (await query.CountAsync(db, product.Id)).ValueOrThrow());
+
+        (await db.Repository<ProductTag>().InsertAsync(new ProductTag { ProductId = product.Id, Tag = "related" })).ValueOrThrow();
+
+        Assert.Single((await query.ToListAsync(db, product.Id)).ValueOrThrow());
+        Assert.Equal(product.Id, (await query.FirstOrDefaultAsync(db, product.Id)).ValueOrThrow()!.Id);
+        Assert.True((await query.AnyAsync(db, product.Id)).ValueOrThrow());
+        Assert.Equal(1L, (await query.CountAsync(db, product.Id)).ValueOrThrow());
+    }
+
+    [SkippableFact]
+    public async Task Compiled_first_replays_fresh_cached_objects_and_empty_results()
+    {
+        RequireProvider();
+        await SeedAsync();
+        await using var db = Fixture.CreateDatabase(new CL.Data.Execution.DatabaseOptions { Cache = new CL.Data.Caching.DataCache() });
+        var first = (await CachedBySku.FirstOrDefaultAsync(db, "CQ-3")).ValueOrThrow()!;
+        first.Name = "caller mutation";
+        var second = (await CachedBySku.FirstOrDefaultAsync(db, "CQ-3")).ValueOrThrow()!;
+        Assert.NotSame(first, second);
+        Assert.Equal("odd", second.Name);
+        Assert.Null((await CachedBySku.FirstOrDefaultAsync(db, "missing")).ValueOrThrow());
+        Assert.Null((await CachedBySku.FirstOrDefaultAsync(db, "missing")).ValueOrThrow());
+    }
+
     private async Task<List<Product>> SeedAsync()
     {
         var rows = Enumerable.Range(1, 6).Select(i => new Product { Sku = $"CQ-{i}", Name = i % 2 == 0 ? "even" : "odd", Price = i * 10m, Stock = i }).ToList();
@@ -68,6 +105,7 @@ public abstract class CompiledQueryConformance(ProviderFixture fixture) : Confor
             var expected = (await Db.Query<Product>().Where(p => (name == null || p.Name == name) && p.Price >= min).OrderBy(p => p.Sku).ToListAsync()).ValueOrThrow();
             var compiled = (await Search.ToListAsync(Db, (name, min))).ValueOrThrow();
             Assert.Equal(expected.Select(p => p.Sku), compiled.Select(p => p.Sku));
+            Assert.Equal(expected.FirstOrDefault()?.Sku, (await Search.FirstOrDefaultAsync(Db, (name, min))).ValueOrThrow()?.Sku);
             Assert.Equal(expected.Count, (await Search.CountAsync(Db, (name, min))).ValueOrThrow());
             Assert.Equal(expected.Count > 0, (await Search.AnyAsync(Db, (name, min))).ValueOrThrow());
         }

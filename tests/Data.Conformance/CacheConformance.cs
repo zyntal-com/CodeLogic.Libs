@@ -70,6 +70,35 @@ public abstract class CacheConformance(ProviderFixture fixture) : ConformanceSui
     }
 
     [SkippableFact]
+    public async Task First_queries_cache_fresh_objects_and_track_correlated_tables()
+    {
+        RequireProvider();
+        var (db, reads, _) = Cached();
+        await using var lifetime = db;
+        var rows = await SeedAsync(db);
+        var query = db.Query<Product>().WithCache().WhereExists<ProductTag>((p, t) => p.Id == t.ProductId).OrderBy(p => p.Sku);
+
+        Assert.Null((await query.FirstOrDefaultAsync()).ValueOrThrow());
+        var before = reads.Count;
+        Assert.Null((await query.FirstOrDefaultAsync()).ValueOrThrow());
+        Assert.Equal(before, reads.Count);
+
+        var tag = new ProductTag { ProductId = rows[0].Id, Tag = "first", Weight = 1 };
+        (await db.Repository<ProductTag>().InsertAsync(tag)).ValueOrThrow();
+        var first = (await query.FirstOrDefaultAsync()).ValueOrThrow()!;
+        Assert.Equal("C-1", first.Sku);
+        first.Name = "caller mutation";
+        before = reads.Count;
+        var second = (await query.FirstOrDefaultAsync()).ValueOrThrow()!;
+        Assert.Equal(before, reads.Count);
+        Assert.NotSame(first, second);
+        Assert.Equal("n1", second.Name);
+
+        (await db.Repository<ProductTag>().DeleteAsync(tag)).ValueOrThrow();
+        Assert.Null((await query.FirstOrDefaultAsync()).ValueOrThrow());
+    }
+
+    [SkippableFact]
     public async Task Every_write_path_drops_stale_results()
     {
         RequireProvider();
@@ -402,6 +431,22 @@ public abstract class CacheConformance(ProviderFixture fixture) : ConformanceSui
         Assert.Equal(1L, await Tags());                                      // other tables stay cached
         Assert.Equal(before, reads.Count);
         Assert.All(await AllAsync(db), p => Assert.Equal("raw", p.Name));    // the written table was dropped
+    }
+
+    [SkippableFact]
+    public async Task Database_bus_delivers_messages_published_before_the_first_poll()
+    {
+        RequireProvider();
+        await using var publisher = new DatabaseCacheBus(Db);
+        await using var subscriber = new DatabaseCacheBus(Db);
+        var tag = $"startup-{Guid.NewGuid():N}|*";
+        List<string> received = [];
+        subscriber.Subscribe(received.AddRange);
+
+        await publisher.PublishAsync([tag]);
+        (await subscriber.PollAsync()).ValueOrThrow();
+
+        Assert.Contains(tag, received);
     }
 
     [SkippableFact]

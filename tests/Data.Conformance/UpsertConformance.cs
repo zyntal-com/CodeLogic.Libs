@@ -28,6 +28,21 @@ public abstract class UpsertConformance(ProviderFixture fixture) : ConformanceSu
     }
 
     [SkippableFact]
+    public async Task Upsert_does_not_update_a_row_that_matches_only_another_unique_key()
+    {
+        RequireProvider();
+        var repo = Db.Repository<Product>();
+        var existing = (await repo.InsertAsync(NewProduct("other-key", 5m))).ValueOrThrow();
+        var incoming = NewProduct(existing.Sku, 99m);
+        incoming.Id = existing.Id + 1;
+        var result = await repo.UpsertAsync(incoming, new UpsertOptions { ConflictProperties = [nameof(Product.Id)] });
+
+        Assert.True(result.IsFailure);
+        Assert.Equal(5m, (await Db.Query<Product>().FirstOrDefaultAsync(p => p.Id == existing.Id)).ValueOrThrow()!.Price);
+        Assert.Equal(1L, (await Db.Query<Product>().CountAsync()).ValueOrThrow());
+    }
+
+    [SkippableFact]
     public async Task Upsert_by_primary_key_and_many()
     {
         RequireProvider();

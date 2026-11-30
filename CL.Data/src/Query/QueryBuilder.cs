@@ -183,7 +183,7 @@ public sealed class QueryBuilder<T>
             case CompiledTerminal.List:
                 return BuildSelect();
             case CompiledTerminal.First:
-                return Take(1).BuildSelect();
+                return BuildSelect(takeOverride: 1);
             case CompiledTerminal.Count:
             {
                 var plan = BuildSelect(ignorePaging: true);
@@ -273,8 +273,10 @@ public sealed class QueryBuilder<T>
     /// <summary>The first row, or null.</summary>
     public async ValueTask<Result<T?>> FirstOrDefaultAsync(CancellationToken ct = default)
     {
-        var rows = await Take(1).ToListAsync(ct).ConfigureAwait(false);
-        return rows.IsSuccess ? Result<T?>.Success(rows.Value!.Count > 0 ? rows.Value[0] : default) : rows.Error!;
+        var plan = BuildSelect(takeOverride: 1);
+        if (plan.IsFailure) return plan.Error!;
+        var (select, accessor, table) = plan.Value!;
+        return await _db.QueryFirstAsync(select, accessor, table, DataTags.TableOnly(table), ct, _state.Cache).ConfigureAwait(false);
     }
 
     /// <summary>The first row matching <paramref name="predicate"/>, or null.</summary>
@@ -380,7 +382,7 @@ public sealed class QueryBuilder<T>
     /// </summary>
     public async ValueTask<Result<CursorPage<T>>> ToCursorPageAsync(int pageSize, string? after = null, CancellationToken ct = default)
     {
-        if (pageSize < 1) return DataErrors.Validation("Page size must be at least 1.");
+        if (pageSize is < 1 or int.MaxValue) return DataErrors.Validation("Cursor page size must be between 1 and Int32.MaxValue - 1.");
         var accessor = EntityAccessorRegistry.Get<T>();
         if (accessor.IsFailure) return accessor.Error!;
         var map = accessor.Value!.Map;
@@ -419,16 +421,28 @@ public sealed class QueryBuilder<T>
             SqlExpr? seek = null;
             for (var i = 0; i < order.Count; i++)
             {
-                if (values.Value![i] is null) return DataErrors.InvalidCursor("Cursor paging needs non-null sort values.");
+                var current = new ColumnExpr(names.Of(order[i].Column), alias);
+                var nullsFirst = _db.Provider.Dialect.NullsFirstAscending != order[i].Descending;
+                var value = values.Value![i];
+                if (value is null && !nullsFirst) continue;
                 SqlExpr? branch = null;
                 for (var j = 0; j < i; j++)
-                    branch = ReadPlanner.And(branch, new BinaryExpr(SqlBinaryOperator.Equal, new ColumnExpr(names.Of(order[j].Column), alias),
-                        new ParameterExpr(SqlParameterValue.ForColumn(values.Value[j], order[j].Column))));
-                branch = ReadPlanner.And(branch, new BinaryExpr(order[i].Descending ? SqlBinaryOperator.LessThan : SqlBinaryOperator.GreaterThan,
-                    new ColumnExpr(names.Of(order[i].Column), alias), new ParameterExpr(SqlParameterValue.ForColumn(values.Value[i], order[i].Column))));
+                {
+                    var prefix = new ColumnExpr(names.Of(order[j].Column), alias);
+                    branch = ReadPlanner.And(branch, values.Value[j] is { } prefixValue
+                        ? new BinaryExpr(SqlBinaryOperator.Equal, prefix, new ParameterExpr(SqlParameterValue.ForColumn(prefixValue, order[j].Column)))
+                        : new IsNullExpr(prefix));
+                }
+                SqlExpr afterValue = value is null
+                    ? new IsNullExpr(current, Negated: true)
+                    : new BinaryExpr(order[i].Descending ? SqlBinaryOperator.LessThan : SqlBinaryOperator.GreaterThan,
+                        current, new ParameterExpr(SqlParameterValue.ForColumn(value, order[i].Column)));
+                if (value is not null && !nullsFirst && order[i].Column.IsNullable)
+                    afterValue = new BinaryExpr(SqlBinaryOperator.Or, afterValue, new IsNullExpr(current));
+                branch = ReadPlanner.And(branch, afterValue);
                 seek = seek is null ? branch : new BinaryExpr(SqlBinaryOperator.Or, seek, branch!);
             }
-            select = select with { Where = ReadPlanner.And(select.Where, seek) };
+            select = select with { Where = ReadPlanner.And(select.Where, seek ?? new LiteralExpr(false)) };
         }
 
         var rows = await _db.QueryAsync(select, accessor.Value, table, DataTags.TableOnly(table), ct, _state.Cache).ConfigureAwait(false);
@@ -622,7 +636,8 @@ public sealed class QueryBuilder<T>
 
     // ── Planning ────────────────────────────────────────────────────────────
 
-    private Result<(SelectStatement Select, IEntityAccessor<T> Accessor, string Table)> BuildSelect(bool projectKeyOnly = false, bool ignorePaging = false)
+    private Result<(SelectStatement Select, IEntityAccessor<T> Accessor, string Table)> BuildSelect(bool projectKeyOnly = false,
+        bool ignorePaging = false, int? takeOverride = null)
     {
         var accessor = EntityAccessorRegistry.Get<T>();
         if (accessor.IsFailure) return accessor.Error!;
@@ -676,12 +691,13 @@ public sealed class QueryBuilder<T>
             statement = statement with { Lock = lockClause };
         }
 
-        if (!ignorePaging && (_state.Take is not null || _state.Skip is not null))
+        var take = takeOverride ?? _state.Take;
+        if (!ignorePaging && (take is not null || _state.Skip is not null))
         {
             statement = statement with
             {
                 OrderBy = statement.OrderBy.Count > 0 || _state.Skip is null ? statement.OrderBy : ReadPlanner.KeyOrder(map, names, alias),
-                Limit = _state.Take is { } take ? LimitParam(take) : null,
+                Limit = take is { } count ? LimitParam(count) : null,
                 Offset = _state.Skip is > 0 ? LimitParam(_state.Skip.Value) : null,
             };
         }

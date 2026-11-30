@@ -214,9 +214,20 @@ public sealed partial class Database
         return result;
     }
 
-    /// <summary>Runs a pre-rendered SELECT and materializes its first row, or default when there is none (key lookups).</summary>
-    internal ValueTask<Result<T?>> QueryFirstSpecAsync<T>(CommandSpec spec, IEntityAccessor<T>? accessor, string? table,
+    /// <summary>Runs a SELECT and materializes its first row without allocating a result list.</summary>
+    internal ValueTask<Result<T?>> QueryFirstAsync<T>(SelectStatement statement, IEntityAccessor<T>? accessor, string? table,
         IReadOnlyList<string> tags, CancellationToken ct, CachePolicy? cache = null)
+    {
+        var rendered = Render(statement);
+        if (rendered.IsFailure) return new(rendered.Error!);
+        return QueryFirstSpecAsync(new CommandSpec(rendered.Value!.Text, rendered.Value.Parameters), accessor, table, tags, ct,
+            cache, statement, SelectsColumnsInOrder(statement, accessor?.Map));
+    }
+
+    /// <summary>Runs a pre-rendered SELECT and materializes its first row, or default when there is none.</summary>
+    internal ValueTask<Result<T?>> QueryFirstSpecAsync<T>(CommandSpec spec, IEntityAccessor<T>? accessor, string? table,
+        IReadOnlyList<string> tags, CancellationToken ct, CachePolicy? cache = null, SqlStatement? tablesFrom = null,
+        bool columnOrder = true)
     {
         var context = new CommandContext(this, spec, CommandKind.Query, ct)
         {
@@ -224,10 +235,10 @@ public sealed partial class Database
             Table = table,
             Tags = tags,
         };
-        // A key lookup's SQL selects every mapped column in order (KeyLookupPlan), unless an interceptor replaces it.
-        return ReadAsync(context, cache, null, table, (Accessor: accessor, Policy: NamingPolicy, Context: context),
+        // Trust the planned column order only while the SQL is unchanged; exclusions and replayed results match by name.
+        return ReadAsync(context, cache, tablesFrom, table, (Accessor: accessor, Policy: NamingPolicy, Context: columnOrder ? context : null),
             static (reader, state, token) => RowReader.ReadFirstAsync(reader, state.Accessor, state.Policy, token,
-                !state.Context.SqlRewritten),
+                state.Context is { SqlRewritten: false }),
             static row => row is null ? 0 : 1);
     }
 
@@ -364,6 +375,11 @@ public sealed partial class Database
         var sb = _keyBuilder ?? new System.Text.StringBuilder(512);
         _keyBuilder = null;
         sb.Append(Name).Append('\u0001').Append((int)context.Kind).Append('\u0001').Append(context.Spec.Sql);
+        if (Replicas.Count > 0)
+        {
+            var preference = context.ReadFrom ?? ReadPreferenceOverride ?? Config.ReadPreference;
+            sb.Append('\u0001').Append((int)preference);
+        }
         var parameters = context.Spec.Parameters;
         for (var i = 0; i < parameters.Count; i++)
         {
@@ -559,6 +575,15 @@ public sealed partial class Database
                 Tags = command.Tags,
             };
 
+            var transaction = command.RequiresTransaction ? _transaction : null;
+            var savepoint = "";
+            if (transaction is not null)
+            {
+                savepoint = "cl_" + Guid.NewGuid().ToString("N")[..29];
+                var saved = await transaction.SavepointAsync(savepoint, ct).ConfigureAwait(false);
+                if (saved.IsFailure) return saved.Error!;
+            }
+
             var state = (Command: command, Entities: entities, Accessor: accessor, Provider);
             var result = await RunAsync(context, state, [System.Runtime.CompilerServices.AsyncMethodBuilder(typeof(System.Runtime.CompilerServices.PoolingAsyncValueTaskMethodBuilder<>))] static async ValueTask<int> (cmd, s, token) =>
                 {
@@ -596,6 +621,13 @@ public sealed partial class Database
                 static affected => affected,
                 command.RequiresTransaction ? IsolationLevel.Serializable : null).ConfigureAwait(false);
 
+            if (transaction is not null)
+            {
+                if (result.IsFailure)
+                    await transaction.RollbackToSavepointAsync(savepoint, CancellationToken.None).ConfigureAwait(false);
+                var released = await transaction.ReleaseSavepointAsync(savepoint, CancellationToken.None).ConfigureAwait(false);
+                if (result.IsSuccess && released.IsFailure) return released.Error!;
+            }
             if (result.IsFailure) return result.Error!;
             if (command.Check == RowCheck.Empty)
             {
