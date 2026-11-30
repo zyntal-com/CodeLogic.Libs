@@ -192,6 +192,10 @@ var hits = await Above.ToListAsync(db, 25m);
 ```
 
 `WithCache(...)` and `ReadFrom(...)` in the chain apply to every call, as on a regular query.
+Cached compiled queries track related tables for write invalidation. Explicit primary reads have separate cache entries from replica reads.
+
+Ordinary and compiled `FirstOrDefaultAsync` materialize one entity directly, without an intermediate result list.
+They retain the normal command pipeline and cache behavior, including fresh objects when replaying cached rows.
 
 **When to compile:** a LINQ query builds its expression tree on every call (the C# compiler does that for each lambda),
 and CL.Data builds and renders its SQL. The plan cache only saves the translation. Compile the queries on hot paths: a

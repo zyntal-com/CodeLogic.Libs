@@ -1,5 +1,17 @@
 # Changelog
 
+## 5.0 maintenance update
+
+### Performance
+
+- **First-row reads avoid temporary lists:** ordinary and compiled `FirstOrDefaultAsync`, and repository key lookups with user filters, read the first entity directly through the existing command and cache pipeline. Ordinary first-row queries also avoid copying the query builder just to apply their one-row limit. SQL, parameters, filters, cache invalidation and interceptor handling are preserved.
+
+### Fixed
+
+- Require every applied migration above a rollback target to be registered and reversible before changing the database.
+- Track related-table dependencies for all cached compiled query terminals, keep primary and replica cache entries separate, and replay retained database cache-bus messages on the first poll.
+- Invalidate cached results after a failed bulk copy that may have committed rows, and support nullable sort columns in cursor paging.
+
 ## 5.0 (2026-11-10)
 
 ### Breaking

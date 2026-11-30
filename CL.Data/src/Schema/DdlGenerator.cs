@@ -32,6 +32,9 @@ public class DdlGenerator(SqlDialect dialect)
     /// </summary>
     public virtual IReadOnlyList<string> GenerateAll(IReadOnlyList<SchemaChange> changes) => changes.SelectMany(Generate).ToArray();
 
+    /// <summary>Generates a plan against the actual table, when a provider needs to preserve its existing definition.</summary>
+    public virtual IReadOnlyList<string> GenerateAll(IReadOnlyList<SchemaChange> changes, TableSchema? actual) => GenerateAll(changes);
+
     /// <summary>True when DDL can run in a transaction (all but MySQL); a failed table plan then rolls back completely.</summary>
     public virtual bool TransactionalDdl => true;
 

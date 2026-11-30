@@ -61,7 +61,7 @@ public sealed class CompiledQuery<T, TArgs>
         var variant = Plan(db, CompiledTerminal.List, args, out var spec);
         if (variant.IsFailure) return variant.Error!;
         var v = variant.Value!;
-        return await v.On(db).QuerySpecAsync(spec, false, v.Accessor, v.Table, v.Tags, ct, v.Cache, columnOrder: v.ColumnOrder).ConfigureAwait(false);
+        return await v.On(db).QuerySpecAsync(spec, false, v.Accessor, v.Table, v.Tags, ct, v.Cache, v.CacheStatement, columnOrder: v.ColumnOrder).ConfigureAwait(false);
     }
 
     /// <summary>The first matching row, or null.</summary>
@@ -70,8 +70,8 @@ public sealed class CompiledQuery<T, TArgs>
         var variant = Plan(db, CompiledTerminal.First, args, out var spec);
         if (variant.IsFailure) return variant.Error!;
         var v = variant.Value!;
-        var rows = await v.On(db).QuerySpecAsync(spec, false, v.Accessor, v.Table, v.Tags, ct, v.Cache, columnOrder: v.ColumnOrder).ConfigureAwait(false);
-        return rows.IsSuccess ? Result<T?>.Success(rows.Value!.Count > 0 ? rows.Value[0] : default) : rows.Error!;
+        return await v.On(db).QueryFirstSpecAsync(spec, v.Accessor, v.Table, v.Tags, ct, v.Cache, v.CacheStatement, columnOrder: v.ColumnOrder)
+            .ConfigureAwait(false);
     }
 
     /// <summary>Number of matching rows.</summary>
@@ -80,7 +80,7 @@ public sealed class CompiledQuery<T, TArgs>
         var variant = Plan(db, CompiledTerminal.Count, args, out var spec);
         if (variant.IsFailure) return variant.Error!;
         var v = variant.Value!;
-        var count = await v.On(db).ScalarSpecAsync<long?>(spec, v.Table, v.Tags, ct, v.Cache).ConfigureAwait(false);
+        var count = await v.On(db).ScalarSpecAsync<long?>(spec, v.Table, v.Tags, ct, v.Cache, v.CacheStatement).ConfigureAwait(false);
         return count.IsSuccess ? Result<long>.Success(count.Value ?? 0) : count.Error!;
     }
 
@@ -90,7 +90,7 @@ public sealed class CompiledQuery<T, TArgs>
         var variant = Plan(db, CompiledTerminal.Any, args, out var spec);
         if (variant.IsFailure) return variant.Error!;
         var v = variant.Value!;
-        var rows = await v.On(db).QuerySpecAsync<long>(spec, false, null, v.Table, v.Tags, ct, v.Cache).ConfigureAwait(false);
+        var rows = await v.On(db).QuerySpecAsync<long>(spec, false, null, v.Table, v.Tags, ct, v.Cache, v.CacheStatement).ConfigureAwait(false);
         return rows.IsSuccess ? Result<bool>.Success(rows.Value!.Count > 0) : rows.Error!;
     }
 
@@ -103,6 +103,7 @@ public sealed class CompiledQuery<T, TArgs>
     private sealed record Variant(CompiledRoots? Roots, string Sql, ParameterSource[] Parameters, IEntityAccessor<T> Accessor, string Table, string[] Tags)
     {
         public CL.Data.Caching.CachePolicy? Cache { get; init; }
+        public SelectStatement? CacheStatement { get; init; }
         public CL.Data.Routing.ReadPreference? ReadFrom { get; init; }
 
         /// <summary>True when the SQL selects every mapped column in order, so rows are read by position.</summary>
@@ -206,6 +207,7 @@ public sealed class CompiledQuery<T, TArgs>
         return new Variant(roots, rendered.Value.Text, sources, accessor, table, DataTags.TableOnly(table))
         {
             Cache = builder.CachePolicy,
+            CacheStatement = builder.CachePolicy is not null ? select : null,
             ColumnOrder = db.SelectsColumnsInOrder(select, accessor.Map),
             ReadFrom = builder.Database.ReadPreferenceOverride is { } preference && preference != db.ReadPreferenceOverride ? preference : null,
         };

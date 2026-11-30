@@ -381,13 +381,31 @@ public sealed class MySqlReplicaProbe : CL.Data.Routing.ReplicaProbe
 /// </summary>
 public sealed class MySqlBulkCopier : CL.Data.Bulk.BulkCopier
 {
-    private volatile bool _serverRefused;
-
     /// <inheritdoc />
     public override async Task<long?> CopyAsync(CL.Data.Bulk.BulkCopyRequest request, CancellationToken ct)
     {
-        if (_serverRefused || request.Database.Config.MySql?.AllowLoadLocalInfile != true) return null;
-        var bulk = new MySqlBulkCopy((MySqlConnection)request.Connection, (MySqlTransaction?)request.Transaction)
+        if (request.Database.Config.MySql?.AllowLoadLocalInfile != true) return null;
+        var connection = (MySqlConnection)request.Connection;
+        var existing = (MySqlTransaction?)request.Transaction;
+        // LOAD DATA can turn invalid rows into warnings. Use it only when a rollback can discard those rows.
+        var engine = new MySqlCommand(
+            "SELECT MIN(e.TRANSACTIONS) FROM information_schema.TABLES t JOIN information_schema.ENGINES e ON e.ENGINE = t.ENGINE " +
+            "WHERE t.TABLE_SCHEMA = COALESCE(@schema, DATABASE()) AND t.TABLE_NAME = @table",
+            connection, existing)
+        {
+            CommandTimeout = request.TimeoutSeconds,
+        };
+        await using var engineLifetime = engine.ConfigureAwait(false);
+        engine.Parameters.AddWithValue("@schema", (object?)request.Table.Schema ?? DBNull.Value);
+        engine.Parameters.AddWithValue("@table", request.Table.Name);
+        if (await engine.ExecuteScalarAsync(ct).ConfigureAwait(false) is not "YES") return null;
+
+        var owned = existing is null ? await connection.BeginTransactionAsync(ct).ConfigureAwait(false) : null;
+        var transaction = existing ?? owned!;
+        var savepoint = existing is null ? null : $"cl_bulk_{Guid.NewGuid():N}";
+        if (savepoint is not null) await transaction.SaveAsync(savepoint, ct).ConfigureAwait(false);
+
+        var bulk = new MySqlBulkCopy(connection, transaction)
         {
             DestinationTableName = request.QuotedTable,
             BulkCopyTimeout = request.TimeoutSeconds,
@@ -396,14 +414,32 @@ public sealed class MySqlBulkCopier : CL.Data.Bulk.BulkCopier
             bulk.ColumnMappings.Add(new MySqlBulkCopyColumnMapping(i, request.Columns[i]));   // MySqlBulkCopy quotes names itself
         try
         {
-            var result = await bulk.WriteToServerAsync(request.CreateReader(), ct).ConfigureAwait(false);
+            var reader = request.CreateReader();
+            await using var readerLifetime = reader.ConfigureAwait(false);
+            var result = await bulk.WriteToServerAsync(reader, ct).ConfigureAwait(false);
+            if (result.Warnings.Count > 0)
+                throw new InvalidOperationException($"MySQL reported a bulk copy warning: {result.Warnings[0].Message}");
+            if (savepoint is not null) await transaction.ReleaseAsync(savepoint, ct).ConfigureAwait(false);
+            else await transaction.CommitAsync(ct).ConfigureAwait(false);
             return result.RowsInserted;
         }
         catch (MySqlException ex) when (ex.Number is 3948 or 1148)
         {
-            // The server has local_infile off: remember it and batch inserts from now on.
-            _serverRefused = true;
+            if (savepoint is not null) await transaction.ReleaseAsync(savepoint, CancellationToken.None).ConfigureAwait(false);
             return null;
+        }
+        catch
+        {
+            if (savepoint is not null)
+            {
+                await transaction.RollbackAsync(savepoint, CancellationToken.None).ConfigureAwait(false);
+                await transaction.ReleaseAsync(savepoint, CancellationToken.None).ConfigureAwait(false);
+            }
+            throw;
+        }
+        finally
+        {
+            if (owned is not null) await owned.DisposeAsync().ConfigureAwait(false);
         }
     }
 }

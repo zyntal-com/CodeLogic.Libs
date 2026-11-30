@@ -65,7 +65,7 @@ public sealed class DatabaseCacheBus : ICacheInvalidationBus
     private readonly Database _db;
     private readonly TimeSpan _retention;
     private Action<IReadOnlyList<string>>? _handler;
-    private long _lastSeen = -1;
+    private long _lastSeen;
     private int _polls;
     private bool _ensured;
     private IDisposable? _job;
@@ -100,15 +100,7 @@ public sealed class DatabaseCacheBus : ICacheInvalidationBus
     {
         var ensured = await EnsureAsync(ct).ConfigureAwait(false);
         if (ensured.IsFailure) return ensured.Error!;
-        if (_lastSeen < 0)
-        {
-            // Start after what is already there: older invalidations happened before this node cached anything.
-            var max = await _db.SqlScalarAsync<long?>($"SELECT MAX({SqlKit.Identifier("id")}) FROM {SqlKit.Identifier(Table)}", SqlIntent.ReadPrimary, ct).ConfigureAwait(false);
-            if (max.IsFailure) return max.Error!;
-            _lastSeen = max.Value ?? 0;
-            return 0;
-        }
-
+        // Replay retained messages on the first poll. The subscriber can already have cached data by then.
         var rows = await _db.SqlReadAsync(
             $"SELECT {SqlKit.Identifier("id")}, {SqlKit.Identifier("node")}, {SqlKit.Identifier("tags")} FROM {SqlKit.Identifier(Table)} WHERE {SqlKit.Identifier("id")} > {_lastSeen} ORDER BY {SqlKit.Identifier("id")}",
             static r => (Id: Convert.ToInt64(r.GetValue(0), System.Globalization.CultureInfo.InvariantCulture), Node: r.GetString(1), Tags: r.GetString(2)), SqlIntent.ReadPrimary, ct).ConfigureAwait(false);

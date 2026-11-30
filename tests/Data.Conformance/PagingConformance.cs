@@ -63,6 +63,35 @@ public abstract class PagingConformance(ProviderFixture fixture) : ConformanceSu
     }
 
     [SkippableFact]
+    public async Task Cursor_pages_cover_null_and_non_null_sort_values_in_both_directions()
+    {
+        RequireProvider();
+        var products = Enumerable.Range(0, 6).Select(i => new Product
+        {
+            Sku = $"nullable-{i}",
+            Name = "paging",
+            Description = i % 2 == 0 ? null : "same",
+        }).ToArray();
+        (await Db.Repository<Product>().InsertManyAsync(products)).ValueOrThrow();
+
+        foreach (var query in new[] { Db.Query<Product>().OrderBy(p => p.Description).ThenBy(p => p.Id),
+                     Db.Query<Product>().OrderByDescending(p => p.Description).ThenByDescending(p => p.Id) })
+        {
+            var expected = (await query.ToListAsync()).ValueOrThrow().Select(p => p.Id);
+            List<long> seen = [];
+            string? cursor = null;
+            for (var i = 0; i < products.Length; i++)
+            {
+                var page = (await query.ToCursorPageAsync(1, cursor)).ValueOrThrow();
+                seen.Add(Assert.Single(page.Items).Id);
+                cursor = page.NextCursor;
+            }
+            Assert.Null(cursor);
+            Assert.Equal(expected, seen);
+        }
+    }
+
+    [SkippableFact]
     public async Task Cursor_survives_inserts_between_pages()
     {
         RequireProvider();

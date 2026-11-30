@@ -9,7 +9,7 @@ connection settings, provider options, storage choices and the few provider-only
 | Library | `MySqlDataLibrary` | `PostgreSqlDataLibrary` | `SqlServerDataLibrary` | `SqliteDataLibrary` |
 | `"provider"` | `mysql` | `postgresql` | `sqlserver` | `sqlite` |
 | Driver | MySqlConnector | Npgsql | Microsoft.Data.SqlClient | Microsoft.Data.Sqlite |
-| Upsert | `INSERT ... ON DUPLICATE KEY UPDATE` | `ON CONFLICT` | serializable UPDATE + INSERT | `ON CONFLICT` |
+| Upsert | transactional UPDATE + conditional INSERT | `ON CONFLICT` | serializable UPDATE + INSERT | `ON CONFLICT` |
 | Generated values | last insert id | `RETURNING` | `OUTPUT INSERTED` | `RETURNING` |
 | Native bulk copy | `MySqlBulkCopy` (needs local infile) | `COPY ... (FORMAT BINARY)` | `SqlBulkCopy` | prepared inserts in one transaction |
 | Slow-query plan | `EXPLAIN FORMAT=TREE` | `EXPLAIN` | `SET SHOWPLAN_TEXT` | `EXPLAIN QUERY PLAN` |
@@ -56,7 +56,8 @@ size themselves to stay under the limit.
     timeout of anything between the application and the server, or use `Always` behind a proxy that kills idle
     connections early.
 - **Storage:** GUIDs are stored as `BINARY(16)`, and dates are UTC. `[MySqlTable]` sets the engine, charset, collation and row format per table; `[MySqlColumn]` sets the collation (which implies the character set) per column. `[MySqlColumn(Charset)]` is not applied yet.
-- **Bulk copy** needs `allowLoadLocalInfile` and the server's `local_infile`. When either is off, CL.Data batches multi-row inserts instead, and it remembers when the server refuses.
+- **Bulk copy** needs a transactional table, `allowLoadLocalInfile`, and the server's `local_infile`. Otherwise CL.Data batches multi-row inserts. Warnings from native bulk copy fail and roll back the current chunk.
+- **Upserts** that update existing rows match the selected conflict key. Explicit update targets must match a mapped primary key or unique index and be present in the insert.
 - **Lag probe:** it needs the `REPLICATION CLIENT` privilege. Without it, the lag is unknown and the replica counts as usable.
 - **MySQL-only operations:**
 
@@ -89,6 +90,7 @@ await db.MySql.AnalyzeTableAsync<Product>();
 
 - **Failover:** `failoverHosts` maps to Npgsql multi-host with `TargetSessionAttributes=primary`.
 - **Tables** are qualified with `defaultSchema` unless `[Table(Schema = ...)]` says otherwise.
+- **Bulk copy with `KeepIdentity`** advances the owning sequence in the copy transaction when needed. The database role needs permission to alter that sequence.
 - **Table hints:** `[PostgresTable(Unlogged = true, FillFactor = 70, Tablespace = "fast")]` shape `CREATE TABLE` (`UNLOGGED`, `WITH (fillfactor = 70)`, `TABLESPACE`). They apply when sync creates the table; existing tables are not altered.
 - **Types:** jsonb, uuid, timestamptz and bytea map natively. Other types (inet, interval, arrays, ranges) work through `[PostgresColumn(Type = ...)]`, with values bound as-is. LINQ has no array or range operators yet.
 - **PostgreSQL-only operations:**
@@ -104,6 +106,8 @@ await db.Postgres.VacuumAnalyzeAsync<Product>();   // outside transactions only
 the primary and are never retried once sent (as are the MySQL and SQL Server maintenance operations).
 
 ## SQL Server
+
+Native bulk copy preserves explicit NULL values in columns with defaults.
 
 ```json
 { "provider": "sqlserver", "host": "sql1", "database": "app", "username": "app", "password": "secret",
@@ -123,6 +127,8 @@ await db.SqlServer.UpdateStatisticsAsync<Product>(fullScan: true);
 ```
 
 ## SQLite
+
+Schema sync rebuilds the table from its introspected definition and the changes approved at the selected sync level.
 
 ```json
 { "provider": "sqlite", "database": "data/app.db",

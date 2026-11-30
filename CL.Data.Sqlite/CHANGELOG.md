@@ -1,5 +1,11 @@
 # Changelog
 
+## 5.0 maintenance update
+
+### Fixed
+
+- Preserve columns, indexes and foreign keys that the schema sync plan leaves pending when an approved change rebuilds the table.
+
 ## 5.0 (2026-11-10)
 
 ### Added

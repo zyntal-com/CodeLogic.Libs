@@ -12,3 +12,5 @@ dotnet add package CodeLogic.Data.PostgreSql
 Bulk copy uses binary `COPY` with each column's real type; jsonb, uuid, timestamptz and bytea map natively; `postgreSql.defaultSchema` qualifies tables; replica lag comes from the replay LSN and timestamp; `failoverHosts` uses Npgsql multi-host. Extras: `db.Postgres.ListenAsync`, `NotifyAsync`, `VacuumAnalyzeAsync<T>()`.
 
 Documentation: [Providers](../docs/libs/data/providers.md).
+
+Bulk copy with `KeepIdentity` advances the owning identity sequence in the copy transaction when needed. The database role needs permission to alter that sequence.

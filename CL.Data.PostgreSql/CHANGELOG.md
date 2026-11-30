@@ -1,5 +1,12 @@
 # Changelog
 
+## 5.0 maintenance update
+
+### Fixed
+
+- Advance identity sequences transactionally after bulk copy with `KeepIdentity`. The database role needs permission to alter a sequence when it must advance.
+- Follow PostgreSQL's NULL ordering when seeking a cursor page.
+
 ## 5.0 (2026-11-10)
 
 ### Changed

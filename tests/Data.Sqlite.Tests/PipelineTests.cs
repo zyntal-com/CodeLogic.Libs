@@ -80,11 +80,13 @@ public sealed class PipelineTests
 
         var byKey = (await db.Repository<Data.Conformance.Product>().GetByIdAsync(row.Id)).ValueOrThrow()!;
         var listed = (await db.Query<Data.Conformance.Product>().Where(p => p.Stock == 1).ToListAsync()).ValueOrThrow().Single();
+        var first = (await db.Query<Data.Conformance.Product>().Where(p => p.Stock == 1).FirstOrDefaultAsync()).ValueOrThrow()!;
         var compiled = (await ProductById.FirstOrDefaultAsync(db, row.Id)).ValueOrThrow()!;
 
-        Assert.Equal(3, reordering.Rewritten);
+        Assert.Equal(4, reordering.Rewritten);
         Assert.Equal(("S-1", "first"), (byKey.Sku, byKey.Name));
         Assert.Equal(("S-1", "first"), (listed.Sku, listed.Name));
+        Assert.Equal(("S-1", "first"), (first.Sku, first.Name));
         Assert.Equal(("S-1", "first"), (compiled.Sku, compiled.Name));
     }
 

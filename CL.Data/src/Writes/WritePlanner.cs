@@ -338,6 +338,14 @@ public static class WritePlanner
             if (resolved.Any(c => c is null))
                 return DataErrors.Validation($"Conflict properties of '{map.ClrType.Name}' must be mapped: {string.Join(", ", props)}.");
             conflict = resolved!;
+            if (!options.IgnoreOnConflict && ctx.Dialect.UpsertRequiresMappedConflictKey)
+            {
+                var selected = conflict.ToHashSet();
+                var unique = selected.SetEquals(map.Key.Columns) ||
+                    map.Indexes.Any(i => i.Unique && selected.SetEquals(i.Columns.Select(c => c.Column)));
+                if (selected.Count != conflict.Length || !unique || conflict.Any(c => !columns.Contains(c)))
+                    return DataErrors.Validation($"Conflict properties of '{map.ClrType.Name}' must match a mapped primary key or unique index and be included in the insert.");
+            }
         }
         else
         {

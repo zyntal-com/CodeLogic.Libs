@@ -89,6 +89,28 @@ public abstract class SyncConformance(ProviderFixture fixture) : ConformanceSuit
     }
 
     [SkippableFact]
+    public async Task Safe_sync_adds_foreign_keys_while_preserving_columns_outside_the_model()
+    {
+        RequireProvider();
+        await ResetSchemaAsync();
+        (await Db.Schema.SyncAsync([Maps[1]], At(SchemaSyncLevel.Safe))).ValueOrThrow();
+        var child = SchemaBuilder.FromMap(Maps[0], Db.Provider, Db.Config).ValueOrThrow();
+        var extra = new ColumnSchema("Legacy", "int", true);
+        await RunAsync(new CreateTableChange(child with { Columns = [.. child.Columns, extra], ForeignKeys = [] }));
+        var parent = (await Db.Repository<SchemaParent>().InsertAsync(new())).ValueOrThrow();
+        (await Db.Repository<SchemaChild>().InsertAsync(new() { ParentId = parent.Id })).ValueOrThrow();
+        (await Db.ExecuteSqlAsync($"UPDATE {Sql.Identifier(child.Name)} SET {Sql.Identifier("Legacy")} = {42}")).ValueOrThrow();
+
+        var report = (await Db.Schema.SyncAsync(Maps, At(SchemaSyncLevel.Safe))).ValueOrThrow();
+
+        Assert.Contains(Assert.Single(report.Tables, t => t.Table.EndsWith("sch_child", StringComparison.Ordinal)).Pending,
+            p => p.Contains("Legacy", StringComparison.Ordinal));
+        var actual = (await Db.Provider.Introspector!.ReadTableAsync(Db, child.Name, child.Schema)).ValueOrThrow()!;
+        Assert.Single(actual.ForeignKeys);
+        Assert.Equal(42, (await Db.SqlScalarAsync<int>($"SELECT {Sql.Identifier("Legacy")} FROM {Sql.Identifier(child.Name)}")).ValueOrThrow());
+    }
+
+    [SkippableFact]
     public async Task Script_lists_the_changes_without_applying_them_and_is_empty_once_applied()
     {
         RequireProvider();

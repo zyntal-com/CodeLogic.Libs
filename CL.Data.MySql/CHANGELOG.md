@@ -1,5 +1,12 @@
 # Changelog
 
+## 5.0 maintenance update
+
+### Fixed
+
+- Match the selected key when updating during an upsert and report collisions on other unique keys. Explicit update targets must match a mapped primary key or unique index.
+- Roll back native bulk-copy chunks when MySQL reports warnings, including within caller transactions. Nontransactional tables use batched inserts.
+
 ## 5.0 (2026-11-10)
 
 ### Breaking
