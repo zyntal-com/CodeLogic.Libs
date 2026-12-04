@@ -29,6 +29,10 @@ internal sealed partial class ExpressionTranslator
                 return InList(args[0], args[1]);
         }
 
+        if (scope.Dialect.TryGetQueryFunction(method, out var providerFunction))
+            return Function(providerFunction, args.ToArray());
+        if (declaring == typeof(SqlFn.Array)) return ArrayMethod(call);
+        if (declaring == typeof(SqlFn.Range)) return RangeMethod(call);
         if (declaring == typeof(SqlFn) || declaring == typeof(SqlFn.Json) || declaring == typeof(SqlFn.FullText))
             return SqlFnMethod(call);
         if (declaring == typeof(string)) return StringMethod(call);
@@ -194,6 +198,38 @@ internal sealed partial class ExpressionTranslator
 
         static bool IsSpan(Type type) => type.IsGenericType &&
             (type.GetGenericTypeDefinition() == typeof(ReadOnlySpan<>) || type.GetGenericTypeDefinition() == typeof(Span<>));
+    }
+
+    private SqlExpr ArrayMethod(MethodCallExpression call)
+    {
+        if (!scope.Dialect.SupportsArrayFunctions)
+            throw Unsupported("Native array functions are not supported by this provider.", call.ToString());
+        var a = call.Arguments;
+        return call.Method.Name switch
+        {
+            nameof(SqlFn.Array.Contains) => Function(SqlFunction.ArrayContains, a[0], a[1]),
+            nameof(SqlFn.Array.ContainsAll) => Function(SqlFunction.ArrayContainsAll, a[0], a[1]),
+            nameof(SqlFn.Array.ContainedBy) => Function(SqlFunction.ArrayContainedBy, a[0], a[1]),
+            nameof(SqlFn.Array.Overlaps) => Function(SqlFunction.ArrayOverlaps, a[0], a[1]),
+            nameof(SqlFn.Array.Length) => Function(SqlFunction.ArrayLength, a[0]),
+            _ => throw Unsupported($"SqlFn.Array.{call.Method.Name} is not supported.", call.ToString()),
+        };
+    }
+
+    private SqlExpr RangeMethod(MethodCallExpression call)
+    {
+        if (!scope.Dialect.SupportsRangeFunctions)
+            throw Unsupported("Native range functions are not supported by this provider.", call.ToString());
+        var a = call.Arguments;
+        return call.Method.Name switch
+        {
+            nameof(SqlFn.Range.Contains) or nameof(SqlFn.Range.ContainsRange) => Function(SqlFunction.RangeContains, a[0], a[1]),
+            nameof(SqlFn.Range.ContainedBy) => Function(SqlFunction.RangeContainedBy, a[0], a[1]),
+            nameof(SqlFn.Range.Overlaps) => Function(SqlFunction.RangeOverlaps, a[0], a[1]),
+            nameof(SqlFn.Range.Adjacent) => Function(SqlFunction.RangeAdjacent, a[0], a[1]),
+            nameof(SqlFn.Range.IsEmpty) => Function(SqlFunction.RangeIsEmpty, a[0]),
+            _ => throw Unsupported($"SqlFn.Range.{call.Method.Name} is not supported.", call.ToString()),
+        };
     }
 
     private SqlExpr SqlFnMethod(MethodCallExpression call)

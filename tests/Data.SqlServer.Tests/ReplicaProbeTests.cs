@@ -25,4 +25,12 @@ public sealed class ReplicaProbeTests
 
     [Fact]
     public async Task Stopped() => Assert.Equal(ReplicaProbe.Broken, await Lag(new SqlServerReplicaProbe(), [("secondary_lag_seconds", DBNull.Value), ("synchronization_state_desc", "NOT SYNCHRONIZING")]));
+
+    [Theory]
+    [InlineData("REVERTING")]
+    [InlineData("INITIALIZING")]
+    public async Task Recovery_states_are_unavailable(string state) => Assert.Equal(ReplicaProbe.Broken, await Lag(new SqlServerReplicaProbe(), [("secondary_lag_seconds", 0L), ("synchronization_state_desc", state)]));
+
+    [Fact]
+    public async Task Missing_lag_is_unknown() => Assert.Null(await Lag(new SqlServerReplicaProbe(), [("secondary_lag_seconds", DBNull.Value), ("synchronization_state_desc", "SYNCHRONIZING")]));
 }

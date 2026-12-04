@@ -1,6 +1,8 @@
 using CL.Data;
 using CL.Data.Errors;
 using CL.Data.Migrations;
+using CL.Data.Pipeline;
+using CL.Data.Execution;
 using CL.Data.Schema;
 using CL.Data.Sql;
 using CodeLogic.Core.Results;
@@ -72,6 +74,34 @@ public abstract class MigrationConformance(ProviderFixture fixture) : Conformanc
     }
 
     private async Task<TableSchema?> ItemsAsync() => (await Db.Provider.Introspector!.ReadTableAsync(Db, "mig_items")).ValueOrThrow();
+
+    private sealed class CommandReads : IDataInterceptor
+    {
+        public int Reads;
+        public ValueTask<Error?> OnExecutingAsync(CommandContext context)
+        {
+            if (!context.IsWrite) Reads++;
+            return ValueTask.FromResult<Error?>(null);
+        }
+    }
+
+    [SkippableFact]
+    public async Task Explicit_migration_changes_only_introspect_when_needed_and_report_the_change()
+    {
+        RequireProvider();
+        await ResetAsync();
+        (await Db.Migrations([CreateTable()]).MigrateAsync()).ValueOrThrow();
+        var table = (await ItemsAsync())!;
+        var reads = new CommandReads();
+        await using var db = Fixture.CreateDatabase(new DatabaseOptions { Interceptors = [reads] });
+        var migration = new MigrationContext(db);
+        var change = new AddColumnChange(table.Name, table.Schema, new ColumnSchema("Note", table.Column("Name")!.StoreType, true));
+        (await migration.ApplyAsync(change)).ThrowIfFailure();
+        Assert.Equal(db.Provider.Name == "sqlite", reads.Reads > 0);
+        var failed = await migration.ApplyAsync(change); // duplicate column is a normal DDL failure
+        Assert.Equal(DataErrors.SchemaSyncFailedCode, failed.Error!.Code);
+        Assert.Contains(change.Describe(), failed.Error.Details);
+    }
 
     [SkippableFact]
     public async Task Migrate_applies_in_order_and_records_history()

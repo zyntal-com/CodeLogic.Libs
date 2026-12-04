@@ -1,5 +1,30 @@
 # Changelog
 
+## 5.0 schema and diagnostics update
+
+### Added
+
+- `SqlFn.FullText.Match(column, terms)` works on FTS5 virtual tables (`MATCH`, terms bound as a parameter). Create the virtual table in a migration; schema sync does not manage virtual tables.
+
+### Changed
+
+- **Table rebuilds keep native schema objects.** CHECK constraints, generated columns, collation clauses, triggers and partial, expression and collated indexes are read from the live catalog and recreated when schema sync or a migration rebuilds a table; before, a rebuild dropped them. A rename or drop of a column they depend on returns `data.unsupported`: make that change in an explicit migration.
+- **Breaking for direct DDL generator use:** `Ddl.Generate` and `SqliteDdlGenerator.Rebuild` need a `TableSchema` that came from introspection for changes that rebuild the table (alter or drop column, add or drop foreign key) and throw `SqlRenderException` otherwise. Schema sync and `IMigrationContext.ApplyAsync` read the table themselves.
+- **Error details carry the SQLite error code instead of the driver message.** `includeSensitiveErrorDetails: true` on the connection adds the raw driver text.
+- After an operation that may change session state (raw `PRAGMA`, several statements, `CREATE TEMP ...`, `WithConnectionAsync`), the pooled connections are retired, so temporary objects and attached databases do not reach the next user. Ordinary queries keep the pooled fast path.
+- Unique indexes with covering columns keep their declared key (see CodeLogic.Data). Existing widened indexes are replaced at Additive or Full sync.
+
+### Performance
+
+- Reading a table's schema takes one catalog query less.
+
+### Fixed
+
+- An in-memory database given as `Data Source=:memory:` in the connection string stays alive between opens, also with pooling disabled.
+- The journal mode is applied reliably, also when a pooled connection was initialized by another data source, and is not set on read-only connections.
+- An invalid database path is a validation error instead of an exception; the parent directory is also created with default options.
+- Introspection resolves a `REFERENCES table` without columns to the referenced primary key, finds tables case-insensitively and reads only the main database's catalog.
+
 ## 5.0 maintenance update
 
 ### Fixed

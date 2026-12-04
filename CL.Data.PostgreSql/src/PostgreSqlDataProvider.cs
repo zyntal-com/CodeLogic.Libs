@@ -126,18 +126,19 @@ public sealed class PostgreSqlDataProvider : DataProvider
     public override Result<string> BuildConnectionString(DataConnectionConfig config, NodeEndpoint node)
     {
         NpgsqlConnectionStringBuilder builder;
+        DbConnectionStringBuilder? settings = null;
         try
         {
-            var settings = new DbConnectionStringBuilder { ConnectionString = node.ConnectionString ?? "" };
+            settings = new DbConnectionStringBuilder { ConnectionString = node.ConnectionString ?? "" };
             // Accept connection strings from Npgsql 10, including strings that explicitly disabled multiplexing.
             settings.Remove("Multiplexing");
             settings.Remove("Write Coalescing Buffer Threshold Bytes");
             settings.Remove("WriteCoalescingBufferThresholdBytes");
             builder = new NpgsqlConnectionStringBuilder(settings.ConnectionString);
         }
-        catch (ArgumentException ex)
+        catch (Exception ex) when (ex is ArgumentException or FormatException or OverflowException or InvalidCastException)
         {
-            return DataErrors.Validation("The PostgreSQL connection string is not valid.", ex.Message);
+            return DataErrors.InvalidConnectionString("PostgreSQL", settings?.ConnectionString ?? node.ConnectionString, ex, static () => new NpgsqlConnectionStringBuilder(), config.IncludeSensitiveErrorDetails);
         }
 
         var options = config.PostgreSql ?? new PostgreSqlOptions();
@@ -164,6 +165,7 @@ public sealed class PostgreSqlDataProvider : DataProvider
         // Npgsql's reset on close (DISCARD ALL or its equivalent) costs server work on every command; with WhenDirty CL.Data
         // resets only dirty sessions.
         builder.NoResetOnClose = options.ConnectionReset != ConnectionResetMode.Always;
+        if (config.IncludeSensitiveErrorDetails) builder.IncludeErrorDetail = true;
 
         switch (config.SslMode)
         {
@@ -301,7 +303,7 @@ public sealed class PostgreSqlErrorClassifier : IErrorClassifier
     {
         if (exception is PostgresException pg)
         {
-            var details = $"PostgreSQL {pg.SqlState}: {pg.MessageText}" + (pg.ConstraintName is null ? "" : $" (constraint {pg.ConstraintName})");
+            var details = $"PostgreSQL SQLSTATE {pg.SqlState}." + (pg.ConstraintName is null ? "" : $" Constraint: {pg.ConstraintName}.");
             return pg.SqlState switch
             {
                 "23505" => new(DataErrors.DuplicateKey("A row with the same key already exists.", details), false),
@@ -323,11 +325,11 @@ public sealed class PostgreSqlErrorClassifier : IErrorClassifier
         if (exception is NpgsqlException npgsql)
         {
             return npgsql.InnerException is TimeoutException
-                ? new(DataErrors.Timeout("The PostgreSQL operation timed out.", npgsql.Message), true)
-                : new(DataErrors.Unavailable("The PostgreSQL server could not be reached.", npgsql.Message), npgsql.IsTransient);
+                ? new(DataErrors.Timeout("The PostgreSQL operation timed out.", DataErrors.DriverExceptionContext(npgsql)), true)
+                : new(DataErrors.Unavailable("The PostgreSQL server could not be reached.", DataErrors.DriverExceptionContext(npgsql)), npgsql.IsTransient);
         }
 
-        return new(DataErrors.FromException(exception), exception is TimeoutException);
+        return new(DataErrors.FromDriverException(exception), exception is TimeoutException);
     }
 }
 

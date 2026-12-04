@@ -156,7 +156,16 @@ public sealed class SqlServerSqlDialect : SqlDialect
         var target = insert.Table with { Alias = null };
         IdentityInsert(w, insert, target, () =>
         {
-            w.Append("INSERT INTO ").Table(target).Append(" (").Identifiers(insert.Columns).Append(')');
+            w.Append("INSERT INTO ").Table(target);
+            if (insert.Columns.Count == 0)
+            {
+                if (insert.Rows.Count != 1)
+                    throw new SqlRenderException("SQL Server requires one DEFAULT VALUES insert per row.");
+                Output(w, insert.Returning);
+                w.Append(" DEFAULT VALUES");
+                return;
+            }
+            w.Append(" (").Identifiers(insert.Columns).Append(')');
             Output(w, insert.Returning);
             RenderInsertValues(w, insert);
         });
@@ -204,6 +213,22 @@ public sealed class SqlServerSqlDialect : SqlDialect
         // DELETE TOP (n) takes arbitrary rows; an ordered batch goes through the key subquery (SELECT TOP (n) ... ORDER BY).
         if (delete.Limit is not null && delete.OrderBy.Count > 0)
         {
+            if (delete.KeyColumns.Count > 1)
+            {
+                // SQL Server has no row-value IN predicate. An updatable CTE selects exactly the rows
+                // requested in the ordered TOP and avoids a second lookup by their composite key.
+                var cte = string.Equals(delete.Table.Name, "cl_delete", StringComparison.OrdinalIgnoreCase)
+                    ? "cl_delete_rows" : "cl_delete";
+                w.Append(";WITH ").Identifier(cte).Append(" AS (");
+                w.Select(new SelectStatement(delete.Table with { Alias = null })
+                {
+                    Where = delete.Where,
+                    OrderBy = delete.OrderBy,
+                    Limit = delete.Limit,
+                });
+                w.Append(") DELETE FROM ").Identifier(cte);
+                return;
+            }
             base.RenderDelete(w, delete);
             return;
         }

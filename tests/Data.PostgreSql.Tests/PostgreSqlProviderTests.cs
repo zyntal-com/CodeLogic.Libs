@@ -3,6 +3,7 @@ using CL.Data.Configuration;
 using CL.Data.Mapping;
 using CL.Data.PostgreSql;
 using CL.Data.Providers;
+using CL.Data.Sql;
 using CodeLogic.Core.Results;
 using Npgsql;
 using NpgsqlTypes;
@@ -12,6 +13,23 @@ namespace Data.PostgreSql.Tests;
 public sealed class PostgreSqlProviderTests
 {
     private static readonly PostgreSqlDataProvider Provider = PostgreSqlDataProvider.Instance;
+
+    [Fact]
+    public void Server_errors_keep_the_classification_and_sqlstate()
+    {
+        var classified = Provider.Errors.Classify(new PostgresException("driver detail", "ERROR", "ERROR", "23505", constraintName: "ux_example"));
+        Assert.Equal(CL.Data.Errors.DataErrors.DuplicateKeyCode, classified.Error.Code);
+        Assert.Equal("PostgreSQL SQLSTATE 23505. Constraint: ux_example.", classified.Error.Details);
+        Assert.False(classified.IsTransient);
+    }
+
+    [Fact]
+    public void Second_truncates_the_fraction_before_casting_to_integer()
+    {
+        var sql = SqlWriter.RenderExpression(new FunctionExpr(SqlFunction.Second, [new ColumnExpr("At")]), Provider.Dialect);
+        Assert.Equal("CAST(TRUNC(EXTRACT(SECOND FROM \"At\")) AS integer)", sql.Text);
+        Assert.Empty(sql.Parameters);
+    }
 
     [Fact]
     public void Connection_string_carries_settings_and_failover()
@@ -74,6 +92,7 @@ public sealed class PostgreSqlProviderTests
         Assert.DoesNotContain("Multiplexing", connectionString, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("Coalescing", connectionString, StringComparison.OrdinalIgnoreCase);
         Assert.True(Provider.ResetsDirtySessions(config));
+        Assert.True(cs.NoResetOnClose);
     }
 
     [Theory]

@@ -5,6 +5,7 @@ using CL.Data.MySql;
 using CL.Data.PostgreSql;
 using CL.Data.Providers;
 using CL.Data.Schema;
+using CL.Data.Sql;
 using CL.Data.Sqlite;
 using CL.Data.SqlServer;
 using CodeLogic.Core.Results;
@@ -79,9 +80,8 @@ public sealed class DdlGoldenTests
         Assert.DoesNotContain("UNLOGGED", CreateOn(SqliteDataProvider.Instance), StringComparison.Ordinal);
 
         var bad = EntityAccessorRegistry.Get<DdlBadHint>().ValueOrThrow().Map;
-        var sql = SqlServerDataProvider.Instance.Ddl.Generate(new CreateTableChange(
-            SchemaBuilder.FromMap(bad, SqlServerDataProvider.Instance, new DataConnectionConfig()).ValueOrThrow()))[0];
-        Assert.DoesNotContain("DROP", sql, StringComparison.Ordinal);
+        var invalid = SchemaBuilder.FromMap(bad, SqlServerDataProvider.Instance, new DataConnectionConfig());
+        Assert.Equal(CL.Data.Errors.DataErrors.ValidationCode, invalid.Error!.Code);
     }
 
     private static TableSchema Desired(DataProvider provider)
@@ -141,10 +141,7 @@ public sealed class DdlGoldenTests
             PostgreSqlDataProvider.Instance.Ddl.Generate(altered));
         Assert.Equal(["ALTER TABLE [t] ALTER COLUMN [Name] varchar(80) NULL"], SqlServerDataProvider.Instance.Ddl.Generate(altered));
 
-        var rebuild = SqliteDataProvider.Instance.Ddl.Generate(altered);
-        Assert.Equal("CREATE TABLE \"t__cl_rebuild\" (\"Name\" varchar(80) NULL)", rebuild[0]);
-        Assert.Equal("INSERT INTO \"t__cl_rebuild\" (\"Name\") SELECT \"Name\" FROM \"t\"", rebuild[1]);
-        Assert.Equal(["DROP TABLE \"t\"", "ALTER TABLE \"t__cl_rebuild\" RENAME TO \"t\""], rebuild.Skip(2));
+        Assert.Throws<SqlRenderException>(() => SqliteDataProvider.Instance.Ddl.Generate(altered));
 
         var renamed = new RenameColumnChange("t", "dbo", "Old", "New");
         Assert.Equal(["EXEC sp_rename N'[dbo].[t].[Old]', N'New', N'COLUMN'"], SqlServerDataProvider.Instance.Ddl.Generate(renamed));
@@ -171,7 +168,7 @@ public sealed class DdlGoldenTests
         var desired = new TableSchema("t", null, [new ColumnSchema("A", "int", false)], []);
         Assert.Equal(["ALTER TABLE `t` DROP FOREIGN KEY `fk`"], MySqlDataProvider.Instance.Ddl.Generate(new DropForeignKeyChange("t", null, "fk", desired)));
         Assert.Equal(["ALTER TABLE [t] DROP CONSTRAINT [fk]"], SqlServerDataProvider.Instance.Ddl.Generate(new DropForeignKeyChange("t", null, "fk", desired)));
-        Assert.Equal(4, SqliteDataProvider.Instance.Ddl.Generate(new DropForeignKeyChange("t", null, "fk", desired)).Count);   // rebuild
+        Assert.Throws<SqlRenderException>(() => SqliteDataProvider.Instance.Ddl.Generate(new DropForeignKeyChange("t", null, "fk", desired))); // requires live catalog metadata
     }
 
     [Fact]
@@ -248,6 +245,38 @@ public sealed class DdlGoldenTests
         Assert.Equal(["Precise"], pgCover.Include);
     }
 
+    [Table(Name = "unique_cover")]
+    public sealed class UniqueCover
+    {
+        [Column(Primary = true)] public long Id { get; set; }
+        [Index(Name = "ux_unique_cover", Unique = true, Include = [nameof(Payload)])] public int Key { get; set; }
+        public int Payload { get; set; }
+    }
+
+    [Fact]
+    public void Unique_covering_indexes_preserve_the_declared_key()
+    {
+        var map = EntityAccessorRegistry.Get<UniqueCover>().ValueOrThrow().Map;
+        foreach (var provider in new DataProvider[] { MySqlDataProvider.Instance, SqliteDataProvider.Instance })
+        {
+            var desired = SchemaBuilder.FromMap(map, provider, new DataConnectionConfig()).ValueOrThrow();
+            var index = Assert.Single(desired.Indexes);
+            Assert.Equal(["Key"], index.Columns);
+            Assert.Empty(index.Include);
+            var actual = desired with { Indexes = [index with { Columns = ["Key", "Payload"] }] };
+            var safe = SchemaDiff.Compare(desired, actual, SchemaSyncLevel.Safe);
+            Assert.Empty(safe.Apply);
+            Assert.Equal(2, safe.Pending.Count);
+            var additive = SchemaDiff.Compare(desired, actual, SchemaSyncLevel.Additive);
+            Assert.IsType<DropIndexChange>(additive.Apply[0]);
+            Assert.IsType<CreateIndexChange>(additive.Apply[1]);
+            var ddl = provider.Ddl.Generate(new CreateIndexChange("unique_cover", null, index with { Include = ["Payload"] }));
+            Assert.DoesNotContain("Payload", Assert.Single(ddl));
+        }
+        var pg = SchemaBuilder.FromMap(map, PostgreSqlDataProvider.Instance, new DataConnectionConfig()).ValueOrThrow();
+        Assert.Equal(["Payload"], Assert.Single(pg.Indexes).Include);
+    }
+
     [Fact]
     public void MySql_index_only_changes_become_one_alter_and_keep_unique_and_covering_columns()
     {
@@ -309,6 +338,16 @@ public sealed class DdlGoldenTests
         Assert.Equal(2, script.Statements.Count);
 
         Assert.Equal("", new SchemaScript("mysql", SchemaSyncLevel.Full, [], [], []).ToSql());
+    }
+
+    [Fact]
+    public void SqlServer_collation_only_change_generates_alter_column()
+    {
+        var before = new ColumnSchema("Name", "nvarchar(80)", true) { Collation = "Latin1_General_100_CI_AS" };
+        var to = before with { Collation = "Latin1_General_100_BIN2" };
+        var desired = new TableSchema("t", "dbo", [to], []);
+        Assert.Equal("ALTER TABLE [dbo].[t] ALTER COLUMN [Name] nvarchar(80) COLLATE Latin1_General_100_BIN2 NULL",
+            Assert.Single(SqlServerDataProvider.Instance.Ddl.Generate(new AlterColumnChange("t", "dbo", before, to, desired))));
     }
 
     [Fact]

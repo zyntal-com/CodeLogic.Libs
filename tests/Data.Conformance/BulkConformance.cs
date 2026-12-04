@@ -40,6 +40,20 @@ public abstract class BulkConformance(ProviderFixture fixture) : ConformanceSuit
     }
 
     [SkippableFact]
+    public async Task Invalid_chunk_size_fails_before_enumerating_rows()
+    {
+        RequireProvider();
+        static IEnumerable<Product> Source()
+        {
+            yield return new Product { Sku = "unused" };
+            throw new InvalidOperationException("Invalid options must not enumerate the source.");
+        }
+        var result = await Db.Bulk<Product>().InsertAsync(Source(), new BulkOptions { ChunkSize = 0 });
+        Assert.Equal(CL.Data.Errors.DataErrors.ValidationCode, result.Error!.Code);
+        Assert.Equal(0L, (await Db.Query<Product>().CountAsync()).ValueOrThrow());
+    }
+
+    [SkippableFact]
     public async Task Ten_thousand_rows_copy_natively_with_stamping_and_conversion()
     {
         RequireProvider();

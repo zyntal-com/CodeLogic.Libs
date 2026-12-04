@@ -18,9 +18,15 @@ connection settings, provider options, storage choices and the few provider-only
 | Parameter limit | 65,535 | 65,535 | 2,098 | 32,766 |
 
 A statement over its provider's parameter limit fails with `data.parameter_limit` before anything is sent. Batched inserts
-size themselves to stay under the limit.
+size themselves to stay under the limit and any provider-specific row limit (SQL Server: 1,000 rows).
+
+## Error diagnostics
+
+By default, application-facing errors retain stable CL.Data error codes and structured driver details (numeric codes, SQLSTATE, and PostgreSQL constraint names). Invalid connection strings identify recognized option names with invalid values, or explain syntax/unsupported-option problems, without echoing values. For trusted troubleshooting, configure `"includeSensitiveErrorDetails": true` on the connection (C#: `IncludeSensitiveErrorDetails = true`). Raw driver exception messages and their causes are then appended to `Error.Details`; PostgreSQL also enables Npgsql's detailed error reporting. Treat those details as confidential and do not expose them to clients or untrusted logs. Restart/recreate the connection after changing the option.
 
 ## MySQL
+
+Pooled connection reset defaults to `WhenDirty` for performance. Choose `Always` for stricter session isolation. For providers without native INCLUDE (MySQL and SQLite), covering columns are omitted from unique indexes rather than weakening the uniqueness constraint; existing same-name definitions require an Additive or Full sync and must have unique key values.
 
 ```json
 { "provider": "mysql", "host": "db1", "database": "app", "username": "app", "password": "secret",
@@ -56,19 +62,22 @@ size themselves to stay under the limit.
     (`retryCount`); a write reports `data.unavailable`. Keep `connectionIdleTimeoutSeconds` (default 180) below the idle
     timeout of anything between the application and the server, or use `Always` behind a proxy that kills idle
     connections early.
-- **Storage:** GUIDs are stored as `BINARY(16)`, and dates are UTC. `[MySqlTable]` sets the engine, charset, collation and row format per table; `[MySqlColumn]` sets the collation (which implies the character set) per column. `[MySqlColumn(Charset)]` is not applied yet.
+- **Storage:** GUIDs are stored as `BINARY(16)`, and dates are UTC. `[MySqlTable]` sets the engine, charset, collation and row format per table; introspection reports the actual row format. Engine, charset, collation and row-format option names use ASCII letters, digits and underscores; `[MySqlColumn(Charset = "ascii", Collation = "ascii_bin")]` creates the requested per-column encoding and collation. Explicit encoding changes to existing columns require Full schema sync; verify existing data is representable in the new encoding.
 - **Bulk copy** needs a transactional table, `allowLoadLocalInfile`, and the server's `local_infile`. Otherwise CL.Data batches multi-row inserts. Warnings from native bulk copy fail and roll back the current chunk.
 - **Upserts** that update existing rows match the selected conflict key. Explicit update targets must match a mapped primary key or unique index and be present in the insert.
-- **Lag probe:** it needs the `REPLICATION CLIENT` privilege. Without it, the lag is unknown and the replica counts as usable.
+- **Lag probe:** it needs the `REPLICATION CLIENT` privilege. Without it, the lag is unknown and the replica counts as usable. Returned replication channels use the largest reported lag, with MySQL and MariaDB status names supported.
 - **MySQL-only operations:**
 
 ```csharp
 using CL.Data.MySql;
 var messages = (await db.MySql.OptimizeTableAsync<Product>()).ValueOrThrow();   // OPTIMIZE TABLE, per-table messages
 await db.MySql.AnalyzeTableAsync<Product>();
+var check = (await db.MySql.CheckTableAsync<Product>()).ValueOrThrow();
 ```
 
 ## PostgreSQL
+
+Pooled connections default to `WhenDirty`; choose `Always` for stricter session isolation.
 
 ```json
 { "provider": "postgresql", "host": "pg1", "database": "app", "username": "app", "password": "secret",
@@ -94,7 +103,7 @@ await db.MySql.AnalyzeTableAsync<Product>();
 - **Tables** are qualified with `defaultSchema` unless `[Table(Schema = ...)]` says otherwise.
 - **Bulk copy with `KeepIdentity`** advances the owning sequence in the copy transaction when needed. The database role needs permission to alter that sequence.
 - **Table hints:** `[PostgresTable(Unlogged = true, FillFactor = 70, Tablespace = "fast")]` shape `CREATE TABLE` (`UNLOGGED`, `WITH (fillfactor = 70)`, `TABLESPACE`). They apply when sync creates the table; existing tables are not altered.
-- **Types:** jsonb, uuid, timestamptz and bytea map natively. Other types (inet, interval, arrays, ranges) work through `[PostgresColumn(Type = ...)]`, with values bound as-is. LINQ has no array or range operators yet.
+- **Types:** jsonb, uuid, timestamptz and bytea map natively. Other types (inet, interval, arrays, ranges) work through `[PostgresColumn(Type = ...)]`, with values bound as-is. LINQ supports native arrays through `SqlFn.Array.Contains/ContainsAll/ContainedBy/Overlaps/Length` and native ranges through `SqlFn.Range.Contains/ContainsRange/ContainedBy/Overlaps/Adjacent/IsEmpty` and typed PostgreSQL range bounds via `PostgresRange.Lower/Upper`. Map matching CLR arrays and NpgsqlRange values to explicit PostgreSQL types (e.g. `integer[]`, `int4range`); captured arrays/ranges are bound as parameters. Bounds are nullable for empty and unbounded ranges. Other providers reject these SQL functions at translation time.
 - **PostgreSQL-only operations:**
 
 ```csharp
@@ -104,7 +113,7 @@ await db.Postgres.NotifyAsync("orders", "42");
 await db.Postgres.VacuumAnalyzeAsync<Product>();   // outside transactions only
 ```
 
-`ListenAsync` holds a dedicated connection until you dispose the listener. `NotifyAsync` and `VacuumAnalyzeAsync` always run on
+`ListenAsync` holds a dedicated connection until you dispose the listener; repeated disposal is safe. Failed listener setup or cleanup clears the affected connection pool so another caller cannot receive its notifications. `NotifyAsync` and `VacuumAnalyzeAsync` always run on
 the primary and are never retried once sent (as are the MySQL and SQL Server maintenance operations).
 
 ## SQL Server
@@ -120,9 +129,9 @@ SqlClient 8 shares the connection timeout across pool acquisition and login. To 
 ```
 
 - **Authentication:** `SqlPassword`, `Integrated`, `EntraDefault`, `EntraManagedIdentity` or `EntraServicePrincipal`.
-- **TLS:** `Encrypt` and `TrustServerCertificate` written in a connection string win. Otherwise the `sqlServer` options apply (encrypted by default). An explicit `sslMode` overrides both. `sslCaCertificatePath` is rejected: SqlClient trusts the machine's certificate store only, so install the CA there, or pin the server certificate with `Server Certificate=<path>` in the connection string.
+- **TLS:** `Encrypt` and `TrustServerCertificate` written in a connection string win over the option defaults (encrypted by default). `Require`, `VerifyCA` and `VerifyFull` enforce encryption; verification modes also turn off trusting unvalidated certificates (both validate the host, since SqlClient has no separate CA-only mode). `Require` preserves any configured certificate validation, and these modes preserve `Encrypt=Strict`. `sslCaCertificatePath` is rejected: SqlClient trusts the machine's certificate store only, so install the CA there, or pin the server certificate with `Server Certificate=<path>` in the connection string.
 - **Replicas** are reached with `ApplicationIntent=ReadOnly` (an availability group listener). The lag probe needs `VIEW SERVER STATE`.
-- **Storage:** JSON columns are `nvarchar(max)` with `CHECK (ISJSON(col) = 1)`. `rowversion` concurrency tokens are native. Explicit identity values are inserted with `IDENTITY_INSERT`. `[SqlServerTable(FileGroup = "FG1", DataCompression = "PAGE")]` adds `ON [FG1] WITH (DATA_COMPRESSION = PAGE)` when sync creates the table. `[SqlServerColumn(Sparse)]` is not applied yet.
+- **Storage:** JSON columns are `nvarchar(max)` with `CHECK (ISJSON(col) = 1)`. `rowversion` concurrency tokens are native. Explicit identity values are inserted with `IDENTITY_INSERT`. `[SqlServerTable(FileGroup = "FG1", DataCompression = "PAGE")]` adds `ON [FG1] WITH (DATA_COMPRESSION = PAGE)` when sync creates the table. `[SqlServerColumn(Sparse = true)]` creates sparse nullable columns; explicit `Sparse = false` removes sparse storage. Existing storage changes require Full schema sync; omitting the hint leaves it unmanaged. Sparse columns cannot have identity or default constraints.
 - **SQL Server-only operations:**
 
 ```csharp
@@ -132,19 +141,20 @@ await db.SqlServer.UpdateStatisticsAsync<Product>(fullScan: true);
 
 ## SQLite
 
-Schema sync rebuilds the table from its introspected definition and the changes approved at the selected sync level.
+Schema sync rebuilds the table from its introspected definition and approved changes, preserving native CHECK constraints, generated columns, collations, triggers and partial/expression/collated indexes. Unsupported rename/drop operations affecting native dependencies return `data.unsupported`; use explicit SQLite migrations for those changes. Rebuild DDL requires live catalog metadata, which survives `TableSchema` record copies but is never serialized. For complete native-schema backups use `db.Backup.SnapshotAsync` rather than the portable logical backup format.
 
 ```json
 { "provider": "sqlite", "database": "data/app.db",
   "sqlite": { "journalMode": "Wal", "synchronous": "Normal", "busyTimeoutMs": 5000, "foreignKeys": true, "createFile": true } }
 ```
 
-- **Connections:** the PRAGMAs (`foreign_keys`, `synchronous`, `busy_timeout`) are applied once to every pooled native connection, not on every open, which saves about 3 µs and 1 KB per command. A connection that may have changed them gets them again at its next open: after a raw `PRAGMA` (or any raw SQL that is not one plain query, DML or DDL statement), after `WithConnectionAsync`, after a schema sync and after an interrupted command. Read a pragma with `SELECT * FROM pragma_foreign_keys`. With `pooling: false` every open applies them. `:memory:` databases use a shared cache, so every connection sees the same data.
+- **Connections:** the PRAGMAs (`foreign_keys`, `synchronous`, `busy_timeout`) are applied once to every pooled native connection, not on every open, which saves about 3 µs and 1 KB per command. Actual temporary object creation and other potentially session-changing operations retire the pooled connections (ordinary `temp` column names do not) so new connections receive the configured pragmas: after a raw `PRAGMA` (or any raw SQL that is not one plain query, DML or DDL statement), after `WithConnectionAsync`, after a schema sync and after an interrupted command. Read a pragma with `SELECT * FROM pragma_foreign_keys`. With `pooling: false` every open applies them. `:memory:` databases (including `Data Source=:memory:` in a connection string) use a shared cache and stay alive between opens, even with pooling disabled. Journal mode is initialized independently of cached session pragmas.
 - **Storage:** decimals have NUMERIC affinity, dates are UTC ISO-8601 text, and GUIDs are 16-byte BLOBs.
 - **Emulated behaviour:**
   - Row locks are emulated with `BEGIN IMMEDIATE`.
   - Schema changes SQLite can't `ALTER` rebuild the table, with foreign keys checked afterwards.
   - `db.Backup` can make a consistent copy with `VACUUM INTO`.
+- **Full-text search:** create an FTS5 virtual table via an explicit migration and map its searchable columns. Use `SqlFn.FullText.Match(x.Body, terms)` with bound terms. Do not schema-sync the virtual table.
 - **No replicas:** a configuration with replicas is rejected.
 - **No advisory locks:** `AcquireLockAsync` returns `data.unsupported`, and schema sync, migrations and seeds run without a lock. Run them from one process at a time.
 

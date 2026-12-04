@@ -17,9 +17,10 @@ public sealed class SqlServerSchemaIntrospector : SchemaIntrospector
         var qualified = Quote(owner) + "." + Quote(table);
 
         var columns = await db.SqlReadAsync(
-            $"SELECT c.name, t.name, c.max_length, c.precision, c.scale, c.is_nullable, c.is_identity, OBJECT_DEFINITION(c.default_object_id) " +
+            $"SELECT c.name, t.name, c.max_length, c.precision, c.scale, c.is_nullable, c.is_identity, OBJECT_DEFINITION(c.default_object_id), c.collation_name, c.is_sparse " +
             $"FROM sys.columns c JOIN sys.types t ON t.user_type_id = c.user_type_id WHERE c.object_id = OBJECT_ID({qualified}, 'U') ORDER BY c.column_id",
-            r => new ColumnSchema(Text(r, 0)!, db.Provider.NormalizeStoreType(TypeOf(r)), Number(r, 5) != 0, Number(r, 6) != 0, Text(r, 7)), SqlIntent.ReadPrimary, ct).ConfigureAwait(false);
+            r => new ColumnSchema(Text(r, 0)!, db.Provider.NormalizeStoreType(TypeOf(r)), Number(r, 5) != 0, Number(r, 6) != 0, Text(r, 7))
+                { Collation = Text(r, 8), Sparse = Number(r, 9) != 0 }, SqlIntent.ReadPrimary, ct).ConfigureAwait(false);
         if (columns.IsFailure) return columns.Error!;
         if (columns.Value!.Count == 0) return (TableSchema?)null;
 
