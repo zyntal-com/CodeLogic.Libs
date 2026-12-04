@@ -1,8 +1,16 @@
 # Changelog
 
-## 5.0 collated index fix
+## 5.0 correctness update
 
 ### Fixed
+
+- **A captured decimal compares as a number.** Decimals were bound as text, which is larger than every number when compared with a computed value or an aggregate: `Where(p => p.Price * p.Stock > limit)` and `Having(g => g.Sum(...) > min)` never matched. A decimal is now bound as INTEGER or REAL when that keeps its value exactly; columns with an explicit native type keep the text binding.
+- **`.Date` and `SqlFn.BucketUtc` compare with a bound date.** `Where(o => o.CreatedAt.Date == day)` never matched, because `date()` gives `2026-12-04` and the parameter is `2026-12-04 00:00:00`.
+- Decimal division is fractional even when both stored values are whole numbers (SQLite stores 7.00 as the integer 7).
+- **Restoring a parent table no longer deletes or nulls the rows that reference it** (see CodeLogic.Data).
+- **A table rebuild keeps the `AUTOINCREMENT` high-water mark,** so the id of a deleted row is not handed out again. Backups record it too.
+- **`readOnly` and `createFile` apply to a file named in the connection string.** `connectionString: "Data Source=app.db"` with `readOnly: true` opened read-write. `readOnly: true` always wins; otherwise a `Mode` written in the connection string wins; otherwise `createFile` decides.
+- `journalMode: Truncate` and `Memory` are set on every connection (they do not outlive the connection that set them, so later pooled connections ran in the default mode).
 
 - **Schema sync works again for an indexed column with `[SqliteColumn(Collation = ...)]`** (regression in 5.0.125). An index inherits its column's collation, and introspection took that for a hand-written collated index, hid it from the model and then refused to create it: every sync after the first returned `data.unsupported`. Only an index whose own definition contains `COLLATE` is treated as native now.
 

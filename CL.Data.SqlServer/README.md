@@ -9,7 +9,7 @@ dotnet add package CodeLogic.Data.SqlServer
 - **With the CodeLogic runtime:** load `SqlServerDataLibrary` next to `DataLibrary`, and set `"provider": "sqlserver"` on a connection in `config.data.json`.
 - **Without it:** pass `SqlServerDataProvider.Instance` to `Database.Create`.
 
-SQL, integrated and Entra ID authentication; bulk copy uses `SqlBulkCopy`; JSON columns get an `ISJSON` check; replicas use `ApplicationIntent=ReadOnly` and report lag from `sys.dm_hadr_database_replica_states`; `sqlServer.multiSubnetFailover` and `sqlServer.failoverPartner` for failover (`failoverHosts` is rejected). Extras: `db.SqlServer.UpdateStatisticsAsync<T>()`.
+SQL, integrated and Entra ID authentication; bulk copy uses `SqlBulkCopy` (constraints checked, INSERT triggers fired, like ordinary inserts); JSON columns get an `ISJSON` check; replicas use `ApplicationIntent=ReadOnly` and report lag from `sys.dm_hadr_database_replica_states`; `sqlServer.multiSubnetFailover` and `sqlServer.failoverPartner` for failover (`failoverHosts` is rejected). Extras: `db.SqlServer.UpdateStatisticsAsync<T>()`.
 
 **Important:** `[SqlServerColumn(Sparse = true)]` now creates sparse nullable columns. Existing columns change storage only at Full schema sync; use explicit `Sparse = false` to remove sparse storage. Omitting `Sparse` leaves existing sparse storage unmanaged. Identity and default constraints are not compatible with sparse columns.
 

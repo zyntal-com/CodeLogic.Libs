@@ -15,7 +15,7 @@ Documentation: [Providers](../docs/libs/data/providers.md).
 
 Bulk copy with `KeepIdentity` advances the owning identity sequence in the copy transaction when needed. The database role needs permission to alter that sequence.
 
-`ListenAsync` holds a dedicated connection until disposed; repeated disposal is safe. If listener setup or cleanup fails, its connection pool is cleared rather than returning a potentially listening session to other callers.
+`ListenAsync` holds a dedicated connection until disposed; repeated disposal is safe. Pass `onConnectionLost` to be told when the connection is lost, then listen again. If listener setup or cleanup fails, its connection pool is cleared rather than returning a potentially listening session to other callers.
 
 Npgsql 11 uses regular connection pooling. You can remove `postgreSql.multiplexing`, `Multiplexing` and `Write Coalescing Buffer Threshold Bytes` from existing configurations and connection strings. CL.Data accepts and ignores these legacy settings. [Npgsql 11 release notes](https://www.npgsql.org/doc/release-notes/11.0.html)
 

@@ -1,5 +1,21 @@
 # Changelog
 
+## 5.0 correctness update
+
+### Fixed
+
+- **Multi-row inserts write back the right identities when `auto_increment_increment` is above 1** (Galera, group replication multi-primary). `InsertManyAsync` of three rows that got 10, 13 and 16 gave the entities 10, 11 and 12. The session's step is read in the same round trip as the INSERT.
+- **Integer division uses `DIV`.** `x.Stock / 2 == 3` was written with `/`, which is decimal division in MySQL (7 / 2 is 3.5), so the row was missed.
+- **`SqlFn.BucketUtc` no longer depends on the session time zone** (`UNIX_TIMESTAMP` and `FROM_UNIXTIME` read the stored UTC value in the session's zone).
+- `Math.Round` and `SqlFn.Round` of a `double` round the exact decimal value; MySQL rounds DOUBLE midpoints as the platform's C library does.
+- **A table with string defaults can be backed up and restored.** MySQL reports `DEFAULT ''` as an empty value, which became `DEFAULT ,` in the restored `CREATE TABLE` (after the tables had been dropped); other string and date defaults were refused. Introspection now reports defaults as SQL (`ColumnSchema.DefaultSql` is `'a'`, not `a`). MariaDB already did.
+- A replica with its own `connectionString` connects to that server, not to the primary (see CodeLogic.Data).
+- MariaDB `/*M! ... */` executable comments count as "may change the session".
+
+### Changed
+
+- Restore parses every row before it drops anything and drops the backed-up tables in one atomic statement (see CodeLogic.Data).
+
 ## 5.0 schema and diagnostics update
 
 ### Added

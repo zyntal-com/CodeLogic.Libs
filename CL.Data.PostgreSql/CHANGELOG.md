@@ -1,5 +1,21 @@
 # Changelog
 
+## 5.0 correctness update
+
+### Fixed
+
+- **A discarded session really leaves the pool.** `NpgsqlConnection.ClearPool` does nothing for connections of an `NpgsqlDataSource`, so after a failed session reset the connection went back to the pool with its role, `search_path`, temporary tables, advisory locks or `LISTEN` registrations. The provider now clears the pool of the data source the connection came from; the listener and `DROP DATABASE` paths do the same.
+- **Date parts (`.Year`, `.Month`, `.Day`, `.Hour`, `.Minute`, `.Second`, `.DayOfWeek`) are UTC,** whatever the session's `TimeZone`. `.Date` is midnight UTC as a `timestamptz`, so it compares correctly with a bound date in any session time zone.
+- `Math.Round` works on `double precision` columns and rounds midpoints to even, as in .NET (see CodeLogic.Data).
+- **Tables with `jsonb`, `json`, `xml`, array, range, `inet`, `interval` or enum columns can be backed up and restored.** These values are written in PostgreSQL's text form and cast back to the column's type; before, `jsonb` failed with SQLSTATE 42804 and arrays were written as `System.Int32[]`.
+- **The replica probe reports a standby that lost its primary as broken.** A standby whose WAL receiver is down has replayed everything it received and showed a lag of 0. A standby that has replayed nothing since it started reports an unknown lag instead of 0.
+- A replica with its own `connectionString` connects to that server, not to the primary (see CodeLogic.Data).
+- Nested block comments are lexed as PostgreSQL does, so a statement hidden behind `/* /* */ ' */` no longer counts as session-neutral.
+
+### Added
+
+- `db.Postgres.ListenAsync(channel, handler, ct, onConnectionLost)`: the callback runs once when the listener's connection is lost (failover, restart, terminated backend), so the application can listen again. Before, the listener ended silently.
+
 ## 5.0 schema and diagnostics update
 
 ### Added

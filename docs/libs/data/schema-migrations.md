@@ -120,6 +120,13 @@ a default built only from literals, parentheses, casts and known functions (`CUR
 Tables with user-defined types or computed defaults need a native dump instead. Restore only backups you trust: rows are
 inserted as they are.
 
+The DDL and every rows file are checked before a table is dropped. On PostgreSQL, SQL Server and SQLite the whole restore is
+one transaction, so a failure leaves the tables as they were; on MySQL the rows are parsed first and the tables are dropped
+in one statement. Start a restore outside a transaction. A table that tables outside the backup reference can be restored
+on SQLite when every referencing row still finds its parent afterwards (otherwise `data.foreign_key_violation`, nothing
+changed); the other databases refuse it, so back up the referencing tables with it. A backup holds columns, keys, indexes
+and foreign keys: computed columns, CHECK constraints (other than a JSON column's) and triggers are not part of it.
+
 ## Retention
 
 Rows of `[RetainDays(30)]` entities older than their retention are deleted in batches:
