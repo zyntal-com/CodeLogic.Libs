@@ -113,7 +113,7 @@ await db.Postgres.NotifyAsync("orders", "42");
 await db.Postgres.VacuumAnalyzeAsync<Product>();   // outside transactions only
 ```
 
-`ListenAsync` holds a dedicated connection until you dispose the listener; repeated disposal is safe. Failed listener setup or cleanup clears the affected connection pool so another caller cannot receive its notifications. `NotifyAsync` and `VacuumAnalyzeAsync` always run on
+`ListenAsync` holds a dedicated connection until you dispose the listener; repeated disposal is safe. A lost connection (failover, restart) ends the listener: pass `onConnectionLost` to be told, then dispose it and listen again. Failed listener setup or cleanup clears the affected connection pool so another caller cannot receive its notifications. `NotifyAsync` and `VacuumAnalyzeAsync` always run on
 the primary and are never retried once sent (as are the MySQL and SQL Server maintenance operations).
 
 ## SQL Server
@@ -147,6 +147,8 @@ Schema sync rebuilds the table from its introspected definition and approved cha
 { "provider": "sqlite", "database": "data/app.db",
   "sqlite": { "journalMode": "Wal", "synchronous": "Normal", "busyTimeoutMs": 5000, "foreignKeys": true, "createFile": true } }
 ```
+
+`readOnly` and `createFile` also apply when the file is named in `connectionString`: `readOnly: true` always opens read-only, otherwise a `Mode` written in the connection string wins, otherwise `createFile` decides.
 
 - **Connections:** the PRAGMAs (`foreign_keys`, `synchronous`, `busy_timeout`) are applied once to every pooled native connection, not on every open, which saves about 3 µs and 1 KB per command. Actual temporary object creation and other potentially session-changing operations retire the pooled connections (ordinary `temp` column names do not) so new connections receive the configured pragmas: after a raw `PRAGMA` (or any raw SQL that is not one plain query, DML or DDL statement), after `WithConnectionAsync`, after a schema sync and after an interrupted command. Read a pragma with `SELECT * FROM pragma_foreign_keys`. With `pooling: false` every open applies them. `:memory:` databases (including `Data Source=:memory:` in a connection string) use a shared cache and stay alive between opens, even with pooling disabled. Journal mode is initialized independently of cached session pragmas.
 - **Storage:** decimals have NUMERIC affinity, dates are UTC ISO-8601 text, and GUIDs are 16-byte BLOBs.

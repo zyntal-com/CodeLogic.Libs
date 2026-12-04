@@ -66,6 +66,10 @@ internal static class CursorToken
         DateTimeOffset dto => "t" + dto.UtcTicks.ToString(CultureInfo.InvariantCulture),
         DateTime dt => "t" + (dt.Kind == DateTimeKind.Local ? dt.ToUniversalTime() : dt).Ticks.ToString(CultureInfo.InvariantCulture),
         Enum e => "i" + Convert.ToInt64(e, CultureInfo.InvariantCulture).ToString(CultureInfo.InvariantCulture),
+        // Convert.ChangeType cannot read these back from text.
+        DateOnly d => "d" + d.DayNumber.ToString(CultureInfo.InvariantCulture),
+        TimeOnly o => "o" + o.Ticks.ToString(CultureInfo.InvariantCulture),
+        TimeSpan p => "p" + p.Ticks.ToString(CultureInfo.InvariantCulture),
         IFormattable f => "v" + f.ToString(null, CultureInfo.InvariantCulture),
         _ => "s" + value,
     };
@@ -84,13 +88,16 @@ internal static class CursorToken
                 'g' => Guid.ParseExact(body, "N"),
                 't' when type == typeof(DateTime) => new DateTime(long.Parse(body, CultureInfo.InvariantCulture), DateTimeKind.Utc),
                 't' => new DateTimeOffset(long.Parse(body, CultureInfo.InvariantCulture), TimeSpan.Zero),
+                'd' => DateOnly.FromDayNumber(int.Parse(body, CultureInfo.InvariantCulture)),
+                'o' => new TimeOnly(long.Parse(body, CultureInfo.InvariantCulture)),
+                'p' => new TimeSpan(long.Parse(body, CultureInfo.InvariantCulture)),
                 'i' when type.IsEnum => Enum.ToObject(type, long.Parse(body, CultureInfo.InvariantCulture)),
                 'i' or 'v' => Convert.ChangeType(body, type, CultureInfo.InvariantCulture),
                 _ => throw new FormatException(),
             };
             return new Box(value);
         }
-        catch (Exception ex) when (ex is FormatException or InvalidCastException or OverflowException)
+        catch (Exception ex) when (ex is FormatException or InvalidCastException or OverflowException or ArgumentException)
         {
             return null;
         }

@@ -38,11 +38,19 @@ public sealed class MySqlSqlDialect : SqlDialect
         w.Append("CONCAT(").Expr(left).Append(", ").Expr(right).Append(')');
 
     /// <inheritdoc />
+    public override string IntegerDivideOperator => " DIV ";   // "/" is decimal division in MySQL, also between integers
+
+    /// <inheritdoc />
     public override void RenderFunction(SqlWriter w, FunctionExpr function)
     {
         var a = function.Arguments;
         switch (function.Function)
         {
+            // CAST rounds; .NET casts discard the fraction.
+            case SqlFunction.CastInteger or SqlFunction.CastBigInteger: w.Append("CAST(TRUNCATE(").Expr(a[0]).Append(", 0) AS SIGNED)"); break;
+            case SqlFunction.CastDouble: w.Append("CAST(").Expr(a[0]).Append(" AS DOUBLE)"); break;
+            // ROUND of a DOUBLE follows the C library (midpoints to even on most platforms); of a DECIMAL it is exact.
+            case SqlFunction.RoundDouble: w.Append("ROUND(CAST(").Expr(a[0]).Append(" AS DECIMAL(65, 30)), ").Expr(a[1]).Append(')'); break;
             case SqlFunction.Year: Call(w, "YEAR", a); break;
             case SqlFunction.Month: Call(w, "MONTH", a); break;
             case SqlFunction.Day: Call(w, "DAY", a); break;
@@ -52,7 +60,9 @@ public sealed class MySqlSqlDialect : SqlDialect
             case SqlFunction.DayOfWeek: w.Append("(DAYOFWEEK(").Expr(a[0]).Append(") - 1)"); break;
             case SqlFunction.Date: Call(w, "DATE", a); break;
             case SqlFunction.BucketUtc:
-                w.Append("FROM_UNIXTIME(FLOOR(UNIX_TIMESTAMP(").Expr(a[0]).Append(") / ").Expr(a[1]).Append(") * ").Expr(a[1]).Append(')');
+                // Plain date arithmetic: UNIX_TIMESTAMP and FROM_UNIXTIME would read the stored UTC value in the session time zone.
+                w.Append("TIMESTAMPADD(SECOND, FLOOR(TIMESTAMPDIFF(SECOND, '1970-01-01', ").Expr(a[0]).Append(") / ").Operand(a[1])
+                 .Append(") * ").Operand(a[1]).Append(", CAST('1970-01-01' AS DATETIME))");
                 break;
             case SqlFunction.UtcNow: w.Append("UTC_TIMESTAMP(6)"); break;
             case SqlFunction.JsonValue: w.Append("JSON_UNQUOTE(JSON_EXTRACT(").Expr(a[0]).Append(", ").Expr(a[1]).Append("))"); break;

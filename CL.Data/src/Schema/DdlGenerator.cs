@@ -56,6 +56,38 @@ public class DdlGenerator(SqlDialect dialect)
     /// <summary>Statements run after rows with explicit identity values were inserted (reset sequences).</summary>
     public virtual IReadOnlyList<string> IdentityInsertTeardown(TableSchema table) => [];
 
+    /// <summary>
+    /// Statements run after a restore's inserts when the backup recorded the table's identity high-water mark
+    /// (<see cref="IdentityHighWaterSql"/>), so values of deleted rows are not handed out again. Default:
+    /// <see cref="IdentityInsertTeardown(TableSchema)"/>.
+    /// </summary>
+    public virtual IReadOnlyList<string> IdentityInsertTeardown(TableSchema table, long? highWater) => IdentityInsertTeardown(table);
+
+    /// <summary>
+    /// A query that returns the highest identity value <paramref name="table"/> has handed out (one value; no row or NULL
+    /// when there is none), for backups to record. Null (the default) when restored rows alone set the counter.
+    /// </summary>
+    public virtual string? IdentityHighWaterSql(TableSchema table) => null;
+
+    /// <summary>
+    /// The select-list expression a backup reads <paramref name="column"/> with; the result column must keep the column's
+    /// name. Default: the quoted column. Providers cast types the driver has no plain value for to text.
+    /// </summary>
+    public virtual string BackupColumn(ColumnSchema column) => Q(column.Name);
+
+    /// <summary>
+    /// The expression that inserts a restored value of <paramref name="column"/>, bound as <paramref name="parameter"/>.
+    /// Default: the parameter. Providers cast to the column's type where a text parameter is not accepted as it is
+    /// (PostgreSQL <c>jsonb</c>, <c>xml</c>, arrays). Restore passes columns of a validated manifest only.
+    /// </summary>
+    public virtual string RestoreValue(ColumnSchema column, string parameter) => parameter;
+
+    /// <summary>
+    /// False when the database fills <paramref name="column"/> itself and refuses an inserted value (SQL Server
+    /// <c>rowversion</c>); restore leaves such columns out of its INSERT.
+    /// </summary>
+    public virtual bool Insertable(ColumnSchema column) => true;
+
     /// <summary>A quoted, possibly schema-qualified table name.</summary>
     protected string Table(string table, string? schema) => Dialect.QuoteTable(table, schema);
 

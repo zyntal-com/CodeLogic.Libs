@@ -33,8 +33,29 @@ public partial class FtsDocument
     public string Body { get; set; } = "";
 }
 
+[Table(Name = "nocase_users")]
+public partial class NoCaseUser
+{
+    [Column(Primary = true)] public long Id { get; set; }
+    [Column(Size = 200, Unique = true), SqliteColumn(Collation = "NOCASE")] public string Email { get; set; } = "";
+    [Column(Index = true), SqliteColumn(Collation = "NOCASE")] public string Nick { get; set; } = "";
+}
+
 public sealed class SqliteNativeSchemaTests
 {
+    [Fact]
+    public async Task Modelled_indexes_on_collated_columns_stay_in_sync()
+    {
+        await using var db = Create();
+        (await db.Schema.SyncAsync<NoCaseUser>()).ValueOrThrow();
+
+        // The indexes inherit the column's collation; they are still the model's own indexes, not native ones.
+        Assert.True((await db.Schema.PlanAsync<NoCaseUser>()).ValueOrThrow().IsEmpty);
+        (await db.Schema.SyncAsync<NoCaseUser>(new SchemaSyncOptions { Level = SchemaSyncLevel.Full, Force = true })).ValueOrThrow();
+        var table = (await db.Provider.Introspector!.ReadTableAsync(db, "nocase_users")).ValueOrThrow()!;
+        Assert.Equal(2, table.Indexes.Count);
+    }
+
     private static Database Create() => Database.Create("native-schema", SqliteDataProvider.Instance,
         new DataConnectionConfig { Provider = "sqlite", Database = ":memory:", Pooling = false }).ValueOrThrow();
 

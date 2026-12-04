@@ -25,6 +25,26 @@ public sealed class SqliteDdlGenerator(SqlDialect dialect) : DdlGenerator(dialec
     /// <inheritdoc />
     public override string? IntegrityCheckSql => "PRAGMA foreign_key_check";
 
+    /// <summary>The table's <c>sqlite_sequence</c> entry: the highest <c>AUTOINCREMENT</c> value it has handed out.</summary>
+    public override string? IdentityHighWaterSql(TableSchema table) =>
+        IdentityKey(table) is null ? null : $"SELECT seq FROM sqlite_sequence WHERE name = {Literal(table.Name)}";
+
+    /// <summary>Raises the table's <c>sqlite_sequence</c> entry to the backed-up mark; the inserted rows set it to their highest value only.</summary>
+    public override IReadOnlyList<string> IdentityInsertTeardown(TableSchema table, long? highWater)
+    {
+        if (highWater is not { } mark || IdentityKey(table) is null) return IdentityInsertTeardown(table);
+        var name = Literal(table.Name);
+        var value = mark.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        return
+        [
+            .. IdentityInsertTeardown(table),
+            $"UPDATE sqlite_sequence SET seq = {value} WHERE name = {name} AND seq < {value}",
+            $"INSERT INTO sqlite_sequence (name, seq) SELECT {name}, {value} WHERE NOT EXISTS (SELECT 1 FROM sqlite_sequence WHERE name = {name})",
+        ];
+    }
+
+    private static string Literal(string value) => "'" + value.Replace("'", "''", StringComparison.Ordinal) + "'";
+
     /// <inheritdoc />
     protected override bool SupportsInclude => false;
 
@@ -201,6 +221,15 @@ public sealed class SqliteDdlGenerator(SqlDialect dialect) : DdlGenerator(dialec
         var definitions = native is null ? string.Join(", ", parts) : "\n" + string.Join("\n, ", parts) + "\n";
         List<string> statements = [$"CREATE TABLE {Q(temp)} ({definitions}){TableSuffix(table)}"];
         statements.Add($"INSERT INTO {Q(temp)} ({columns}) SELECT {columns} FROM {Q(desired.Name)}");
+        if (IdentityKey(table) is not null)
+        {
+            // The copy leaves the new table's AUTOINCREMENT mark at its highest row; the old table's mark (which also
+            // covers deleted rows) goes with the dropped table. Carry it over, so no value is handed out twice.
+            var mark = $"(SELECT seq FROM sqlite_sequence WHERE name = {Literal(desired.Name)})";
+            statements.Add($"UPDATE sqlite_sequence SET seq = {mark} WHERE name = {Literal(temp)} AND seq < {mark}");
+            statements.Add($"INSERT INTO sqlite_sequence (name, seq) SELECT {Literal(temp)}, seq FROM sqlite_sequence WHERE name = {Literal(desired.Name)} " +
+                           $"AND NOT EXISTS (SELECT 1 FROM sqlite_sequence WHERE name = {Literal(temp)})");
+        }
         statements.Add($"DROP TABLE {Q(desired.Name)}");
         statements.Add($"ALTER TABLE {Q(temp)} RENAME TO {Q(desired.Name)}");
         statements.AddRange(desired.Indexes.Select(i => CreateIndex(desired.Name, null,

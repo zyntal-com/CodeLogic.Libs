@@ -1,5 +1,22 @@
 # Changelog
 
+## 5.0 correctness update
+
+### Fixed
+
+- **Bulk inserts fire INSERT triggers.** `InsertManyAsync` at or above `BulkThreshold` rows and `Bulk<T>().InsertAsync` use `SqlBulkCopy`, which skipped triggers; 4,999 rows fired them and 5,000 did not.
+- **`string.Length` counts trailing spaces** (`"ab ".Length` is 3; `LEN` gave 2).
+- **A JSON column can be dropped or changed by schema sync.** Its `ISJSON` check blocked `DROP COLUMN` and type or collation changes (error 5074); the check is dropped first and added again when the column is still JSON. Introspection reports the check, so a restored JSON column keeps it.
+- **Unique indexes over nullable columns keep their NULL filter.** Introspection reads the filter, so a backup recreates it (two rows without a value failed the restore) and sync replaces a unique index that lacks it.
+- Tables with a `rowversion` column can be restored.
+- A replica with its own `connectionString` connects to that server, not to the primary (see CodeLogic.Data).
+- The replica probe estimates the lag from the redo queue when `secondary_lag_seconds` is not reported on the secondary, and reports a replica with suspended data movement as broken.
+
+### Changed
+
+- Schema sync reports an unfiltered unique index over nullable model columns as drift (Safe) and replaces it (Additive). This can show up for indexes created by hand or by an earlier restore.
+- A `UNIQUE` constraint over nullable columns is restored as a filtered unique index.
+
 ## 5.0 schema and diagnostics update
 
 ### Added

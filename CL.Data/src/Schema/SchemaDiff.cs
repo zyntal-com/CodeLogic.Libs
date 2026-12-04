@@ -77,7 +77,10 @@ public static partial class SchemaDiff
         bool CanDropIndex(IndexSchema index)
         {
             // Keep indexes that back a foreign key (MySQL creates them and refuses to drop them while the key exists).
-            var backsForeignKey = desired.ForeignKeys.Concat(actual.ForeignKeys)
+            // Only the model's keys count: a key that is no longer declared is dropped at the same level as its index
+            // (and before it), so it protects nothing. Its index would otherwise stay behind unreported, and block
+            // dropping the column on SQL Server and SQLite.
+            var backsForeignKey = desired.ForeignKeys
                 .Any(f => index.Columns.Count >= f.Columns.Count && index.Columns.Take(f.Columns.Count).SequenceEqual(f.Columns, StringComparer.OrdinalIgnoreCase));
             var isPrimary = index.Columns.SequenceEqual(actual.PrimaryKey, StringComparer.OrdinalIgnoreCase) && index.Unique;
             return !backsForeignKey && !isPrimary;

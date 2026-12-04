@@ -135,7 +135,11 @@ public sealed class QueryBuilder<T>
     /// <summary>Adds a secondary descending sort.</summary>
     public QueryBuilder<T> ThenByDescending<TKey>(Expression<Func<T, TKey>> key) => With(_state with { Order = [.. _state.Order, new Sort(key, true)] });
 
-    /// <summary>Returns at most <paramref name="count"/> rows.</summary>
+    /// <summary>
+    /// Returns at most <paramref name="count"/> rows. Take and Skip page this query's own rows: a join, a group or an
+    /// aggregate (other than <see cref="CountAsync"/>, which ignores them) built on a paged query fails with
+    /// <c>data.validation</c>; page the joined or grouped query instead.
+    /// </summary>
     public QueryBuilder<T> Take(int count)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(count);
@@ -172,6 +176,9 @@ public sealed class QueryBuilder<T>
     }
 
     internal Database Database => _db;
+
+    /// <summary>True when Take or Skip limit this query's rows.</summary>
+    internal bool HasPaging => _state.Take is not null || _state.Skip is > 0;
 
     internal Result<(SelectStatement Select, IEntityAccessor<T> Accessor, string Table)> PlanSelect() => BuildSelect();
 
@@ -252,6 +259,10 @@ public sealed class QueryBuilder<T>
         var source = With(_state with { Correlated = true });
         return () =>
         {
+            // A join has one FROM table, so the source cannot be limited before it is joined; say so instead of joining every row.
+            if (source.HasPaging)
+                return Result<(SelectStatement, EntityMap)>.Failure(DataErrors.Validation(
+                    "Take and Skip on the source query of a join are not supported: page the joined query (Join(...).Take(n)), or filter the source with Where."));
             var plan = source.BuildSelect(ignorePaging: true);
             return plan.IsFailure
                 ? Result<(SelectStatement, EntityMap)>.Failure(plan.Error!)
@@ -332,6 +343,10 @@ public sealed class QueryBuilder<T>
     private async ValueTask<Result<TValue?>> AggregateAsync<TValue>(SqlAggregate aggregate, LambdaExpression? selector, CancellationToken ct)
         where TValue : struct
     {
+        // Only CountAsync documents that it ignores paging; any other aggregate over "the first n rows" would silently cover all rows.
+        if (aggregate != SqlAggregate.Count && HasPaging)
+            return DataErrors.Validation(
+                "Take and Skip cannot be combined with Sum, Min, Max or Average: the aggregate is computed over every matching row. Filter the rows with Where instead.");
         var plan = BuildSelect(ignorePaging: true);
         if (plan.IsFailure) return plan.Error!;
         var (select, accessor, table) = plan.Value!;
@@ -339,9 +354,13 @@ public sealed class QueryBuilder<T>
         SqlExpr? operand = null;
         if (selector is not null)
         {
-            var value = SqlTranslator.TranslateValue(selector, Scope(accessor.Map, selector.Parameters[0]));
+            var scope = Scope(accessor.Map, selector.Parameters[0]);
+            var value = SqlTranslator.TranslateValue(selector, scope);
             if (value.IsFailure) return value.Error!;
             operand = value.Value;
+            // AVG over an integer column truncates on SQL Server; promote it first, as the grouped Average does.
+            if (aggregate == SqlAggregate.Average && SqlTranslator.IsIntegerValued(selector.Body, scope))
+                operand = new BinaryExpr(SqlBinaryOperator.Multiply, operand!, new LiteralExpr(1.0m));
         }
 
         var statement = select with { Projection = [new ProjectionItem(new AggregateExpr(aggregate, operand))], OrderBy = [] };
@@ -416,8 +435,19 @@ public sealed class QueryBuilder<T>
 
         if (after is not null)
         {
-            var values = CursorToken.Decode(after, fingerprint, order.Select(o => o.Column.ClrType).ToArray());
+            var values = CursorToken.Decode(after, fingerprint, order.Select(o => CursorConverter(o.Column)?.StoreType ?? o.Column.ClrType).ToArray());
             if (values.IsFailure) return values.Error!;
+            try
+            {
+                // Back to the model value (a typed id), which is what the column binds.
+                for (var i = 0; i < order.Count; i++)
+                    if (values.Value![i] is { } stored && CursorConverter(order[i].Column) is { } converter)
+                        values.Value[i] = converter.FromStoreObject(stored);
+            }
+            catch (Exception ex) when (ex is FormatException or InvalidCastException or OverflowException or ArgumentException)
+            {
+                return DataErrors.InvalidCursor("The cursor is not valid.");
+            }
             SqlExpr? seek = null;
             for (var i = 0; i < order.Count; i++)
             {
@@ -453,10 +483,21 @@ public sealed class QueryBuilder<T>
         {
             items.RemoveAt(items.Count - 1);
             var last = items[^1];
-            next = CursorToken.Encode(fingerprint, order.Select(o => accessor.Value.GetValue(last, o.Column.Ordinal)).ToArray());
+            next = CursorToken.Encode(fingerprint, order.Select(o =>
+            {
+                var value = accessor.Value.GetValue(last, o.Column.Ordinal);
+                return value is not null && CursorConverter(o.Column) is { } converter ? converter.ToStoreObject(value) : value;
+            }).ToArray());
         }
         return new CursorPage<T>(items, next);
     }
+
+    /// <summary>
+    /// The converter whose stored form a cursor carries for <paramref name="column"/> (a typed id travels as its number).
+    /// Enums are encoded as themselves, with or without a converter.
+    /// </summary>
+    private static CL.Data.Mapping.Conversion.ValueConverter? CursorConverter(ColumnMap column) =>
+        column.ValueType.IsEnum ? null : column.Converter;
 
     /// <summary>
     /// Streams the rows without buffering them; one connection stays open until enumeration ends. Failures are thrown
@@ -579,7 +620,9 @@ public sealed class QueryBuilder<T>
         var keyColumns = map.Key.Columns;
         var keys = await _db.QueryProjectedAsync(
             select with { Projection = keyColumns.Select((c, i) => new ProjectionItem(new ColumnExpr(names.Of(c), alias), "k" + i)).ToArray() },
-            reader => EntityKey.Of(keyColumns.Select((c, i) => ValueConversion.FromDb(reader.GetValue(i), c.ValueType)).ToArray()),
+            reader => EntityKey.Of(keyColumns.Select((c, i) => c.Converter is { } converter
+                ? converter.FromStoreObject(ValueConversion.FromDb(reader.GetValue(i), converter.StoreType)!)   // a typed id
+                : ValueConversion.FromDb(reader.GetValue(i), c.ValueType)).ToArray()),
             table, DataTags.TableOnly(table), ct).ConfigureAwait(false);
         if (keys.IsFailure) return keys.Error!;
         if (keys.Value!.Count == 0) return Result<List<T>>.Success([]);

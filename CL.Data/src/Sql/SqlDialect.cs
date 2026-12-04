@@ -117,6 +117,20 @@ public abstract class SqlDialect
     /// <summary>True when <c>[</c> is a LIKE wildcard (SQL Server).</summary>
     protected virtual bool EscapesBracketInLike => false;
 
+    /// <summary>
+    /// Wraps a SQL string expression (a column) so that its LIKE wildcards match literally: the same escaping as
+    /// <see cref="EscapeLike(string)"/>, done by the database with nested <c>REPLACE</c> calls.
+    /// </summary>
+    public virtual SqlExpr EscapeLike(SqlExpr value)
+    {
+        // The escape character first, so the escapes added for the wildcards are not escaped again.
+        ReadOnlySpan<char> special = EscapesBracketInLike ? [LikeEscape, '%', '_', '['] : [LikeEscape, '%', '_'];
+        foreach (var c in special)
+            value = new FunctionExpr(SqlFunction.Replace,
+                [value, new ParameterExpr(SqlParameterValue.Of(c.ToString())), new ParameterExpr(SqlParameterValue.Of($"{LikeEscape}{c}"))]);
+        return value;
+    }
+
     // ── Rendering hooks (ANSI defaults; dialects override what differs) ─────
 
     /// <summary>Writes a literal (numbers and booleans only). Default: <c>TRUE</c>/<c>FALSE</c>, invariant numbers.</summary>
@@ -159,6 +173,15 @@ public abstract class SqlDialect
 
     /// <summary>Writes the ESCAPE clause after a LIKE pattern.</summary>
     public virtual void RenderLikeEscape(SqlWriter w) => w.Append(" ESCAPE '").Append(LikeEscape).Append('\'');
+
+    /// <summary>The operator that divides two integers and discards the fraction. Default: <c>/</c>.</summary>
+    public virtual string IntegerDivideOperator => " / ";
+
+    /// <summary>
+    /// True when a decimal column or parameter can hold an integer that divides as one (SQLite types each value, not
+    /// each column). Fractional division then always converts an operand first.
+    /// </summary>
+    public virtual bool IntegralDecimalsAreIntegers => false;
 
     /// <summary>Writes string concatenation. Default: <c>||</c>.</summary>
     public virtual void RenderConcat(SqlWriter w, SqlExpr left, SqlExpr right) =>
@@ -209,7 +232,7 @@ public abstract class SqlDialect
             case SqlFunction.Replace: Call(w, "REPLACE", a); break;
             case SqlFunction.Coalesce: Call(w, "COALESCE", a); break;
             case SqlFunction.Abs: Call(w, "ABS", a); break;
-            case SqlFunction.Round: Call(w, "ROUND", a); break;
+            case SqlFunction.Round or SqlFunction.RoundDouble: Call(w, "ROUND", a); break;
             case SqlFunction.Floor: Call(w, "FLOOR", a); break;
             case SqlFunction.Ceiling: Call(w, "CEILING", a); break;
             case SqlFunction.Least: Call(w, "LEAST", a); break;
@@ -222,6 +245,11 @@ public abstract class SqlDialect
             case SqlFunction.Second: Extract(w, "SECOND", a[0]); break;
             case SqlFunction.Date: w.Append("CAST(").Expr(a[0]).Append(" AS DATE)"); break;
             case SqlFunction.UtcNow: w.Append("CURRENT_TIMESTAMP"); break;
+            case SqlFunction.CastInteger: w.Append("CAST(").Expr(a[0]).Append(" AS INTEGER)"); break;
+            case SqlFunction.CastBigInteger: w.Append("CAST(").Expr(a[0]).Append(" AS BIGINT)"); break;
+            case SqlFunction.CastDouble: w.Append("CAST(").Expr(a[0]).Append(" AS DOUBLE PRECISION)"); break;
+            case SqlFunction.CastDecimal: w.Append("CAST(").Expr(a[0]).Append(" AS DECIMAL(29, 10))"); break;
+            case SqlFunction.UtcOffset: w.Expr(a[0]); break;
             case SqlFunction.DayOfWeek:
             case SqlFunction.BucketUtc:
             case SqlFunction.JsonValue:

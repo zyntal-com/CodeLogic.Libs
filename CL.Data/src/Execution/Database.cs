@@ -131,6 +131,15 @@ public sealed partial class Database : IAsyncDisposable
 
     internal Database BoundTo(DataTransaction transaction) => new(this, transaction);
 
+    /// <summary>
+    /// Starts the read-your-writes window (<c>StickyAfterWriteMs</c>) for writes that do not pass through the pipeline as a
+    /// write statement of their own: a transaction's commit, a native bulk copy, caller code on a raw primary connection.
+    /// </summary>
+    internal void NoteWrite()
+    {
+        if (Replicas.Count > 0) Interlocked.Exchange(ref _routing.LastWriteTicks, Options.Time.GetUtcNow().UtcTicks);
+    }
+
     /// <summary>A view of <paramref name="parent"/> with other host options; it shares the connection pools and owns none.</summary>
     private Database(Database parent, DatabaseOptions options)
     {

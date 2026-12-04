@@ -35,6 +35,31 @@ public sealed class PostgreSqlDdlGenerator(SqlDialect dialect) : DdlGenerator(di
             $"COALESCE(MAX({Q(c.Name)}), 1), MAX({Q(c.Name)}) IS NOT NULL) FROM {quoted}").ToArray();
     }
 
+    // Types the driver reads and binds as plain values. Every other type (jsonb, xml, arrays, ranges, inet, enums, ...)
+    // travels through a backup as PostgreSQL's own text form, which the type's input function reads back.
+    private static readonly HashSet<string> PlainTypes = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "boolean", "smallint", "integer", "bigint", "numeric", "real", "double precision", "text", "varchar", "char",
+        "bytea", "uuid", "date", "time", "timestamp", "timestamptz",
+    };
+
+    private static bool IsPlain(string storeType)
+    {
+        var open = storeType.IndexOf('(');
+        return !storeType.EndsWith("[]", StringComparison.Ordinal) && PlainTypes.Contains((open < 0 ? storeType : storeType[..open]).Trim());
+    }
+
+    /// <summary>Columns of other than the plain scalar types are read as text.</summary>
+    public override string BackupColumn(ColumnSchema column) =>
+        IsPlain(column.StoreType) ? base.BackupColumn(column) : $"CAST({Q(column.Name)} AS text) AS {Q(column.Name)}";
+
+    /// <summary>
+    /// Values of other than the plain scalar types are cast to the column's type: PostgreSQL does not assign a text
+    /// parameter to <c>jsonb</c>, <c>xml</c> or an array by itself.
+    /// </summary>
+    public override string RestoreValue(ColumnSchema column, string parameter) =>
+        IsPlain(column.StoreType) ? parameter : $"CAST({parameter} AS {column.StoreType})";
+
     /// <inheritdoc />
     protected override IReadOnlyList<string> AlterColumn(AlterColumnChange change)
     {

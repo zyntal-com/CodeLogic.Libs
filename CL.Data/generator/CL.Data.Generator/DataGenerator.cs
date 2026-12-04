@@ -101,7 +101,7 @@ internal static class EntityEmitter
         sb.Append("    public global::CL.Data.Mapping.EntityMap Map => _map ?? global::System.Threading.Interlocked.CompareExchange(ref _map, BuildMap(), null) ?? _map!;\n\n");
         sb.Append("    private static global::CL.Data.Mapping.EntityMap BuildMap() => global::CL.Data.Mapping.GeneratedMapping.Entity(\n");
         sb.Append("        typeof(").Append(typeName).Append("),\n        new global::System.Attribute[] { ");
-        sb.Append(string.Join(", ", DataAttributes(type.GetAttributes())));
+        sb.Append(string.Join(", ", DataAttributes(EntityShape.InheritedAttributes(type).ToImmutableArray())));
         sb.Append(" },\n        new global::CL.Data.Mapping.ColumnMap[]\n        {\n");
         foreach (var p in mapped)
         {
@@ -198,12 +198,14 @@ internal static class EntityEmitter
         }
         sb.Append("            _ => throw new global::System.ArgumentOutOfRangeException(nameof(column)),\n        };\n    }\n");
 
-        // Init-only setters through UnsafeAccessor (no reflection, AOT-safe).
+        // Init-only setters through UnsafeAccessor (no reflection, AOT-safe). The accessor names the type that declares the
+        // setter: UnsafeAccessor does not look in base types, so an inherited setter is not found on the entity type.
         foreach (var p in mapped.Where(p => p.Setter == SetterKind.Init))
         {
+            var owner = p.Symbol.SetMethod?.ContainingType?.ToDisplayString(Fqn) ?? typeName;
             sb.Append("\n    [global::System.Runtime.CompilerServices.UnsafeAccessor(global::System.Runtime.CompilerServices.UnsafeAccessorKind.Method, Name = \"set_")
               .Append(p.Name).Append("\")]\n");
-            sb.Append("    private static extern void Set_").Append(p.Name).Append('(').Append(typeName).Append(" entity, ").Append(p.TypeName).Append(" value);\n");
+            sb.Append("    private static extern void Set_").Append(p.Name).Append('(').Append(owner).Append(" entity, ").Append(p.TypeName).Append(" value);\n");
         }
         sb.Append("}\n");
 

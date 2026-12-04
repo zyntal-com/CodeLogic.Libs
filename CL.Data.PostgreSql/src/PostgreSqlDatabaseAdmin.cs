@@ -27,7 +27,9 @@ public sealed class PostgreSqlDatabaseAdmin : ServerDatabaseAdmin
     /// <inheritdoc />
     protected override IReadOnlyList<string> DropSql(string database)
     {
-        NpgsqlConnection.ClearAllPools();   // our own idle connections to it
+        // Our own idle connections to it: WITH (FORCE) ends their sessions, and the pools must not hand them out again.
+        PostgreSqlDataProvider.ClearPoolsOf(database);
+        NpgsqlConnection.ClearAllPools();
         return [$"DROP DATABASE IF EXISTS {Quote(database)} WITH (FORCE)"];
     }
 

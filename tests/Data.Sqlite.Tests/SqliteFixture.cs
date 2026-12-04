@@ -63,6 +63,9 @@ public sealed class SqliteUpsertTests(SqliteFixture fixture) : UpsertConformance
 public sealed class SqliteQueryTests(SqliteFixture fixture) : QueryConformance(fixture);
 
 [Collection("sqlite")]
+public sealed class SqliteQueryFixesTests(SqliteFixture fixture) : QueryFixesConformance(fixture);
+
+[Collection("sqlite")]
 public sealed class SqlitePagingTests(SqliteFixture fixture) : PagingConformance(fixture);
 
 [Collection("sqlite")]
@@ -90,6 +93,8 @@ public sealed class SqliteMigrationTests(SqliteFixture fixture) : MigrationConfo
 public sealed class SqliteAdminTests(SqliteFixture fixture) : AdminConformance(fixture);
 [Collection("sqlite")]
 public sealed class SqliteBackupTests(SqliteFixture fixture) : BackupConformance(fixture);
+[Collection("sqlite")]
+public sealed class SqliteSchemaFixesTests(SqliteFixture fixture) : SchemaFixesConformance(fixture);
 [Collection("sqlite")]
 public sealed class SqliteChangedUpdateTests(SqliteFixture fixture) : ChangedUpdateConformance(fixture);
 [Collection("sqlite")]

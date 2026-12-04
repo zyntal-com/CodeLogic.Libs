@@ -212,6 +212,13 @@ public sealed class DataBulk<T>
         }
         finally
         {
+            // The copy bypasses the pipeline, so routing never saw a write: start the read-your-writes window here (even
+            // after a failure, which can leave rows behind), or at commit inside a transaction.
+            if (used is not null)
+            {
+                if (_db.Transaction is { } joined) joined.MarkWritten();
+                else _db.NoteWrite();
+            }
             if (owned is not null) await _db.Primary.ReturnAsync(owned, dirty).ConfigureAwait(false);
             else if (dirty && used is not null && _db.Primary.TracksSessions) CL.Data.Execution.SessionTracker.MarkDirty(used);
         }

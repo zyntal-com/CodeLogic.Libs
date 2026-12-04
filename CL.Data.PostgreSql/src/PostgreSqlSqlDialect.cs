@@ -42,15 +42,19 @@ public sealed class PostgreSqlSqlDialect : SqlDialect
             case SqlFunction.Day: Part(w, "DAY", a[0]); break;
             case SqlFunction.Hour: Part(w, "HOUR", a[0]); break;
             case SqlFunction.Minute: Part(w, "MINUTE", a[0]); break;
-            // PostgreSQL rounds when casting numeric to integer; .NET Second discards the fraction.
-            case SqlFunction.Second:
-                w.Append("CAST(TRUNC(EXTRACT(SECOND FROM ").Expr(a[0]).Append(")) AS integer)");
-                break;
+            case SqlFunction.Second: Part(w, "SECOND", a[0]); break;
             case SqlFunction.DayOfWeek: Part(w, "DOW", a[0]); break;
-            case SqlFunction.Date: w.Append("CAST((").Expr(a[0]).Append(" AT TIME ZONE 'UTC') AS date)"); break;
+            // Midnight UTC as a timestamptz: a date would be compared with a bound time in the session time zone.
+            case SqlFunction.Date: w.Append("to_timestamp(floor(extract(epoch FROM ").Expr(a[0]).Append(") / 86400) * 86400)"); break;
             case SqlFunction.BucketUtc:
-                w.Append("to_timestamp(floor(extract(epoch FROM ").Expr(a[0]).Append(") / ").Expr(a[1]).Append(") * ").Expr(a[1]).Append(')');
+                w.Append("to_timestamp(floor(extract(epoch FROM ").Expr(a[0]).Append(") / ").Operand(a[1]).Append(") * ").Operand(a[1]).Append(')');
                 break;
+            // There is no round(double precision, integer), and round(double precision) rounds midpoints to even.
+            case SqlFunction.RoundDouble: w.Append("ROUND(CAST(").Expr(a[0]).Append(" AS numeric), ").Expr(a[1]).Append(')'); break;
+            // CAST rounds; .NET casts discard the fraction.
+            case SqlFunction.CastInteger: w.Append("CAST(TRUNC(").Expr(a[0]).Append(") AS integer)"); break;
+            case SqlFunction.CastBigInteger: w.Append("CAST(TRUNC(").Expr(a[0]).Append(") AS bigint)"); break;
+            case SqlFunction.CastDecimal: w.Append("CAST(").Expr(a[0]).Append(" AS numeric)"); break;
             case SqlFunction.UtcNow: w.Append("now()"); break;
             case SqlFunction.JsonValue:
                 w.Append("(jsonb_path_query_first(CAST(").Expr(a[0]).Append(" AS jsonb), CAST(").Expr(a[1]).Append(" AS jsonpath)) #>> '{}')");
@@ -82,8 +86,14 @@ public sealed class PostgreSqlSqlDialect : SqlDialect
     private static void Operator(SqlWriter w, IReadOnlyList<SqlExpr> arguments, string op) =>
         w.Append('(').Expr(arguments[0]).Append(op).Expr(arguments[1]).Append(')');
 
+    /// <summary>
+    /// A date part in UTC. <c>EXTRACT</c> on a <c>timestamptz</c> reads the session time zone, and <c>AT TIME ZONE</c> means
+    /// the opposite on a <c>timestamp</c>. The epoch is the same for both (and for <c>date</c> and <c>time</c>), so the
+    /// part is taken from the whole seconds since 1970, read as UTC.
+    /// </summary>
     private static void Part(SqlWriter w, string part, SqlExpr value) =>
-        w.Append("CAST(EXTRACT(").Append(part).Append(" FROM ").Expr(value).Append(") AS integer)");
+        w.Append("CAST(EXTRACT(").Append(part).Append(" FROM to_timestamp(floor(extract(epoch FROM ").Expr(value)
+         .Append("))) AT TIME ZONE 'UTC') AS integer)");
 
     /// <inheritdoc />
     public override string RenderTruncate(string quotedTable) => "TRUNCATE TABLE " + quotedTable + " RESTART IDENTITY";

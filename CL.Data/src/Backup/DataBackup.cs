@@ -18,7 +18,15 @@ namespace CL.Data.Backup;
 /// <param name="File">Rows file, relative to the backup directory.</param>
 /// <param name="Rows">Number of rows written.</param>
 /// <param name="Definition">The table as it was read from the catalog.</param>
-public sealed record BackupTable(string Table, string? Schema, string File, long Rows, TableSchema Definition);
+public sealed record BackupTable(string Table, string? Schema, string File, long Rows, TableSchema Definition)
+{
+    /// <summary>
+    /// The highest identity value the table had handed out, where the provider records it (SQLite <c>AUTOINCREMENT</c>):
+    /// restore continues after it, so the value of a deleted row is not used again. Null in older backups and elsewhere.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public long? IdentityHighWater { get; init; }
+}
 
 /// <summary>Describes a backup directory (<c>manifest.json</c>).</summary>
 /// <param name="FormatVersion">Format version (1).</param>
@@ -34,8 +42,9 @@ internal sealed partial class BackupJsonContext : JsonSerializerContext;
 /// <summary>
 /// Logical backups of tables (<c>db.Backup</c>): the table definitions go to <c>manifest.json</c> and the rows to one
 /// JSON-lines file per table, streamed so large tables never sit in memory. Restore recreates the tables on the same
-/// provider and reinserts the rows, keeping identity values. SQLite also has <see cref="SnapshotAsync"/>, a native copy
-/// of the whole file.
+/// provider and reinserts the rows, keeping identity values. A backup holds columns, keys, indexes and foreign keys; other
+/// check constraints than a JSON column's, computed columns and triggers are not part of it. SQLite also has <see cref="SnapshotAsync"/>, a
+/// native copy of the whole file.
 /// </summary>
 public sealed class DataBackup
 {
@@ -82,7 +91,15 @@ public sealed class DataBackup
             var file = $"{++index:D3}-{SafeFileName(definition.Name)}.jsonl";
             var written = await WriteRowsAsync(definition, Path.Combine(directory, file), ct).ConfigureAwait(false);
             if (written.IsFailure) return written.Error!;
-            entries.Add(new BackupTable(definition.Name, definition.Schema, file, written.Value, definition));
+            // Read after the rows, so the mark is never below a backed-up value.
+            long? highWater = null;
+            if (_db.Provider.Ddl.IdentityHighWaterSql(definition) is { } highWaterSql)
+            {
+                var mark = await _db.SqlScalarAsync<long?>(SqlText.Raw(highWaterSql), SqlIntent.ReadPrimary, ct).ConfigureAwait(false);
+                if (mark.IsFailure) return mark.Error!;
+                highWater = mark.Value;
+            }
+            entries.Add(new BackupTable(definition.Name, definition.Schema, file, written.Value, definition) { IdentityHighWater = highWater });
         }
 
         var manifest = new BackupManifest(FormatVersion, _db.Provider.Name, _db.Options.Time.GetUtcNow(), entries);
@@ -96,15 +113,25 @@ public sealed class DataBackup
 
     /// <summary>
     /// Restores the backup in <paramref name="directory"/>: drops the backed-up tables (children first), recreates
-    /// them and reinserts their rows. Each table is filled in one transaction. The manifest is checked first: store types,
-    /// collations, defaults and table options must be plain values (a default may only be a literal or a known function
-    /// such as <c>CURRENT_TIMESTAMP</c>), and every rows file must lie inside <paramref name="directory"/>; otherwise nothing
-    /// is touched and <c>data.validation</c> is returned. Restore only backups you trust: the rows are inserted as they are.
+    /// them and reinserts their rows. Everything that can be checked is checked before a table is dropped: the manifest
+    /// (store types, collations, defaults and table options must be plain values; a default may only be a literal or a
+    /// known function such as <c>CURRENT_TIMESTAMP</c>; every rows file must lie inside <paramref name="directory"/>), the
+    /// DDL, and each rows file and its columns. A failure there returns <c>data.validation</c> or <c>data.not_found</c>
+    /// and touches nothing.
+    /// <para>Where DDL is transactional (all but MySQL) the whole restore is one transaction: any later failure rolls
+    /// back to the tables as they were. On MySQL the tables are dropped in one atomic statement and each table is filled
+    /// in its own transaction; the rows are parsed before anything is dropped.</para>
+    /// <para>A table that other tables reference through a foreign key can be restored without those tables on SQLite
+    /// (their rows are kept, and the restore is rolled back if any would be left without its referenced row). The other
+    /// databases refuse to drop such a table: the restore fails and nothing is changed; back up and restore the
+    /// referencing tables with it. The next table sync inspects the restored tables again.</para>
+    /// Restore only backups you trust: the rows are inserted as they are.
     /// </summary>
     public async ValueTask<Result<BackupManifest>> RestoreAsync(string directory, CancellationToken ct = default)
     {
         var manifestPath = Path.Combine(directory, ManifestFile);
         if (!File.Exists(manifestPath)) return DataErrors.NotFound($"No backup manifest in '{directory}'.");
+        if (_db.Transaction is not null) return DataErrors.Validation("A restore runs in its own transaction; start it outside a transaction.");
         BackupManifest? manifest;
         var stream = File.OpenRead(manifestPath);
         await using (stream.ConfigureAwait(false))
@@ -119,23 +146,88 @@ public sealed class DataBackup
         // Types, collations, defaults and options become DDL text: refuse anything but plain values before dropping a table.
         if (BackupValidator.Check(manifest, directory) is { } unsafeManifest) return unsafeManifest;
 
+        // Plan every table before the first one is dropped: its DDL, its rows file and the columns to insert.
         var ddl = _db.Provider.Ddl;
-        foreach (var entry in manifest.Tables.Reverse())
-        {
-            var dropped = await _db.ExecuteSqlAsync(SqlText.Raw("DROP TABLE IF EXISTS " + _db.Provider.Dialect.QuoteTable(entry.Table, entry.Schema)), ct).ConfigureAwait(false);
-            if (dropped.IsFailure) return dropped.Error!;
-        }
+        List<RestoreTable> tables = [];
         foreach (var entry in manifest.Tables)
         {
-            foreach (var statement in ddl.Generate(new CreateTableChange(entry.Definition)))
-            {
-                var created = await _db.ExecuteSqlAsync(SqlText.Raw(statement), ct).ConfigureAwait(false);
-                if (created.IsFailure) return DataErrors.SchemaSyncFailed(entry.Table, statement, created.Error);
-            }
-            var filled = await ReadRowsAsync(entry, Path.Combine(directory, entry.File), ct).ConfigureAwait(false);
-            if (filled.IsFailure) return filled.Error!;
+            var planned = await PlanAsync(entry, Path.Combine(directory, entry.File), verifyRows: !ddl.TransactionalDdl, ct).ConfigureAwait(false);
+            if (planned.IsFailure) return planned.Error!;
+            tables.Add(planned.Value!);
         }
-        return manifest;
+
+        if (!ddl.TransactionalDdl)
+        {
+            var stepwise = await RestoreTablesAsync(_db, tables, inTransaction: false, ct).ConfigureAwait(false);
+            return stepwise.IsFailure ? stepwise.Error! : manifest;
+        }
+
+        // Session setup switches SQLite's foreign keys off: dropping a table would otherwise delete or change the rows
+        // that reference it. The keys are checked before the commit instead.
+        var begun = await DataTransaction.BeginAsync(_db, null, ct, ddl.SessionSetup, ddl.SessionTeardown).ConfigureAwait(false);
+        if (begun.IsFailure) return begun.Error!;
+        var tx = begun.Value!;
+        await using var txLifetime = tx.ConfigureAwait(false);
+        var restored = await RestoreTablesAsync(tx.Db, tables, inTransaction: true, ct).ConfigureAwait(false);
+        if (restored.IsFailure) return restored.Error!;   // disposing the transaction rolls everything back
+        if (ddl.IntegrityCheckSql is { } check)
+        {
+            var violations = await tx.Db.SqlReadAsync(SqlText.Raw(check), static _ => 0, SqlIntent.ReadPrimary, ct).ConfigureAwait(false);
+            if (violations.IsFailure) return violations.Error!;
+            if (violations.Value!.Count > 0)
+                return DataErrors.ForeignKeyViolation("Rows would violate a foreign key after the restore (a table outside the backup references rows that are not in it); nothing was changed.");
+        }
+        var committed = await tx.CommitAsync(ct).ConfigureAwait(false);
+        return committed.IsFailure ? committed.Error! : manifest;
+    }
+
+    /// <summary>Drops, recreates and fills <paramref name="tables"/> through <paramref name="db"/> (the restore transaction, where there is one).</summary>
+    private async ValueTask<Result> RestoreTablesAsync(Database db, List<RestoreTable> tables, bool inTransaction, CancellationToken ct)
+    {
+        var provider = _db.Provider;
+        var dialect = provider.Dialect;
+        // The tables come back in their backed-up shape: the next sync must compare them with the models again. Forgetting
+        // first is the safe order where the restore cannot be rolled back.
+        foreach (var table in tables)
+        {
+            var syncedSchema = provider.Capabilities.Schemas ? table.Entry.Schema ?? provider.GetDefaultSchema(_db.Config) : null;
+            var forgotten = await db.Schema.ForgetAsync(table.Entry.Table, syncedSchema, ct).ConfigureAwait(false);
+            if (forgotten.IsFailure) return forgotten.Error!;
+        }
+
+        var names = Enumerable.Reverse(tables).Select(t => dialect.QuoteTable(t.Entry.Table, t.Entry.Schema)).ToArray();
+        // Without a transaction to roll back, all tables go in one statement: MySQL drops all of them or (when a table
+        // outside the backup references one) none.
+        IEnumerable<string> drops = inTransaction || names.Length == 0 ? names.Select(n => "DROP TABLE IF EXISTS " + n) : ["DROP TABLE IF EXISTS " + string.Join(", ", names)];
+        foreach (var drop in drops)
+        {
+            var dropped = await db.ExecuteSqlAsync(SqlText.Raw(drop), ct).ConfigureAwait(false);
+            if (dropped.IsFailure) return dropped.Error!;
+        }
+
+        foreach (var table in tables)
+        {
+            foreach (var statement in table.Create)
+            {
+                var created = await db.ExecuteSqlAsync(SqlText.Raw(statement), ct).ConfigureAwait(false);
+                if (created.IsFailure) return DataErrors.SchemaSyncFailed(table.Entry.Table, statement, created.Error);
+            }
+            if (inTransaction)
+            {
+                var filled = await FillAsync(db, table, ct).ConfigureAwait(false);
+                if (filled.IsFailure) return filled.Error!;
+                continue;
+            }
+            var begun = await db.BeginTransactionAsync(null, ct).ConfigureAwait(false);
+            if (begun.IsFailure) return begun.Error!;
+            var tx = begun.Value!;
+            await using var txLifetime = tx.ConfigureAwait(false);
+            var rows = await FillAsync(tx.Db, table, ct).ConfigureAwait(false);
+            if (rows.IsFailure) return rows.Error!;
+            var committed = await tx.CommitAsync(ct).ConfigureAwait(false);
+            if (committed.IsFailure) return committed.Error!;
+        }
+        return Result.Success();
     }
 
     /// <summary>A consistent copy of the whole database file (SQLite <c>VACUUM INTO</c>); <c>data.unsupported</c> elsewhere.</summary>
@@ -153,7 +245,7 @@ public sealed class DataBackup
     private ValueTask<Result<long>> WriteRowsAsync(TableSchema table, string path, CancellationToken ct)
     {
         var dialect = _db.Provider.Dialect;
-        var columns = string.Join(", ", table.Columns.Select(c => dialect.QuoteIdentifier(c.Name)));
+        var columns = string.Join(", ", table.Columns.Select(_db.Provider.Ddl.BackupColumn));
         var order = table.PrimaryKey.Count > 0 ? " ORDER BY " + string.Join(", ", table.PrimaryKey.Select(dialect.QuoteIdentifier)) : "";
         var spec = new CommandSpec($"SELECT {columns} FROM {dialect.QuoteTable(table.Name, table.Schema)}{order}", [], TimeSpan.FromHours(1));
         return _db.Executor.ExecuteAsync(_db.Primary, spec, path, static async (cmd, file, token) =>
@@ -261,37 +353,113 @@ public sealed class DataBackup
 
     // ── Reading rows ────────────────────────────────────────────────────────
 
-    private async ValueTask<Result> ReadRowsAsync(BackupTable entry, string path, CancellationToken ct)
+    /// <summary>One table of a restore, planned before anything is dropped.</summary>
+    /// <param name="Entry">The manifest entry.</param>
+    /// <param name="Definition">The table to create.</param>
+    /// <param name="Create">The statements that create it.</param>
+    /// <param name="Path">The rows file.</param>
+    /// <param name="Columns">The table column of each value in a row; null for a value that is not inserted.</param>
+    /// <param name="Types">The type code of each value in a row.</param>
+    private sealed record RestoreTable(BackupTable Entry, TableSchema Definition, IReadOnlyList<string> Create, string Path, ColumnSchema?[] Columns, string[] Types);
+
+    /// <summary>
+    /// Plans one table: generates its DDL and reads the header of its rows file. With <paramref name="verifyRows"/> every
+    /// row is parsed as well (providers whose restore cannot be rolled back).
+    /// </summary>
+    private async ValueTask<Result<RestoreTable>> PlanAsync(BackupTable entry, string path, bool verifyRows, CancellationToken ct)
     {
+        var ddl = _db.Provider.Ddl;
+        // A unique index of a backup that did not record its NULL filter gets the filter table sync gives it (rows without a
+        // value are not compared); otherwise two such rows could not be restored on SQL Server.
+        var definition = entry.Definition with
+        {
+            Indexes = entry.Definition.Indexes.Select(i => i.Unique && !i.NullFilterKnown
+                ? i with { NullableColumns = i.Columns.Where(c => entry.Definition.Column(c) is { Nullable: true }).ToArray() }
+                : i).ToArray(),
+        };
+        IReadOnlyList<string> create;
+        try { create = ddl.Generate(new CreateTableChange(definition)); }
+        catch (SqlRenderException ex) { return DataErrors.Validation($"Table '{entry.Table}' of the backup cannot be created: {ex.Message}"); }
+
         if (!File.Exists(path)) return DataErrors.NotFound($"Backup rows file '{path}' is missing.");
         using var lines = new StreamReader(path, Encoding.UTF8);
         var headerLine = await lines.ReadLineAsync(ct).ConfigureAwait(false);
         if (headerLine is null) return DataErrors.Validation($"'{path}' is empty.");
-        string[] columns;
+        string[] names;
         string[] types;
-        using (var header = JsonDocument.Parse(headerLine))
+        try
         {
-            columns = header.RootElement.GetProperty("columns").EnumerateArray().Select(e => e.GetString()!).ToArray();
-            types = header.RootElement.GetProperty("types").EnumerateArray().Select(e => e.GetString()!).ToArray();
+            using var header = JsonDocument.Parse(headerLine);
+            names = header.RootElement.GetProperty("columns").EnumerateArray().Select(e => e.GetString() ?? "").ToArray();
+            types = header.RootElement.GetProperty("types").EnumerateArray().Select(e => e.GetString() ?? "string").ToArray();
         }
-        if (entry.Rows == 0) return Result.Success();
+        catch (Exception ex) when (ex is JsonException or KeyNotFoundException or InvalidOperationException)
+        {
+            return DataErrors.Validation($"'{path}' does not start with a rows header.", ex.Message);
+        }
+        if (names.Length != types.Length) return DataErrors.Validation($"'{path}' lists {names.Length} columns and {types.Length} types.");
 
+        var columns = new ColumnSchema?[names.Length];
+        for (var i = 0; i < names.Length; i++)
+        {
+            if (definition.Column(names[i]) is not { } column)
+                return DataErrors.Validation($"'{path}' has a column '{names[i]}' that table '{entry.Table}' of the backup does not have.");
+            columns[i] = ddl.Insertable(column) ? column : null;   // the database fills it (rowversion)
+        }
+
+        if (verifyRows)
+        {
+            var number = 1;
+            while (await lines.ReadLineAsync(ct).ConfigureAwait(false) is { } line)
+            {
+                number++;
+                if (line.Length == 0) continue;
+                var row = ParseRow(line, types);
+                if (row.IsFailure) return DataErrors.Validation($"'{path}', line {number}: {row.Error!.Message}", row.Error.Details);
+            }
+        }
+        return new RestoreTable(entry, definition, create, path, columns, types);
+    }
+
+    private static Result<object?[]> ParseRow(string line, string[] types)
+    {
+        try
+        {
+            using var row = JsonDocument.Parse(line);
+            var values = new object?[types.Length];
+            var c = 0;
+            foreach (var element in row.RootElement.EnumerateArray())
+            {
+                if (c >= types.Length) break;
+                var parsed = Parse(element, types[c]);
+                if (parsed.IsFailure) return parsed.Error!;
+                values[c++] = parsed.Value;
+            }
+            return values;
+        }
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException)
+        {
+            return DataErrors.Validation("The row is not a JSON array.", ex.Message);
+        }
+    }
+
+    /// <summary>Inserts the rows of <paramref name="table"/> through <paramref name="db"/>, which is bound to a transaction.</summary>
+    private async ValueTask<Result> FillAsync(Database db, RestoreTable table, CancellationToken ct)
+    {
         var provider = _db.Provider;
         var dialect = provider.Dialect;
         var ddl = provider.Ddl;
-        var table = dialect.QuoteTable(entry.Table, entry.Schema);
-        var columnList = string.Join(", ", columns.Select(dialect.QuoteIdentifier));
-        var perStatement = Math.Clamp((provider.Capabilities.ParameterLimit - 1) / Math.Max(1, columns.Length), 1, 500);
+        var entry = table.Entry;
+        var target = dialect.QuoteTable(entry.Table, entry.Schema);
+        var inserted = Enumerable.Range(0, table.Columns.Length).Where(i => table.Columns[i] is not null).ToArray();
+        var columnList = string.Join(", ", inserted.Select(i => dialect.QuoteIdentifier(table.Columns[i]!.Name)));
+        var perStatement = Math.Clamp((provider.Capabilities.ParameterLimit - 1) / Math.Max(1, inserted.Length), 1, 500);
 
-        var begun = await _db.BeginTransactionAsync(null, ct).ConfigureAwait(false);
-        if (begun.IsFailure) return begun.Error!;
-        var tx = begun.Value!;
-        await using var txLifetime = tx.ConfigureAwait(false);
-        var hasIdentity = entry.Definition.Columns.Any(c => c.Identity);
+        var hasIdentity = table.Definition.Columns.Any(c => c.Identity);
         if (hasIdentity)
-            foreach (var statement in ddl.IdentityInsertSetup(entry.Definition))
+            foreach (var statement in ddl.IdentityInsertSetup(table.Definition))
             {
-                var set = await tx.Db.ExecuteSqlAsync(SqlText.Raw(statement), ct).ConfigureAwait(false);
+                var set = await db.ExecuteSqlAsync(SqlText.Raw(statement), ct).ConfigureAwait(false);
                 if (set.IsFailure) return set.Error!;
             }
 
@@ -299,55 +467,52 @@ public sealed class DataBackup
         async ValueTask<Result> FlushAsync()
         {
             if (pending.Count == 0) return Result.Success();
-            var sql = new StringBuilder("INSERT INTO ").Append(table).Append(" (").Append(columnList).Append(") VALUES ");
-            List<SqlParameterValue> parameters = new(pending.Count * columns.Length);
+            var sql = new StringBuilder("INSERT INTO ").Append(target).Append(" (").Append(columnList).Append(") VALUES ");
+            List<SqlParameterValue> parameters = new(pending.Count * inserted.Length);
             for (var r = 0; r < pending.Count; r++)
             {
                 if (r > 0) sql.Append(", ");
                 sql.Append('(');
-                for (var c = 0; c < columns.Length; c++)
+                for (var c = 0; c < inserted.Length; c++)
                 {
                     if (c > 0) sql.Append(", ");
-                    sql.Append(dialect.ParameterName(parameters.Count));
-                    parameters.Add(SqlParameterValue.ForColumn(pending[r][c], null));
+                    sql.Append(ddl.RestoreValue(table.Columns[inserted[c]]!, dialect.ParameterName(parameters.Count)));
+                    parameters.Add(SqlParameterValue.ForColumn(pending[r][inserted[c]], null));
                 }
                 sql.Append(')');
             }
             pending.Clear();
-            var inserted = await tx.Db.ExecuteSpecAsync(new CommandSpec(sql.ToString(), parameters), "insert", entry.Table, ct).ConfigureAwait(false);
-            return inserted.IsFailure ? inserted.Error! : Result.Success();
+            var done = await db.ExecuteSpecAsync(new CommandSpec(sql.ToString(), parameters), "insert", entry.Table, ct).ConfigureAwait(false);
+            return done.IsFailure ? done.Error! : Result.Success();
         }
 
-        while (await lines.ReadLineAsync(ct).ConfigureAwait(false) is { } line)
+        if (inserted.Length > 0)
         {
-            if (line.Length == 0) continue;
-            using var row = JsonDocument.Parse(line);
-            var values = new object?[columns.Length];
-            var c = 0;
-            foreach (var element in row.RootElement.EnumerateArray())
+            using var lines = new StreamReader(table.Path, Encoding.UTF8);
+            await lines.ReadLineAsync(ct).ConfigureAwait(false);   // the header, read when the restore was planned
+            while (await lines.ReadLineAsync(ct).ConfigureAwait(false) is { } line)
             {
-                if (c >= columns.Length) break;
-                var parsed = Parse(element, types[c]);
-                if (parsed.IsFailure) return parsed.Error!;
-                values[c++] = parsed.Value;
+                if (line.Length == 0) continue;
+                var row = ParseRow(line, table.Types);
+                if (row.IsFailure) return row.Error!;
+                pending.Add(row.Value!);
+                if (pending.Count >= perStatement)
+                {
+                    var flushed = await FlushAsync().ConfigureAwait(false);
+                    if (flushed.IsFailure) return flushed.Error!;
+                }
             }
-            pending.Add(values);
-            if (pending.Count >= perStatement)
-            {
-                var flushed = await FlushAsync().ConfigureAwait(false);
-                if (flushed.IsFailure) return flushed.Error!;
-            }
+            var last = await FlushAsync().ConfigureAwait(false);
+            if (last.IsFailure) return last.Error!;
         }
-        var last = await FlushAsync().ConfigureAwait(false);
-        if (last.IsFailure) return last.Error!;
 
         if (hasIdentity)
-            foreach (var statement in ddl.IdentityInsertTeardown(entry.Definition))
+            foreach (var statement in ddl.IdentityInsertTeardown(table.Definition, entry.IdentityHighWater))
             {
-                var reset = await tx.Db.ExecuteSqlAsync(SqlText.Raw(statement), ct).ConfigureAwait(false);
+                var reset = await db.ExecuteSqlAsync(SqlText.Raw(statement), ct).ConfigureAwait(false);
                 if (reset.IsFailure) return reset.Error!;
             }
-        return await tx.CommitAsync(ct).ConfigureAwait(false);
+        return Result.Success();
     }
 
     private static Result<object?> Parse(JsonElement element, string type)

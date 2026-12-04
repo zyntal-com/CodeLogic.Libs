@@ -175,5 +175,27 @@ public abstract class QueryConformance(ProviderFixture fixture) : ConformanceSui
         Assert.Equal(DataErrors.TranslationFailedCode, result.Error!.Code);
     }
 
+    [SkippableFact]
+    public async Task String_matching_against_another_column_treats_its_wildcards_literally()
+    {
+        RequireProvider();
+        // Name is searched for the text stored in Description; as in .NET, a stored %, _, [ or escape character is literal.
+        (await Db.Repository<Product>().InsertManyAsync([
+            new Product { Sku = "W1", Name = "100% wool", Description = "%" },
+            new Product { Sku = "W2", Name = "plain", Description = "%" },
+            new Product { Sku = "W3", Name = "a_c", Description = "a_c" },
+            new Product { Sku = "W4", Name = "abc", Description = "a_c" },
+            new Product { Sku = "W5", Name = "x[1]", Description = "[1]" },
+            new Product { Sku = "W6", Name = "x1", Description = "[1]" },
+            new Product { Sku = "W7", Name = @"back\slash!", Description = @"\slash!" },
+            new Product { Sku = "W8", Name = "backslash", Description = @"\slash!" },
+        ])).ValueOrThrow();
+        var q = Db.Query<Product>().Where(p => p.Sku.StartsWith("W") && p.Description != null);
+
+        Assert.Equal(["W1", "W3", "W5", "W7"], Sorted(await q.Where(p => p.Name.Contains(p.Description!)).ToListAsync()));
+        Assert.Equal(["W3"], Sorted(await q.Where(p => p.Name.StartsWith(p.Description!)).ToListAsync()));
+        Assert.Equal(["W3", "W5", "W7"], Sorted(await q.Where(p => p.Name.EndsWith(p.Description!)).ToListAsync()));
+    }
+
     private static IEnumerable<string> Sorted(Result<List<Product>> rows) => rows.ValueOrThrow().Select(p => p.Sku).Order();
 }

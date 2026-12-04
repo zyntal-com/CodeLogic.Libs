@@ -79,14 +79,18 @@ public sealed record NodeEndpoint(string Name, bool IsPrimary, string? Connectio
         new(PrimaryName, true, config.ConnectionString, config.Host, config.Port, config.Username, config.Password);
 
     /// <summary>
-    /// A replica endpoint; unset values fall back to the primary's. A replica given only a <c>host</c> starts from the primary's
-    /// connection string (database, credentials, TLS and driver settings), with its own host, port and credentials on top.
+    /// A replica endpoint. A replica with a connection string of its own uses that string and nothing of the primary's host,
+    /// port or credentials. A replica without one starts from the primary's connection string (database, credentials, TLS
+    /// and driver settings) and the primary's host, port and credentials. Either way the replica's own host, port, user name
+    /// and password apply on top.
     /// </summary>
     public static NodeEndpoint Replica(DataConnectionConfig config, ReplicaConfig replica) =>
-        new(replica.Name, false,
-            replica.ConnectionString ?? config.ConnectionString,
-            replica.Host ?? config.Host, replica.Port ?? config.Port,
-            replica.Username ?? config.Username, replica.Password ?? config.Password, replica.Weight);
+        string.IsNullOrWhiteSpace(replica.ConnectionString)
+            ? new(replica.Name, false, config.ConnectionString,
+                replica.Host ?? config.Host, replica.Port ?? config.Port,
+                replica.Username ?? config.Username, replica.Password ?? config.Password, replica.Weight)
+            : new(replica.Name, false, replica.ConnectionString,
+                replica.Host, replica.Port, replica.Username, replica.Password, replica.Weight);
 
     /// <summary>The node's name, role and address; never the password or the connection string (which may hold one).</summary>
     public override string ToString() =>
@@ -268,6 +272,14 @@ public abstract class DataProvider
     /// <c>RETURNING</c> (MySQL's <c>LastInsertedId</c>). Null when unavailable.
     /// </summary>
     public virtual object? ReadLastInsertId(DbCommand command) => null;
+
+    /// <summary>
+    /// A query whose first column is the step between the identities one multi-row INSERT generates in the current session,
+    /// for providers that report only the first of them (<see cref="ReadLastInsertId"/>). CL.Data sends it in the same
+    /// command as the INSERT (one round trip) and steps the written-back identities by its value. Null when the
+    /// identities of one statement are always consecutive.
+    /// </summary>
+    public virtual string? IdentityStepSql => null;
 
     /// <inheritdoc />
     public override string ToString() => Name;
