@@ -71,7 +71,11 @@ internal sealed class BufferedResultSet
     {
         private int _row = -1;
 
-        private object? Value(int ordinal) => set.Rows[_row][ordinal];
+        private object? Stored(int ordinal) => set.Rows[_row][ordinal];
+
+        // The rows are shared by every replay: an array (BLOB, PostgreSQL array) is handed out as a copy, so a caller that
+        // changes the bytes of its entity does not change what the next cached read returns.
+        private object? Value(int ordinal) => Stored(ordinal) is Array array ? array.Clone() : Stored(ordinal);
 
         public override int FieldCount => set.Names.Length;
         public override bool HasRows => set.Rows.Length > 0;
@@ -99,7 +103,7 @@ internal sealed class BufferedResultSet
             throw new IndexOutOfRangeException($"No column named '{name}'.");
         }
 
-        public override bool IsDBNull(int ordinal) => Value(ordinal) is null;
+        public override bool IsDBNull(int ordinal) => Stored(ordinal) is null;
         public override object GetValue(int ordinal) => Value(ordinal) ?? DBNull.Value;
 
         public override int GetValues(object[] values)
@@ -125,7 +129,7 @@ internal sealed class BufferedResultSet
 
         public override long GetBytes(int ordinal, long dataOffset, byte[]? buffer, int bufferOffset, int length)
         {
-            var bytes = (byte[])Value(ordinal)!;
+            var bytes = (byte[])Stored(ordinal)!;
             if (buffer is null) return bytes.Length;
             var n = (int)Math.Min(length, bytes.Length - dataOffset);
             Array.Copy(bytes, dataOffset, buffer, bufferOffset, n);

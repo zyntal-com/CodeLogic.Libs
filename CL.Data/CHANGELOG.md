@@ -23,6 +23,9 @@
 - A typed batch item built with `ReadFrom(ReadPreference.ReplicaOnly)` keeps that requirement; together with a primary-only item the batch returns `data.validation`.
 - Migrations, schema sync and seeding return `data.validation` at once on a pooled connection with `MaxPoolSize` 1 where the provider has advisory locks (they waited for a second connection until the pool timed out). They need at least 2.
 
+- **A cached row hands out its own copy of a `byte[]` (or other array) value.** Every cached read returned the same array, so changing the bytes of one returned entity changed what the next cached read returned.
+- **Cached queries with `TimeOnly` parameters that differ in seconds or fractions no longer share a cache entry** (the key held hours and minutes only), and neither do entity-cache keys of a `TimeOnly` key column.
+
 ### Added
 
 - `Sql.Table(name, schema)` for a schema-qualified table name in interpolated SQL.
