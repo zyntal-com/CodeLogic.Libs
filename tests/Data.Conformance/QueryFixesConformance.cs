@@ -283,6 +283,27 @@ public abstract class QueryFixesConformance(ProviderFixture fixture) : Conforman
         Assert.Equal(["a"], (await Db.Query<Product>().GroupBy(p => p.Name).OrderBy(g => g.Key).Take(1).Select(g => g.Key).ToListAsync()).ValueOrThrow());
     }
 
+    [SkippableFact]
+    public async Task Any_counts_the_rows_left_after_skip()
+    {
+        RequireProvider();
+        (await Db.Repository<Product>().InsertManyAsync(
+        [
+            new Product { Sku = "A", Name = "a", Price = 1m, Stock = 1 },
+            new Product { Sku = "B", Name = "b", Price = 2m, Stock = 2 },
+            new Product { Sku = "C", Name = "c", Price = 3m, Stock = 3 },
+        ])).ValueOrThrow();
+        var all = Db.Query<Product>();
+
+        Assert.True((await all.AnyAsync()).ValueOrThrow());
+        Assert.True((await all.Skip(2).AnyAsync()).ValueOrThrow());
+        Assert.False((await all.Skip(3).AnyAsync()).ValueOrThrow());
+        Assert.True((await all.OrderByDescending(p => p.Sku).Skip(1).Take(5).AnyAsync(p => p.Stock < 3)).ValueOrThrow());
+        Assert.False((await all.Where(p => p.Stock > 1).Skip(2).AnyAsync()).ValueOrThrow());
+        Assert.False((await all.Take(0).AnyAsync()).ValueOrThrow());
+        Assert.True((await all.Take(2).AnyAsync()).ValueOrThrow());
+    }
+
     // ── Cursor paging and UpdateAndGet over converted keys ──────────────────
 
     private async Task<List<Ticket>> SeedTicketsAsync()

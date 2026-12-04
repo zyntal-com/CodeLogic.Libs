@@ -130,7 +130,7 @@ public sealed class EntityMappingAnalyzer : DiagnosticAnalyzer
                 foreach (var include in Strings(index.NamedArguments.FirstOrDefault(n => n.Key == "Include").Value))
                     if (!Known(include))
                         context.ReportDiagnostic(Diagnostic.Create(UnknownProperty, Location(index) ?? typeLocation, include, $"index on {column.Name}"));
-        foreach (var composite in type.GetAttributes().Where(a => a.AttributeClass?.ToDisplayString() == "CL.Data.CompositeIndexAttribute"))
+        foreach (var composite in EntityShape.InheritedAttributes(type).Where(a => a.AttributeClass?.ToDisplayString() == "CL.Data.CompositeIndexAttribute"))
         {
             var name = composite.ConstructorArguments.FirstOrDefault().Value as string;
             var properties = composite.ConstructorArguments.Skip(1).SelectMany(Strings);

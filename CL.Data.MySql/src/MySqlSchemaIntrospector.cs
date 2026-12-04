@@ -46,6 +46,10 @@ public sealed partial class MySqlSchemaIntrospector : SchemaIntrospector
     [GeneratedRegex(@"^-?\d+(?:\.\d+)?(?:e[+-]?\d+)?$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex Number();
 
+    // EXTRA: "on update CURRENT_TIMESTAMP(6)", possibly after DEFAULT_GENERATED (MariaDB: "on update current_timestamp(6)").
+    [GeneratedRegex(@"on update (current_timestamp(?:\(\d?\))?)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex OnUpdate();
+
     [GeneratedRegex(@"^b'[01]*'$", RegexOptions.CultureInvariant)]
     private static partial Regex BitLiteral();
 
@@ -79,6 +83,7 @@ public sealed partial class MySqlSchemaIntrospector : SchemaIntrospector
                 mariaDb ? Text(r, 3) : DefaultSql(Text(r, 3), Text(r, 4), Text(r, 1)!))
             {
                 Comment = Text(r, 5) is { Length: > 0 } comment ? comment : null,
+                OnUpdateSql = OnUpdate().Match(Text(r, 4) ?? "") is { Success: true } onUpdate ? onUpdate.Groups[1].Value.ToUpperInvariant() : null,
                 Collation = Text(r, 6),
                 CharacterSet = Text(r, 7),
             }, SqlIntent.ReadPrimary, ct).ConfigureAwait(false);

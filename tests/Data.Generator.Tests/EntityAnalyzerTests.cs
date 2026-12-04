@@ -28,6 +28,19 @@ public sealed class EntityAnalyzerTests
     }
 
     [Fact]
+    public async Task A_composite_index_inherited_from_a_base_class_is_checked()
+    {
+        var found = await Analyze("""
+            using CL.Data;
+            [CompositeIndex("ix_ok", nameof(Id), "Name")]
+            [CompositeIndex("ix_bad", nameof(Id), "Missing")]
+            public abstract class Base { [Column(Primary = true)] public long Id { get; set; } }
+            [Table] public sealed class Derived : Base { public string Name { get; set; } = ""; }
+            """);
+        Assert.Single(found);
+    }
+
+    [Fact]
     public async Task Valid_entities_have_no_diagnostics()
     {
         var found = await Analyze("""

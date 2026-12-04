@@ -45,6 +45,13 @@ public sealed class SqliteDdlGenerator(SqlDialect dialect) : DdlGenerator(dialec
 
     private static string Literal(string value) => "'" + value.Replace("'", "''", StringComparison.Ordinal) + "'";
 
+    /// <summary>
+    /// A Guid is a 16-byte BLOB: the general default (an empty text) cannot be read back as one, so existing rows get the
+    /// empty Guid.
+    /// </summary>
+    protected override string ImplicitDefault(ColumnSchema column) =>
+        column.IsGuid ? "X'00000000000000000000000000000000'" : base.ImplicitDefault(column);
+
     /// <inheritdoc />
     protected override bool SupportsInclude => false;
 

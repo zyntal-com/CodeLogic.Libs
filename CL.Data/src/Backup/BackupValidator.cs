@@ -25,6 +25,9 @@ internal static partial class BackupValidator
     [GeneratedRegex(@"^(?:[A-Za-z0-9_]+|""[A-Za-z0-9_.@ \-]+"")$", RegexOptions.CultureInvariant)]
     private static partial Regex CollationPattern();
 
+    [GeneratedRegex(@"^CURRENT_TIMESTAMP(?:\(\d?\))?$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    internal static partial Regex OnUpdatePattern();
+
     [GeneratedRegex(@"^[A-Za-z0-9_]*$", RegexOptions.CultureInvariant)]
     private static partial Regex OptionPattern();
 
@@ -69,6 +72,8 @@ internal static partial class BackupValidator
                     return Invalid(entry.Table, $"column '{column.Name}' has an unsafe character set");
                 if (column.Collation is { } collation && !CollationPattern().IsMatch(collation))
                     return Invalid(entry.Table, $"column '{column.Name}' has an unsafe collation");
+                if (column.OnUpdateSql is { } onUpdate && !OnUpdatePattern().IsMatch(onUpdate))
+                    return Invalid(entry.Table, $"column '{column.Name}' has an ON UPDATE value other than CURRENT_TIMESTAMP");
                 if (column.DefaultSql is { } defaultSql && !IsSafeDefault(defaultSql))
                     return Invalid(entry.Table, $"column '{column.Name}' has a default that is not a plain literal or a known function");
             }

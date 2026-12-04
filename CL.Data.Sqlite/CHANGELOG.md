@@ -1,5 +1,11 @@
 # Changelog
 
+## 5.0 follow-up fixes
+
+### Fixed
+
+- **A NOT NULL Guid column added by schema sync gives existing rows the empty Guid.** The implicit default was an empty text, which could not be read back as a Guid (`FormatException` on every row that existed before). Columns already added this way need their rows updated to a 16-byte value by hand.
+
 ## 5.0 correctness update
 
 ### Fixed

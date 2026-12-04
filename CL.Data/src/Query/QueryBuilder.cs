@@ -200,10 +200,7 @@ public sealed class QueryBuilder<T>
             }
             case CompiledTerminal.Any:
             {
-                var plan = BuildSelect(projectKeyOnly: true, ignorePaging: true);
-                if (plan.IsFailure) return plan;
-                var (select, accessor, table) = plan.Value!;
-                return (select with { Projection = [new ProjectionItem(new LiteralExpr(1))], Limit = LimitParam(1), OrderBy = [] }, accessor, table);
+                return PlanAny();
             }
             default:
                 throw new ArgumentOutOfRangeException(nameof(terminal), terminal, null);
@@ -304,12 +301,25 @@ public sealed class QueryBuilder<T>
     /// <summary>True when any row matches.</summary>
     public async ValueTask<Result<bool>> AnyAsync(CancellationToken ct = default)
     {
-        var plan = BuildSelect(projectKeyOnly: true, ignorePaging: true);
+        if (_state.Take == 0) return Result<bool>.Success(false);   // Take(0) has no rows
+        var plan = PlanAny();
         if (plan.IsFailure) return plan.Error!;
         var (select, _, table) = plan.Value!;
-        var rows = await _db.QueryAsync<long>(select with { Projection = [new ProjectionItem(new LiteralExpr(1))], Limit = LimitParam(1), OrderBy = [] },
-            null, table, DataTags.TableOnly(table), ct, _state.Cache).ConfigureAwait(false);
+        var rows = await _db.QueryAsync<long>(select, null, table, DataTags.TableOnly(table), ct, _state.Cache).ConfigureAwait(false);
         return rows.IsSuccess ? Result<bool>.Success(rows.Value!.Count > 0) : rows.Error!;
+    }
+
+    /// <summary>
+    /// <c>SELECT 1 ... LIMIT 1</c> over this query's rows. Skip counts, as in .NET: <c>Skip(5).AnyAsync()</c> asks for a sixth
+    /// row (in the query's order, or key order). Take only matters when it is 0.
+    /// </summary>
+    private Result<(SelectStatement Select, IEntityAccessor<T> Accessor, string Table)> PlanAny()
+    {
+        var plan = BuildSelect(projectKeyOnly: true, takeOverride: Math.Min(_state.Take ?? 1, 1));
+        if (plan.IsFailure) return plan;
+        var (select, accessor, table) = plan.Value!;
+        // Without an offset the order decides nothing.
+        return (select with { Projection = [new ProjectionItem(new LiteralExpr(1))], OrderBy = select.Offset is null ? [] : select.OrderBy }, accessor, table);
     }
 
     /// <summary>True when any row matches <paramref name="predicate"/>.</summary>
