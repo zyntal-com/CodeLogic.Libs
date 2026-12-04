@@ -49,6 +49,7 @@ public sealed class PostgreSqlCollection : ICollectionFixture<PostgreSqlFixture>
 [Collection("postgresql")] public sealed class PostgreSqlRepositoryTests(PostgreSqlFixture f) : RepositoryConformance(f);
 [Collection("postgresql")] public sealed class PostgreSqlUpsertTests(PostgreSqlFixture f) : UpsertConformance(f);
 [Collection("postgresql")] public sealed class PostgreSqlQueryTests(PostgreSqlFixture f) : QueryConformance(f);
+[Collection("postgresql")] public sealed class PostgreSqlQueryFixesTests(PostgreSqlFixture f) : QueryFixesConformance(f);
 [Collection("postgresql")] public sealed class PostgreSqlPagingTests(PostgreSqlFixture f) : PagingConformance(f);
 [Collection("postgresql")] public sealed class PostgreSqlProjectionTests(PostgreSqlFixture f) : ProjectionConformance(f);
 [Collection("postgresql")] public sealed class PostgreSqlJoinTests(PostgreSqlFixture f) : JoinConformance(f);

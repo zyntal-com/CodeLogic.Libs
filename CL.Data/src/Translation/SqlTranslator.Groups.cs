@@ -56,7 +56,7 @@ internal sealed partial class ExpressionTranslator
                 var body = Selector(args[0], group);
                 var operand = Value(body);
                 // AVG over an integer column truncates on SQL Server; promote it first.
-                if (CL.Data.Mapping.EntityMap.IsInteger(Nullable.GetUnderlyingType(body.Type) ?? body.Type))
+                if (MayBeIntegerSql(body, dynamicDecimals: false))
                     operand = new BinaryExpr(SqlBinaryOperator.Multiply, operand, new LiteralExpr(1.0m));
                 return new AggregateExpr(SqlAggregate.Average, operand);
             }

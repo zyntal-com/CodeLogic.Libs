@@ -53,6 +53,7 @@ public sealed class SqlServerCollection : ICollectionFixture<SqlServerFixture>;
 [Collection("sqlserver")] public sealed class SqlServerRepositoryTests(SqlServerFixture f) : RepositoryConformance(f);
 [Collection("sqlserver")] public sealed class SqlServerUpsertTests(SqlServerFixture f) : UpsertConformance(f);
 [Collection("sqlserver")] public sealed class SqlServerQueryTests(SqlServerFixture f) : QueryConformance(f);
+[Collection("sqlserver")] public sealed class SqlServerQueryFixesTests(SqlServerFixture f) : QueryFixesConformance(f);
 [Collection("sqlserver")] public sealed class SqlServerPagingTests(SqlServerFixture f) : PagingConformance(f);
 [Collection("sqlserver")] public sealed class SqlServerProjectionTests(SqlServerFixture f) : ProjectionConformance(f);
 [Collection("sqlserver")] public sealed class SqlServerJoinTests(SqlServerFixture f) : JoinConformance(f);

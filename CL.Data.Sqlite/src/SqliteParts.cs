@@ -133,7 +133,28 @@ public sealed class SqliteTypeMapper : ITypeMapper
 
     /// <inheritdoc />
     public DbParameter CreateParameter<TValue>(string name, TValue value, ColumnMap? column) =>
-        new SqliteParameter(name, ToStore(value));
+        new SqliteParameter(name, value is decimal number && ComparesAsNumber(column) ? ToNumber(number) : ToStore(value));
+
+    /// <summary>
+    /// Microsoft.Data.Sqlite binds a decimal as TEXT. That is right next to a NUMERIC column, whose affinity converts it,
+    /// but compared with a computed value or an aggregate (no affinity) a text is larger than every number. Outside a
+    /// column with a type of its own a decimal is therefore bound as the number it is.
+    /// </summary>
+    private static bool ComparesAsNumber(ColumnMap? column) =>
+        column is null || (column.DataType == DataType.Decimal && column.NativeType is null && column.Hint<SqliteColumnAttribute>()?.Type is null);
+
+    /// <summary>
+    /// The INTEGER or REAL SQLite would store for <paramref name="value"/> in a NUMERIC column. A value a double cannot
+    /// hold exactly stays a decimal (bound as TEXT), so raw SQL that writes it to a TEXT column keeps every digit.
+    /// </summary>
+    private static object ToNumber(decimal value)
+    {
+        if (value >= long.MinValue && value <= long.MaxValue && decimal.Truncate(value) == value) return (long)value;
+        // The shortest round-trip text, as when reading: on .NET 11 a double to decimal cast is exact (0.1 becomes 0.1000000000000000055...).
+        var real = (double)value;
+        return decimal.TryParse(real.ToString("R", CultureInfo.InvariantCulture), NumberStyles.Float, CultureInfo.InvariantCulture, out var back)
+            && back == value ? real : value;
+    }
 
     private static object ToStore<TValue>(TValue value) => value switch
     {
@@ -146,7 +167,7 @@ public sealed class SqliteTypeMapper : ITypeMapper
         Guid g => g.ToByteArray(),
         bool b => b ? 1L : 0L,
         Enum e => Convert.ToInt64(e, CultureInfo.InvariantCulture),
-        decimal m => m,          // bound as TEXT; NUMERIC affinity stores it as a number when lossless
+        decimal m => m,          // bound as TEXT; the column's affinity decides how it is stored (see ComparesAsNumber)
         _ => value,
     };
 }

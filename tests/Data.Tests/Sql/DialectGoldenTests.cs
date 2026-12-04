@@ -104,7 +104,7 @@ public sealed class DialectGoldenTests
         };
         Golden(select,
             "SELECT YEAR(`At`), (DAYOFWEEK(`At`) - 1), CONCAT(`First`, `Last`), GREATEST(`A`, `B`) FROM `users`",
-            "SELECT CAST(EXTRACT(YEAR FROM \"At\") AS integer), CAST(EXTRACT(DOW FROM \"At\") AS integer), (\"First\") || (\"Last\"), GREATEST(\"A\", \"B\") FROM \"users\"",
+            "SELECT CAST(EXTRACT(YEAR FROM to_timestamp(floor(extract(epoch FROM \"At\"))) AT TIME ZONE 'UTC') AS integer), CAST(EXTRACT(DOW FROM to_timestamp(floor(extract(epoch FROM \"At\"))) AT TIME ZONE 'UTC') AS integer), (\"First\") || (\"Last\"), GREATEST(\"A\", \"B\") FROM \"users\"",
             "SELECT YEAR([At]), ((DATEPART(weekday, [At]) + @@DATEFIRST - 1) % 7), CONCAT([First], [Last]), CASE WHEN [A] >= [B] THEN [A] ELSE [B] END FROM [users]",
             "SELECT CAST(strftime('%Y', \"At\") AS INTEGER), CAST(strftime('%w', \"At\") AS INTEGER), (\"First\") || (\"Last\"), MAX(\"A\", \"B\") FROM \"users\"");
     }

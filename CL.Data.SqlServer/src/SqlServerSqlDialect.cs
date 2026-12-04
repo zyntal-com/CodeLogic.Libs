@@ -90,7 +90,9 @@ public sealed class SqlServerSqlDialect : SqlDialect
         var a = function.Arguments;
         switch (function.Function)
         {
-            case SqlFunction.Length: Call(w, "LEN", a); break;
+            // LEN ignores trailing spaces; .NET Length counts UTF-16 code units, which is what nvarchar stores.
+            case SqlFunction.Length: w.Append("CAST(DATALENGTH(CAST(").Expr(a[0]).Append(" AS nvarchar(max))) / 2 AS int)"); break;
+            case SqlFunction.CastDouble: w.Append("CAST(").Expr(a[0]).Append(" AS float)"); break;
             case SqlFunction.Year: Call(w, "YEAR", a); break;
             case SqlFunction.Month: Call(w, "MONTH", a); break;
             case SqlFunction.Day: Call(w, "DAY", a); break;
@@ -106,7 +108,7 @@ public sealed class SqlServerSqlDialect : SqlDialect
             {
                 // DATEADD takes an int, and seconds since 1970 pass int.MaxValue in January 2038 (error 8115). Add whole days,
                 // then the remaining seconds of the day, both well inside int for any datetime2.
-                void Bucketed() => w.Append("((DATEDIFF_BIG(second, '1970-01-01', ").Expr(a[0]).Append(") / ").Expr(a[1]).Append(") * ").Expr(a[1]).Append(')');
+                void Bucketed() => w.Append("((DATEDIFF_BIG(second, '1970-01-01', ").Expr(a[0]).Append(") / ").Operand(a[1]).Append(") * ").Operand(a[1]).Append(')');
                 w.Append("DATEADD(second, CAST(");
                 Bucketed();
                 w.Append(" % 86400 AS int), DATEADD(day, CAST(");

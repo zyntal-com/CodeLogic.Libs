@@ -50,6 +50,7 @@ public sealed class MySqlCollection : ICollectionFixture<MySqlFixture>;
 [Collection("mysql")] public sealed class MySqlRepositoryTests(MySqlFixture f) : RepositoryConformance(f);
 [Collection("mysql")] public sealed class MySqlUpsertTests(MySqlFixture f) : UpsertConformance(f);
 [Collection("mysql")] public sealed class MySqlQueryTests(MySqlFixture f) : QueryConformance(f);
+[Collection("mysql")] public sealed class MySqlQueryFixesTests(MySqlFixture f) : QueryFixesConformance(f);
 [Collection("mysql")] public sealed class MySqlPagingTests(MySqlFixture f) : PagingConformance(f);
 [Collection("mysql")] public sealed class MySqlProjectionTests(MySqlFixture f) : ProjectionConformance(f);
 [Collection("mysql")] public sealed class MySqlJoinTests(MySqlFixture f) : JoinConformance(f);
