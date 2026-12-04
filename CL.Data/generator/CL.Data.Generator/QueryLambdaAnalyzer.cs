@@ -167,12 +167,17 @@ public sealed class QueryLambdaAnalyzer : DiagnosticAnalyzer
                 };
             }
 
+            static bool IsMidpointRounding(ITypeSymbol? type) => type?.ToDisplayString() == "System.MidpointRounding";
+
             if (declaring is "System.Math" or "System.MathF")
             {
                 return method.Name switch
                 {
                     "Abs" or "Floor" or "Ceiling" when args == 1 => null,
-                    "Round" when args == 1 || (args == 2 && call.Arguments[1].Value.Type?.SpecialType == SpecialType.System_Int32) => null,
+                    // (x), (x, digits), (x, mode), (x, digits, mode): the translator checks the mode's value.
+                    "Round" when args == 1
+                        || (args == 2 && (call.Arguments[1].Value.Type?.SpecialType == SpecialType.System_Int32 || IsMidpointRounding(call.Arguments[1].Value.Type)))
+                        || (args == 3 && call.Arguments[1].Value.Type?.SpecialType == SpecialType.System_Int32 && IsMidpointRounding(call.Arguments[2].Value.Type)) => null,
                     "Min" or "Max" when args == 2 => null,
                     _ => "this Math method or overload is not supported",
                 };
