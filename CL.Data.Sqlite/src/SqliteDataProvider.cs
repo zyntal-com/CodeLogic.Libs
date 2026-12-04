@@ -124,9 +124,13 @@ public sealed class SqliteDataProvider : DataProvider
                 {
                     return DataErrors.Validation("The SQLite database path is invalid.", ex.GetType().Name);
                 }
-                builder.Mode = options.ReadOnly ? SqliteOpenMode.ReadOnly
-                    : options.CreateFile ? SqliteOpenMode.ReadWriteCreate : SqliteOpenMode.ReadWrite;
+                builder.Mode = FileMode(builder, options, config.ConnectionString);
             }
+        }
+        else if (!string.IsNullOrWhiteSpace(builder.DataSource) && builder.Mode != SqliteOpenMode.Memory)
+        {
+            // The file is named in the connection string: readOnly and createFile apply to it just the same.
+            builder.Mode = FileMode(builder, options, config.ConnectionString);
         }
 
         if (builder.Mode == SqliteOpenMode.Memory && builder.Cache == SqliteCacheMode.Default) builder.Cache = SqliteCacheMode.Shared;
@@ -134,6 +138,16 @@ public sealed class SqliteDataProvider : DataProvider
         builder.DefaultTimeout = config.CommandTimeoutSeconds;
         if (!string.IsNullOrEmpty(config.Password)) builder.Password = config.Password;
         return builder.ToString();
+    }
+
+    // How a database file is opened. readOnly: true always gives a read-only connection. Otherwise a Mode written in the
+    // connection string wins over the option defaults (like Encrypt on SQL Server), and without one createFile decides.
+    private static SqliteOpenMode FileMode(SqliteConnectionStringBuilder builder, SqliteOptions options, string? connectionString)
+    {
+        if (options.ReadOnly) return SqliteOpenMode.ReadOnly;
+        var written = new DbConnectionStringBuilder { ConnectionString = connectionString ?? "" };
+        if (written.ContainsKey("Mode") && builder.Mode != SqliteOpenMode.Memory) return builder.Mode;
+        return options.CreateFile ? SqliteOpenMode.ReadWriteCreate : SqliteOpenMode.ReadWrite;
     }
 
     /// <inheritdoc />

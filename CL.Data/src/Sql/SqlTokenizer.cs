@@ -15,10 +15,13 @@ internal enum SqlTokenKind
     /// <summary>A statement-ending <c>;</c>.</summary>
     Semicolon,
 
-    /// <summary>A MySQL executable comment <c>/*! ... */</c>, whose content the server runs.</summary>
+    /// <summary>A MySQL or MariaDB executable comment (<c>/*! ... */</c>, <c>/*M! ... */</c>), whose content the server runs.</summary>
     ExecutableComment,
 
-    /// <summary>An unterminated literal, quoted identifier or comment; nothing follows.</summary>
+    /// <summary>
+    /// An unterminated literal, quoted identifier or comment, or a block comment whose end depends on the server (an inner
+    /// <c>/*</c> where the lexicon does not say comments nest); nothing follows.
+    /// </summary>
     Invalid,
 }
 
@@ -70,10 +73,11 @@ internal ref struct SqlTokenizer(ReadOnlySpan<char> sql, SqlLexicon lexicon)
             }
             if (c == '/' && i + 1 < span.Length && span[i + 1] == '*')
             {
-                var close = span[(i + 2)..].IndexOf("*/");
-                if (close < 0) return Emit(SqlTokenKind.Invalid, i, span.Length);
-                var end = i + close + 4;
-                if (i + 2 < span.Length && span[i + 2] == '!') return Emit(SqlTokenKind.ExecutableComment, i, end);
+                var end = CommentEnd(span, i);
+                if (end < 0) return Emit(SqlTokenKind.Invalid, i, span.Length);
+                // /*! ... */ (MySQL, MariaDB) and /*M! ... */ (MariaDB) are run by the server.
+                var body = span[(i + 2)..];
+                if (body[0] == '!' || (body[0] is 'M' or 'm' && body[1] == '!')) return Emit(SqlTokenKind.ExecutableComment, i, end);
                 i = end;
                 continue;
             }
@@ -123,6 +127,34 @@ internal ref struct SqlTokenizer(ReadOnlySpan<char> sql, SqlLexicon lexicon)
         }
         _pos = i;
         return false;
+    }
+
+    // The index after the block comment that opens at start, or -1 when the comment is not closed or its end depends on the
+    // server. PostgreSQL nests block comments (the first */ after an inner /* closes only the inner one). Where the lexicon
+    // does not nest, a comment with an inner /* is not trusted either: SQL Server nests and SQLite does not, and they share
+    // a lexicon.
+    private readonly int CommentEnd(ReadOnlySpan<char> span, int start)
+    {
+        if (!_lexicon.NestedComments)
+        {
+            var close = span[(start + 2)..].IndexOf("*/");
+            if (close < 0) return -1;
+            // The '*' of the closing */ can also end an inner /* (as in "/* a /*/"): look one character further.
+            return span.Slice(start + 2, close + 1).Contains("/*", StringComparison.Ordinal) ? -1 : start + close + 4;
+        }
+        var depth = 1;
+        var i = start + 2;
+        while (i + 1 < span.Length)
+        {
+            if (span[i] == '/' && span[i + 1] == '*') { depth++; i += 2; }
+            else if (span[i] == '*' && span[i + 1] == '/')
+            {
+                i += 2;
+                if (--depth == 0) return i;
+            }
+            else i++;
+        }
+        return -1;
     }
 
     private bool Emit(SqlTokenKind kind, int start, int end)

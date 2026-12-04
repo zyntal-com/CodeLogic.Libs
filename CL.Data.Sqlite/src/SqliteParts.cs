@@ -25,9 +25,15 @@ internal sealed class SqliteDataSource : InitializingDataSource
 
     public SqliteDataSource(string connectionString, SqliteOptions options, bool inMemory) : base(connectionString)
     {
+        var journal = inMemory || options.ReadOnly || new SqliteConnectionStringBuilder(connectionString).Mode == SqliteOpenMode.ReadOnly ? null : $"PRAGMA journal_mode={options.JournalMode.ToString().ToUpperInvariant()};";
+        // Only WAL is stored in the database file, and DELETE is what a file that is not in WAL mode opens with: those are
+        // set once per data source. TRUNCATE and MEMORY last as long as the native connection that set them (a new one opens
+        // in DELETE mode again), so they belong to the pragmas every native connection gets.
+        var perConnection = options.JournalMode is SqliteJournalMode.Truncate or SqliteJournalMode.Memory;
+        _journalPragma = perConnection ? null : journal;
         _pragmas = string.Create(CultureInfo.InvariantCulture,
-            $"PRAGMA foreign_keys={(options.ForeignKeys ? "ON" : "OFF")}; PRAGMA synchronous={options.Synchronous.ToString().ToUpperInvariant()}; PRAGMA busy_timeout={options.BusyTimeoutMs};");
-        _journalPragma = inMemory || options.ReadOnly || new SqliteConnectionStringBuilder(connectionString).Mode == SqliteOpenMode.ReadOnly ? null : $"PRAGMA journal_mode={options.JournalMode.ToString().ToUpperInvariant()};";
+            $"PRAGMA foreign_keys={(options.ForeignKeys ? "ON" : "OFF")}; PRAGMA synchronous={options.Synchronous.ToString().ToUpperInvariant()}; PRAGMA busy_timeout={options.BusyTimeoutMs};")
+            + (perConnection && journal is not null ? " " + journal : "");
         if (inMemory)
         {
             _keepAlive = new SqliteConnection(connectionString);

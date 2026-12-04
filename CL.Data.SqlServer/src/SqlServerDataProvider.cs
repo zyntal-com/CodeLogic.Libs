@@ -352,20 +352,35 @@ public sealed class SqlServerDataLibrary : ILibrary
 /// SQL Server replica lag from <c>sys.dm_hadr_database_replica_states</c> (<c>secondary_lag_seconds</c>, SQL Server 2016+)
 /// for the current database on the local replica. No row: not in an availability group.
 /// </summary>
+/// <remarks>
+/// SQL Server calculates <c>secondary_lag_seconds</c> on the primary replica; the probe runs on the secondary, where the
+/// column can be NULL. The lag is then estimated from what the secondary knows about itself: 0 when its redo queue is empty,
+/// otherwise the time redo needs to work the queue off (<c>redo_queue_size / redo_rate</c>, Microsoft's redo-time estimate).
+/// Times are not compared: <c>last_commit_time</c> is on the primary's clock and says nothing while the primary is idle.
+/// Log the primary has not sent yet is invisible to a secondary; a secondary that is disconnected or suspended is reported
+/// as <see cref="CL.Data.Routing.ReplicaProbe.Broken"/>.
+/// </remarks>
 public sealed class SqlServerReplicaProbe : CL.Data.Routing.ReplicaProbe
 {
     /// <inheritdoc />
     public override string Sql =>
-        "SELECT secondary_lag_seconds, synchronization_state_desc FROM sys.dm_hadr_database_replica_states " +
-        "WHERE is_local = 1 AND database_id = DB_ID()";
+        "SELECT secondary_lag_seconds, synchronization_state_desc, is_suspended, is_primary_replica, redo_queue_size, redo_rate " +
+        "FROM sys.dm_hadr_database_replica_states WHERE is_local = 1 AND database_id = DB_ID()";
 
     /// <inheritdoc />
     public override ValueTask<long?> ReadLagMsAsync(System.Data.Common.DbDataReader reader, CancellationToken ct)
     {
         var state = reader.GetOrdinal("synchronization_state_desc") is var i && !reader.IsDBNull(i) ? reader.GetString(i) : null;
         if (state is "NOT SYNCHRONIZING" or "REVERTING" or "INITIALIZING") return ValueTask.FromResult<long?>(Broken);
-        var seconds = Number(reader, "secondary_lag_seconds");
-        return ValueTask.FromResult<long?>(seconds is { } lag && lag >= 0 ? (long)(lag * 1000) : null);
+        // Suspended data movement shows a lag of 0 while the replica falls behind.
+        if (Number(reader, "is_suspended") is > 0) return ValueTask.FromResult<long?>(Broken);
+        if (Number(reader, "secondary_lag_seconds") is { } lag && lag >= 0) return ValueTask.FromResult<long?>((long)(lag * 1000));
+        if (Number(reader, "is_primary_replica") is > 0) return ValueTask.FromResult<long?>(null);
+
+        // On the secondary itself: the redo queue (KB) and the redo rate (KB/s).
+        if (Number(reader, "redo_queue_size") is not { } queue) return ValueTask.FromResult<long?>(null);
+        if (queue <= 0) return ValueTask.FromResult<long?>(0);
+        return ValueTask.FromResult<long?>(Number(reader, "redo_rate") is { } rate && rate > 0 ? (long)Math.Ceiling(queue / rate * 1000) : null);
     }
 }
 
@@ -411,13 +426,17 @@ public sealed class SqlServerExplainer : CL.Data.Telemetry.QueryExplainer
     };
 }
 
-/// <summary>SQL Server bulk copy through <c>SqlBulkCopy</c> (streamed, constraints checked, identity kept on request).</summary>
+/// <summary>
+/// SQL Server bulk copy through <c>SqlBulkCopy</c> (streamed, identity kept on request). It behaves like ordinary inserts:
+/// CHECK and foreign key constraints are validated (and stay trusted), INSERT triggers fire and NULLs are stored as NULL.
+/// </summary>
 public sealed class SqlServerBulkCopier : CL.Data.Bulk.BulkCopier
 {
     /// <inheritdoc />
     public override async Task<long?> CopyAsync(CL.Data.Bulk.BulkCopyRequest request, CancellationToken ct)
     {
-        var options = SqlBulkCopyOptions.CheckConstraints | SqlBulkCopyOptions.KeepNulls
+        // A bulk load skips constraints and triggers unless asked: rows past BulkThreshold must not behave differently.
+        var options = SqlBulkCopyOptions.CheckConstraints | SqlBulkCopyOptions.FireTriggers | SqlBulkCopyOptions.KeepNulls
             | (request.KeepIdentity ? SqlBulkCopyOptions.KeepIdentity : SqlBulkCopyOptions.Default);
         using var bulk = new SqlBulkCopy((SqlConnection)request.Connection, options, (SqlTransaction?)request.Transaction)
         {

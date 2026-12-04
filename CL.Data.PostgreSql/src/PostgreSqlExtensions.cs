@@ -39,7 +39,16 @@ public readonly struct PostgresFeatures(Database db)
     /// every notification until the returned listener is disposed. Handler exceptions are swallowed so one bad message does
     /// not stop the listener; a lost connection ends it (dispose and listen again).
     /// </summary>
-    public async ValueTask<Result<IAsyncDisposable>> ListenAsync(string channel, Func<PostgresNotification, ValueTask> handler, CancellationToken ct = default)
+    /// <param name="channel">Channel name.</param>
+    /// <param name="handler">Called for every notification.</param>
+    /// <param name="ct">Cancels opening the listener (not the listener itself).</param>
+    /// <param name="onConnectionLost">
+    /// Called once, with the driver's exception, when the listener ends because its connection was lost (server restart,
+    /// failover, terminated backend); not called when the listener is disposed. No notification arrives after it: dispose the
+    /// listener and listen again. Exceptions it throws are swallowed.
+    /// </param>
+    public async ValueTask<Result<IAsyncDisposable>> ListenAsync(string channel, Func<PostgresNotification, ValueTask> handler, CancellationToken ct = default,
+        Func<Exception, ValueTask>? onConnectionLost = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(channel);
         ArgumentNullException.ThrowIfNull(handler);
@@ -53,7 +62,7 @@ public readonly struct PostgresFeatures(Database db)
             {
                 await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
             }
-            return new Listener(connection, handler);
+            return new Listener(connection, handler, onConnectionLost);
         }
         catch (Exception ex)
         {
@@ -61,7 +70,7 @@ public readonly struct PostgresFeatures(Database db)
             {
                 // LISTEN may have taken effect even if the command failed or was cancelled before
                 // the client received confirmation. Never return an uncertain session to the pool.
-                NpgsqlConnection.ClearPool(connection);
+                PostgreSqlDataProvider.ClearPoolOf(connection);
                 await connection.DisposeAsync().ConfigureAwait(false);
             }
             return db.Provider.Errors.Classify(ex, db.Config.IncludeSensitiveErrorDetails).Error;
@@ -89,7 +98,7 @@ public readonly struct PostgresFeatures(Database db)
         private readonly Lock _disposeLock = new();
         private Task? _disposeTask;
 
-        public Listener(NpgsqlConnection connection, Func<PostgresNotification, ValueTask> handler)
+        public Listener(NpgsqlConnection connection, Func<PostgresNotification, ValueTask> handler, Func<Exception, ValueTask>? onConnectionLost)
         {
             _connection = connection;
             connection.Notification += (_, e) =>
@@ -103,8 +112,20 @@ public readonly struct PostgresFeatures(Database db)
                 {
                     while (!_stop.IsCancellationRequested) await connection.WaitAsync(_stop.Token).ConfigureAwait(false);
                 }
-                catch (OperationCanceledException) { }
-                catch (Exception) { /* connection lost: the listener ends */ }
+                catch (OperationCanceledException) when (_stop.IsCancellationRequested) { }
+                catch (Exception ex)
+                {
+                    // Connection lost: the listener ends. The callback runs on its own task, so it may dispose the
+                    // listener (which waits for this loop).
+                    if (onConnectionLost is not null && !_stop.IsCancellationRequested)
+                    {
+                        _ = Task.Run(async () =>
+                        {
+                            try { await onConnectionLost(ex).ConfigureAwait(false); }
+                            catch { /* a failing callback has nobody to report to */ }
+                        });
+                    }
+                }
             });
         }
 
@@ -128,8 +149,8 @@ public readonly struct PostgresFeatures(Database db)
                 }
                 catch
                 {
-                    // A live session with an unsuccessful UNLISTEN must not re-enter the pool.
-                    NpgsqlConnection.ClearPool(_connection);
+                    // A live session with an unsuccessful UNLISTEN must not re-enter the pool (the driver drops a lost one).
+                    if (_connection.State == System.Data.ConnectionState.Open) PostgreSqlDataProvider.ClearPoolOf(_connection);
                 }
             }
             finally
