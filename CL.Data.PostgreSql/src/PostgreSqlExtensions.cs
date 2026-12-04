@@ -39,6 +39,13 @@ public readonly struct PostgresFeatures(Database db)
     /// every notification until the returned listener is disposed. Handler exceptions are swallowed so one bad message does
     /// not stop the listener; a lost connection ends it (dispose and listen again).
     /// </summary>
+    public ValueTask<Result<IAsyncDisposable>> ListenAsync(string channel, Func<PostgresNotification, ValueTask> handler, CancellationToken ct) =>
+        ListenAsync(channel, handler, ct, null);
+
+    /// <summary>
+    /// Starts listening on <paramref name="channel"/> like <see cref="ListenAsync(string, Func{PostgresNotification, ValueTask}, CancellationToken)"/>,
+    /// and reports a lost connection through <paramref name="onConnectionLost"/>.
+    /// </summary>
     /// <param name="channel">Channel name.</param>
     /// <param name="handler">Called for every notification.</param>
     /// <param name="ct">Cancels opening the listener (not the listener itself).</param>
