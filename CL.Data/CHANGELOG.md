@@ -1,5 +1,11 @@
 # Changelog
 
+## 5.0 cache refresh fix
+
+### Fixed
+
+- **`DataCache.RefreshAsync` no longer hides a write that finishes while it reloads.** It read the warm results first and stored them afterwards, so a write that committed in between was followed by the rows from before it, and a result with `InvalidateOnWrite = false` lost its "reload at the next tick" mark as well. A result whose tables were written during the reload is now left dropped (the next read loads it), or, with `InvalidateOnWrite = false`, kept due for the next refresh tick. `RefreshAsync` counts only the results it stored as fresh. Writes to other tables do not affect the refresh.
+
 ## 5.0 follow-up fixes
 
 ### Fixed
