@@ -223,5 +223,5 @@ await db.Bulk<Product>().InsertAsync(StreamRowsAsync(), new BulkOptions { ChunkS
 
 **What bulk copy does:**
 - Values are stamped and converted exactly as an insert does, and a copy joins a transaction view.
-- It does not read back server-generated identities, and it doesn't run entity save hooks or interceptors.
+- It does not read back server-generated identities or run entity save hooks. Native bulk copy bypasses command interceptors; fallback INSERTs (including identity-only rows) run through the command pipeline. Ordinary repository inserts return their generated identities.
 - See [Providers](providers.md) for each database's native path.

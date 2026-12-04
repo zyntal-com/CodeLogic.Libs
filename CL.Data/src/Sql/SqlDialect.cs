@@ -74,24 +74,29 @@ public abstract class SqlDialect
     /// <summary>Placeholder for the parameter at <paramref name="index"/> (<c>@p0</c>).</summary>
     public virtual string ParameterName(int index)
     {
-        var names = _parameterNames;
+        var names = Volatile.Read(ref _parameterNames);
         return (uint)index < (uint)names.Length ? names[index] : GrowParameterNames(index);
     }
 
     // Placeholder names are built once per dialect and index: a 100-row insert needs 500 of them, twice (render and bind).
     private string[] _parameterNames = [];
+    private readonly Lock _parameterNameGrowth = new();
 
     private string GrowParameterNames(int index)
     {
         if (index >= MaxCachedParameterNames) return string.Create(null, stackalloc char[16], $"{ParameterPrefix}p{index}");
-        var size = Math.Min(MaxCachedParameterNames, Math.Max(64, (int)System.Numerics.BitOperations.RoundUpToPowerOf2((uint)index + 1)));
-        var current = _parameterNames;
-        var grown = new string[size];
-        current.CopyTo(grown, 0);
-        Span<char> buffer = stackalloc char[16];
-        for (var i = current.Length; i < size; i++) grown[i] = string.Create(null, buffer, $"{ParameterPrefix}p{i}");
-        _parameterNames = grown;   // a racing thread builds the same names; either array is correct
-        return grown[index];
+        lock (_parameterNameGrowth)
+        {
+            var current = _parameterNames;
+            if ((uint)index < (uint)current.Length) return current[index];
+            var size = Math.Min(MaxCachedParameterNames, Math.Max(64, (int)System.Numerics.BitOperations.RoundUpToPowerOf2((uint)index + 1)));
+            var grown = new string[size];
+            current.CopyTo(grown, 0);
+            Span<char> buffer = stackalloc char[16];
+            for (var i = current.Length; i < size; i++) grown[i] = string.Create(null, buffer, $"{ParameterPrefix}p{i}");
+            Volatile.Write(ref _parameterNames, grown);
+            return grown[index];
+        }
     }
 
     private const int MaxCachedParameterNames = 65536;
@@ -177,6 +182,19 @@ public abstract class SqlDialect
         w.Append(')');
     }
 
+    /// <summary>Resolves a provider-specific typed query marker to a SQL function.</summary>
+    public virtual bool TryGetQueryFunction(System.Reflection.MethodInfo method, out SqlFunction function)
+    {
+        function = default;
+        return false;
+    }
+
+    /// <summary>Whether native array functions are supported by this dialect.</summary>
+    public virtual bool SupportsArrayFunctions => false;
+
+    /// <summary>Whether native range functions are supported by this dialect.</summary>
+    public virtual bool SupportsRangeFunctions => false;
+
     /// <summary>Writes a scalar function. Default: standard SQL names; date parts with <c>EXTRACT</c>.</summary>
     public virtual void RenderFunction(SqlWriter w, FunctionExpr function)
     {
@@ -210,6 +228,18 @@ public abstract class SqlDialect
             case SqlFunction.JsonExists:
             case SqlFunction.JsonContains:
             case SqlFunction.FullTextMatch:
+            case SqlFunction.ArrayContains:
+            case SqlFunction.ArrayContainsAll:
+            case SqlFunction.ArrayContainedBy:
+            case SqlFunction.ArrayOverlaps:
+            case SqlFunction.ArrayLength:
+            case SqlFunction.RangeContains:
+            case SqlFunction.RangeContainedBy:
+            case SqlFunction.RangeOverlaps:
+            case SqlFunction.RangeAdjacent:
+            case SqlFunction.RangeIsEmpty:
+            case SqlFunction.RangeLower:
+            case SqlFunction.RangeUpper:
                 throw new SqlRenderException($"{GetType().Name} cannot render {function.Function}.");
             default:
                 throw new ArgumentOutOfRangeException(nameof(function), function.Function, null);
@@ -264,8 +294,17 @@ public abstract class SqlDialect
     /// <summary>Writes an INSERT. Default: <c>INSERT INTO t (cols) VALUES (...), (...) [RETURNING ...]</c>.</summary>
     public virtual void RenderInsert(SqlWriter w, InsertStatement insert)
     {
-        w.Append("INSERT INTO ").Table(insert.Table, withAlias: false).Append(" (").Identifiers(insert.Columns).Append(')');
-        RenderInsertValues(w, insert);
+        w.Append("INSERT INTO ").Table(insert.Table, withAlias: false);
+        if (insert.Columns.Count == 0)
+        {
+            if (insert.Rows.Count != 1) throw new SqlRenderException("A default-values INSERT requires one row.");
+            w.Append(" DEFAULT VALUES");
+        }
+        else
+        {
+            w.Append(" (").Identifiers(insert.Columns).Append(')');
+            RenderInsertValues(w, insert);
+        }
         if (insert.Returning.Count > 0) RenderReturning(w, insert.Returning);
     }
 

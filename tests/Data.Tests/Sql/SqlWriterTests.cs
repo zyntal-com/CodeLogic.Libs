@@ -15,6 +15,18 @@ public sealed class SqlWriterTests
     private static string Text(SqlExpr e) => SqlWriter.RenderExpression(e, Dialect).Text;
 
     [Fact]
+    public void Parameter_name_cache_grows_safely_across_threads()
+    {
+        var dialect = new FakeDialect();
+        Parallel.For(0, 256, i =>
+        {
+            var index = (i * 251) % 65536;
+            Assert.Equal($"@p{index}", dialect.ParameterName(index));
+        });
+        Assert.Same(dialect.ParameterName(300), dialect.ParameterName(300));
+    }
+
+    [Fact]
     public void Full_select()
     {
         var select = new SelectStatement(new TableRef("orders", Alias: "o"))

@@ -20,13 +20,14 @@ internal sealed class SqliteDataSource : InitializingDataSource
     private readonly string _pragmas;
     private readonly string? _journalPragma;
     private readonly SqliteConnection? _keepAlive;
-    private int _journalApplied;
+    private readonly Lock _journalLock = new();
+    private bool _journalApplied;
 
     public SqliteDataSource(string connectionString, SqliteOptions options, bool inMemory) : base(connectionString)
     {
         _pragmas = string.Create(CultureInfo.InvariantCulture,
             $"PRAGMA foreign_keys={(options.ForeignKeys ? "ON" : "OFF")}; PRAGMA synchronous={options.Synchronous.ToString().ToUpperInvariant()}; PRAGMA busy_timeout={options.BusyTimeoutMs};");
-        _journalPragma = inMemory || options.ReadOnly ? null : $"PRAGMA journal_mode={options.JournalMode.ToString().ToUpperInvariant()};";
+        _journalPragma = inMemory || options.ReadOnly || new SqliteConnectionStringBuilder(connectionString).Mode == SqliteOpenMode.ReadOnly ? null : $"PRAGMA journal_mode={options.JournalMode.ToString().ToUpperInvariant()};";
         if (inMemory)
         {
             _keepAlive = new SqliteConnection(connectionString);
@@ -57,27 +58,35 @@ internal sealed class SqliteDataSource : InitializingDataSource
         if (connection is SqliteConnection { Handle: { } handle }) Applied.Remove(handle);
     }
 
-    // journal_mode is a property of the database file; set it once per data source.
-    private string InitializationSql() =>
-        _journalPragma is not null && Interlocked.Exchange(ref _journalApplied, 1) == 0 ? _journalPragma + " " + _pragmas : _pragmas;
-
-    protected override ValueTask InitializeAsync(DbConnection connection, CancellationToken ct) =>
-        IsInitialized(connection) ? ValueTask.CompletedTask : ApplyAsync(connection, ct);
-
-    private async ValueTask ApplyAsync(DbConnection connection, CancellationToken ct)
+    // Establish the journal mode before consulting the shared per-connection pragma cache. A pooled connection
+    // may have been initialized by another data source; failed initialization must also be retried.
+    private void ApplyJournal(DbConnection connection)
     {
-        var command = connection.CreateCommand();
-        await using var commandLifetime = command.ConfigureAwait(false);
-        command.CommandText = InitializationSql();
-        await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
-        MarkInitialized(connection);
+        if (_journalPragma is null || Volatile.Read(ref _journalApplied)) return;
+        lock (_journalLock)
+        {
+            if (_journalApplied) return;
+            using var command = connection.CreateCommand();
+            command.CommandText = _journalPragma;
+            command.ExecuteNonQuery();
+            Volatile.Write(ref _journalApplied, true);
+        }
+    }
+
+    // Microsoft.Data.Sqlite executes asynchronously named methods synchronously.
+    protected override ValueTask InitializeAsync(DbConnection connection, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        Initialize(connection);
+        return ValueTask.CompletedTask;
     }
 
     protected override void Initialize(DbConnection connection)
     {
+        ApplyJournal(connection);
         if (IsInitialized(connection)) return;
         using var command = connection.CreateCommand();
-        command.CommandText = InitializationSql();
+        command.CommandText = _pragmas;
         command.ExecuteNonQuery();
         MarkInitialized(connection);
     }
@@ -150,9 +159,9 @@ public sealed class SqliteErrorClassifier : IErrorClassifier
     public ErrorClassification Classify(Exception exception)
     {
         if (exception is not SqliteException sqlite)
-            return new(DataErrors.FromException(exception), exception is TimeoutException);
+            return new(DataErrors.FromDriverException(exception), exception is TimeoutException);
 
-        var details = $"SQLite error {sqlite.SqliteExtendedErrorCode}: {sqlite.Message}";
+        var details = $"SQLite error {sqlite.SqliteExtendedErrorCode}.";
         return sqlite.SqliteErrorCode switch
         {
             Busy or Locked => new(DataErrors.LockTimeout(details), true),

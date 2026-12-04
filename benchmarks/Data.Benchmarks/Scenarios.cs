@@ -56,7 +56,7 @@ public class ConcurrencyBenchmarks
         var cs = BenchSeed.MySqlConnectionString();
         _db = Database.Create("bench-concurrency", MySqlDataProvider.Instance, new DataConnectionConfig
         {
-            Provider = "mysql", ConnectionString = cs, MaxPoolSize = 64,
+            Provider = "mysql", ConnectionString = cs, MaxPoolSize = 64, MySql = new MySqlOptions { ConnectionReset = ConnectionResetMode.WhenDirty },
         }).ValueOrThrow();
         _source = new MySqlDataSource(new MySqlConnectionStringBuilder(cs) { ConnectionReset = false, MaximumPoolSize = 64 }.ConnectionString);
         _ids = await BenchSeed.SeedAsync(_db);
@@ -113,7 +113,7 @@ public class CacheMixBenchmarks
     public async Task Setup()
     {
         _db = Database.Create("bench-cachemix", MySqlDataProvider.Instance,
-            new DataConnectionConfig { Provider = "mysql", ConnectionString = BenchSeed.MySqlConnectionString() },
+            new DataConnectionConfig { Provider = "mysql", ConnectionString = BenchSeed.MySqlConnectionString(), MySql = new MySqlOptions { ConnectionReset = ConnectionResetMode.WhenDirty } },
             new DatabaseOptions { Cache = new CL.Data.Caching.DataCache(new DataCacheConfig { EntityCache = true }) }).ValueOrThrow();
         var ids = await BenchSeed.SeedAsync(_db);
         var repo = _db.Repository<BenchItem>();
@@ -160,7 +160,7 @@ public class PostgreSqlBenchmarks
     public async Task Setup()
     {
         var cs = Environment.GetEnvironmentVariable("CL_DATA_PG_CS") ?? throw new InvalidOperationException("Set CL_DATA_PG_CS.");
-        _db = Database.Create("bench-pg", PostgreSqlDataProvider.Instance, new DataConnectionConfig { Provider = "postgresql", ConnectionString = cs })
+        _db = Database.Create("bench-pg", PostgreSqlDataProvider.Instance, new DataConnectionConfig { Provider = "postgresql", ConnectionString = cs, PostgreSql = new PostgreSqlOptions { ConnectionReset = ConnectionResetMode.WhenDirty } })
             .ValueOrThrow();
         _reset = NpgsqlDataSource.Create(cs);
         _noReset = NpgsqlDataSource.Create(new NpgsqlConnectionStringBuilder(cs) { NoResetOnClose = true }.ConnectionString);

@@ -165,7 +165,8 @@ public sealed class SchemaSync
             var plan = SchemaDiff.Compare(desired.Value, actual.Value, level);
             if (plan.IsEmpty) continue;
             var key = desired.Value.Schema is null ? desired.Value.Name : desired.Value.Schema + "." + desired.Value.Name;
-            tables.Add(new SchemaScriptTable(key, plan.Apply, plan.Pending, ddl.GenerateAll(plan.Apply, actual.Value)));
+            try { tables.Add(new SchemaScriptTable(key, plan.Apply, plan.Pending, ddl.GenerateAll(plan.Apply, actual.Value))); }
+            catch (SqlRenderException ex) { return DataErrors.Unsupported(ex.Message); }
         }
         return new SchemaScript(provider.Name, level, ddl.SessionSetup, ddl.SessionTeardown, tables);
     }
@@ -229,6 +230,9 @@ public sealed class SchemaSync
     private async ValueTask<Result> ApplyAsync(string table, IReadOnlyList<SchemaChange> changes, TableSchema? actual, CancellationToken ct)
     {
         var ddl = _db.Provider.Ddl;
+        IReadOnlyList<string> statements;
+        try { statements = ddl.GenerateAll(changes, actual); }
+        catch (SqlRenderException ex) { return DataErrors.Unsupported(ex.Message); }
         var opened = await DataSession.OpenAsync(_db, ct).ConfigureAwait(false);
         if (opened.IsFailure) return opened.Error!;
         var session = opened.Value!;
@@ -248,7 +252,7 @@ public sealed class SchemaSync
                 if (begun.IsFailure) return begun.Error!;
             }
 
-            foreach (var statement in ddl.GenerateAll(changes, actual))
+            foreach (var statement in statements)
             {
                 var executed = await session.ExecuteAsync(SqlText.Raw(statement), ct).ConfigureAwait(false);
                 if (executed.IsFailure)

@@ -42,3 +42,11 @@ var cheap = await db.Query<Product>().WithCache().Where(p => p.Price < 20m).Orde
 
 **Documentation:** [docs/libs/data](../docs/libs/data/index.md).
 - [Changelog](CHANGELOG.md)
+
+Multi-row writes respect both the provider parameter limit and its maximum INSERT row count. Entities with only a generated identity can be inserted normally, including in batches. Bulk copy of such rows uses the regular INSERT fallback without reading identities back.
+
+**Important:** MySQL column charset and SQL Server sparse-storage hints now apply. Changes to existing column storage require Full schema sync.
+
+**Important:** MySQL and PostgreSQL retain the optimized `WhenDirty` reset default; `Always` is available for stricter isolation. MySQL and SQLite unique covering indexes retain the declared unique key. Existing same-name index definitions require an Additive or Full sync to replace.
+
+For trusted troubleshooting, set `IncludeSensitiveErrorDetails = true` (JSON `includeSensitiveErrorDetails`). The default preserves structured diagnostics without raw driver text; enabling it may expose confidential values in error details.

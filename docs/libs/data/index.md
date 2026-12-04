@@ -87,7 +87,7 @@ await using var db = Database.Create("main", MySqlDataProvider.Instance, new Dat
 | Pool & timeouts | `minPoolSize` (opened at start), `maxPoolSize`, `connectTimeoutSeconds`, `commandTimeoutSeconds` |
 | Schema | `syncMode` (`Developer`, `Production`, `Migration`), `schemaSyncLevel` override, `createDatabaseIfMissing`, `namingPolicy`, `backupDirectory` |
 | Performance | `maxBatchSize`, `bulkThreshold`, `prepareStatements` (PostgreSQL auto-prepare; on MySQL only `Prepare()` in your own `WithConnectionAsync` code), `cacheEnabled` (per-connection cache override) |
-| Diagnostics | `slowQueryThresholdMs`, `captureExplainOnSlowQuery`, `nPlusOneThreshold`, `publishQueryEvents` |
+| Diagnostics | `slowQueryThresholdMs`, `captureExplainOnSlowQuery`, `nPlusOneThreshold`, `publishQueryEvents`, `includeSensitiveErrorDetails` (off by default; trusted diagnostics only) |
 | Resilience | `retryCount`, `retryBaseDelayMs`, `circuitBreakerThreshold`, `circuitBreakSeconds` |
 | Replicas | `replicas[]`, `readPreference`, `stickyAfterWriteMs`, `maxReplicaLagMs`, `replicaProbeIntervalSeconds` |
 | Provider options | `mySql`, `postgreSql`, `sqlServer`, `sqlite` (see [Providers](providers.md)) |

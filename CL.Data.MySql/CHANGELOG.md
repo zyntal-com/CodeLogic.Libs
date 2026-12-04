@@ -1,5 +1,30 @@
 # Changelog
 
+## 5.0 schema and diagnostics update
+
+### Added
+
+- `[MySqlColumn(Charset = ...)]` creates the column with that `CHARACTER SET` and is compared with the database. Changing the character set of an existing column needs Full schema sync; check first that the stored values exist in the new character set. Other alterations of a text column keep its existing character set and collation.
+- `db.MySql.CheckTableAsync<T>()` runs `CHECK TABLE` on the primary.
+- Introspection reports a table's row format and each column's character set.
+- Entities whose only column is a generated identity can be inserted (`INSERT INTO t () VALUES ()`).
+
+### Changed
+
+- **Error details carry the MySQL error number, SQLSTATE and driver error name instead of the server message**, which can contain row values. Client-side failures (no server error number) say so. `includeSensitiveErrorDetails: true` on the connection adds the raw driver text.
+- Character set, collation, engine and row-format options must be plain names (ASCII letters, digits, underscores); anything else is a validation error.
+- Unique indexes with covering columns keep their declared key (see CodeLogic.Data). Existing widened indexes are replaced at Additive or Full sync.
+
+### Performance
+
+- Reading a table's schema and listing tables take one catalog round trip less.
+
+### Fixed
+
+- A native bulk-copy chunk is rolled back to its savepoint when local-infile turns out to be disabled, before the batched fallback runs.
+- New required `json` and `time` columns get a valid implicit default (`'{}'`, `'00:00:00'`).
+- The replica probe understands MariaDB's status fields, counts a replica with stopped or connecting replication threads as broken, and uses the largest lag when several channels are reported.
+
 ## 5.0 dependency refresh
 
 - Upgrade MySqlConnector from 2.6.2 to 3.0.0.

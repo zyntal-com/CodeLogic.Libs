@@ -13,17 +13,22 @@ public sealed class PostgreSqlSchemaIntrospector : SchemaIntrospector
     {
         var ns = SchemaOf(db, schema) ?? "public";
 
+        // Read the table comment with the columns to avoid a separate server round trip. A left join
+        // preserves existing tables with no columns (valid PostgreSQL tables).
         var columns = await db.SqlReadAsync(
             $"SELECT a.attname, format_type(a.atttypid, a.atttypmod), NOT a.attnotnull, pg_get_expr(d.adbin, d.adrelid), a.attidentity::text, " +
-            $"col_description(c.oid, a.attnum) FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid JOIN pg_namespace n ON n.oid = c.relnamespace " +
+            $"col_description(c.oid, a.attnum), obj_description(c.oid, 'pg_class') FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace " +
+            $"LEFT JOIN pg_attribute a ON c.oid = a.attrelid AND a.attnum > 0 AND NOT a.attisdropped " +
             $"LEFT JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum " +
-            $"WHERE n.nspname = {ns} AND c.relname = {table} AND c.relkind IN ('r', 'p') AND a.attnum > 0 AND NOT a.attisdropped ORDER BY a.attnum",
+            $"WHERE n.nspname = {ns} AND c.relname = {table} AND c.relkind IN ('r', 'p') ORDER BY a.attnum",
             r =>
             {
+                var comment = Text(r, 6);
+                if (r.IsDBNull(0)) return (Column: (ColumnSchema?)null, Comment: comment);
                 var defaultSql = Text(r, 3);
                 var identity = Text(r, 4) is "a" or "d" || (defaultSql?.StartsWith("nextval(", StringComparison.Ordinal) ?? false);
-                return new ColumnSchema(Text(r, 0)!, db.Provider.NormalizeStoreType(Text(r, 1)!), Number(r, 2) != 0, identity,
-                    identity ? null : defaultSql) { Comment = Text(r, 5) };
+                return (Column: (ColumnSchema?)new ColumnSchema(Text(r, 0)!, db.Provider.NormalizeStoreType(Text(r, 1)!), Number(r, 2) != 0, identity,
+                    identity ? null : defaultSql) { Comment = Text(r, 5) }, Comment: comment);
             }, SqlIntent.ReadPrimary, ct).ConfigureAwait(false);
         if (columns.IsFailure) return columns.Error!;
         if (columns.Value!.Count == 0) return (TableSchema?)null;
@@ -51,17 +56,12 @@ public sealed class PostgreSqlSchemaIntrospector : SchemaIntrospector
                 Action(Text(r, 6)), Action(Text(r, 7))), SqlIntent.ReadPrimary, ct).ConfigureAwait(false);
         if (foreignKeys.IsFailure) return foreignKeys.Error!;
 
-        var comment = await db.SqlScalarAsync<string>(
-            $"SELECT obj_description(c.oid, 'pg_class') FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = {ns} AND c.relname = {table}",
-            SqlIntent.ReadPrimary, ct).ConfigureAwait(false);
-        if (comment.IsFailure) return comment.Error!;
-
-        return new TableSchema(table, ns, columns.Value!,
-            indexes.Value!.Where(i => i.Primary).OrderBy(i => i.Row.Ordinal).Select(i => i.Row.Column).ToArray())
+        return new TableSchema(table, ns, columns.Value!.Where(c => c.Column is not null).Select(c => c.Column!).ToArray(),
+            indexes.Value!.Where(i => i.Primary && !i.Row.Included).OrderBy(i => i.Row.Ordinal).Select(i => i.Row.Column).ToArray())
         {
             Indexes = BuildIndexes(indexes.Value!.Where(i => !i.Primary).Select(i => i.Row)),
             ForeignKeys = BuildForeignKeys(foreignKeys.Value!),
-            Comment = comment.Value,
+            Comment = columns.Value![0].Comment,
         };
     }
 

@@ -17,7 +17,11 @@ public sealed class SqlServerDdlGenerator(SqlDialect dialect) : DdlGenerator(dia
         if (table.Options.TryGetValue(SqlServerTableOptions.FileGroup, out var fileGroup) && fileGroup.Length > 0)
             suffix += " ON " + Q(fileGroup);
         if (table.Options.TryGetValue(SqlServerTableOptions.DataCompression, out var compression))
-            suffix += " WITH (DATA_COMPRESSION = " + compression + ")";
+        {
+            var mode = compression.Trim().ToUpperInvariant();
+            if (mode is not ("NONE" or "ROW" or "PAGE")) throw new SqlRenderException("SQL Server data compression must be NONE, ROW or PAGE.");
+            suffix += " WITH (DATA_COMPRESSION = " + mode + ")";
+        }
         return suffix;
     }
 
@@ -34,16 +38,63 @@ public sealed class SqlServerDdlGenerator(SqlDialect dialect) : DdlGenerator(dia
     protected override string AddColumnKeyword => "ADD";
 
     /// <summary>JSON columns (<c>nvarchar(max)</c>) get <c>CHECK (ISJSON(col) = 1)</c>, so invalid JSON is rejected like on the 4.x library.</summary>
-    protected override string ColumnDefinition(ColumnSchema column, TableSchema? table) =>
-        column.Json ? $"{base.ColumnDefinition(column, table)} CHECK (ISJSON({Q(column.Name)}) = 1)" : base.ColumnDefinition(column, table);
+    protected override string ColumnDefinition(ColumnSchema column, TableSchema? table)
+    {
+        if (column.Collation is { } name) ValidateCollation(name);
+        string definition;
+        if (column.Sparse == true)
+        {
+            ValidateSparse(column);
+            definition = $"{Q(column.Name)} {column.StoreType}";
+            if (column.Collation is { } collation) definition += $" COLLATE {collation}";
+            definition += " SPARSE NULL";
+        }
+        else definition = base.ColumnDefinition(column, table);
+        return column.Json ? $"{definition} CHECK (ISJSON({Q(column.Name)}) = 1)" : definition;
+    }
+
+    private static void ValidateCollation(string name)
+    {
+        if (name.Length == 0 || !name.All(c => char.IsAsciiLetterOrDigit(c) || c == '_'))
+            throw new SqlRenderException("SQL Server collation names must contain only letters, digits and underscores.");
+    }
+
+    private static void ValidateSparse(ColumnSchema column)
+    {
+        if (!column.Nullable || column.Identity || column.DefaultSql is not null)
+            throw new SqlRenderException("SQL Server sparse columns must be nullable and cannot have an identity or default.");
+    }
 
     /// <inheritdoc />
     protected override string ImplicitDefault(ColumnSchema column) =>
         column.StoreType.StartsWith("bool", StringComparison.Ordinal) ? "0" : base.ImplicitDefault(column);
 
     /// <inheritdoc />
-    protected override IReadOnlyList<string> AlterColumn(AlterColumnChange change) =>
-        [$"ALTER TABLE {Table(change.Table, change.Schema)} ALTER COLUMN {Q(change.To.Name)} {change.To.StoreType} {(change.To.Nullable ? "NULL" : "NOT NULL")}"];
+    protected override IReadOnlyList<string> AlterColumn(AlterColumnChange change)
+    {
+        var from = change.From;
+        var to = change.To;
+        var prefix = $"ALTER TABLE {Table(change.Table, change.Schema)} ALTER COLUMN {Q(to.Name)}";
+        List<string> statements = [];
+        var sparse = to.Sparse ?? from.Sparse;
+        if (sparse == true) ValidateSparse(to);
+        if (from.Sparse == true && sparse == false) statements.Add(prefix + " DROP SPARSE");
+        if (!string.Equals(from.StoreType, to.StoreType, StringComparison.OrdinalIgnoreCase) || from.Nullable != to.Nullable ||
+            (to.Collation is not null && !string.Equals(from.Collation, to.Collation, StringComparison.OrdinalIgnoreCase)))
+        {
+            // A character column's existing collation remains valid only on a character target.
+            var targetType = to.StoreType;
+            var character = targetType.StartsWith("char", StringComparison.OrdinalIgnoreCase) || targetType.StartsWith("varchar", StringComparison.OrdinalIgnoreCase)
+                || targetType.StartsWith("nchar", StringComparison.OrdinalIgnoreCase) || targetType.StartsWith("nvarchar", StringComparison.OrdinalIgnoreCase)
+                || targetType.Equals("text", StringComparison.OrdinalIgnoreCase) || targetType.Equals("ntext", StringComparison.OrdinalIgnoreCase);
+            var collation = to.Collation ?? (character ? from.Collation : null);
+            if (collation is not null) ValidateCollation(collation);
+            var typeChanged = $"{prefix} {to.StoreType}" + (collation is null ? "" : $" COLLATE {collation}");
+            statements.Add(typeChanged + (to.Nullable ? " NULL" : " NOT NULL") + (from.Sparse == true && sparse == true ? " SPARSE" : ""));
+        }
+        if (from.Sparse != true && to.Sparse == true) statements.Add(prefix + " ADD SPARSE");
+        return statements;
+    }
 
     /// <inheritdoc />
     protected override string RenameColumn(RenameColumnChange change)
@@ -102,9 +153,13 @@ internal static class SqlServerTableOptions
         var result = new Dictionary<string, string>();
         if (map.Hint<SqlServerTableAttribute>() is not { } hint) return result;
         if (!string.IsNullOrWhiteSpace(hint.FileGroup)) result[FileGroup] = hint.FileGroup;
-        // Only the documented values reach the DDL; anything else is ignored rather than spliced into it.
+        // Invalid explicitly configured values must fail rather than silently changing the requested table shape.
         var compression = hint.DataCompression?.Trim().ToUpperInvariant();
-        if (compression is "NONE" or "ROW" or "PAGE") result[DataCompression] = compression;
+        if (compression is not null)
+        {
+            if (compression is not ("NONE" or "ROW" or "PAGE")) throw new SqlRenderException("SQL Server data compression must be NONE, ROW or PAGE.");
+            result[DataCompression] = compression;
+        }
         return result;
     }
 }

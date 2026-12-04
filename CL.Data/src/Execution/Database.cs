@@ -61,7 +61,7 @@ public sealed partial class Database : IAsyncDisposable
         Replicas = replicas;
         Root = this;
         DefaultSchema = provider.GetDefaultSchema(config);
-        _executor = new CommandExecutor(provider, config.CommandTimeoutSeconds);
+        _executor = new CommandExecutor(provider, config.CommandTimeoutSeconds, config.IncludeSensitiveErrorDetails);
         List<ICommandMiddleware> middleware = [];
         if (options.Interceptors.Count > 0) middleware.Add(new InterceptorMiddleware(options.Interceptors));
         middleware.AddRange(options.Middleware);
@@ -338,7 +338,7 @@ public sealed partial class Database : IAsyncDisposable
         catch (Exception ex)
         {
             DisposeAll(created);
-            return DataErrors.Validation($"Connection '{name}' could not be created.", $"{ex.GetType().Name}: {ex.Message}");
+            return DataErrors.WithDriverDetails(DataErrors.Validation($"Connection '{name}' could not be created.", DataErrors.DriverExceptionContext(ex)), ex, config.IncludeSensitiveErrorDetails);
         }
     }
 

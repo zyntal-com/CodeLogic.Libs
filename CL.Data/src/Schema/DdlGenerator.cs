@@ -35,6 +35,9 @@ public class DdlGenerator(SqlDialect dialect)
     /// <summary>Generates a plan against the actual table, when a provider needs to preserve its existing definition.</summary>
     public virtual IReadOnlyList<string> GenerateAll(IReadOnlyList<SchemaChange> changes, TableSchema? actual) => GenerateAll(changes);
 
+    /// <summary>Whether applying an explicit migration change requires the live catalog definition.</summary>
+    public virtual bool RequiresLiveSchema(SchemaChange change) => false;
+
     /// <summary>True when DDL can run in a transaction (all but MySQL); a failed table plan then rolls back completely.</summary>
     public virtual bool TransactionalDdl => true;
 
@@ -185,12 +188,12 @@ public class DdlGenerator(SqlDialect dialect)
 
     /// <summary>
     /// The key column list of an index (with DESC flags). Without INCLUDE support the covering columns are appended to the
-    /// key (still covering, slightly larger).
+    /// key for non-unique indexes only; unique indexes retain their declared key.
     /// </summary>
     protected string IndexKey(IndexSchema index)
     {
         var columns = index.Columns.Select((c, i) => Q(c) + (index.Descending.Count > i && index.Descending[i] ? " DESC" : "")).ToList();
-        if (!SupportsInclude)
+        if (!SupportsInclude && !index.Unique)
             columns.AddRange(index.Include.Where(c => !index.Columns.Contains(c, StringComparer.OrdinalIgnoreCase)).Select(Q));
         return string.Join(", ", columns);
     }

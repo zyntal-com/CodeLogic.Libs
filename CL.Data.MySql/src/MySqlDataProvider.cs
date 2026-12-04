@@ -64,6 +64,10 @@ public sealed class MySqlDataProvider : DataProvider
     public override string? GetColumnCollation(ColumnMap column) => column.Hint<MySqlColumnAttribute>()?.Collation;
 
     /// <inheritdoc />
+    public override string? GetColumnCharacterSet(ColumnMap column) => column.Hint<MySqlColumnAttribute>()?.Charset is { } charset
+        ? (charset.Equals("utf8", StringComparison.OrdinalIgnoreCase) ? "utf8mb3" : charset) : null;
+
+    /// <inheritdoc />
     public override IErrorClassifier Errors { get; } = new MySqlErrorClassifier();
 
     /// <inheritdoc />
@@ -106,17 +110,21 @@ public sealed class MySqlDataProvider : DataProvider
     /// <inheritdoc />
     public override Result<string> BuildConnectionString(DataConnectionConfig config, NodeEndpoint node)
     {
+        var options = config.MySql ?? new MySqlOptions();
+        if (!MySqlDdlToken.IsValid(options.CharacterSet) || !MySqlDdlToken.IsValid(options.Collation) ||
+            !MySqlDdlToken.IsValid(options.DefaultEngine))
+            return DataErrors.Validation("MySQL character set, collation and engine must be names containing only letters, digits and underscores.");
+
         MySqlConnectionStringBuilder builder;
         try
         {
             builder = new MySqlConnectionStringBuilder(node.ConnectionString ?? "");
         }
-        catch (ArgumentException ex)
+        catch (Exception ex) when (ex is ArgumentException or FormatException or OverflowException or InvalidCastException)
         {
-            return DataErrors.Validation("The MySQL connection string is not valid.", ex.Message);
+            return DataErrors.InvalidConnectionString("MySQL", node.ConnectionString, ex, static () => new MySqlConnectionStringBuilder(), config.IncludeSensitiveErrorDetails);
         }
 
-        var options = config.MySql ?? new MySqlOptions();
         if (!string.IsNullOrWhiteSpace(node.Host))
         {
             // Extra hosts give driver-level failover of the primary.
@@ -225,8 +233,15 @@ public sealed class MySqlDataProvider : DataProvider
     /// <inheritdoc />
     public override void Validate(DataConnectionConfig config, string path, List<ConfigFieldError> errors)
     {
-        if (config.MySql is { CharacterSet: { Length: 0 } })
-            errors.Add(new($"{path}.mySql.characterSet", "A character set is required."));
+        if (config.MySql is { } options)
+        {
+            if (!MySqlDdlToken.IsValid(options.CharacterSet))
+                errors.Add(new($"{path}.mySql.characterSet", "A character set name is required (letters, digits and underscores only)."));
+            if (!MySqlDdlToken.IsValid(options.Collation))
+                errors.Add(new($"{path}.mySql.collation", "A collation name is required (letters, digits and underscores only)."));
+            if (!MySqlDdlToken.IsValid(options.DefaultEngine))
+                errors.Add(new($"{path}.mySql.defaultEngine", "A storage engine name is required (letters, digits and underscores only)."));
+        }
         if (config.MySql is { ConnectionIdleTimeoutSeconds: < 1 })
             errors.Add(new($"{path}.mySql.connectionIdleTimeoutSeconds", "The idle timeout must be at least 1 second."));
     }
@@ -295,10 +310,14 @@ public sealed class MySqlErrorClassifier : IErrorClassifier
     /// <inheritdoc />
     public ErrorClassification Classify(Exception exception)
     {
+        if (exception is MySqlBulkWarningException warning)
+            return new(DataErrors.ProviderError("MySQL reported a bulk copy warning.", $"MySQL warning {warning.Number}."), false);
         if (exception is not MySqlException mysql)
-            return new(DataErrors.FromException(exception), exception is TimeoutException);
+            return new(DataErrors.FromDriverException(exception), exception is TimeoutException);
 
-        var details = $"MySQL error {mysql.Number} ({mysql.SqlState}): {mysql.Message}";
+        var state = string.IsNullOrWhiteSpace(mysql.SqlState) ? "no SQLSTATE" : mysql.SqlState;
+        var details = $"MySQL error {mysql.Number} ({state}; {mysql.ErrorCode}).";
+        if (mysql.Number == 0) details += " Client-side failure without a server error code. Check connection settings, connectivity and TLS. " + DataErrors.DriverExceptionContext(mysql);
         return mysql.Number switch
         {
             1062 or 1586 => new(DataErrors.DuplicateKey("A row with the same key already exists.", details), false),
@@ -360,8 +379,9 @@ public sealed class MySqlDataLibrary : ILibrary
 }
 
 /// <summary>
-/// MySQL replica lag from <c>SHOW REPLICA STATUS</c> (<c>Seconds_Behind_Source</c>, MySQL 8.0.22+). No row: not a replica.
-/// A NULL lag means the replication threads are stopped.
+/// MySQL replica lag from <c>SHOW REPLICA STATUS</c> (<c>Seconds_Behind_Source</c>, MySQL 8.0.22+).
+/// MariaDB reports <c>Seconds_Behind_Master</c>. Stopped or connecting threads and NULL lag count as broken;
+/// with more than one returned channel, the largest lag wins.
 /// </summary>
 public sealed class MySqlReplicaProbe : CL.Data.Routing.ReplicaProbe
 {
@@ -369,8 +389,34 @@ public sealed class MySqlReplicaProbe : CL.Data.Routing.ReplicaProbe
     public override string Sql => "SHOW REPLICA STATUS";
 
     /// <inheritdoc />
-    public override ValueTask<long?> ReadLagMsAsync(System.Data.Common.DbDataReader reader, CancellationToken ct) =>
-        ValueTask.FromResult<long?>(Number(reader, "Seconds_Behind_Source") is { } seconds ? (long)(seconds * 1000) : Broken);
+    public override async ValueTask<long?> ReadLagMsAsync(DbDataReader reader, CancellationToken ct)
+    {
+        long maximum = 0;
+        do
+        {
+            if (!Running(reader, "Replica_IO_Running", "Slave_IO_Running") ||
+                !Running(reader, "Replica_SQL_Running", "Slave_SQL_Running"))
+                return Broken;
+
+            var seconds = Number(reader, "Seconds_Behind_Source") ?? Number(reader, "Seconds_Behind_Master");
+            if (seconds is not { } lag || !double.IsFinite(lag) || lag < 0 || lag >= Broken / 1000d)
+                return Broken;
+            maximum = Math.Max(maximum, (long)(lag * 1000d));
+        } while (await reader.ReadAsync(ct).ConfigureAwait(false));
+        return maximum;
+    }
+
+    // Status fields are normally present; some servers omit them, so still use their lag field if available.
+    private static bool Running(DbDataReader reader, string mysqlName, string mariaDbName)
+    {
+        for (var i = 0; i < reader.FieldCount; i++)
+        {
+            var name = reader.GetName(i);
+            if (name.Equals(mysqlName, StringComparison.OrdinalIgnoreCase) || name.Equals(mariaDbName, StringComparison.OrdinalIgnoreCase))
+                return !reader.IsDBNull(i) && string.Equals(reader.GetString(i), "Yes", StringComparison.OrdinalIgnoreCase);
+        }
+        return true;
+    }
 }
 
 /// <summary>
@@ -416,14 +462,18 @@ public sealed class MySqlBulkCopier : CL.Data.Bulk.BulkCopier
             await using var readerLifetime = reader.ConfigureAwait(false);
             var result = await bulk.WriteToServerAsync(reader, ct).ConfigureAwait(false);
             if (result.Warnings.Count > 0)
-                throw new InvalidOperationException($"MySQL reported a bulk copy warning: {result.Warnings[0].Message}");
+                throw new MySqlBulkWarningException((int)result.Warnings[0].ErrorCode, result.Warnings[0].Message);
             if (savepoint is not null) await transaction.ReleaseAsync(savepoint, ct).ConfigureAwait(false);
             else await transaction.CommitAsync(ct).ConfigureAwait(false);
             return result.RowsInserted;
         }
         catch (MySqlException ex) when (ex.Number is 3948 or 1148)
         {
-            if (savepoint is not null) await transaction.ReleaseAsync(savepoint, CancellationToken.None).ConfigureAwait(false);
+            if (savepoint is not null)
+            {
+                await transaction.RollbackAsync(savepoint, CancellationToken.None).ConfigureAwait(false);
+                await transaction.ReleaseAsync(savepoint, CancellationToken.None).ConfigureAwait(false);
+            }
             return null;
         }
         catch
@@ -440,4 +490,9 @@ public sealed class MySqlBulkCopier : CL.Data.Bulk.BulkCopier
             if (owned is not null) await owned.DisposeAsync().ConfigureAwait(false);
         }
     }
+}
+
+internal sealed class MySqlBulkWarningException(int number, string message) : Exception(message)
+{
+    public int Number { get; } = number;
 }

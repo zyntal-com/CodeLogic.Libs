@@ -65,6 +65,8 @@ internal static partial class BackupValidator
             foreach (var column in entry.Definition.Columns)
             {
                 if (!IsStoreType(column.StoreType)) return Invalid(entry.Table, $"column '{column.Name}' has an unsafe type");
+                if (column.CharacterSet is { } charset && (charset.Length == 0 || !OptionPattern().IsMatch(charset)))
+                    return Invalid(entry.Table, $"column '{column.Name}' has an unsafe character set");
                 if (column.Collation is { } collation && !CollationPattern().IsMatch(collation))
                     return Invalid(entry.Table, $"column '{column.Name}' has an unsafe collation");
                 if (column.DefaultSql is { } defaultSql && !IsSafeDefault(defaultSql))

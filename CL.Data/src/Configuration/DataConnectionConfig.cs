@@ -183,6 +183,10 @@ public sealed class DataConnectionConfig
     [ConfigField(Label = "N+1 Threshold", Min = 0, Group = "Diagnostics", Order = 72)]
     public int NPlusOneThreshold { get; set; }
 
+    /// <summary>Include raw driver exception messages in error details. May expose confidential values; enable only for trusted diagnostics.</summary>
+    [ConfigField(Label = "Include Sensitive Error Details", RequiresRestart = true, Group = "Diagnostics", Order = 74, Collapsed = true)]
+    public bool IncludeSensitiveErrorDetails { get; set; }
+
     /// <summary>Publish a <c>QueryExecutedEvent</c> for every command (frequent; off by default).</summary>
     [ConfigField(Label = "Publish Query Events", Group = "Diagnostics", Order = 73, Collapsed = true)]
     public bool PublishQueryEvents { get; set; }

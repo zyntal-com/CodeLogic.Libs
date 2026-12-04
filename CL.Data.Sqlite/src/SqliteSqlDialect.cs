@@ -61,7 +61,8 @@ public sealed class SqliteSqlDialect : SqlDialect
                 w.Append("EXISTS (SELECT 1 FROM json_each(").Expr(a[0]).Append(") WHERE json_each.value = ").Expr(a[1]).Append(')');
                 break;
             case SqlFunction.FullTextMatch:
-                throw new SqlRenderException("SQLite full-text search needs an FTS5 virtual table; query it with raw SQL.");
+                w.Append('(').Expr(a[0]).Append(" MATCH ").Expr(a[1]).Append(')');
+                break;
             default: base.RenderFunction(w, function); break;
         }
     }

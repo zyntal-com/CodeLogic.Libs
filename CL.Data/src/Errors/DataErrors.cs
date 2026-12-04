@@ -191,6 +191,63 @@ public static class DataErrors
     public static Error BulkFailed(string table, string? details = null, Error? inner = null) =>
         Error.Internal(BulkFailedCode, $"Bulk copy into '{table}' failed.", details, inner);
 
+    /// <summary>Structured diagnostic context without returning the exception's free-form message.</summary>
+    public static string DriverExceptionContext(Exception exception)
+    {
+        List<string> types = [];
+        for (Exception? current = exception; current is not null; current = current.InnerException)
+            types.Add(current.GetType().Name);
+        return string.Join(" -> ", types);
+    }
+
+    /// <summary>Attaches raw driver text only when the connection explicitly opts into sensitive diagnostics.</summary>
+    public static Error WithDriverDetails(Error error, Exception exception, bool includeSensitiveDetails)
+    {
+        if (!includeSensitiveDetails) return error;
+        List<string> messages = [];
+        for (Exception? current = exception; current is not null; current = current.InnerException)
+            if (!messages.Contains(current.Message, StringComparer.Ordinal)) messages.Add(current.Message);
+        var raw = string.Join(" | ", messages);
+        return error with { Details = string.IsNullOrEmpty(error.Details) ? raw : error.Details + " Driver message: " + raw };
+    }
+
+    /// <summary>Classifies an unrecognized driver exception without exposing its free-form text.</summary>
+    public static Error FromDriverException(Exception exception) => exception switch
+    {
+        OperationCanceledException => Cancelled(),
+        TimeoutException => Timeout("The database operation timed out.", DriverExceptionContext(exception)),
+        _ => ProviderError("The database operation failed.", DriverExceptionContext(exception)),
+    };
+
+    /// <summary>Explains connection-string parsing failures, naming only driver-recognized options rather than their values.</summary>
+    public static Error InvalidConnectionString(string provider, string? connectionString, Exception exception,
+        Func<System.Data.Common.DbConnectionStringBuilder> createBuilder, bool includeSensitiveDetails)
+    {
+        var explanation = "Check the syntax, supported option names and option value types.";
+        try
+        {
+            var generic = new System.Data.Common.DbConnectionStringBuilder { ConnectionString = connectionString ?? "" };
+            var builder = createBuilder();
+            foreach (string key in generic.Keys)
+            {
+                if (!builder.ContainsKey(key))
+                {
+                    explanation = "The connection string contains an unsupported option name. Check the provider's connection-string options.";
+                    break;
+                }
+                try { builder[key] = generic[key]; }
+                catch (Exception ex) when (ex is ArgumentException or FormatException or OverflowException or InvalidCastException)
+                {
+                    explanation = $"The value for the recognized connection-string option '{key}' is invalid; check its expected type or range.";
+                    break;
+                }
+            }
+        }
+        catch (ArgumentException) { explanation = "The connection string has invalid key/value syntax or quoting."; }
+        var error = Validation($"The {provider} connection string is not valid.", explanation);
+        return WithDriverDetails(error, exception, includeSensitiveDetails);
+    }
+
     /// <summary>
     /// Maps an exception that no provider classifier recognised: cancellation becomes
     /// <see cref="CancelledCode"/>, a <see cref="TimeoutException"/> becomes <see cref="TimeoutCode"/>,

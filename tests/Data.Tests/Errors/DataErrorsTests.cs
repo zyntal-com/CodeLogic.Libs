@@ -81,6 +81,47 @@ public sealed class DataErrorsTests
     }
 
     [Fact]
+    public void Driver_details_are_opt_in_and_preserve_error_classification()
+    {
+        var exception = new InvalidOperationException("Diagnostic context", new ArgumentException("Invalid configuration"));
+        var safe = DataErrors.FromDriverException(exception);
+        Assert.Equal("InvalidOperationException -> ArgumentException", safe.Details);
+        var classified = DataErrors.DuplicateKey("Duplicate key", "Server code 42");
+        Assert.Same(classified, DataErrors.WithDriverDetails(classified, exception, false));
+        var detailed = DataErrors.WithDriverDetails(classified, exception, true);
+        Assert.IsType<ConflictError>(detailed);
+        Assert.Equal(classified.Code, detailed.Code);
+        Assert.Equal(classified.Message, detailed.Message);
+        Assert.Contains("Diagnostic context", detailed.Details);
+        Assert.Contains("Invalid configuration", detailed.Details);
+    }
+
+    [Theory]
+    [InlineData("mysql", "Port=invalid", "Port")]
+    [InlineData("postgresql", "Port=invalid", "Port")]
+    [InlineData("sqlserver", "Connect Timeout=invalid", "Connect Timeout")]
+    [InlineData("sqlite", "Default Timeout=invalid", "Default Timeout")]
+    public void Connection_string_diagnostics_identify_invalid_recognized_options(string name, string connectionString, string option)
+    {
+        CL.Data.Providers.DataProvider provider = name switch
+        {
+            "mysql" => CL.Data.MySql.MySqlDataProvider.Instance,
+            "postgresql" => CL.Data.PostgreSql.PostgreSqlDataProvider.Instance,
+            "sqlserver" => CL.Data.SqlServer.SqlServerDataProvider.Instance,
+            _ => CL.Data.Sqlite.SqliteDataProvider.Instance,
+        };
+        var config = new CL.Data.Configuration.DataConnectionConfig { Provider = name, ConnectionString = connectionString };
+        var result = provider.BuildConnectionString(config, CL.Data.Providers.NodeEndpoint.Primary(config));
+        Assert.True(result.IsFailure);
+        Assert.Equal(DataErrors.ValidationCode, result.Error!.Code);
+        Assert.Contains(option, result.Error.Details, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("Driver message:", result.Error.Details);
+        config.IncludeSensitiveErrorDetails = true;
+        result = provider.BuildConnectionString(config, CL.Data.Providers.NodeEndpoint.Primary(config));
+        Assert.Contains("Driver message:", result.Error!.Details);
+    }
+
+    [Fact]
     public void Events_switch_is_exhaustive_over_the_closed_hierarchy()
     {
         var at = DateTimeOffset.UnixEpoch;

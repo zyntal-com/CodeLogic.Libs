@@ -1,5 +1,28 @@
 # Changelog
 
+## 5.0 schema and diagnostics update
+
+### Added
+
+- **Native array and range functions:** `SqlFn.Array` (`Contains`, `ContainsAll`, `ContainedBy`, `Overlaps`, `Length`) and `SqlFn.Range` (`Contains`, `ContainsRange`, `ContainedBy`, `Overlaps`, `Adjacent`, `IsEmpty`) translate to native SQL, with analyzer support. PostgreSQL implements them; other providers reject them at translation time.
+- **`includeSensitiveErrorDetails`** connection option (default `false`): appends the raw driver messages to `Error.Details` for trusted troubleshooting.
+- **Column storage hints are applied:** `[MySqlColumn(Charset = ...)]` and `[SqlServerColumn(Sparse = ...)]` are no longer obsolete. They are part of the schema fingerprint and compared with the database. Changing them on an existing column needs Full schema sync.
+- Entities whose only column is a generated identity can be inserted, also in batches and through bulk copy (which uses the INSERT fallback).
+- Provider extension points: `ProviderCapabilities.MaxInsertRows`, `DataProvider.GetColumnCharacterSet` / `GetColumnSparse`, `DdlGenerator.RequiresLiveSchema`, `SqlDialect.TryGetQueryFunction`, `SqlQueryMarkerAttribute`, `TableSchema.NativeMetadata` (never serialized, not part of portable backups).
+
+### Changed
+
+- **Error details no longer contain raw driver messages by default.** They keep the stable CL.Data error code and structured driver data (error numbers, SQLSTATE, PostgreSQL constraint names). An invalid connection string names the option that is wrong without echoing its value. Set `includeSensitiveErrorDetails` to get the driver text back.
+- **Unique indexes keep their declared key** on providers without `INCLUDE` (MySQL, SQLite): covering columns are no longer appended to a unique key, which weakened the constraint. Existing widened indexes are replaced at Additive or Full sync, and the key values must be unique.
+- An index that has the name of an existing index but another shape replaces it (drop, then create) at Additive or Full sync; before, the create failed.
+- Schema sync and `IMigrationContext.ApplyAsync` generate the plan against the live table where the provider needs it (SQLite) and return changes the provider cannot make as `data.unsupported` instead of throwing.
+
+### Fixed
+
+- Multi-row inserts and the bulk fallback respect a provider's maximum row count per INSERT (SQL Server: 1,000), next to the parameter limit.
+- `BulkOptions.ChunkSize` below 1 is a validation error, returned before the input is enumerated.
+- The cache of parameter names grows safely when several threads render at once.
+
 ## 5.0 dependency refresh
 
 - Build the bundled source generator with Roslyn 5.12.0, matching the .NET 11 SDK compiler. The generator remains part of this package.

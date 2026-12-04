@@ -12,6 +12,8 @@ public sealed record ProviderCapabilities
 {
     /// <summary>Most bound parameters in one command.</summary>
     public int ParameterLimit { get; init; } = 2100;
+    /// <summary>Maximum rows in a single INSERT VALUES statement.</summary>
+    public int MaxInsertRows { get; init; } = int.MaxValue;
     /// <summary>Longest identifier the server accepts.</summary>
     public int MaxIdentifierLength { get; init; } = 63;
     /// <summary><c>RETURNING</c>/<c>OUTPUT</c> on writes.</summary>
@@ -108,6 +110,13 @@ public interface IErrorClassifier
 {
     /// <summary>Classifies <paramref name="exception"/>. Messages must not contain parameter values or secrets.</summary>
     ErrorClassification Classify(Exception exception);
+
+    /// <summary>Classifies an exception, optionally including sensitive raw driver diagnostics in its details.</summary>
+    ErrorClassification Classify(Exception exception, bool includeSensitiveDetails)
+    {
+        var classified = Classify(exception);
+        return classified with { Error = CL.Data.Errors.DataErrors.WithDriverDetails(classified.Error, exception, includeSensitiveDetails) };
+    }
 }
 
 /// <summary>Maps neutral column types to native types and creates typed parameters.</summary>
@@ -241,6 +250,12 @@ public abstract class DataProvider
     /// never apply: collation names are not portable.
     /// </summary>
     public virtual string? GetColumnCollation(ColumnMap column) => null;
+
+    /// <summary>Explicit provider column character-set hint, or null if not managed.</summary>
+    public virtual string? GetColumnCharacterSet(ColumnMap column) => null;
+
+    /// <summary>Explicit provider sparse-storage hint, or null if not managed.</summary>
+    public virtual bool? GetColumnSparse(ColumnMap column) => null;
 
     /// <summary>Provider table options for <paramref name="map"/> (engine, charset, ...), stored in <c>TableSchema.Options</c>.</summary>
     public virtual IReadOnlyDictionary<string, string> TableOptions(EntityMap map, DataConnectionConfig config) => new Dictionary<string, string>();

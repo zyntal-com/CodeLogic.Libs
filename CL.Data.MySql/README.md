@@ -9,11 +9,15 @@ dotnet add package CodeLogic.Data.MySql
 - **With the CodeLogic runtime:** load `MySqlDataLibrary` next to `DataLibrary`, and set `"provider": "mysql"` on a connection in `config.data.json`.
 - **Without it:** pass `MySqlDataProvider.Instance` to `Database.Create`.
 
-Bulk copy uses `MySqlBulkCopy` (set `mySql.allowLoadLocalInfile` and the server's `local_infile`); slow-query plans use `EXPLAIN FORMAT=TREE`; replica lag comes from `SHOW REPLICA STATUS`; `failoverHosts` enables driver failover. Extras: `db.MySql.OptimizeTableAsync<T>()`, `AnalyzeTableAsync<T>()`.
+**Important:** `[MySqlColumn(Charset = "ascii", Collation = "ascii_bin")]` now creates the requested column character set and collation. Existing encoding changes are pending drift until Full schema sync is enabled; verify existing data is representable in the new character set.
+
+Table metadata includes the actual row format, and table discovery uses the current database unless explicitly specified. Character set, collation, engine and row-format options are names (ASCII letters, digits and underscores).
+
+Bulk copy uses `MySqlBulkCopy` (set `mySql.allowLoadLocalInfile` and the server's `local_infile`); slow-query plans use `EXPLAIN FORMAT=TREE`; replica lag comes from `SHOW REPLICA STATUS` (including MariaDB status-field names; stopped channels are not eligible for replica reads and the slowest channel determines lag); `failoverHosts` enables driver failover. Extras: `db.MySql.OptimizeTableAsync<T>()`, `AnalyzeTableAsync<T>()`, `CheckTableAsync<T>()` (reports integrity-check messages).
 
 Native bulk copy uses transactional tables and rolls back the current chunk if MySQL reports a warning. Other tables use batched inserts. Upserts that update existing rows use the selected key. An explicit conflict target must match a mapped primary key or unique index and be present in the insert.
 
-Pooled connections skip MySqlConnector's reset on every open (one round trip per command). CL.Data resets a connection
+Pooled connections default to `WhenDirty`, skipping MySqlConnector's reset on every open (one round trip per command). CL.Data resets a connection
 before it goes back to the pool only when it may carry session state: raw `SET`/`CALL`/transaction control/user
 variables/locks/temporary tables, `WithConnectionAsync`, interrupted commands. `mySql.connectionReset` (`WhenDirty`,
 `Always`, `Never`) chooses; keep `mySql.connectionIdleTimeoutSeconds` below any proxy's idle timeout.
@@ -21,3 +25,5 @@ variables/locks/temporary tables, `WithConnectionAsync`, interrupted commands. `
 With `WhenDirty` and `prepareStatements` enabled, handing a connection to caller code retires its data source's pooled sessions on return. MySqlConnector 3 emits the stable OpenTelemetry database conventions. [MySqlConnector release history](https://mysqlconnector.net/overview/version-history/)
 
 Documentation: [Providers](../docs/libs/data/providers.md).
+
+For trusted troubleshooting, set `includeSensitiveErrorDetails: true` on the connection. Raw driver messages may contain confidential data; it is disabled by default.

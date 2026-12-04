@@ -1,5 +1,25 @@
 # Changelog
 
+## 5.0 schema and diagnostics update
+
+### Added
+
+- **Native arrays and ranges in LINQ:** `SqlFn.Array.Contains`, `ContainsAll`, `ContainedBy`, `Overlaps`, `Length` and `SqlFn.Range.Contains`, `ContainsRange`, `ContainedBy`, `Overlaps`, `Adjacent`, `IsEmpty`, plus the typed `PostgresRange.Lower` / `PostgresRange.Upper` for `NpgsqlRange<T>`, translate to PostgreSQL's array and range functions and operators. Captured arrays and ranges are bound parameters and work in compiled queries.
+
+### Changed
+
+- **Error details carry the SQLSTATE and the constraint name instead of the server message**, which can contain row values. `includeSensitiveErrorDetails: true` on the connection adds the raw driver text and turns on Npgsql's `Include Error Detail`.
+
+### Performance
+
+- Reading a table's schema takes one catalog round trip less.
+
+### Fixed
+
+- A translated `.Second` truncates fractional seconds instead of rounding them (59.7 seconds was 60).
+- Introspection recognizes tables without columns and no longer counts `INCLUDE` columns as part of the primary key.
+- Disposing a notification listener more than once, also concurrently, is safe. When `LISTEN` or `UNLISTEN` fails, the pool is cleared so that no other caller gets a session that still listens.
+
 ## 5.0 dependency refresh
 
 - Upgrade Npgsql from 10.0.3 to 11.0.0. Npgsql 11 removes multiplexing. Legacy `postgreSql.multiplexing` and connection-string multiplexing settings are accepted for configuration compatibility and are ignored. Existing connections use regular pooling.

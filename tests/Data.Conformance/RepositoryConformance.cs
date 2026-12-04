@@ -1,3 +1,5 @@
+using CL.Data;
+using CL.Data.Sql;
 using CL.Data.Errors;
 using CL.Data.Execution;
 using CL.Data.Mapping;
@@ -6,6 +8,12 @@ using CodeLogic.Core.Results;
 using Xunit;
 
 namespace Data.Conformance;
+
+[Table(Name = "conf_identity_only")]
+public sealed class IdentityOnlyRow
+{
+    [Column(Primary = true, AutoIncrement = true)] public long Id { get; set; }
+}
 
 /// <summary>Repository CRUD behavior every provider must show.</summary>
 public abstract class RepositoryConformance(ProviderFixture fixture) : ConformanceSuite(fixture)
@@ -40,6 +48,20 @@ public abstract class RepositoryConformance(ProviderFixture fixture) : Conforman
 
         var loaded = (await repo.GetByIdAsync(products[17].Id)).ValueOrThrow();
         Assert.Equal("M17", loaded!.Sku);                                        // identities match their rows
+    }
+
+    [SkippableFact]
+    public async Task Identity_only_entities_support_inserts_and_bulk_copy()
+    {
+        RequireProvider();
+        (await Db.Schema.SyncAsync<IdentityOnlyRow>()).ValueOrThrow();
+        (await Db.ExecuteSqlAsync($"DELETE FROM {Sql.Identifier("conf_identity_only")}")).ValueOrThrow();
+        var rows = new[] { new IdentityOnlyRow(), new IdentityOnlyRow(), new IdentityOnlyRow() };
+        Assert.Equal(3, (await Db.Repository<IdentityOnlyRow>().InsertManyAsync(rows)).ValueOrThrow());
+        Assert.All(rows, row => Assert.True(row.Id > 0));
+        Assert.Equal(3, rows.Select(row => row.Id).Distinct().Count());
+        Assert.Equal(2, (await Db.Bulk<IdentityOnlyRow>().InsertAsync(new[] { new IdentityOnlyRow(), new IdentityOnlyRow() })).ValueOrThrow().Rows);
+        Assert.Equal(5, (await Db.Query<IdentityOnlyRow>().CountAsync()).ValueOrThrow());
     }
 
     [SkippableFact]

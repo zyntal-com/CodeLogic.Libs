@@ -34,6 +34,7 @@ public sealed class SqlServerDataProvider : DataProvider
     public override ProviderCapabilities Capabilities { get; } = new()
     {
         ParameterLimit = 2098,          // 2100 minus headroom for parameters added by the provider
+        MaxInsertRows = 1000,           // INSERT ... VALUES has a 1000-row limit
         MaxIdentifierLength = 128,
         Returning = true,
         ReturningPreservesOrder = false, // OUTPUT does not promise insert order
@@ -63,6 +64,9 @@ public sealed class SqlServerDataProvider : DataProvider
 
     /// <inheritdoc/>
     public override string? GetColumnCollation(ColumnMap column) => column.Hint<SqlServerColumnAttribute>()?.Collation;
+
+    /// <inheritdoc />
+    public override bool? GetColumnSparse(ColumnMap column) => column.Hint<SqlServerColumnAttribute>() is { SparseSpecified: true } hint ? hint.Sparse : null;
 
     /// <inheritdoc />
     public override IReadOnlyDictionary<string, string> TableOptions(EntityMap map, DataConnectionConfig config) => SqlServerTableOptions.For(map);
@@ -112,9 +116,9 @@ public sealed class SqlServerDataProvider : DataProvider
         {
             builder = new SqlConnectionStringBuilder(node.ConnectionString ?? "");
         }
-        catch (ArgumentException ex)
+        catch (Exception ex) when (ex is ArgumentException or FormatException or OverflowException or InvalidCastException)
         {
-            return DataErrors.Validation("The SQL Server connection string is not valid.", ex.Message);
+            return DataErrors.InvalidConnectionString("SQL Server", node.ConnectionString, ex, static () => new SqlConnectionStringBuilder(), config.IncludeSensitiveErrorDetails);
         }
 
         var options = config.SqlServer ?? new SqlServerOptions();
@@ -164,7 +168,15 @@ public sealed class SqlServerDataProvider : DataProvider
         // Replicas of an availability group are reached through the listener with read-only intent.
         if (!node.IsPrimary) builder.ApplicationIntent = ApplicationIntent.ReadOnly;
         if (config.SslMode == DataSslMode.Disable) builder.Encrypt = SqlConnectionEncryptOption.Optional;
-        if (config.SslMode is DataSslMode.VerifyCA or DataSslMode.VerifyFull) builder.TrustServerCertificate = false;
+        // Never allow an optional connection when the requested mode requires encryption.
+        // Strict is stronger than Mandatory; retain it when explicitly configured.
+        if (config.SslMode is DataSslMode.Require or DataSslMode.VerifyCA or DataSslMode.VerifyFull)
+        {
+            if (builder.Encrypt != SqlConnectionEncryptOption.Strict)
+                builder.Encrypt = SqlConnectionEncryptOption.Mandatory;
+            if (config.SslMode is DataSslMode.VerifyCA or DataSslMode.VerifyFull)
+                builder.TrustServerCertificate = false;
+        }
         return builder.ConnectionString;
     }
 
@@ -276,9 +288,10 @@ public sealed class SqlServerErrorClassifier : IErrorClassifier
     public ErrorClassification Classify(Exception exception)
     {
         if (exception is not SqlException sql)
-            return new(DataErrors.FromException(exception), exception is TimeoutException);
+            return new(DataErrors.FromDriverException(exception), exception is TimeoutException);
 
-        var details = $"SQL Server error {sql.Number}: {sql.Message}";
+        // Driver text can include duplicate key values, truncated column data, or login details.
+        var details = $"SQL Server error {sql.Number}, state {sql.State}, class {sql.Class}";
         return sql.Number switch
         {
             2627 or 2601 => new(DataErrors.DuplicateKey("A row with the same key already exists.", details), false),
@@ -350,8 +363,9 @@ public sealed class SqlServerReplicaProbe : CL.Data.Routing.ReplicaProbe
     public override ValueTask<long?> ReadLagMsAsync(System.Data.Common.DbDataReader reader, CancellationToken ct)
     {
         var state = reader.GetOrdinal("synchronization_state_desc") is var i && !reader.IsDBNull(i) ? reader.GetString(i) : null;
-        if (state is "NOT SYNCHRONIZING") return ValueTask.FromResult<long?>(Broken);
-        return ValueTask.FromResult<long?>(Number(reader, "secondary_lag_seconds") is { } seconds ? (long)(seconds * 1000) : 0);
+        if (state is "NOT SYNCHRONIZING" or "REVERTING" or "INITIALIZING") return ValueTask.FromResult<long?>(Broken);
+        var seconds = Number(reader, "secondary_lag_seconds");
+        return ValueTask.FromResult<long?>(seconds is { } lag && lag >= 0 ? (long)(lag * 1000) : null);
     }
 }
 

@@ -96,6 +96,38 @@ public static class SqlFn
         public static bool Match(string column, string terms) => throw OutsideQuery();
     }
 
+    /// <summary>Native SQL array operations (currently PostgreSQL; requires an array-typed column).</summary>
+    public static class Array
+    {
+        /// <summary>True when a one-dimensional array contains the value, including NULL elements.</summary>
+        public static bool Contains<T>(T[]? array, T value) => throw OutsideQuery();
+        /// <summary>True when the array contains all values in the other array (duplicates do not matter).</summary>
+        public static bool ContainsAll<T>(T[]? array, T[]? values) => throw OutsideQuery();
+        /// <summary>True when all elements of the array occur in the other array.</summary>
+        public static bool ContainedBy<T>(T[]? array, T[]? values) => throw OutsideQuery();
+        /// <summary>True when the arrays have elements in common.</summary>
+        public static bool Overlaps<T>(T[]? array, T[]? values) => throw OutsideQuery();
+        /// <summary>Number of elements, zero for an empty array, NULL for a NULL array.</summary>
+        public static int? Length<T>(T[]? array) => throw OutsideQuery();
+    }
+
+    /// <summary>Native SQL range operations (currently PostgreSQL; use matching NpgsqlRange&lt;T&gt; values).</summary>
+    public static class Range
+    {
+        /// <summary>True when a range contains an element of its subtype.</summary>
+        public static bool Contains<TRange, TValue>(TRange range, TValue value) => throw OutsideQuery();
+        /// <summary>True when the range contains the other range.</summary>
+        public static bool ContainsRange<TRange>(TRange range, TRange other) => throw OutsideQuery();
+        /// <summary>True when the range is contained by the other range.</summary>
+        public static bool ContainedBy<TRange>(TRange range, TRange other) => throw OutsideQuery();
+        /// <summary>True when two ranges share at least one element.</summary>
+        public static bool Overlaps<TRange>(TRange range, TRange other) => throw OutsideQuery();
+        /// <summary>True when two ranges are adjacent without overlapping.</summary>
+        public static bool Adjacent<TRange>(TRange range, TRange other) => throw OutsideQuery();
+        /// <summary>True when the range is empty.</summary>
+        public static bool IsEmpty<TRange>(TRange range) => throw OutsideQuery();
+    }
+
     private static InvalidOperationException OutsideQuery() =>
         new("SqlFn functions can only be used inside CL.Data query expressions.");
 }
