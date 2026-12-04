@@ -136,7 +136,15 @@ public sealed class DataBackup
         var stream = File.OpenRead(manifestPath);
         await using (stream.ConfigureAwait(false))
         {
-            manifest = await JsonSerializer.DeserializeAsync(stream, BackupJsonContext.Default.BackupManifest, ct).ConfigureAwait(false);
+            try
+            {
+                manifest = await JsonSerializer.DeserializeAsync(stream, BackupJsonContext.Default.BackupManifest, ct).ConfigureAwait(false);
+            }
+            catch (JsonException ex)
+            {
+                // A manifest that was cut short or edited by hand: an expected failure, not an exception.
+                return DataErrors.Validation($"'{manifestPath}' is not valid JSON (line {ex.LineNumber + 1}, position {ex.BytePositionInLine + 1}).", ex.Message);
+            }
         }
         if (manifest is null || manifest.FormatVersion != FormatVersion)
             return DataErrors.Validation($"'{manifestPath}' is not a CL.Data backup (format {FormatVersion}).");
@@ -382,6 +390,8 @@ public sealed class DataBackup
         catch (SqlRenderException ex) { return DataErrors.Validation($"Table '{entry.Table}' of the backup cannot be created: {ex.Message}"); }
 
         if (!File.Exists(path)) return DataErrors.NotFound($"Backup rows file '{path}' is missing.");
+        // A link would be read from wherever it points, outside the backup directory.
+        if (new FileInfo(path).LinkTarget is not null) return DataErrors.Validation($"Backup rows file '{path}' is a link; a backup holds plain files.");
         using var lines = new StreamReader(path, Encoding.UTF8);
         var headerLine = await lines.ReadLineAsync(ct).ConfigureAwait(false);
         if (headerLine is null) return DataErrors.Validation($"'{path}' is empty.");
@@ -410,27 +420,37 @@ public sealed class DataBackup
         if (verifyRows)
         {
             var number = 1;
+            long rows = 0;
             while (await lines.ReadLineAsync(ct).ConfigureAwait(false) is { } line)
             {
                 number++;
                 if (line.Length == 0) continue;
                 var row = ParseRow(line, types);
                 if (row.IsFailure) return DataErrors.Validation($"'{path}', line {number}: {row.Error!.Message}", row.Error.Details);
+                rows++;
             }
+            if (rows != entry.Rows) return WrongRowCount(entry, path, rows);
         }
         return new RestoreTable(entry, definition, create, path, columns, types);
     }
+
+    /// <summary>A rows file that ends early (or was appended to) must not pass for the table that was backed up.</summary>
+    private static Error WrongRowCount(BackupTable entry, string path, long rows) =>
+        DataErrors.Validation($"'{path}' holds {rows} row(s); the manifest lists {entry.Rows} for table '{entry.Table}'. The backup is incomplete or was changed.");
 
     private static Result<object?[]> ParseRow(string line, string[] types)
     {
         try
         {
             using var row = JsonDocument.Parse(line);
+            if (row.RootElement.ValueKind != JsonValueKind.Array) return DataErrors.Validation("The row is not a JSON array.");
+            // Exactly one value per column: a short row would be filled with NULLs, a long one silently cut.
+            if (row.RootElement.GetArrayLength() != types.Length)
+                return DataErrors.Validation($"The row has {row.RootElement.GetArrayLength()} value(s); the file's header lists {types.Length} column(s).");
             var values = new object?[types.Length];
             var c = 0;
             foreach (var element in row.RootElement.EnumerateArray())
             {
-                if (c >= types.Length) break;
                 var parsed = Parse(element, types[c]);
                 if (parsed.IsFailure) return parsed.Error!;
                 values[c++] = parsed.Value;
@@ -486,15 +506,19 @@ public sealed class DataBackup
             return done.IsFailure ? done.Error! : Result.Success();
         }
 
-        if (inserted.Length > 0)
+        using (var lines = new StreamReader(table.Path, Encoding.UTF8))
         {
-            using var lines = new StreamReader(table.Path, Encoding.UTF8);
             await lines.ReadLineAsync(ct).ConfigureAwait(false);   // the header, read when the restore was planned
+            long rows = 0;
+            var number = 1;
             while (await lines.ReadLineAsync(ct).ConfigureAwait(false) is { } line)
             {
+                number++;
                 if (line.Length == 0) continue;
                 var row = ParseRow(line, table.Types);
-                if (row.IsFailure) return row.Error!;
+                if (row.IsFailure) return DataErrors.Validation($"'{table.Path}', line {number}: {row.Error!.Message}", row.Error.Details);
+                rows++;
+                if (inserted.Length == 0) continue;
                 pending.Add(row.Value!);
                 if (pending.Count >= perStatement)
                 {
@@ -504,6 +528,8 @@ public sealed class DataBackup
             }
             var last = await FlushAsync().ConfigureAwait(false);
             if (last.IsFailure) return last.Error!;
+            // Checked again while filling (the file can change after it was planned); the caller's transaction rolls back.
+            if (rows != entry.Rows) return WrongRowCount(entry, table.Path, rows);
         }
 
         if (hasIdentity)

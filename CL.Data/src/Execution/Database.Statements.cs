@@ -54,6 +54,7 @@ public sealed partial class Database
         {
             if (_transaction is { } tx)
             {
+                if (tx.Inactive is { } completed) return completed;
                 // User code may change the session or prepare statements: the transaction resets it (clearing the driver's
                 // prepared-statement cache too) before its connection returns to the pool.
                 if (Primary.TracksSessions) SessionTracker.MarkHandedToUser(tx.Handles.Connection);
@@ -791,6 +792,7 @@ public sealed partial class Database
         {
             if (_transaction is { } tx)
             {
+                if (tx.Inactive is { } completed) return completed;
                 command = tx.Handles.Connection.CreateCommand();
                 command.Transaction = tx.Handles.Transaction;
             }

@@ -425,6 +425,13 @@ public sealed class QueryBuilder<T>
                 return DataErrors.Validation("Cursor paging can only order by mapped properties.");
             if (order.All(o => o.Column != column)) order.Add((column, sort.Descending));
         }
+        // The next cursor is read from the last entity of the page: a sort column that is not loaded has no value there.
+        foreach (var lambda in _state.Excluded)
+        {
+            var body = lambda.Body is UnaryExpression { NodeType: ExpressionType.Convert } convert ? convert.Operand : lambda.Body;
+            if (body is MemberExpression { Expression: ParameterExpression } member && order.Any(o => o.Column.PropertyName == member.Member.Name))
+                return DataErrors.Validation($"Cursor paging cannot order by '{member.Member.Name}' while it is excluded from the result.");
+        }
         var lastDescending = order.Count > 0 && order[^1].Descending;
         foreach (var key in map.Key.Columns)
             if (order.All(o => o.Column != key)) order.Add((key, lastDescending));

@@ -57,7 +57,9 @@ internal static partial class BackupValidator
         foreach (var entry in manifest.Tables)
         {
             if (entry.Definition is null) return Invalid(entry.Table, "the table definition is missing");
-            if (string.IsNullOrEmpty(entry.File) || Path.IsPathRooted(entry.File)
+            // A backup writes its rows files next to the manifest: a name with a directory in it was not written by one.
+            if (string.IsNullOrEmpty(entry.File) || entry.File.AsSpan().IndexOfAny('/', '\\', ':') >= 0 || entry.File is "." or ".."
+                || Path.IsPathRooted(entry.File)
                 || !Path.GetFullPath(Path.Combine(root, entry.File)).StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
                 return Invalid(entry.Table, $"rows file '{entry.File}' is outside the backup directory");
 

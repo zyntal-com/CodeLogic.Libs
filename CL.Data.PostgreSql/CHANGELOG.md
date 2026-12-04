@@ -1,5 +1,12 @@
 # Changelog
 
+## 5.0 restore, transaction and paging fixes
+
+### Fixed
+
+- **Dropping a database clears only the pools connected to that database on that server.** The lookup matched the database name alone, so a database of the same name on another host lost its idle connections too, and `NpgsqlConnection.ClearAllPools()` cleared every other Npgsql pool in the process.
+- A native bulk copy (`COPY`) on a transaction that was already committed or rolled back is refused instead of running outside it (see CodeLogic.Data).
+
 ## 5.0 correctness update
 
 ### Fixed

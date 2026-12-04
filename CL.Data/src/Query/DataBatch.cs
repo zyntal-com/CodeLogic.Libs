@@ -23,6 +23,13 @@ public sealed class BatchResult<T>
         _value = value;
         _set = true;
     }
+
+    /// <summary>Forgets the value of an earlier run: a batch that fails must not leave an old result readable.</summary>
+    internal void Reset()
+    {
+        _value = default;
+        _set = false;
+    }
 }
 
 /// <summary>
@@ -54,11 +61,18 @@ public sealed class DataBatch
     public BatchResult<List<T>> Add<T>(QueryBuilder<T> query)
     {
         var result = new BatchResult<List<T>>();
+        if (Foreign(query.Database) is { } foreign) return Fail(result, foreign);
         var plan = query.PlanSelect();
         if (plan.IsFailure) return Fail(result, plan.Error!);
         var (select, accessor, _) = plan.Value!;
         _items.Add(new Item(select, null, async (reader, ct) =>
-            result.Set(await RowReader.ReadAllAsync(reader, accessor, _db.NamingPolicy, ct).ConfigureAwait(false))));
+        {
+            var rows = await RowReader.ReadAllAsync(reader, accessor, _db.NamingPolicy, ct).ConfigureAwait(false);
+            return () => result.Set(rows);
+        }, result.Reset)
+        {
+            Primary = query.Database.ReadPreferenceOverride == CL.Data.Routing.ReadPreference.Primary,
+        });
         return result;
     }
 
@@ -66,6 +80,7 @@ public sealed class DataBatch
     public BatchResult<long> Count<T>(QueryBuilder<T> query)
     {
         var result = new BatchResult<long>();
+        if (Foreign(query.Database) is { } foreign) return Fail(result, foreign);
         var plan = query.PlanSelect();
         if (plan.IsFailure) return Fail(result, plan.Error!);
         var count = plan.Value!.Select with
@@ -73,7 +88,13 @@ public sealed class DataBatch
             Projection = [new ProjectionItem(new AggregateExpr(SqlAggregate.Count, null))], OrderBy = [], Limit = null, Offset = null,
         };
         _items.Add(new Item(count, null, async (reader, ct) =>
-            result.Set(await reader.ReadAsync(ct).ConfigureAwait(false) ? ValueReader<long>.Read(reader, 0) : 0)));
+        {
+            var rows = await reader.ReadAsync(ct).ConfigureAwait(false) ? ValueReader<long>.Read(reader, 0) : 0;
+            return () => result.Set(rows);
+        }, result.Reset)
+        {
+            Primary = query.Database.ReadPreferenceOverride == CL.Data.Routing.ReadPreference.Primary,
+        });
         return result;
     }
 
@@ -90,7 +111,10 @@ public sealed class DataBatch
         var accessor = RowReader.AccessorFor<T>();
         if (accessor.IsFailure) return Fail(result, accessor.Error!);
         _items.Add(new Item(null, sql, async (reader, ct) =>
-            result.Set(await RowReader.ReadAllAsync(reader, accessor.Value, _db.NamingPolicy, ct).ConfigureAwait(false)))
+        {
+            var rows = await RowReader.ReadAllAsync(reader, accessor.Value, _db.NamingPolicy, ct).ConfigureAwait(false);
+            return () => result.Set(rows);
+        }, result.Reset)
         {
             Intent = intent,
         });
@@ -100,6 +124,8 @@ public sealed class DataBatch
     /// <summary>Runs every query in one round trip. The first planning error (for example a translation failure) is returned without running anything.</summary>
     public async ValueTask<Result> ExecuteAsync(CancellationToken ct = default)
     {
+        // Results of an earlier run are gone whatever happens now; new ones appear together, once every result set was read.
+        foreach (var item in _items) item.Reset();
         if (_planError is not null) return _planError;
         if (_items.Count == 0) return Result.Success();
 
@@ -117,6 +143,7 @@ public sealed class DataBatch
             {
                 if (item.Statement is not null)
                 {
+                    primary |= item.Primary;   // a query built with ReadFrom(Primary) keeps the whole batch on the primary
                     separate.Add(SqlWriter.Render(item.Statement, dialect));
                     parts.Add(SqlWriter.Render(item.Statement, dialect, parameters.Count).Text);
                 }
@@ -147,9 +174,11 @@ public sealed class DataBatch
             DirtiesSession = dirtiesSession,
             ReadFrom = primary ? CL.Data.Routing.ReadPreference.Primary : null,
         };
-        var result = await _db.RunAsync(context, (Items: _items, Separate: separate, Db: _db),
+        List<Action> staged = new(_items.Count);
+        var result = await _db.RunAsync(context, (Items: _items, Separate: separate, Db: _db, Staged: staged),
             static async (cmd, state, token) =>
             {
+                state.Staged.Clear();   // a retried attempt starts over
                 var connection = cmd.Connection!;
                 if (connection.CanCreateBatch && state.Db.Provider.Capabilities.DbBatch)
                 {
@@ -167,28 +196,43 @@ public sealed class DataBatch
                     }
                     var reader = await batch.ExecuteReaderAsync(token).ConfigureAwait(false);
                     await using var readerLifetime = reader.ConfigureAwait(false);
-                    await ReadAllAsync(reader, state.Items, token).ConfigureAwait(false);
+                    await ReadAllAsync(reader, state.Items, state.Staged, token).ConfigureAwait(false);
                 }
                 else
                 {
                     var reader = await cmd.ExecuteReaderAsync(token).ConfigureAwait(false);
                     await using var readerLifetime = reader.ConfigureAwait(false);
-                    await ReadAllAsync(reader, state.Items, token).ConfigureAwait(false);
+                    await ReadAllAsync(reader, state.Items, state.Staged, token).ConfigureAwait(false);
                 }
                 return true;
             }).ConfigureAwait(false);
         if (invalidates) _db.InvalidateCache(["*"]);   // raw SQL may change any table
+        if (result.IsSuccess)
+            foreach (var publish in staged) publish();
         return result.ToResult();
     }
 
-    private static async ValueTask ReadAllAsync(DbDataReader reader, List<Item> items, CancellationToken ct)
+    private static async ValueTask ReadAllAsync(DbDataReader reader, List<Item> items, List<Action> staged, CancellationToken ct)
     {
         for (var i = 0; i < items.Count; i++)
         {
             if (i > 0 && !await reader.NextResultAsync(ct).ConfigureAwait(false))
                 throw new InvalidOperationException($"The batch returned {i} result set(s); {items.Count} were expected.");
-            await items[i].Read(reader, ct).ConfigureAwait(false);
+            staged.Add(await items[i].Read(reader, ct).ConfigureAwait(false));
         }
+    }
+
+    /// <summary>
+    /// The error for a query built on another database, or on another transaction than the batch's: the batch would run
+    /// its SQL on its own connection, which is not the one the query was planned for.
+    /// </summary>
+    private Error? Foreign(Database source)
+    {
+        if (!ReferenceEquals(source.Root, _db.Root))
+            return DataErrors.Validation($"The query belongs to database '{source.Name}', the batch to '{_db.Name}'; add queries of the batch's own database.");
+        if (!ReferenceEquals(source.Transaction, _db.Transaction))
+            return DataErrors.Validation("The query and the batch are not in the same transaction; build both from the same database view.");
+        return null;
     }
 
     private BatchResult<T> Fail<T>(BatchResult<T> result, Error error)
@@ -197,8 +241,15 @@ public sealed class DataBatch
         return result;
     }
 
-    private sealed record Item(SqlStatement? Statement, SqlText? Raw, Func<DbDataReader, CancellationToken, ValueTask> Read)
+    /// <param name="Statement">A planned query, or null for raw SQL.</param>
+    /// <param name="Raw">Raw SQL, or null.</param>
+    /// <param name="Read">Reads the item's result set and returns the action that publishes it.</param>
+    /// <param name="Reset">Forgets the result of an earlier run.</param>
+    private sealed record Item(SqlStatement? Statement, SqlText? Raw, Func<DbDataReader, CancellationToken, ValueTask<Action>> Read, Action Reset)
     {
         public SqlIntent Intent { get; init; }
+
+        /// <summary>The query asked for the primary (<c>ReadFrom(ReadPreference.Primary)</c>).</summary>
+        public bool Primary { get; init; }
     }
 }

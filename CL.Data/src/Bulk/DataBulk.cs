@@ -190,6 +190,8 @@ public sealed class DataBulk<T>
     private async ValueTask<Result<long?>> NativeAsync(BulkCopier copier, TableRef table, string[] columns, ColumnMap[] maps,
         List<SqlParameterValue?[]> chunk, BulkOptions options, CancellationToken ct)
     {
+        // After a commit or rollback the copy would run on the connection outside any transaction.
+        if (_db.Transaction?.Inactive is { } completed) return completed;
         DbConnection? owned = null;
         DbConnection? used = null;
         var dirty = false;

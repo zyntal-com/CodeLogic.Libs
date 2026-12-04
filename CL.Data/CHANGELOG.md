@@ -1,10 +1,23 @@
 # Changelog
 
-## 5.0 cache refresh fix
+## 5.0 restore, transaction and paging fixes
 
 ### Fixed
 
 - **`DataCache.RefreshAsync` no longer hides a write that finishes while it reloads.** It read the warm results first and stored them afterwards, so a write that committed in between was followed by the rows from before it, and a result with `InvalidateOnWrite = false` lost its "reload at the next tick" mark as well. A result whose tables were written during the reload is now left dropped (the next read loads it), or, with `InvalidateOnWrite = false`, kept due for the next refresh tick. `RefreshAsync` counts only the results it stored as fresh. Writes to other tables do not affect the refresh.
+- **Restore refuses an incomplete backup.** A rows file that ended early restored "successfully" with rows missing, a short row was filled with NULLs and a long one was cut. Every row must now have exactly one value per column and every file exactly the number of rows the manifest lists; otherwise the restore returns `data.validation` and the tables stay as they were (on MySQL this is checked before anything is dropped).
+- A `manifest.json` that is not valid JSON (cut short, edited by hand) returns `data.validation` instead of throwing.
+- **A completed transaction no longer hands out its connection.** After `CommitAsync` or `RollbackAsync`, a native bulk copy, `WithConnectionAsync` or a streamed query on the transaction's database view ran on the connection outside any transaction. They now return `data.validation` (a stream throws `DataQueryException`), as other commands already did.
+- **Cursor paging returns `data.validation` when a sort column is excluded** with `Exclude(...)`. The next cursor was built from the property's default value, so pages repeated or skipped rows.
+- Cursor paging works when a text sort value contains the U+001F control character (the next cursor was rejected as invalid). Cursors issued before stay valid.
+- **A failed `DataBatch` shows no results.** Results became readable one by one while the batch was read, so after a late failure, or a failed rerun of a batch that had succeeded, `BatchResult.Value` returned a partial or old result instead of throwing.
+- A query built with `ReadFrom(ReadPreference.Primary)` keeps its batch on the primary.
+
+### Changed
+
+- **`DataBatch.Add` and `Count` refuse a query of another database or another transaction** (`data.validation` from `ExecuteAsync`). The batch runs every query on its own connection, so such a query silently ran against the wrong database, or outside the transaction it was built in. Views of the same database (`ForTenant`, `ReadFrom`) are accepted.
+- Rows files of a backup must be plain files directly in the backup directory: a manifest entry with a directory in its name, or a rows file that is a link, is refused.
+- `ServerDatabaseAdmin.DropAsync` calls the new `ReleasePools(serverConnectionString, database)` hook before dropping.
 
 ## 5.0 follow-up fixes
 
