@@ -90,7 +90,18 @@ public sealed class SqlServerDdlGenerator(SqlDialect dialect) : DdlGenerator(dia
             var collation = to.Collation ?? (character ? from.Collation : null);
             if (collation is not null) ValidateCollation(collation);
             var typeChanged = $"{prefix} {to.StoreType}" + (collation is null ? "" : $" COLLATE {collation}");
-            statements.Add(typeChanged + (to.Nullable ? " NULL" : " NOT NULL") + (from.Sparse == true && sparse == true ? " SPARSE" : ""));
+            var alter = typeChanged + (to.Nullable ? " NULL" : " NOT NULL") + (from.Sparse == true && sparse == true ? " SPARSE" : "");
+            // A JSON column's ISJSON check depends on the column: SQL Server refuses to change the type or collation
+            // (error 5074) until it is dropped. A nullability change alone is allowed. The check comes back when the
+            // column is still JSON. Only a column that is, or was stored like, a JSON column can have one.
+            if ((to.Json || from.StoreType.Equals("nvarchar(max)", StringComparison.OrdinalIgnoreCase)) &&
+                (!string.Equals(from.StoreType, to.StoreType, StringComparison.OrdinalIgnoreCase) || !string.Equals(from.Collation, collation, StringComparison.OrdinalIgnoreCase)))
+            {
+                var table = Table(change.Table, change.Schema);
+                alter = $"{DropColumnChecks(table, to.Name, " AND cc.definition LIKE N'(isjson(%'")} {alter};" +
+                        (to.Json ? $" IF @ck <> N'' ALTER TABLE {table} ADD CHECK (ISJSON({Q(to.Name)}) = 1);" : "");
+            }
+            statements.Add(alter);
         }
         if (from.Sparse != true && to.Sparse == true) statements.Add(prefix + " ADD SPARSE");
         return statements;
@@ -116,9 +127,24 @@ public sealed class SqlServerDdlGenerator(SqlDialect dialect) : DdlGenerator(dia
             $"WHERE dc.parent_object_id = OBJECT_ID(N'{Escape(table)}') AND c.name = N'{Escape(change.Column)}'); " +
             // EXEC(...) takes only literals and variables, so the statement is built in a variable first.
             $"IF @df IS NOT NULL BEGIN DECLARE @dropdf nvarchar(max) = N'ALTER TABLE {Escape(table)} DROP CONSTRAINT ' + QUOTENAME(@df); EXEC sp_executesql @dropdf; END",
+            // So do the column's own check constraints (a JSON column's unnamed ISJSON check): error 5074 otherwise.
+            DropColumnChecks(table, change.Column, ""),
             $"ALTER TABLE {table} DROP COLUMN {Q(change.Column)}",
         ];
     }
+
+    /// <summary>
+    /// A batch that drops the check constraints declared on one column (column-level ones: a table-level check stays and
+    /// keeps blocking the change). <c>@ck</c> holds the statements it ran, empty when there were none. The constraint names
+    /// come from the catalog and go through QUOTENAME.
+    /// </summary>
+    private static string DropColumnChecks(string table, string column, string filter) =>
+        $"DECLARE @ck nvarchar(max) = N''; SELECT @ck = @ck + N'ALTER TABLE {Escape(table)} DROP CONSTRAINT ' + QUOTENAME(cc.name) + N'; ' " +
+        $"FROM sys.check_constraints cc JOIN sys.columns c ON c.object_id = cc.parent_object_id AND c.column_id = cc.parent_column_id " +
+        $"WHERE cc.parent_object_id = OBJECT_ID(N'{Escape(table)}') AND c.name = N'{Escape(column)}'{filter}; IF @ck <> N'' EXEC sp_executesql @ck;";
+
+    /// <summary><c>rowversion</c> columns are filled by the server and refuse an inserted value (error 273).</summary>
+    public override bool Insertable(ColumnSchema column) => column.StoreType is not ("rowversion" or "timestamp");
 
     /// <summary>
     /// A unique index over nullable columns is filtered (<c>WHERE col IS NOT NULL</c>): SQL Server otherwise treats NULLs

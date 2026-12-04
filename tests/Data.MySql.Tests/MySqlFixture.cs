@@ -63,6 +63,7 @@ public sealed class MySqlCollection : ICollectionFixture<MySqlFixture>;
 [Collection("mysql")] public sealed class MySqlMigrationTests(MySqlFixture f) : MigrationConformance(f);
 [Collection("mysql")] public sealed class MySqlAdminTests(MySqlFixture f) : AdminConformance(f);
 [Collection("mysql")] public sealed class MySqlBackupTests(MySqlFixture f) : BackupConformance(f);
+[Collection("mysql")] public sealed class MySqlSchemaFixesTests(MySqlFixture f) : SchemaFixesConformance(f);
 [Collection("mysql")] public sealed class MySqlChangedUpdateTests(MySqlFixture f) : ChangedUpdateConformance(f);
 [Collection("mysql")] public sealed class MySqlCompiledQueryTests(MySqlFixture f) : CompiledQueryConformance(f);
 [Collection("mysql")] public sealed class MySqlAuditTests(MySqlFixture f) : AuditConformance(f);
