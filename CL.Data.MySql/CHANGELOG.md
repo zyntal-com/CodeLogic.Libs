@@ -1,5 +1,11 @@
 # Changelog
 
+## 5.0 follow-up fixes
+
+### Fixed
+
+- **`ON UPDATE CURRENT_TIMESTAMP` is kept.** Introspection reads it (`ColumnSchema.OnUpdateSql`), so a restored table has it again, and schema sync no longer removes it when it restates the column for another change (`MODIFY COLUMN`). Backups made before this do not contain it.
+
 ## 5.0 correctness update
 
 ### Fixed
