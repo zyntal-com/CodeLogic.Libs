@@ -117,6 +117,20 @@ public abstract class SqlDialect
     /// <summary>True when <c>[</c> is a LIKE wildcard (SQL Server).</summary>
     protected virtual bool EscapesBracketInLike => false;
 
+    /// <summary>
+    /// Wraps a SQL string expression (a column) so that its LIKE wildcards match literally: the same escaping as
+    /// <see cref="EscapeLike(string)"/>, done by the database with nested <c>REPLACE</c> calls.
+    /// </summary>
+    public virtual SqlExpr EscapeLike(SqlExpr value)
+    {
+        // The escape character first, so the escapes added for the wildcards are not escaped again.
+        ReadOnlySpan<char> special = EscapesBracketInLike ? [LikeEscape, '%', '_', '['] : [LikeEscape, '%', '_'];
+        foreach (var c in special)
+            value = new FunctionExpr(SqlFunction.Replace,
+                [value, new ParameterExpr(SqlParameterValue.Of(c.ToString())), new ParameterExpr(SqlParameterValue.Of($"{LikeEscape}{c}"))]);
+        return value;
+    }
+
     // ── Rendering hooks (ANSI defaults; dialects override what differs) ─────
 
     /// <summary>Writes a literal (numbers and booleans only). Default: <c>TRUE</c>/<c>FALSE</c>, invariant numbers.</summary>

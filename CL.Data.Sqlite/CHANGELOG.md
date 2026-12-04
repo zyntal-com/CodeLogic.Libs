@@ -1,5 +1,11 @@
 # Changelog
 
+## 5.0 collated index fix
+
+### Fixed
+
+- **Schema sync works again for an indexed column with `[SqliteColumn(Collation = ...)]`** (regression in 5.0.125). An index inherits its column's collation, and introspection took that for a hand-written collated index, hid it from the model and then refused to create it: every sync after the first returned `data.unsupported`. Only an index whose own definition contains `COLLATE` is treated as native now.
+
 ## 5.0 schema and diagnostics update
 
 ### Added

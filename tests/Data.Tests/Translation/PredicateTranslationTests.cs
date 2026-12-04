@@ -89,7 +89,10 @@ public sealed class PredicateTranslationTests
         Assert.Equal(["%abc"], Where(a => a.Name.EndsWith("abc")).Values);
         string? none = null;
         Assert.Equal("FALSE", Where(a => a.Name.Contains(none!)).Sql);
-        Assert.Equal("\"Name\" LIKE (@p0) || (\"Nick\") ESCAPE '\\'", Where(a => a.Name.EndsWith(a.Nick!)).Sql);
+        // A column operand is escaped in SQL: the escape character first, then the wildcards.
+        var (columnSql, columnValues) = Where(a => a.Name.EndsWith(a.Nick!));
+        Assert.Equal("\"Name\" LIKE (@p0) || (REPLACE(REPLACE(REPLACE(\"Nick\", @p1, @p2), @p3, @p4), @p5, @p6)) ESCAPE '\\'", columnSql);
+        Assert.Equal(["%", "\\", "\\\\", "%", "\\%", "_", "\\_"], columnValues);
     }
 
     [Fact]

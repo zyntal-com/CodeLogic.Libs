@@ -1,5 +1,14 @@
 # Changelog
 
+## 5.0 commit, cache and string-matching fixes
+
+### Fixed
+
+- **A committed transaction is never reported as failed.** `CommitAsync` ran the cache invalidation inside the same `try` as the database commit, so an exception from a `DataCache.Invalidated` subscriber came back as a failed commit, and a caller that retried applied the work twice. Subscribers now run isolated from the write and from each other. When the outcome of a commit is unknown (the connection dropped), the written tables' cached results are dropped as well.
+- **A cached read can no longer bring back data from before a write.** A load that raced a write could store its result after the invalidation had finished, and a read that started after a write could join a load that had started before it. Results are now published under the same lock as invalidation, and loads are shared only within one invalidation generation.
+- **`Contains`, `StartsWith` and `EndsWith` with another column as the search text match it literally**, as in .NET: `Name.Contains(row.SearchText)` no longer treats a stored `%` or `_` (or `[` on SQL Server) as a wildcard. The column is escaped in SQL with nested `REPLACE` calls (`SqlDialect.EscapeLike(SqlExpr)`).
+- `DataCache.RefreshAsync` also drops the key lookups of the refreshed tables, as `Invalidate` does.
+
 ## 5.0 schema and diagnostics update
 
 ### Added

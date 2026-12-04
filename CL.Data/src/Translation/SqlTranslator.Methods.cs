@@ -104,7 +104,10 @@ internal sealed partial class ExpressionTranslator
         throw Unsupported($"String method '{name}' with these arguments cannot be translated to SQL.", call.ToString());
     }
 
-    /// <summary><c>col LIKE '%value%'</c>: a client value is escaped and bound; a column operand is concatenated with the wildcards.</summary>
+    /// <summary>
+    /// <c>col LIKE '%value%'</c>: a client value is escaped and bound; a column operand is escaped in SQL (nested
+    /// <c>REPLACE</c>) before the wildcards are added, so a stored <c>%</c> or <c>_</c> matches literally, as in .NET.
+    /// </summary>
     private SqlExpr Like(Expression target, Expression argument, bool prefix, bool suffix)
     {
         var operand = Value(target);
@@ -119,7 +122,7 @@ internal sealed partial class ExpressionTranslator
                 v => SqlParameterValue.Of((prefix ? "%" : "") + dialect.EscapeLike((string)v!) + (suffix ? "%" : ""))));
         }
 
-        SqlExpr patternExpr = Value(argument);
+        SqlExpr patternExpr = scope.Dialect.EscapeLike(Value(argument));
         if (prefix) patternExpr = new BinaryExpr(SqlBinaryOperator.Concat, new ParameterExpr(SqlParameterValue.Of("%")), patternExpr);
         if (suffix) patternExpr = new BinaryExpr(SqlBinaryOperator.Concat, patternExpr, new ParameterExpr(SqlParameterValue.Of("%")));
         return new LikeExpr(operand, patternExpr);

@@ -37,9 +37,12 @@ public sealed partial class SqliteSchemaIntrospector : SchemaIntrospector
             LEFT JOIN main.sqlite_master s ON s.type = 'index' AND s.name = il.name
             WHERE il.origin <> 'pk' AND ii."key" = 1
             """, r => (Row: new IndexColumnRow(Text(r, 0)!, Number(r, 1) != 0, (int)Number(r, 2), Text(r, 3) ?? "", Number(r, 4) != 0, false),
-                Advanced: Number(r, 5) < 0 || Number(r, 6) != 0 || !string.Equals(Text(r, 7), "BINARY", StringComparison.OrdinalIgnoreCase), Sql: Text(r, 8)),
+                Advanced: Number(r, 5) < 0 || Number(r, 6) != 0 ||
+                    (!string.Equals(Text(r, 7), "BINARY", StringComparison.OrdinalIgnoreCase) && Text(r, 8) is { } indexSql && IndexCollation().IsMatch(indexSql)),
+                Sql: Text(r, 8)),
                 SqlIntent.ReadPrimary, ct).ConfigureAwait(false);
         if (indexes.IsFailure) return indexes.Error!;
+        // A key column also reports the collation it inherits from its column: only a COLLATE written in the index itself counts.
         // Partial, expression and explicitly collated indexes have no portable shape. Keep their exact definitions
         // outside the model so schema sync neither mistakes them for ordinary indexes nor silently drops them.
         var generated = columns.Value.Where(c => c.Hidden is 2 or 3).Select(c => c.Name!).ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -123,6 +126,9 @@ public sealed partial class SqliteSchemaIntrospector : SchemaIntrospector
         if (tail.Contains("STRICT", StringComparison.OrdinalIgnoreCase)) options["strict"] = "true";
         return options;
     }
+
+    [GeneratedRegex(@"\bCOLLATE\b", RegexOptions.IgnoreCase)]
+    private static partial Regex IndexCollation();
 
     [GeneratedRegex(@"\bAUTOINCREMENT\b", RegexOptions.IgnoreCase)]
     private static partial Regex AutoIncrement();

@@ -84,14 +84,25 @@ public sealed class DataTransaction : IAsyncDisposable
         {
             await _transaction.CommitAsync(ct).ConfigureAwait(false);
             _completed = true;
-            if (_deferredInvalidations is { Count: > 0 } tags) _owner.Options.Cache?.Invalidate(tags.Distinct().ToArray());
-            return Result.Success();
         }
         catch (Exception ex)
         {
             _dirty = true;   // the outcome is unknown: reset the session before it is reused
+            InvalidateDeferred();   // the server may have committed: cached results of the written tables cannot be trusted
             return _owner.Executor.Map(ex, ct);
         }
+
+        // The database has committed: nothing after this point may turn the result into a failure (a caller that retries
+        // would apply the work twice).
+        InvalidateDeferred();
+        return Result.Success();
+    }
+
+    private void InvalidateDeferred()
+    {
+        if (_deferredInvalidations is not { Count: > 0 } tags) return;
+        try { _owner.Options.Cache?.Invalidate(tags.Distinct().ToArray()); }
+        catch { /* the entries fall back to their TTL */ }
     }
 
     /// <summary>Queues cache invalidations until the transaction commits (a rollback changed nothing).</summary>
