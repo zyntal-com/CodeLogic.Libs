@@ -95,7 +95,7 @@ internal sealed class ParameterDependency : ExpressionVisitor
     private static bool IsSqlFunction(Type? type)
     {
         for (; type is not null; type = type.DeclaringType)
-            if (type == typeof(SqlFn)) return true;
+            if (type == typeof(SqlFn) || type.IsDefined(typeof(SqlQueryMarkerAttribute), inherit: false)) return true;
         return false;
     }
 }

@@ -1,5 +1,25 @@
 # Changelog
 
+## 5.0 schema and diagnostics update
+
+### Added
+
+- `[SqlServerColumn(Sparse = true)]` creates a sparse nullable column; an explicit `Sparse = false` removes it. Changing an existing column needs Full schema sync and may rewrite the table. Introspection reports sparse columns and column collations.
+- Entities whose only column is an identity can be inserted (`INSERT ... DEFAULT VALUES`), with the generated identity read back.
+
+### Changed
+
+- **Error details carry the error number, class and state instead of the server message**, which can contain row values or login details. `includeSensitiveErrorDetails: true` on the connection adds the raw driver text.
+- `SslMode` `Require`, `VerifyCA` and `VerifyFull` enforce encryption even when the connection string says `Encrypt=False`; the verify modes also refuse untrusted certificates. `Encrypt=Strict` is kept.
+- An invalid `[SqlServerTable(DataCompression = ...)]` value is a validation error; before, it was ignored. Valid values: `NONE`, `ROW`, `PAGE`.
+
+### Fixed
+
+- Batched `INSERT ... VALUES` statements stay within the server's 1,000-row limit.
+- Ordered, limited deletes on tables with a composite key work (an updatable CTE instead of the tuple `IN` SQL Server does not have).
+- `ALTER COLUMN` keeps the column's collation when the type or nullability changes, and a collation-only change generates a statement.
+- The replica probe counts reverting and initializing replicas as broken and reports an unknown lag as unknown instead of zero.
+
 ## 5.0 dependency refresh
 
 - Upgrade Microsoft.Data.SqlClient and Microsoft.Data.SqlClient.Extensions.Azure from 7.1.1 to 8.0.0. Pool acquisition and login now share the connection timeout by default.

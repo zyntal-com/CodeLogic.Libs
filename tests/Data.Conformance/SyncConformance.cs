@@ -1,3 +1,4 @@
+using CL.Data;
 using CL.Data.Errors;
 using CL.Data.Events;
 using CL.Data.Execution;
@@ -34,6 +35,40 @@ public abstract class SyncConformance(ProviderFixture fixture) : ConformanceSuit
     {
         foreach (var statement in Db.Provider.Ddl.Generate(change))
             (await Db.ExecuteSqlAsync(SqlText.Raw(statement))).ValueOrThrow();
+    }
+
+    [Table(Name = "sch_unique_cover")]
+    public sealed class UniqueCoverRow
+    {
+        [Column(Primary = true)] public int Id { get; set; }
+        [Index(Name = "ux_sch_unique_cover", Unique = true, Include = [nameof(Payload)])] public int KeyPart { get; set; }
+        public int Payload { get; set; }
+    }
+
+    [SkippableFact]
+    public async Task Unique_covering_indexes_can_replace_legacy_definitions_at_additive_level()
+    {
+        RequireProvider();
+        Skip.If(Db.Provider.Capabilities.IncludeColumns, "Native INCLUDE providers never had the widened key.");
+        var map = EntityAccessorRegistry.Get<UniqueCoverRow>().ValueOrThrow().Map;
+        var desired = SchemaBuilder.FromMap(map, Db.Provider, Db.Config).ValueOrThrow();
+        var index = Assert.Single(desired.Indexes);
+        (await Db.ExecuteSqlAsync($"DROP TABLE IF EXISTS {Sql.Identifier(desired.Name)}")).ValueOrThrow();
+        try
+        {
+            await RunAsync(new CreateTableChange(desired with { Indexes = [index with { Columns = ["KeyPart", "Payload"] }] }));
+            var safe = (await Db.Schema.SyncAsync<UniqueCoverRow>(At(SchemaSyncLevel.Safe, true))).ValueOrThrow();
+            Assert.True(safe.HasDrift);
+            Assert.Empty(Assert.Single(safe.Tables).Applied);
+            (await Db.Schema.SyncAsync<UniqueCoverRow>(At(SchemaSyncLevel.Additive, true))).ValueOrThrow();
+            var actual = (await Db.Provider.Introspector!.ReadTableAsync(Db, desired.Name, desired.Schema)).ValueOrThrow()!;
+            Assert.Equal(["KeyPart"], Assert.Single(actual.Indexes).Columns);
+            Assert.True((await Db.Schema.PlanAsync<UniqueCoverRow>()).ValueOrThrow().IsEmpty);
+        }
+        finally
+        {
+            (await Db.ExecuteSqlAsync($"DROP TABLE IF EXISTS {Sql.Identifier(desired.Name)}")).ValueOrThrow();
+        }
     }
 
     [SkippableFact]

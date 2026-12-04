@@ -31,7 +31,7 @@ var plan = (await db.Schema.PlanAsync<Product>()).ValueOrThrow();   // what woul
 
 **Provider details:**
 - **SQLite** rebuilds a table for changes it can't `ALTER`, then checks foreign keys afterwards.
-- **MySQL** applies `[MySqlTable]`/`[MySqlColumn]` engine, charset and collation.
+- **MySQL** applies `[MySqlTable]`/`[MySqlColumn]` engine, charset and collation. Column encoding changes on existing tables require Full sync. SQL Server applies explicit `[SqlServerColumn(Sparse = true/false)]` storage settings; existing changes likewise require Full sync.
 - **SQL Server** adds `ISJSON` checks to JSON columns.
 
 **Backup before altering:** set `backupDirectory`, and sync writes a backup of a table before a change that can lose data
@@ -141,3 +141,7 @@ For a `[TenantKey]` entity, a purge from a tenant view (`db.ForTenant(id).Retent
 | `cl_data_migrations` | applied migrations, with checksums |
 | `cl_data_seeds` | applied seeds, with versions |
 | `cl_data_cache_bus` | cross-node cache invalidations (only with the `Database` bus) |
+
+**Important for SQLite:** automatic rebuilds preserve native CHECK clauses, generated columns, collations, triggers and advanced indexes from the live catalog. Native dependencies that cannot safely be rewritten require an explicit migration. Virtual FTS5 tables must also be created and managed through migrations. Use file snapshots for full native-object backup fidelity.
+
+Explicit migration `ApplyAsync` reads live catalog metadata only for providers requiring it. SQLite rebuild DDL requires that metadata; `TableSchema` copies preserve it, portable serialization does not.

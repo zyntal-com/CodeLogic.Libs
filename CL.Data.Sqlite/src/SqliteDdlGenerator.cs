@@ -70,10 +70,33 @@ public sealed class SqliteDdlGenerator(SqlDialect dialect) : DdlGenerator(dialec
     protected override IReadOnlyList<string> DropForeignKey(DropForeignKeyChange change) => Rebuild(change.Desired);
 
     /// <inheritdoc />
+    public override bool RequiresLiveSchema(SchemaChange change) => change is not CreateTableChange;
+
+    /// <inheritdoc />
     public override IReadOnlyList<string> GenerateAll(IReadOnlyList<SchemaChange> changes, TableSchema? actual)
     {
+        var native = actual is null ? null : SqliteNativeSchema.For(actual);
+        if (native is null && changes.Any(c => c is AlterColumnChange or DropColumnChange or AddForeignKeyChange or DropForeignKeyChange))
+            throw new SqlRenderException("SQLite rebuild requires live catalog metadata; read the table before generating the plan.");
+        if (native is { VirtualTable: true } && changes.Count > 0)
+            throw new SqlRenderException("SQLite virtual tables must be managed through explicit migrations.");
+        if (native is not null && changes.Any(c => c is CreateIndexChange create && native.Indexes.ContainsKey(create.Index.Name)))
+            throw new SqlRenderException("A modeled index conflicts with a SQLite native index. Apply an explicit migration to change the native index first.");
+        if (native is not null && changes.Any(c => c is AddColumnChange add && native.Generated.ContainsKey(add.Column.Name)))
+            throw new SqlRenderException("A modeled column conflicts with a SQLite generated column. Leave the generated column outside the model.");
         if (actual is null || !changes.Any(c => c is AlterColumnChange or DropColumnChange or AddForeignKeyChange or DropForeignKeyChange))
             return base.GenerateAll(changes, actual);
+
+        // Native dependencies cannot be rewritten by a portable model. Refuse destructive changes when they
+        // would affect such dependencies; the caller can use a native rename or migration first.
+        if (native is not null && changes.Any(change => change switch
+        {
+            RenameColumnChange rename => native.Mentions(rename.From),
+            DropColumnChange drop => native.Mentions(drop.Column),
+            AddColumnChange add => native.Generated.ContainsKey(add.Column.Name),
+            _ => false,
+        }))
+            throw new SqlRenderException("A SQLite rebuild would change a column referenced by a native schema object. Apply an explicit migration for that dependency first.");
 
         var table = actual;
         List<string> statements = [];
@@ -87,6 +110,8 @@ public sealed class SqliteDdlGenerator(SqlDialect dialect) : DdlGenerator(dialec
                     break;
                 case RenameColumnChange rename:
                     table = Rename(table, rename);
+                    if (native is not null)
+                        native = native with { ColumnOrder = native.ColumnOrder.Select(c => Same(c, rename.From) ? rename.To : c).ToArray() };
                     statements.AddRange(Generate(rename));
                     break;
                 case AlterColumnChange alter:
@@ -118,7 +143,7 @@ public sealed class SqliteDdlGenerator(SqlDialect dialect) : DdlGenerator(dialec
                     break;
             }
         }
-        statements.AddRange(Rebuild(table));
+        statements.AddRange(Rebuild(table, native));
         return statements;
     }
 
@@ -144,15 +169,47 @@ public sealed class SqliteDdlGenerator(SqlDialect dialect) : DdlGenerator(dialec
     /// <summary>The statements that rebuild a table into <paramref name="desired"/>, keeping its rows.</summary>
     public IReadOnlyList<string> Rebuild(TableSchema desired)
     {
+        var native = SqliteNativeSchema.For(desired) ?? throw new SqlRenderException("SQLite rebuild requires live catalog metadata; read the table before generating the plan.");
+        if (native.ColumnOrder.Any(name => !native.Generated.ContainsKey(name) && desired.Column(name) is null && native.Mentions(name)))
+            throw new SqlRenderException("A SQLite rebuild would remove a column referenced by a native schema object. Apply an explicit migration for that dependency first.");
+        return Rebuild(desired, native);
+    }
+
+    private IReadOnlyList<string> Rebuild(TableSchema desired, SqliteNativeSchema? native)
+    {
+        if (native is { VirtualTable: true }) throw new SqlRenderException("SQLite virtual tables must be managed through explicit migrations.");
         var temp = desired.Name + RebuildSuffix;
         var columns = string.Join(", ", desired.Columns.Select(c => Q(c.Name)));
-        var create = CreateTable(desired with { Name = temp, Indexes = [] });
-        List<string> statements = [.. create];
+        var table = desired with { Name = temp, Indexes = [] };
+        string Define(ColumnSchema c) => ColumnDefinition(c, table) +
+            (native?.ColumnClauses.TryGetValue(c.Name, out var checks) == true ? " " + string.Join(" ", checks) : "");
+        List<string> parts = [];
+        HashSet<string> emitted = new(StringComparer.OrdinalIgnoreCase);
+        if (native is not null)
+        {
+            foreach (var name in native.ColumnOrder)
+            {
+                if (native.Generated.TryGetValue(name, out var generated)) parts.Add(generated);
+                else if (desired.Column(name) is { } column) { parts.Add(Define(column)); emitted.Add(column.Name); }
+            }
+        }
+        parts.AddRange(desired.Columns.Where(c => !emitted.Contains(c.Name)).Select(Define));
+        if (table.PrimaryKey.Count > 0 && !InlinePrimaryKey(table))
+            parts.Add("PRIMARY KEY (" + string.Join(", ", table.PrimaryKey.Select(Q)) + ")");
+        if (native is not null) parts.AddRange(native.TableConstraints);
+        parts.AddRange(InlineForeignKeys(table));
+        var definitions = native is null ? string.Join(", ", parts) : "\n" + string.Join("\n, ", parts) + "\n";
+        List<string> statements = [$"CREATE TABLE {Q(temp)} ({definitions}){TableSuffix(table)}"];
         statements.Add($"INSERT INTO {Q(temp)} ({columns}) SELECT {columns} FROM {Q(desired.Name)}");
         statements.Add($"DROP TABLE {Q(desired.Name)}");
         statements.Add($"ALTER TABLE {Q(temp)} RENAME TO {Q(desired.Name)}");
         statements.AddRange(desired.Indexes.Select(i => CreateIndex(desired.Name, null,
             i.Name.StartsWith("sqlite_", StringComparison.OrdinalIgnoreCase) ? i with { Name = "cl_" + i.Name } : i)));
+        if (native is not null)
+        {
+            statements.AddRange(native.Indexes.Values);
+            statements.AddRange(native.Triggers);
+        }
         return statements;
     }
 

@@ -139,10 +139,26 @@ internal sealed class MigrationContext(Database db) : IMigrationContext
 
     public async ValueTask<Result> ApplyAsync(SchemaChange change, CancellationToken ct = default)
     {
-        foreach (var statement in Provider.Ddl.Generate(change))
+        TableSchema? actual = null;
+        if (Provider.Ddl.RequiresLiveSchema(change))
+        {
+            var inspected = await ReadTableAsync(change.Table, change.Schema, ct).ConfigureAwait(false);
+            if (inspected.IsFailure) return DataErrors.SchemaSyncFailed(change.Table, change.Describe(), inspected.Error);
+            actual = inspected.Value;
+            if (actual is null) return DataErrors.NotFound(change.Describe());
+        }
+        return await ApplyChangesAsync(change.Table, [change], actual, ct).ConfigureAwait(false);
+    }
+
+    private async ValueTask<Result> ApplyChangesAsync(string table, IReadOnlyList<SchemaChange> changes, TableSchema? actual, CancellationToken ct)
+    {
+        IReadOnlyList<string> statements;
+        try { statements = actual is null && changes.Count == 1 ? Provider.Ddl.Generate(changes[0]) : Provider.Ddl.GenerateAll(changes, actual); }
+        catch (SqlRenderException ex) { return DataErrors.Unsupported($"{string.Join("; ", changes.Select(c => c.Describe()))}: {ex.Message}"); }
+        foreach (var statement in statements)
         {
             var executed = await Db.ExecuteSqlAsync(SqlText.Raw(statement), ct).ConfigureAwait(false);
-            if (executed.IsFailure) return DataErrors.SchemaSyncFailed(change.Table, $"{change.Describe()}: {statement}", executed.Error);
+            if (executed.IsFailure) return DataErrors.SchemaSyncFailed(table, $"{string.Join("; ", changes.Select(c => c.Describe()))}: {statement}", executed.Error);
         }
         return Result.Success();
     }
@@ -161,11 +177,8 @@ internal sealed class MigrationContext(Database db) : IMigrationContext
         var actual = await ReadTableAsync(desired.Value!.Name, desired.Value.Schema, ct).ConfigureAwait(false);
         if (actual.IsFailure) return actual.Error!;
         var plan = SchemaDiff.Compare(desired.Value, actual.Value, level);
-        foreach (var change in plan.Apply)
-        {
-            var applied = await ApplyAsync(change, ct).ConfigureAwait(false);
-            if (applied.IsFailure) return applied.Error!;
-        }
+        var applied = await ApplyChangesAsync(desired.Value.Name, plan.Apply, actual.Value, ct).ConfigureAwait(false);
+        if (applied.IsFailure) return applied.Error!;
         return plan;
     }
 }

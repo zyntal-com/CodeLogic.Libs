@@ -47,6 +47,9 @@ public sealed class SessionSqlRules
     /// <summary>Words that make a statement session-changing wherever they appear.</summary>
     public IReadOnlySet<string> DirtyWords { get; }
 
+    /// <summary>Detect SQLite-style CREATE TEMP objects and CREATE into the temp schema, rather than matching arbitrary column names.</summary>
+    public bool DetectTemporaryObjectCreation { get; init; }
+
     /// <summary>How the statements are lexed.</summary>
     public SqlLexicon Lexicon { get; }
 
@@ -72,6 +75,7 @@ public sealed class SessionSqlRules
                     break;
                 case SqlTokenKind.Word when first:
                     if (!_starts.Contains(tokens.Text)) return true;
+                    if (DetectTemporaryObjectCreation && tokens.Text.Equals("CREATE", StringComparison.OrdinalIgnoreCase) && CreatesTemporaryObject(tokens)) return true;
                     first = false;
                     break;
                 case SqlTokenKind.Word:
@@ -92,6 +96,22 @@ public sealed class SessionSqlRules
             }
         }
         return false;
+    }
+
+    private static bool CreatesTemporaryObject(SqlTokenizer tokens)
+    {
+        bool Word(ref SqlTokenizer t, string word) => t.Kind == SqlTokenKind.Word && t.Text.Equals(word, StringComparison.OrdinalIgnoreCase);
+        if (!tokens.Next()) return false;
+        if (Word(ref tokens, "TEMP") || Word(ref tokens, "TEMPORARY")) return true;
+        if (Word(ref tokens, "UNIQUE") || Word(ref tokens, "VIRTUAL"))
+            if (!tokens.Next()) return false;
+        if (!Word(ref tokens, "TABLE") && !Word(ref tokens, "VIEW") && !Word(ref tokens, "INDEX") && !Word(ref tokens, "TRIGGER")) return false;
+        if (!tokens.Next()) return false;
+        if (Word(ref tokens, "IF"))
+            if (!tokens.Next() || !Word(ref tokens, "NOT") || !tokens.Next() || !Word(ref tokens, "EXISTS") || !tokens.Next()) return false;
+        var name = tokens.Text;
+        if (tokens.Kind == SqlTokenKind.Quoted && name.Length >= 2 && (IsQuotedIdentifier(name) || name[0] == '\'')) name = name[1..^1];
+        return name.Equals("temp", StringComparison.OrdinalIgnoreCase) && tokens.Next() && tokens.Kind == SqlTokenKind.Symbol && tokens.Text[0] == '.';
     }
 
     // True when the next token (comments and whitespace skipped) opens a parenthesis: the current name is called.

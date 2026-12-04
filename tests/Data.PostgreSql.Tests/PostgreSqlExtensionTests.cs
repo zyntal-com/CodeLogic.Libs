@@ -10,6 +10,37 @@ namespace Data.PostgreSql.Tests;
 public sealed class PostgreSqlExtensionTests(PostgreSqlFixture fixture)
 {
     [SkippableFact]
+    public async Task Introspection_preserves_comments_and_does_not_treat_included_columns_as_primary_keys()
+    {
+        Skip.If(fixture.SkipReason is not null, fixture.SkipReason);
+        var db = fixture.Db;
+        const string table = "pg_introspection_conf";
+        const string empty = "pg_introspection_empty";
+        (await db.ExecuteSqlAsync(SqlText.Raw($"DROP TABLE IF EXISTS {table}, {empty}"))).ValueOrThrow();
+        try
+        {
+            (await db.ExecuteSqlAsync(SqlText.Raw($"CREATE TABLE {table} (id integer, label text, PRIMARY KEY (id) INCLUDE (label))"))).ValueOrThrow();
+            (await db.ExecuteSqlAsync(SqlText.Raw($"COMMENT ON TABLE {table} IS 'table comment'"))).ValueOrThrow();
+            (await db.ExecuteSqlAsync(SqlText.Raw($"COMMENT ON COLUMN {table}.label IS 'column comment'"))).ValueOrThrow();
+            var introspector = PostgreSqlDataProvider.Instance.Introspector;
+            var schema = (await introspector.ReadTableAsync(db, table)).ValueOrThrow();
+            Assert.NotNull(schema);
+            Assert.Equal(["id"], schema.PrimaryKey);
+            Assert.Equal("table comment", schema.Comment);
+            Assert.Equal("column comment", schema.Column("label")!.Comment);
+
+            (await db.ExecuteSqlAsync(SqlText.Raw($"CREATE TABLE {empty} ()"))).ValueOrThrow();
+            var emptySchema = (await introspector.ReadTableAsync(db, empty)).ValueOrThrow();
+            Assert.NotNull(emptySchema);
+            Assert.Empty(emptySchema.Columns);
+        }
+        finally
+        {
+            (await db.ExecuteSqlAsync(SqlText.Raw($"DROP TABLE IF EXISTS {table}, {empty}"))).ValueOrThrow();
+        }
+    }
+
+    [SkippableFact]
     public async Task Bulk_preserved_identities_advance_the_sequence_and_rollback_leaves_it_in_place()
     {
         Skip.If(fixture.SkipReason is not null, fixture.SkipReason);

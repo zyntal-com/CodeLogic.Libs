@@ -119,7 +119,7 @@ public abstract class ServerDatabaseAdmin : DatabaseAdmin
         catch (Exception ex)
         {
             if (ex is OperationCanceledException && ct.IsCancellationRequested) return DataErrors.Cancelled();
-            return provider.Errors.Classify(ex).Error;
+            return provider.Errors.Classify(ex, config.IncludeSensitiveErrorDetails).Error;
         }
     }
 

@@ -25,7 +25,7 @@ public sealed class MySqlDatabaseAdmin : ServerDatabaseAdmin
     protected override IReadOnlyList<string> CreateSql(string database, DataConnectionConfig config)
     {
         var options = config.MySql ?? new MySqlOptions();
-        return [$"CREATE DATABASE IF NOT EXISTS {Quote(database)} CHARACTER SET {options.CharacterSet} COLLATE {options.Collation}"];
+        return [$"CREATE DATABASE IF NOT EXISTS {Quote(database)} CHARACTER SET {MySqlDdlToken.Checked(options.CharacterSet)} COLLATE {MySqlDdlToken.Checked(options.Collation)}"];
     }
 
     /// <inheritdoc />

@@ -153,6 +153,7 @@ public sealed class PostgreSqlSessionHygieneTests(PostgreSqlFixture fixture)
     {
         await using var db = Open();
         var listener = (await db.Postgres.ListenAsync("pghyg_listen", _ => ValueTask.CompletedTask)).ValueOrThrow();
+        await Task.WhenAll(listener.DisposeAsync().AsTask(), listener.DisposeAsync().AsTask());
         await listener.DisposeAsync();
         Assert.Equal(0, await Scalar<long>(db, "SELECT count(*) FROM pg_listening_channels()"));
     }

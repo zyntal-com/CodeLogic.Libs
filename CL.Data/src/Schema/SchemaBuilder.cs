@@ -30,6 +30,8 @@ public static class SchemaBuilder
             Comment = c.Comment,
             Json = c.DataType == DataType.Json,
             Collation = provider.GetColumnCollation(c),
+            CharacterSet = provider.GetColumnCharacterSet(c),
+            Sparse = provider.GetColumnSparse(c),
         }).ToArray();
 
         var includeColumns = provider.Capabilities.IncludeColumns;
@@ -40,9 +42,9 @@ public static class SchemaBuilder
                 var include = i.Include.Select(names.Of).ToArray();
                 if (!includeColumns)
                 {
-                    // No INCLUDE (MySQL): the DDL appends covering columns to the key, so the desired shape must too,
-                    // or every sync would see a missing index and create it again.
-                    foreach (var column in include.Where(c => !key.Contains(c, StringComparer.OrdinalIgnoreCase)))
+                    // A covering column must never change a UNIQUE constraint's definition. Providers without
+                    // INCLUDE can cover a non-unique index by extending its key, but not a unique one.
+                    foreach (var column in include.Where(c => !i.Unique && !key.Contains(c, StringComparer.OrdinalIgnoreCase)))
                     {
                         key.Add(column);
                         descending.Add(false);
@@ -93,11 +95,14 @@ public static class SchemaBuilder
             });
         }
 
+        IReadOnlyDictionary<string, string> options;
+        try { options = provider.TableOptions(map, config); }
+        catch (CL.Data.Sql.SqlRenderException ex) { return DataErrors.Validation(ex.Message); }
         return new TableSchema(names.Table, schema, columns, map.Key.Columns.Select(names.Of).ToArray())
         {
             Indexes = indexes,
             ForeignKeys = foreignKeys,
-            Options = provider.TableOptions(map, config),
+            Options = options,
             Comment = map.Comment,
         };
     }
@@ -122,7 +127,12 @@ public static class SchemaBuilder
         var sb = new StringBuilder();
         sb.Append(table.Schema).Append('.').Append(table.Name).Append('|');
         foreach (var c in table.Columns)
-            sb.Append(c.Name).Append(':').Append(c.StoreType).Append(c.Nullable ? "?" : "!").Append(c.Identity ? "+" : "").Append('=').Append(c.DefaultSql).Append(';');
+        {
+            sb.Append(c.Name).Append(':').Append(c.StoreType).Append(c.Nullable ? "?" : "!").Append(c.Identity ? "+" : "").Append('=').Append(c.DefaultSql);
+            if (c.CharacterSet is not null) sb.Append("/charset:").Append(c.CharacterSet).Append('/').Append(c.Collation);
+            if (c.Sparse is { } sparse) sb.Append("/sparse:").Append(sparse);
+            sb.Append(';');
+        }
         sb.Append("|pk:").AppendJoin(',', table.PrimaryKey);
         foreach (var i in table.Indexes.OrderBy(i => i.Name, StringComparer.Ordinal))
             sb.Append("|ix:").Append(i.Name).Append(i.Unique ? "!" : "").AppendJoin(',', i.Columns).Append('/').AppendJoin(',', i.Descending).Append('/').AppendJoin(',', i.Include);

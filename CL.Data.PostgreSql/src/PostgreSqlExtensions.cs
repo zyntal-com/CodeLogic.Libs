@@ -57,8 +57,14 @@ public readonly struct PostgresFeatures(Database db)
         }
         catch (Exception ex)
         {
-            if (connection is not null) await connection.DisposeAsync().ConfigureAwait(false);
-            return db.Provider.Errors.Classify(ex).Error;
+            if (connection is not null)
+            {
+                // LISTEN may have taken effect even if the command failed or was cancelled before
+                // the client received confirmation. Never return an uncertain session to the pool.
+                NpgsqlConnection.ClearPool(connection);
+                await connection.DisposeAsync().ConfigureAwait(false);
+            }
+            return db.Provider.Errors.Classify(ex, db.Config.IncludeSensitiveErrorDetails).Error;
         }
     }
 
@@ -80,6 +86,8 @@ public readonly struct PostgresFeatures(Database db)
         private readonly NpgsqlConnection _connection;
         private readonly CancellationTokenSource _stop = new();
         private readonly Task _loop;
+        private readonly Lock _disposeLock = new();
+        private Task? _disposeTask;
 
         public Listener(NpgsqlConnection connection, Func<PostgresNotification, ValueTask> handler)
         {
@@ -100,20 +108,35 @@ public readonly struct PostgresFeatures(Database db)
             });
         }
 
-        public async ValueTask DisposeAsync()
+        public ValueTask DisposeAsync()
         {
-            await _stop.CancelAsync().ConfigureAwait(false);
-            try { await _loop.ConfigureAwait(false); } catch { /* already reported as ended */ }
-            // Pooled connections may skip Npgsql's reset on close (postgreSql.connectionReset): stop listening explicitly so
-            // the next user of this connection receives no notifications. A broken connection is dropped by the pool.
+            lock (_disposeLock)
+                return new ValueTask(_disposeTask ??= DisposeCoreAsync());
+        }
+
+        private async Task DisposeCoreAsync()
+        {
             try
             {
-                var unlisten = new NpgsqlCommand("UNLISTEN *", _connection);
-                await using (unlisten.ConfigureAwait(false)) await unlisten.ExecuteNonQueryAsync(CancellationToken.None).ConfigureAwait(false);
+                await _stop.CancelAsync().ConfigureAwait(false);
+                try { await _loop.ConfigureAwait(false); } catch { /* already reported as ended */ }
+                // Pooled connections may skip Npgsql's reset on close (postgreSql.connectionReset): stop listening explicitly.
+                try
+                {
+                    var unlisten = new NpgsqlCommand("UNLISTEN *", _connection);
+                    await using (unlisten.ConfigureAwait(false)) await unlisten.ExecuteNonQueryAsync(CancellationToken.None).ConfigureAwait(false);
+                }
+                catch
+                {
+                    // A live session with an unsuccessful UNLISTEN must not re-enter the pool.
+                    NpgsqlConnection.ClearPool(_connection);
+                }
             }
-            catch { /* the connection is gone */ }
-            await _connection.DisposeAsync().ConfigureAwait(false);
-            _stop.Dispose();
+            finally
+            {
+                try { await _connection.DisposeAsync().ConfigureAwait(false); }
+                finally { _stop.Dispose(); }
+            }
         }
     }
 }

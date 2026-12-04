@@ -149,7 +149,7 @@ public sealed class QueryLambdaAnalyzer : DiagnosticAnalyzer
                     return ReadsRow(collection) ? "Contains on a collection that depends on the row (use WhereIn with a subquery)" : null;
             }
 
-            if (declaring is "CL.Data.SqlFn" or "CL.Data.SqlFn.Json" or "CL.Data.SqlFn.FullText") return null;
+            if (declaring is "CL.Data.SqlFn" or "CL.Data.SqlFn.Json" or "CL.Data.SqlFn.FullText" or "CL.Data.SqlFn.Array" or "CL.Data.SqlFn.Range" or "CL.Data.PostgreSql.PostgresRange") return null;
 
             if (declaring == "string")
             {

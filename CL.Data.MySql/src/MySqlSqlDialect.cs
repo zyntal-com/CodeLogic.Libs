@@ -66,6 +66,20 @@ public sealed class MySqlSqlDialect : SqlDialect
     }
 
     /// <inheritdoc />
+    public override void RenderInsert(SqlWriter w, InsertStatement insert)
+    {
+        if (insert.Columns.Count != 0)
+        {
+            base.RenderInsert(w, insert);
+            return;
+        }
+        // MySQL uses an empty column list and one empty value tuple per row instead of DEFAULT VALUES.
+        w.Append("INSERT INTO ").Table(insert.Table, withAlias: false).Append(" ()");
+        RenderInsertValues(w, insert);
+        if (insert.Returning.Count > 0) RenderReturning(w, insert.Returning);
+    }
+
+    /// <inheritdoc />
     public override void RenderReturning(SqlWriter w, IReadOnlyList<string> columns) =>
         throw new SqlRenderException("MySQL has no RETURNING; generated keys come from LAST_INSERT_ID().");
 

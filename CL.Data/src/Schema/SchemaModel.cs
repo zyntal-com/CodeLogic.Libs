@@ -14,6 +14,12 @@ public sealed record ColumnSchema(string Name, string StoreType, bool Nullable, 
     /// <summary>Collation, when declared.</summary>
     public string? Collation { get; init; }
 
+    /// <summary>MySQL column character set; null leaves the existing or table default unchanged.</summary>
+    public string? CharacterSet { get; init; }
+
+    /// <summary>SQL Server sparse storage; null leaves the existing or default setting unmanaged.</summary>
+    public bool? Sparse { get; init; }
+
     /// <summary>Former name (desired schemas only): the column is renamed instead of added.</summary>
     public string? PreviousName { get; init; }
 
@@ -75,6 +81,9 @@ public sealed record ForeignKeySchema(string Name, IReadOnlyList<string> Columns
     private static ForeignKeyAction Normalize(ForeignKeyAction action) => action == ForeignKeyAction.NoAction ? ForeignKeyAction.Restrict : action;
 }
 
+/// <summary>Base for opaque provider-native live catalog metadata. Providers consume only their own metadata type.</summary>
+public abstract record ProviderSchemaMetadata;
+
 /// <summary>A table: columns, primary key, indexes, foreign keys and provider options.</summary>
 /// <param name="Name">Table name.</param>
 /// <param name="Schema">Schema, where the provider has schemas.</param>
@@ -82,6 +91,10 @@ public sealed record ForeignKeySchema(string Name, IReadOnlyList<string> Columns
 /// <param name="PrimaryKey">Primary-key columns in order.</param>
 public sealed record TableSchema(string Name, string? Schema, IReadOnlyList<ColumnSchema> Columns, IReadOnlyList<string> PrimaryKey)
 {
+    /// <summary>Opaque live-catalog metadata for provider-specific schema operations. Not serialized or included in portable backups.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public ProviderSchemaMetadata? NativeMetadata { get; init; }
+
     /// <summary>Indexes (not including the primary key).</summary>
     public IReadOnlyList<IndexSchema> Indexes { get; init; } = [];
 

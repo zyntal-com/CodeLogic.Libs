@@ -118,6 +118,30 @@ public enum SqlFunction
     JsonContains,
     /// <summary>Full-text match (column, search terms).</summary>
     FullTextMatch,
+    /// <summary>Native array contains an element (array, value).</summary>
+    ArrayContains,
+    /// <summary>Native array contains all elements (array, array).</summary>
+    ArrayContainsAll,
+    /// <summary>Native array is contained by another array.</summary>
+    ArrayContainedBy,
+    /// <summary>Native arrays overlap.</summary>
+    ArrayOverlaps,
+    /// <summary>Number of elements in a native array.</summary>
+    ArrayLength,
+    /// <summary>Native range contains a subtype value or range.</summary>
+    RangeContains,
+    /// <summary>Native range is contained by another range.</summary>
+    RangeContainedBy,
+    /// <summary>Native ranges overlap.</summary>
+    RangeOverlaps,
+    /// <summary>Native ranges are adjacent.</summary>
+    RangeAdjacent,
+    /// <summary>Native range is empty.</summary>
+    RangeIsEmpty,
+    /// <summary>Native range lower bound.</summary>
+    RangeLower,
+    /// <summary>Native range upper bound.</summary>
+    RangeUpper,
 }
 
 /// <summary>Join kinds.</summary>

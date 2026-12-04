@@ -18,7 +18,7 @@ public readonly record struct CommandSpec(string Sql, IReadOnlyList<SqlParameter
 /// parameters through the provider's type mapper and maps every failure to a CL.Data error. It never throws
 /// for database or cancellation failures.
 /// </summary>
-internal sealed class CommandExecutor(DataProvider provider, int defaultTimeoutSeconds)
+internal sealed class CommandExecutor(DataProvider provider, int defaultTimeoutSeconds, bool includeSensitiveErrorDetails = false)
 {
     public DataProvider Provider { get; } = provider;
 
@@ -94,12 +94,12 @@ internal sealed class CommandExecutor(DataProvider provider, int defaultTimeoutS
         if (exception is OperationCanceledException && ct.IsCancellationRequested) return DataErrors.Cancelled();
         try
         {
-            return Provider.Errors.Classify(exception).Error;
+            return Provider.Errors.Classify(exception, includeSensitiveErrorDetails).Error;
         }
         catch
         {
             // A classifier bug must not hide the original failure.
-            return DataErrors.FromException(exception);
+            return DataErrors.WithDriverDetails(DataErrors.FromDriverException(exception), exception, includeSensitiveErrorDetails);
         }
     }
 

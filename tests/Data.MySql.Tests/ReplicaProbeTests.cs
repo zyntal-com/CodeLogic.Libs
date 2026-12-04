@@ -24,5 +24,25 @@ public sealed class ReplicaProbeTests
     public async Task Behind() => Assert.Equal(7000L, await Lag(new MySqlReplicaProbe(), [("Seconds_Behind_Source", 7L)]));
 
     [Fact]
+    public async Task MariaDb_lag() => Assert.Equal(2000L, await Lag(new MySqlReplicaProbe(), [("Seconds_Behind_Master", 2L), ("Slave_IO_Running", "Yes"), ("Slave_SQL_Running", "Yes")]));
+
+    [Fact]
+    public async Task Connecting() => Assert.Equal(ReplicaProbe.Broken, await Lag(new MySqlReplicaProbe(), [("Seconds_Behind_Source", 0L), ("Replica_IO_Running", "Connecting"), ("Replica_SQL_Running", "Yes")]));
+
+    [Fact]
+    public async Task Multi_channel_lag_uses_the_slowest_channel()
+    {
+        var table = new DataTable();
+        table.Columns.Add("Seconds_Behind_Source", typeof(long));
+        table.Columns.Add("Replica_IO_Running", typeof(string));
+        table.Columns.Add("Replica_SQL_Running", typeof(string));
+        table.Rows.Add(1L, "Yes", "Yes");
+        table.Rows.Add(7L, "Yes", "Yes");
+        using var reader = table.CreateDataReader();
+        Assert.True(await reader.ReadAsync());
+        Assert.Equal(7000L, await new MySqlReplicaProbe().ReadLagMsAsync(reader, CancellationToken.None));
+    }
+
+    [Fact]
     public async Task Stopped() => Assert.Equal(ReplicaProbe.Broken, await Lag(new MySqlReplicaProbe(), [("Seconds_Behind_Source", DBNull.Value)]));
 }

@@ -30,11 +30,7 @@ public sealed class MySqlColumnAttribute : Attribute
     /// <summary>UNSIGNED integer.</summary>
     public bool Unsigned { get; set; }
 
-    /// <summary>
-    /// Column character set. <b>Not applied yet</b>: schema sync does not emit it. Set <see cref="Collation"/> instead (a
-    /// MySQL collation implies its character set, for example <c>ascii_bin</c>).
-    /// </summary>
-    [Obsolete("Not applied by schema sync yet; set Collation (which implies the character set) instead.")]
+    /// <summary>Column character set; null uses the table default on create. Changing an existing column requires Full sync.</summary>
     public string? Charset { get; set; }
 
     /// <summary>Column collation.</summary>
@@ -87,9 +83,13 @@ public sealed class SqlServerColumnAttribute : Attribute
     /// <summary>Column collation.</summary>
     public string? Collation { get; set; }
 
-    /// <summary>SPARSE column. <b>Not applied yet</b>: schema sync does not emit it.</summary>
-    [Obsolete("Not applied by schema sync yet.")]
-    public bool Sparse { get; set; }
+    /// <summary>SPARSE storage for a nullable column. Changing an existing column requires Full sync.</summary>
+    public bool Sparse { get => _sparse ?? false; set => _sparse = value; }
+
+    /// <summary>Whether sparse storage was explicitly configured (including <c>Sparse = false</c>).</summary>
+    public bool SparseSpecified => _sparse.HasValue;
+
+    private bool? _sparse;
 }
 
 /// <summary>SQLite table options.</summary>
