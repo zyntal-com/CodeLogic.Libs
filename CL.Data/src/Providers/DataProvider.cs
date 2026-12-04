@@ -269,6 +269,14 @@ public abstract class DataProvider
     /// </summary>
     public virtual object? ReadLastInsertId(DbCommand command) => null;
 
+    /// <summary>
+    /// A query whose first column is the step between the identities one multi-row INSERT generates in the current session,
+    /// for providers that report only the first of them (<see cref="ReadLastInsertId"/>). CL.Data sends it in the same
+    /// command as the INSERT (one round trip) and steps the written-back identities by its value. Null when the
+    /// identities of one statement are always consecutive.
+    /// </summary>
+    public virtual string? IdentityStepSql => null;
+
     /// <inheritdoc />
     public override string ToString() => Name;
 }

@@ -128,7 +128,23 @@ public sealed class DataCache : IDisposable
     {
         ArgumentNullException.ThrowIfNull(bus);
         bus.Subscribe(tags => Invalidate(tags, notify: false));
-        Invalidated += tags => _ = PublishSafelyAsync(bus, tags);
+        PublishTo(bus);
+    }
+
+    /// <summary>
+    /// Publishes this cache's invalidations on <paramref name="bus"/> until the returned link is disposed (the host shares
+    /// one bus between several caches and replaces it when its connection changes).
+    /// </summary>
+    internal IDisposable PublishTo(ICacheInvalidationBus bus)
+    {
+        Action<IReadOnlyList<string>> handler = tags => _ = PublishSafelyAsync(bus, tags);
+        Invalidated += handler;
+        return new BusLink(this, handler);
+    }
+
+    private sealed class BusLink(DataCache cache, Action<IReadOnlyList<string>> handler) : IDisposable
+    {
+        public void Dispose() => cache.Invalidated -= handler;
     }
 
     private static async Task PublishSafelyAsync(ICacheInvalidationBus bus, IReadOnlyList<string> tags)
@@ -329,15 +345,36 @@ public sealed class DataCache : IDisposable
         }
 
         hit?.Invoke(false);
-        var flight = (key, Interlocked.Read(ref _generation));
-        var loader = _loading.GetOrAdd(flight, f => new Lazy<Task<Result<object>>>(() => LoadAsync(f.Key, f.Generation, policy, () => load(ct))));
-        try
+        while (true)
         {
-            return await loader.Value.ConfigureAwait(false);
-        }
-        finally
-        {
-            _loading.TryRemove(new KeyValuePair<(UInt128, long), Lazy<Task<Result<object>>>>(flight, loader));
+            var generation = Interlocked.Read(ref _generation);
+            var flight = (key, generation);
+            var own = new Lazy<Task<Result<object>>>(() => LoadAsync(key, generation, policy, () => load(ct)));
+            var loader = _loading.GetOrAdd(flight, own);
+            Result<object> result;
+            try
+            {
+                // The shared load runs with the token of the caller that started it. A caller only observes its own
+                // cancellation: it stops waiting when its own token is cancelled, whatever the load does.
+                result = await loader.Value.WaitAsync(ct).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                return CL.Data.Errors.DataErrors.Cancelled();
+            }
+            finally
+            {
+                // A waiter that gave up leaves a load that is still running in place for the others.
+                if (ReferenceEquals(loader, own) || loader.Value.IsCompleted)
+                    _loading.TryRemove(new KeyValuePair<(UInt128, long), Lazy<Task<Result<object>>>>(flight, loader));
+            }
+
+            // Another caller's load, cancelled by that caller's token: this caller was not cancelled, so it loads again
+            // (as the owner of a new load, or joining one that is not cancelled).
+            if (result.IsFailure && !ReferenceEquals(loader, own) && !ct.IsCancellationRequested
+                && result.Error!.Code == CL.Data.Errors.DataErrors.CancelledCode)
+                continue;
+            return result;
         }
     }
 

@@ -21,6 +21,7 @@ public sealed class DataTransaction : IAsyncDisposable
     private List<string>? _deferredInvalidations;
     private bool _completed;
     private bool _dirty;
+    private bool _wrote;
 
     private DataTransaction(Database owner, DbConnection connection, DbTransaction transaction, IReadOnlyList<string> teardown)
     {
@@ -89,11 +90,14 @@ public sealed class DataTransaction : IAsyncDisposable
         {
             _dirty = true;   // the outcome is unknown: reset the session before it is reused
             InvalidateDeferred();   // the server may have committed: cached results of the written tables cannot be trusted
+            if (_wrote) _owner.NoteWrite();   // and reads must not go to a replica that may not have the rows yet
             return _owner.Executor.Map(ex, ct);
         }
 
         // The database has committed: nothing after this point may turn the result into a failure (a caller that retries
         // would apply the work twice).
+        // The rows become visible now, not when their statements ran: the read-your-writes window starts here.
+        if (_wrote) _owner.NoteWrite();
         InvalidateDeferred();
         return Result.Success();
     }
@@ -104,6 +108,9 @@ public sealed class DataTransaction : IAsyncDisposable
         try { _owner.Options.Cache?.Invalidate(tags.Distinct().ToArray()); }
         catch { /* the entries fall back to their TTL */ }
     }
+
+    /// <summary>Records that the transaction changed rows outside the pipeline (native bulk copy, caller code on its connection).</summary>
+    internal void MarkWritten() => _wrote = true;
 
     /// <summary>Queues cache invalidations until the transaction commits (a rollback changed nothing).</summary>
     internal void DeferInvalidation(IEnumerable<string> tags) => (_deferredInvalidations ??= []).AddRange(tags);
@@ -178,6 +185,7 @@ public sealed class DataTransaction : IAsyncDisposable
     {
         if (_completed)
             return ValueTask.FromResult<Result<TResult>>(DataErrors.Validation("The transaction is already completed."));
+        if (context is null or { IsWrite: true }) _wrote = true;
         return _owner.Executor.ExecuteAsync(_owner.Primary, spec, state, body, _connection, _transaction, ct, context);
     }
 

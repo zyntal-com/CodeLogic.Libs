@@ -57,6 +57,7 @@ public sealed partial class Database
                 // User code may change the session or prepare statements: the transaction resets it (clearing the driver's
                 // prepared-statement cache too) before its connection returns to the pool.
                 if (Primary.TracksSessions) SessionTracker.MarkHandedToUser(tx.Handles.Connection);
+                tx.MarkWritten();   // the caller may write: reads stay on the primary after the commit
                 return await work(tx.Handles.Connection, tx.Handles.Transaction, ct).ConfigureAwait(false);
             }
             owned = await Primary.DataSource.OpenConnectionAsync(ct).ConfigureAwait(false);
@@ -68,7 +69,11 @@ public sealed partial class Database
         }
         finally
         {
-            if (owned is not null) await Primary.ReturnAsync(owned, dirty: true, handedToUser: true).ConfigureAwait(false);
+            if (owned is not null)
+            {
+                NoteWrite();   // the caller may have written: reads stay on the primary for the sticky window
+                await Primary.ReturnAsync(owned, dirty: true, handedToUser: true).ConfigureAwait(false);
+            }
         }
     }
 
@@ -135,7 +140,14 @@ public sealed partial class Database
             }
 
             if (attempt >= maxAttempts || !IsRetryable(failure)) return failure;
-            await Task.Delay(TimeSpan.FromMilliseconds(Math.Max(1, Config.RetryBaseDelayMs) * attempt), Options.Time, ct).ConfigureAwait(false);
+            try
+            {
+                await Task.Delay(TimeSpan.FromMilliseconds(Math.Max(1, Config.RetryBaseDelayMs) * attempt), Options.Time, ct).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                return DataErrors.Cancelled();
+            }
         }
     }
 
@@ -560,7 +572,11 @@ public sealed partial class Database
             var rendered = Render(command.Statement);
             if (rendered.IsFailure) return rendered.Error!;
 
-            var context = new CommandContext(this, new CommandSpec(rendered.Value!.Text, rendered.Value.Parameters), CommandKind.NonQuery, ct)
+            // Without RETURNING only the first identity of a multi-row INSERT is reported. Where the provider's identities
+            // need not be consecutive, the step between them is read in the same round trip.
+            var stepSql = command is { IdentityFromLastInsertId: not null, Rows: > 1 } ? Provider.IdentityStepSql : null;
+            var text = stepSql is null ? rendered.Value!.Text : rendered.Value!.Text + ";\n" + stepSql;
+            var context = new CommandContext(this, new CommandSpec(text, rendered.Value.Parameters), CommandKind.NonQuery, ct)
             {
                 Operation = command.Kind switch
                 {
@@ -584,7 +600,7 @@ public sealed partial class Database
                 if (saved.IsFailure) return saved.Error!;
             }
 
-            var state = (Command: command, Entities: entities, Accessor: accessor, Provider);
+            var state = (Command: command, Entities: entities, Accessor: accessor, Provider, ReadsStep: stepSql is not null);
             var result = await RunAsync(context, state, [System.Runtime.CompilerServices.AsyncMethodBuilder(typeof(System.Runtime.CompilerServices.PoolingAsyncValueTaskMethodBuilder<>))] static async ValueTask<int> (cmd, s, token) =>
                 {
                     var c = s.Command;
@@ -609,12 +625,30 @@ public sealed partial class Database
                         return row;
                     }
 
-                    var affected = await cmd.ExecuteNonQueryAsync(token).ConfigureAwait(false);
+                    int affected;
+                    var step = 1L;
+                    if (s.ReadsStep)
+                    {
+                        // INSERT; SELECT <step>: the INSERT has no rows of its own, the query's single row is the step.
+                        var reader = await cmd.ExecuteReaderAsync(token).ConfigureAwait(false);
+                        await using var readerLifetime = reader.ConfigureAwait(false);
+                        do
+                        {
+                            if (reader.FieldCount > 0 && await reader.ReadAsync(token).ConfigureAwait(false) && !reader.IsDBNull(0))
+                                step = Math.Max(1, Convert.ToInt64(reader.GetValue(0), System.Globalization.CultureInfo.InvariantCulture));
+                        }
+                        while (await reader.NextResultAsync(token).ConfigureAwait(false));
+                        affected = reader.RecordsAffected;
+                    }
+                    else
+                    {
+                        affected = await cmd.ExecuteNonQueryAsync(token).ConfigureAwait(false);
+                    }
                     if (c.IdentityFromLastInsertId is { } identity && s.Provider.ReadLastInsertId(cmd) is { } first)
                     {
-                        // A multi-row INSERT gets consecutive identities starting at the first one.
+                        // A multi-row INSERT gets identities one step apart, starting at the first one.
                         var start = Convert.ToInt64(first, System.Globalization.CultureInfo.InvariantCulture);
-                        for (var i = 0; i < c.Rows; i++) s.Accessor.SetValue(s.Entities[c.EntityIndex(i)], identity.Ordinal, start + i);
+                        for (var i = 0; i < c.Rows; i++) s.Accessor.SetValue(s.Entities[c.EntityIndex(i)], identity.Ordinal, start + i * step);
                     }
                     return affected;
                 },
