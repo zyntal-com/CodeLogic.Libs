@@ -83,8 +83,19 @@ public abstract class ServerDatabaseAdmin : DatabaseAdmin
     }
 
     /// <inheritdoc />
-    public override ValueTask<Result> DropAsync(DataProvider provider, DataConnectionConfig config, string database, CancellationToken ct) =>
-        RunAsync(provider, config, DropSql(database), ct);
+    public override ValueTask<Result> DropAsync(DataProvider provider, DataConnectionConfig config, string database, CancellationToken ct)
+    {
+        var server = provider.BuildConnectionString(config, NodeEndpoint.Primary(config));
+        if (server.IsSuccess) ReleasePools(server.Value!, database);
+        return RunAsync(provider, config, DropSql(database), ct);
+    }
+
+    /// <summary>
+    /// Called before <paramref name="database"/> is dropped, with the connection string of the server it lives on: closes
+    /// this process's idle pooled connections to that database, so the drop is not blocked and the pools do not hand out
+    /// sessions the server has ended. Only that database on that server: other pools keep their connections. Default: nothing.
+    /// </summary>
+    protected virtual void ReleasePools(string serverConnectionString, string database) { }
 
     private async ValueTask<Result> RunAsync(DataProvider provider, DataConnectionConfig config, IReadOnlyList<string> statements, CancellationToken ct)
     {

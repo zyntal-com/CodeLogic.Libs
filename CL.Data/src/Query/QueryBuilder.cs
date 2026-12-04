@@ -388,7 +388,10 @@ public sealed class QueryBuilder<T>
     public async ValueTask<Result<PagedResult<T>>> ToPagedListAsync(int page, int pageSize, bool withTotal = false, CancellationToken ct = default)
     {
         if (page < 1 || pageSize < 1) return DataErrors.Validation("Page and page size must be at least 1.");
-        var rows = await Skip((page - 1) * pageSize).Take(pageSize + 1).ToListAsync(ct).ConfigureAwait(false);
+        var offset = (page - 1L) * pageSize;
+        if (offset > int.MaxValue || pageSize == int.MaxValue)
+            return DataErrors.Validation($"Page {page} with page size {pageSize} is beyond the rows a query can skip; use cursor paging for deep pages.");
+        var rows = await Skip((int)offset).Take(pageSize + 1).ToListAsync(ct).ConfigureAwait(false);
         if (rows.IsFailure) return rows.Error!;
         var items = rows.Value!;
         var hasMore = items.Count > pageSize;
@@ -424,6 +427,13 @@ public sealed class QueryBuilder<T>
             if (body is not MemberExpression { Expression: ParameterExpression } member || map.FindProperty(member.Member.Name) is not { } column)
                 return DataErrors.Validation("Cursor paging can only order by mapped properties.");
             if (order.All(o => o.Column != column)) order.Add((column, sort.Descending));
+        }
+        // The next cursor is read from the last entity of the page: a sort column that is not loaded has no value there.
+        foreach (var lambda in _state.Excluded)
+        {
+            var body = lambda.Body is UnaryExpression { NodeType: ExpressionType.Convert } convert ? convert.Operand : lambda.Body;
+            if (body is MemberExpression { Expression: ParameterExpression } member && order.Any(o => o.Column.PropertyName == member.Member.Name))
+                return DataErrors.Validation($"Cursor paging cannot order by '{member.Member.Name}' while it is excluded from the result.");
         }
         var lastDescending = order.Count > 0 && order[^1].Descending;
         foreach (var key in map.Key.Columns)

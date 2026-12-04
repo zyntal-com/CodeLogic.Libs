@@ -74,13 +74,23 @@ public abstract class SqlParameterValue
 
 /// <summary>An identifier to splice into raw SQL, quoted by the dialect: <c>{Sql.Identifier(table)}</c>.</summary>
 /// <param name="Name">The identifier.</param>
-public readonly record struct SqlIdentifier(string Name);
+public readonly record struct SqlIdentifier(string Name)
+{
+    /// <summary>The schema of a table name (<see cref="Sql.Table"/>); null for a plain identifier.</summary>
+    public string? Schema { get; init; }
+}
 
 /// <summary>Helpers for raw SQL.</summary>
 public static class Sql
 {
     /// <summary>An identifier quoted by the dialect when spliced into an interpolated SQL string.</summary>
     public static SqlIdentifier Identifier(string name) => new(name);
+
+    /// <summary>
+    /// A table name quoted by the dialect and qualified with <paramref name="schema"/> when one is given:
+    /// <c>{Sql.Table("orders", "sales")}</c> becomes <c>"sales"."orders"</c>.
+    /// </summary>
+    public static SqlIdentifier Table(string name, string? schema) => new(name) { Schema = schema };
 }
 
 /// <summary>
@@ -118,7 +128,7 @@ public struct SqlText
     {
         if (value is SqlIdentifier identifier)
         {
-            (_segments ??= []).Add(new Segment(null, -1, identifier.Name));
+            (_segments ??= []).Add(new Segment(null, -1, identifier.Name, identifier.Schema));
             return;
         }
         (_parameters ??= []).Add(SqlParameterValue.Of(value));
@@ -140,11 +150,12 @@ public struct SqlText
         foreach (var segment in _segments)
         {
             if (segment.Literal is not null) sb.Append(segment.Literal);
-            else if (segment.Identifier is not null) sb.Append(dialect.QuoteIdentifier(segment.Identifier));
+            else if (segment.Identifier is not null)
+                sb.Append(segment.Schema is null ? dialect.QuoteIdentifier(segment.Identifier) : dialect.QuoteTable(segment.Identifier, segment.Schema));
             else sb.Append(dialect.ParameterName(parameterOffset + segment.Parameter));
         }
         return sb.ToString();
     }
 
-    private readonly record struct Segment(string? Literal, int Parameter, string? Identifier);
+    private readonly record struct Segment(string? Literal, int Parameter, string? Identifier, string? Schema = null);
 }

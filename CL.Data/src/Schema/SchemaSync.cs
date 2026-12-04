@@ -322,7 +322,7 @@ public sealed class SchemaSync
         return deleted.IsFailure ? deleted.Error! : Result.Success();
     }
 
-    private SqlIdentifier Table() => SqlKit.Identifier(StateTable);
+    private SqlIdentifier Table() => SystemTables.Name(_db, StateTable);
 
     private TableSchema StateDefinition() => SystemTables.Table(_db, StateTable,
     [

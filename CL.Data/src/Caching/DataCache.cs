@@ -79,6 +79,8 @@ public sealed class DataCache : IDisposable
         public int Running;
         /// <summary>Set when a write touched the result's tables (shielded entries): reload at the next loop tick.</summary>
         public int Dirty;
+        /// <summary>Counts the writes to the result's tables (and drops of its tags): a reload that read before one must not pass for fresh.</summary>
+        public long Writes;
         /// <summary>Tags of the last stored result (tables read plus the policy's tags).</summary>
         public volatile IReadOnlyList<string> Tags = [];
         public bool Shielded => !Policy.InvalidateOnWrite;
@@ -164,8 +166,9 @@ public sealed class DataCache : IDisposable
             Interlocked.Increment(ref _generation);   // loads that started before this write must not store their result
             foreach (var tag in tags) _store.RemoveByTag(tag);
             foreach (var tag in WholeTableEntityTags(tags)) _store.RemoveByTag(tag);
+            // Inside the lock: an explicit refresh that publishes after this point must see the write.
+            MarkWritten(tags);
         }
-        MarkShielded(tags);
         if (notify) Notify(tags);
     }
 
@@ -211,14 +214,19 @@ public sealed class DataCache : IDisposable
         }
     }
 
-    /// <summary>Shielded results whose tables were written: due for a reload at the next refresh tick (they keep serving meanwhile).</summary>
-    private void MarkShielded(IReadOnlyList<string> tags)
+    /// <summary>
+    /// Warm results whose tables were written. Each counts the write, so a reload that read the database before it is
+    /// recognized; shielded ones are also due for a reload at the next refresh tick (they keep serving meanwhile).
+    /// </summary>
+    private void MarkWritten(IReadOnlyList<string> tags)
     {
         if (_warm.IsEmpty) return;
         var now = Now();
         foreach (var warm in _warm.Values)
         {
-            if (!warm.Shielded || !Intersects(warm.Tags, tags)) continue;
+            if (!Intersects(warm.Tags, tags)) continue;
+            Interlocked.Increment(ref warm.Writes);
+            if (!warm.Shielded) continue;
             Interlocked.Exchange(ref warm.Dirty, 1);
             Interlocked.Exchange(ref warm.NextRefresh, now);
         }
@@ -243,14 +251,15 @@ public sealed class DataCache : IDisposable
         ArgumentNullException.ThrowIfNull(tags);
         if (tags.Count == 0) return 0;
 
-        List<(UInt128 Key, WarmEntry Warm, object Value, long Size, IReadOnlyList<string> Tags)> fresh = [];
+        List<(UInt128 Key, WarmEntry Warm, long Writes, object Value, long Size, IReadOnlyList<string> Tags)> fresh = [];
         foreach (var (key, warm) in _warm)
         {
             if (!Intersects(warm.Tags, tags) || Interlocked.Exchange(ref warm.Running, 1) == 1) continue;
             try
             {
+                var writes = Interlocked.Read(ref warm.Writes);
                 var loaded = await warm.Load(ct).ConfigureAwait(false);
-                if (loaded.IsSuccess) fresh.Add((key, warm, loaded.Value.Value, loaded.Value.Size, loaded.Value.Tags));
+                if (loaded.IsSuccess) fresh.Add((key, warm, writes, loaded.Value.Value, loaded.Value.Size, loaded.Value.Tags));
             }
             finally
             {
@@ -259,22 +268,35 @@ public sealed class DataCache : IDisposable
         }
 
         // Drop the rest, then put the reloaded results straight back.
+        var reloaded = 0;
         lock (_publication)
         {
             Interlocked.Increment(ref _generation);
             foreach (var tag in tags) _store.RemoveByTag(tag);
             foreach (var tag in WholeTableEntityTags(tags)) _store.RemoveByTag(tag);   // as Invalidate does: key lookups too
             var now = Now();
-            foreach (var (key, warm, value, size, resultTags) in fresh)
+            foreach (var (key, warm, writes, value, size, resultTags) in fresh)
             {
+                if (Interlocked.Read(ref warm.Writes) != writes)
+                {
+                    // A write to the result's tables finished while it was being read: the rows may be from before it.
+                    // An ordinary result stays dropped (the next read loads it). A shielded one serves what was read, as
+                    // it would have served its old result, and stays due for a reload at the next refresh tick.
+                    if (!warm.Shielded) continue;
+                    Store(key, warm.Policy, resultTags, value, size);
+                    Interlocked.Exchange(ref warm.Dirty, 1);
+                    Interlocked.Exchange(ref warm.NextRefresh, now);
+                    continue;
+                }
                 Store(key, warm.Policy, resultTags, value, size);
                 Interlocked.Exchange(ref warm.Dirty, 0);
                 if (warm.Policy.Refresh is { } period) Interlocked.Exchange(ref warm.NextRefresh, now + Ticks(period));
                 Interlocked.Increment(ref _refreshes);
+                reloaded++;
             }
         }
         Notify(tags);
-        return fresh.Count;
+        return reloaded;
     }
 
     /// <summary>Drops everything.</summary>

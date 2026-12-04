@@ -24,6 +24,14 @@ internal static class SystemTables
     public static TableSchema Table(Database db, string name, IReadOnlyList<ColumnSchema> columns, IReadOnlyList<string> key) =>
         new(name, db.Provider.Capabilities.Schemas ? db.Provider.GetDefaultSchema(db.Config) : null, columns, key);
 
+    /// <summary>
+    /// The name every statement uses for system table <paramref name="name"/>: qualified with the schema <see cref="Table"/>
+    /// creates it in, so reads and writes reach that table whatever the session's search path or the login's default
+    /// schema is.
+    /// </summary>
+    public static SqlIdentifier Name(Database db, string name) =>
+        CL.Data.Sql.Sql.Table(name, db.Provider.Capabilities.Schemas ? db.Provider.GetDefaultSchema(db.Config) : null);
+
     /// <summary>Creates <paramref name="table"/> when it does not exist; true when it was created.</summary>
     public static async ValueTask<Result<bool>> EnsureAsync(Database db, TableSchema table, CancellationToken ct)
     {
@@ -43,6 +51,9 @@ internal static class SystemTables
     public static async ValueTask<Result<IAsyncDisposable>> LockAsync(Database db, string name, TimeSpan timeout, CancellationToken ct)
     {
         if (!db.Provider.Capabilities.AdvisoryLocks) return Result<IAsyncDisposable>.Success(NoLock.Instance);
+        // The lock holds one connection for the whole run and the work under it needs another.
+        if (db.Config is { Pooling: true, MaxPoolSize: < 2 })
+            return DataErrors.Validation($"Database '{db.Name}' has MaxPoolSize {db.Config.MaxPoolSize}: migrations, schema sync and seeding need at least 2 connections (one holds the lock).");
         var acquired = await db.AcquireLockAsync(name, timeout, ct).ConfigureAwait(false);
         return acquired.IsFailure ? acquired.Error! : Result<IAsyncDisposable>.Success(acquired.Value!);
     }

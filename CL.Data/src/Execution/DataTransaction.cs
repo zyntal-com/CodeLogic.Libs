@@ -189,8 +189,15 @@ public sealed class DataTransaction : IAsyncDisposable
         return _owner.Executor.ExecuteAsync(_owner.Primary, spec, state, body, _connection, _transaction, ct, context);
     }
 
-    /// <summary>The connection and transaction, for streaming inside the transaction.</summary>
+    /// <summary>
+    /// The connection and transaction, for work that does not go through <see cref="ExecuteAsync"/> (streaming, native bulk
+    /// copy, caller code). Check <see cref="Inactive"/> first: after a commit or rollback the connection is no longer
+    /// inside the transaction the caller asked for.
+    /// </summary>
     internal (DbConnection Connection, DbTransaction Transaction) Handles => (_connection, _transaction);
+
+    /// <summary>The error for work on a completed transaction; null while the transaction is active.</summary>
+    internal Error? Inactive => _completed ? DataErrors.Validation("The transaction is already completed.") : null;
 
     /// <inheritdoc />
     public async ValueTask DisposeAsync()

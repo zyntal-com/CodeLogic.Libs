@@ -139,6 +139,8 @@ var orders = batch.Count(db.Query<Order>());
 Console.WriteLine($"{products.Value.Count} products, {orders.Value} orders");
 ```
 
+A batch runs every query on its own connection: build the queries from the same database (and transaction) as the batch, or `ExecuteAsync` returns `data.validation`. Results are readable only after the whole batch succeeded.
+
 **Transaction rules:**
 - **Inside a transaction:** reads skip the cache, nothing is retried, and everything runs on the primary.
 - **Savepoints:** available on every provider.

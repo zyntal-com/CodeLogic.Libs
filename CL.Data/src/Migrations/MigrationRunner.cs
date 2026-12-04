@@ -228,7 +228,7 @@ public sealed class MigrationRunner
         SystemTables.Column(_db, "applied_at", typeof(DateTimeOffset), DataType.DateTimeOffset),
     ], ["id"]);
 
-    private SqlIdentifier History() => SqlKit.Identifier(HistoryTable);
+    private SqlIdentifier History() => SystemTables.Name(_db, HistoryTable);
 
     private ValueTask<Result<IAsyncDisposable>> LockAsync(CancellationToken ct) => SystemTables.LockAsync(_db, LockName, _options.LockTimeout, ct);
 

@@ -107,6 +107,7 @@ public readonly struct EntityKey : IEquatable<EntityKey>
     {
         null => "null",
         byte[] b => Convert.ToHexString(b),
+        TimeOnly t => t.Ticks.ToString(CultureInfo.InvariantCulture),   // the default text drops seconds
         IFormattable f => f.ToString(null, CultureInfo.InvariantCulture),
         _ => value.ToString() ?? "",
     };
