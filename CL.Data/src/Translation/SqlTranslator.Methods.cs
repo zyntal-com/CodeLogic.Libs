@@ -73,8 +73,13 @@ internal sealed partial class ExpressionTranslator
             case nameof(string.IsNullOrWhiteSpace) when args.Count == 1:
             {
                 var value = Value(args[0]);
+                // Blank: nothing left once tab, line feed, vertical tab, form feed, carriage return and spaces are taken
+                // away (TRIM alone removes spaces only). Other Unicode white space counts as text.
+                SqlExpr stripped = value;
+                foreach (var c in "\t\n\v\f\r")
+                    stripped = new FunctionExpr(SqlFunction.Replace, [stripped, new ParameterExpr(SqlParameterValue.Of(c.ToString())), new ParameterExpr(SqlParameterValue.Of(""))]);
                 return new BinaryExpr(SqlBinaryOperator.Or, new IsNullExpr(value),
-                    new BinaryExpr(SqlBinaryOperator.Equal, new FunctionExpr(SqlFunction.Trim, [value]), new ParameterExpr(SqlParameterValue.Of(""))));
+                    new BinaryExpr(SqlBinaryOperator.Equal, new FunctionExpr(SqlFunction.Trim, [stripped]), new ParameterExpr(SqlParameterValue.Of(""))));
             }
             case nameof(string.ToLower) or nameof(string.ToLowerInvariant) when target is not null && args.Count == 0:
                 return Function(SqlFunction.Lower, target);
@@ -94,7 +99,7 @@ internal sealed partial class ExpressionTranslator
                 return new FunctionExpr(SqlFunction.Substring, parts);
             }
             case nameof(string.Concat) when target is null && args.All(a => a.Type == typeof(string)):
-                return args.Select(a => Value(a)).Aggregate((l, r) => new BinaryExpr(SqlBinaryOperator.Concat, l, r));
+                return args.Select(a => ConcatOperand(Value(a))).Aggregate((l, r) => new BinaryExpr(SqlBinaryOperator.Concat, l, r));
             case nameof(string.Equals) when args.Count == 1 && target is not null:
                 return Equality(target, args[0], negated: false);
             case nameof(string.Equals) when args.Count == 2 && target is null:

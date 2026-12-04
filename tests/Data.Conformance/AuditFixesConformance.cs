@@ -17,6 +17,8 @@ public sealed class AuditItem
     [Column(Size = 40)] public string Label { get; set; } = "";
     /// <summary>A non-key sort value.</summary>
     public int Rank { get; set; }
+    /// <summary>Optional text.</summary>
+    [Column(Size = 40)] public string? Note { get; set; }
 }
 
 /// <summary>
@@ -257,6 +259,152 @@ public abstract class AuditFixesConformance(ProviderFixture fixture) : Conforman
             (await same.ExecuteAsync()).ThrowIfFailure();
             Assert.Equal(3L, counted.Value);
             (await tx.RollbackAsync()).ThrowIfFailure();
+        }
+        finally
+        {
+            (await Db.Admin.DropTableAsync("audit_items")).ThrowIfFailure();
+        }
+    }
+
+    // ── Restore: header, identities, integer range ─────────────────────────
+
+    [SkippableFact]
+    public async Task Restore_refuses_a_rows_file_whose_header_leaves_columns_out()
+    {
+        RequireProvider();
+        var (directory, rowsFile) = await BackupAsync();
+        try
+        {
+            var lines = await File.ReadAllLinesAsync(rowsFile);
+
+            // No columns at all: three "rows" that would insert nothing.
+            await File.WriteAllLinesAsync(rowsFile, ["{\"columns\":[],\"types\":[]}", "[]", "[]", "[]"]);
+            await AssertRefusedAsync(directory);
+
+            // The key alone: the other values would be lost.
+            await File.WriteAllLinesAsync(rowsFile, ["{\"columns\":[\"Id\"],\"types\":[\"i32\"]}", "[1]", "[2]", "[3]"]);
+            await AssertRefusedAsync(directory);
+
+            // The same column twice.
+            await File.WriteAllLinesAsync(rowsFile, ["{\"columns\":[\"Id\",\"Id\"],\"types\":[\"i32\",\"i32\"]}", "[1,1]", "[2,2]", "[3,3]"]);
+            await AssertRefusedAsync(directory);
+
+            // A number outside the column's range is refused, not wrapped into another key.
+            // (SQLite keeps every integer as 64 bits, so the value is in range there.)
+            if (lines[0].Contains("\"i32\"", StringComparison.Ordinal))
+            {
+                await File.WriteAllLinesAsync(rowsFile, [lines[0], lines[1], lines[2], "[4294967299" + lines[3][2..]]);
+                await AssertRefusedAsync(directory);
+            }
+
+            await File.WriteAllLinesAsync(rowsFile, lines);
+            (await Db.Backup.RestoreAsync(directory)).ValueOrThrow();
+            var restored = (await Db.Query<AuditItem>().ReadFrom(CL.Data.Routing.ReadPreference.Primary).OrderBy(a => a.Id).ToListAsync()).ValueOrThrow();
+            Assert.Equal(["a", "b", "c"], restored.Select(a => a.Label));
+            Assert.Equal([5, 5, 7], restored.Select(a => a.Rank));
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+            (await Db.Admin.DropTableAsync("audit_items")).ThrowIfFailure();
+        }
+    }
+
+    [SkippableFact]
+    public async Task Restore_refuses_a_manifest_whose_table_names_disagree_or_repeat()
+    {
+        RequireProvider();
+        var (directory, _) = await BackupAsync();
+        try
+        {
+            var manifestPath = Path.Combine(directory, "manifest.json");
+            var manifest = System.Text.Json.Nodes.JsonNode.Parse(await File.ReadAllTextAsync(manifestPath))!;
+            var tables = manifest["Tables"]?.AsArray() ?? manifest["tables"]!.AsArray();
+            var entry = tables[0]!.AsObject();
+            var tableKey = entry.ContainsKey("Table") ? "Table" : "table";
+
+            var twice = System.Text.Json.Nodes.JsonNode.Parse(manifest.ToJsonString())!;
+            var twiceTables = twice["Tables"]?.AsArray() ?? twice["tables"]!.AsArray();
+            twiceTables.Add(twiceTables[0]!.DeepClone());
+            await File.WriteAllTextAsync(manifestPath, twice.ToJsonString());
+            await AssertRefusedAsync(directory);
+
+            entry[tableKey] = "audit_other";   // drop and insert would go to another table than the one created
+            await File.WriteAllTextAsync(manifestPath, manifest.ToJsonString());
+            await AssertRefusedAsync(directory);
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+            (await Db.Admin.DropTableAsync("audit_items")).ThrowIfFailure();
+        }
+    }
+
+    // ── Paging and string predicates ───────────────────────────────────────
+
+    [SkippableFact]
+    public async Task Offset_paging_returns_a_validation_error_for_a_page_beyond_what_can_be_skipped()
+    {
+        RequireProvider();
+        await SeedAsync(Three());
+        try
+        {
+            foreach (var (page, size) in new[] { (1, int.MaxValue), (int.MaxValue, int.MaxValue), (65_537, 65_536), (3, 1_500_000_000) })
+            {
+                var paged = await Db.Query<AuditItem>().OrderBy(a => a.Id).ToPagedListAsync(page, size);
+                Assert.True(paged.IsFailure, $"page {page}, size {size}");
+                Assert.Equal(DataErrors.ValidationCode, paged.Error!.Code);
+            }
+            var last = (await Db.Query<AuditItem>().OrderBy(a => a.Id).ToPagedListAsync(2, 2)).ValueOrThrow();
+            Assert.Equal([3], last.Items.Select(a => a.Id));
+        }
+        finally
+        {
+            (await Db.Admin.DropTableAsync("audit_items")).ThrowIfFailure();
+        }
+    }
+
+    [SkippableFact]
+    public async Task String_predicates_treat_null_as_empty_in_concatenation_and_tabs_and_line_breaks_as_blank()
+    {
+        RequireProvider();
+        await SeedAsync(
+            new AuditItem { Id = 1, Label = "null", Note = null },
+            new AuditItem { Id = 2, Label = "tabs", Note = "\t\r\n \t" },
+            new AuditItem { Id = 3, Label = "text", Note = " a\n" },
+            new AuditItem { Id = 4, Label = "spaces", Note = "   " });
+        try
+        {
+            var suffix = "x";
+            var concatenated = (await Db.Query<AuditItem>().Where(a => a.Note + suffix == "x").Select(a => a.Id).ToListAsync()).ValueOrThrow();
+            Assert.Contains(1, concatenated);
+            Assert.DoesNotContain(3, concatenated);
+
+            var joined = (await Db.Query<AuditItem>().Where(a => string.Concat(a.Label, a.Note) == "null").Select(a => a.Id).ToListAsync()).ValueOrThrow();
+            Assert.Equal([1], joined);
+
+            var blank = (await Db.Query<AuditItem>().Where(a => string.IsNullOrWhiteSpace(a.Note)).OrderBy(a => a.Id).Select(a => a.Id).ToListAsync()).ValueOrThrow();
+            Assert.Equal([1, 2, 4], blank);
+        }
+        finally
+        {
+            (await Db.Admin.DropTableAsync("audit_items")).ThrowIfFailure();
+        }
+    }
+
+    [SkippableFact]
+    public async Task A_batch_refuses_a_primary_query_together_with_a_replica_only_query()
+    {
+        RequireProvider();
+        await SeedAsync(Three());
+        try
+        {
+            var batch = Db.Batch();
+            batch.Count(Db.ReadFrom(CL.Data.Routing.ReadPreference.Primary).Query<AuditItem>());
+            batch.Count(Db.ReadFrom(CL.Data.Routing.ReadPreference.ReplicaOnly).Query<AuditItem>());
+            var ran = await batch.ExecuteAsync();
+            Assert.True(ran.IsFailure);
+            Assert.Equal(DataErrors.ValidationCode, ran.Error!.Code);
         }
         finally
         {

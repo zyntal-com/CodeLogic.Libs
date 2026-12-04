@@ -12,6 +12,20 @@
 - Cursor paging works when a text sort value contains the U+001F control character (the next cursor was rejected as invalid). Cursors issued before stay valid.
 - **A failed `DataBatch` shows no results.** Results became readable one by one while the batch was read, so after a late failure, or a failed rerun of a batch that had succeeded, `BatchResult.Value` returned a partial or old result instead of throwing.
 - A query built with `ReadFrom(ReadPreference.Primary)` keeps its batch on the primary.
+- **Restore refuses a rows file whose header does not list every column of the table.** A header with no columns restored "successfully" with zero rows, and one that left a column out lost that column's values. A column listed twice is refused too.
+- **Migration history, schema-sync state, seed history and the cache bus table are read and written in the schema they are created in.** They were created in the configured default schema but used by unqualified name, so with a schema outside the session's search path (PostgreSQL) or a login with another default schema (SQL Server) the table was not found, or a table of the same name in another schema was used instead.
+- A backup with two tables whose names differ only by case (PostgreSQL `"Users"` and `users`) threw `ArgumentException`.
+- A restore refuses an integer outside its column type's range (`data.validation`) instead of wrapping it into another number.
+- A manifest whose entry names another table than its definition, lists a table twice, or gives two tables the same rows file is refused before anything is dropped.
+- `ToPagedListAsync` returns `data.validation` for a page that cannot be skipped to (the offset overflowed and a wrong page was read) and for `pageSize` of `int.MaxValue` (it threw).
+- **String concatenation in a query treats NULL as an empty string, as .NET does**: `x.Description + "x" == "x"` now matches rows where the description is NULL (`COALESCE(…, '')` around each operand).
+- `string.IsNullOrWhiteSpace` in a query also counts tabs, line feeds, carriage returns, vertical tabs and form feeds as blank (spaces only before). Other Unicode white space still counts as text.
+- A typed batch item built with `ReadFrom(ReadPreference.ReplicaOnly)` keeps that requirement; together with a primary-only item the batch returns `data.validation`.
+- Migrations, schema sync and seeding return `data.validation` at once on a pooled connection with `MaxPoolSize` 1 where the provider has advisory locks (they waited for a second connection until the pool timed out). They need at least 2.
+
+### Added
+
+- `Sql.Table(name, schema)` for a schema-qualified table name in interpolated SQL.
 
 ### Changed
 

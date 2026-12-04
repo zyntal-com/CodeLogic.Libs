@@ -123,7 +123,11 @@ inserted as they are.
 A logical backup reads the tables one after another, not in one snapshot: stop writes while it runs (or use the SQLite
 snapshot) when tables must be consistent with each other. Restore checks that every rows file holds exactly the rows the
 manifest lists, each with one value per column, so a file that was cut short is refused instead of restored with rows
-missing. Rows files must be plain files directly in the backup directory.
+missing. Rows files must be plain files directly in the backup directory, and each must list every column of its table.
+
+The bookkeeping tables (`cl_data_migrations`, `cl_data_schema`, `cl_data_seeds`, `cl_data_cache_bus`) live in the
+connection's default schema and are always addressed there. Migrations, schema sync and seeding hold an advisory lock on
+one connection while they work on another: a pooled connection needs `MaxPoolSize` of at least 2.
 
 The DDL and every rows file are checked before a table is dropped. On PostgreSQL, SQL Server and SQLite the whole restore is
 one transaction, so a failure leaves the tables as they were; on MySQL the rows are parsed first and the tables are dropped

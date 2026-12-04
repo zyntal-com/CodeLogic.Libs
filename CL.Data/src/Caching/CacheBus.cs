@@ -102,7 +102,7 @@ public sealed class DatabaseCacheBus : ICacheInvalidationBus
         var text = string.Join('\n', tags);
         if (text.Length > MaxTagsLength) text = tags[0][..(tags[0].IndexOf('|') + 1)] + "*";   // too many tags: drop the whole connection
         await _db.ExecuteSqlAsync(
-            $"INSERT INTO {SqlKit.Identifier(Table)} ({SqlKit.Identifier("node")}, {SqlKit.Identifier("tags")}, {SqlKit.Identifier("created_at")}) VALUES ({Node}, {text}, {_db.Options.Time.GetUtcNow()})",
+            $"INSERT INTO {CL.Data.Schema.SystemTables.Name(_db, Table)} ({SqlKit.Identifier("node")}, {SqlKit.Identifier("tags")}, {SqlKit.Identifier("created_at")}) VALUES ({Node}, {text}, {_db.Options.Time.GetUtcNow()})",
             ct, invalidate: false).ConfigureAwait(false);
     }
 
@@ -113,7 +113,7 @@ public sealed class DatabaseCacheBus : ICacheInvalidationBus
         if (ensured.IsFailure) return ensured.Error!;
         // Replay retained messages on the first poll. The subscriber can already have cached data by then.
         var rows = await _db.SqlReadAsync(
-            $"SELECT {SqlKit.Identifier("id")}, {SqlKit.Identifier("node")}, {SqlKit.Identifier("tags")} FROM {SqlKit.Identifier(Table)} WHERE {SqlKit.Identifier("id")} > {_floor} ORDER BY {SqlKit.Identifier("id")}",
+            $"SELECT {SqlKit.Identifier("id")}, {SqlKit.Identifier("node")}, {SqlKit.Identifier("tags")} FROM {CL.Data.Schema.SystemTables.Name(_db, Table)} WHERE {SqlKit.Identifier("id")} > {_floor} ORDER BY {SqlKit.Identifier("id")}",
             static r => (Id: Convert.ToInt64(r.GetValue(0), System.Globalization.CultureInfo.InvariantCulture), Node: r.GetString(1), Tags: r.GetString(2)), SqlIntent.ReadPrimary, ct).ConfigureAwait(false);
         if (rows.IsFailure) return rows.Error!;
 
@@ -139,7 +139,7 @@ public sealed class DatabaseCacheBus : ICacheInvalidationBus
         }
 
         if (++_polls % 100 == 0)
-            await _db.ExecuteSqlAsync($"DELETE FROM {SqlKit.Identifier(Table)} WHERE {SqlKit.Identifier("created_at")} < {_db.Options.Time.GetUtcNow() - _retention}",
+            await _db.ExecuteSqlAsync($"DELETE FROM {CL.Data.Schema.SystemTables.Name(_db, Table)} WHERE {SqlKit.Identifier("created_at")} < {_db.Options.Time.GetUtcNow() - _retention}",
                 ct, invalidate: false).ConfigureAwait(false);
         return applied;
     }

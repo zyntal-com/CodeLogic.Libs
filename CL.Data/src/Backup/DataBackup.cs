@@ -409,13 +409,21 @@ public sealed class DataBackup
         }
         if (names.Length != types.Length) return DataErrors.Validation($"'{path}' lists {names.Length} columns and {types.Length} types.");
 
+        // The header is the table's column list, as the backup wrote it: a file that leaves a column out (or lists none)
+        // would restore rows without those values and still count them.
         var columns = new ColumnSchema?[names.Length];
+        HashSet<ColumnSchema> listed = new(ReferenceEqualityComparer.Instance);
         for (var i = 0; i < names.Length; i++)
         {
             if (definition.Column(names[i]) is not { } column)
                 return DataErrors.Validation($"'{path}' has a column '{names[i]}' that table '{entry.Table}' of the backup does not have.");
+            if (!listed.Add(column)) return DataErrors.Validation($"'{path}' lists column '{names[i]}' twice.");
             columns[i] = ddl.Insertable(column) ? column : null;   // the database fills it (rowversion)
         }
+        if (definition.Columns.FirstOrDefault(c => !listed.Contains(c)) is { } missing)
+            return DataErrors.Validation($"'{path}' has no column '{missing.Name}', which table '{entry.Table}' of the backup has.");
+        if (entry.Rows > 0 && !columns.Any(c => c is not null))
+            return DataErrors.Validation($"Table '{entry.Table}' has no column a restore can write; its {entry.Rows} rows cannot be restored.");
 
         if (verifyRows)
         {
@@ -551,12 +559,13 @@ public sealed class DataBackup
             object? value = type switch
             {
                 "bool" => element.GetBoolean(),
-                "u8" => (byte)element.GetInt64(),
-                "i8" => (sbyte)element.GetInt64(),
-                "i16" => (short)element.GetInt64(),
-                "u16" => (ushort)element.GetInt64(),
-                "i32" => (int)element.GetInt64(),
-                "u32" => (uint)element.GetInt64(),
+                // The typed readers refuse a number outside the type's range (a narrowing cast would wrap it).
+                "u8" => element.GetByte(),
+                "i8" => element.GetSByte(),
+                "i16" => element.GetInt16(),
+                "u16" => element.GetUInt16(),
+                "i32" => element.GetInt32(),
+                "u32" => element.GetUInt32(),
                 "i64" => element.GetInt64(),
                 "u64" => ulong.Parse(element.GetString()!, CultureInfo.InvariantCulture),
                 "decimal" => decimal.Parse(element.GetString()!, NumberStyles.Float, CultureInfo.InvariantCulture),
@@ -584,17 +593,25 @@ public sealed class DataBackup
     /// <summary>Referenced tables first (foreign keys among the backed-up tables).</summary>
     private static List<TableSchema> DependencyOrder(List<TableSchema> tables)
     {
-        var byName = tables.ToDictionary(t => t.Name, StringComparer.OrdinalIgnoreCase);
+        // Tables are told apart by identity: names that differ only by case (PostgreSQL "Users" and users) or only by
+        // schema are different tables.
         List<TableSchema> ordered = [];
-        HashSet<string> visiting = new(StringComparer.OrdinalIgnoreCase);
-        HashSet<string> done = new(StringComparer.OrdinalIgnoreCase);
+        HashSet<TableSchema> visiting = new(ReferenceEqualityComparer.Instance);
+        HashSet<TableSchema> done = new(ReferenceEqualityComparer.Instance);
+        TableSchema? Referenced(TableSchema from, ForeignKeySchema fk)
+        {
+            var schema = fk.ReferencedSchema ?? from.Schema;
+            var sameSchema = tables.Where(t => t.Schema is null || schema is null || string.Equals(t.Schema, schema, StringComparison.Ordinal)).ToList();
+            return sameSchema.FirstOrDefault(t => string.Equals(t.Name, fk.ReferencedTable, StringComparison.Ordinal))
+                ?? (sameSchema.Where(t => string.Equals(t.Name, fk.ReferencedTable, StringComparison.OrdinalIgnoreCase)).ToList() is [var only] ? only : null);
+        }
         void Visit(TableSchema table)
         {
-            if (done.Contains(table.Name) || !visiting.Add(table.Name)) return;
+            if (done.Contains(table) || !visiting.Add(table)) return;
             foreach (var fk in table.ForeignKeys)
-                if (byName.TryGetValue(fk.ReferencedTable, out var referenced) && !ReferenceEquals(referenced, table)) Visit(referenced);
-            visiting.Remove(table.Name);
-            done.Add(table.Name);
+                if (Referenced(table, fk) is { } referenced && !ReferenceEquals(referenced, table)) Visit(referenced);
+            visiting.Remove(table);
+            done.Add(table);
             ordered.Add(table);
         }
         foreach (var table in tables) Visit(table);

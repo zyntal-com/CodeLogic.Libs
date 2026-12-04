@@ -72,6 +72,7 @@ public sealed class DataBatch
         }, result.Reset)
         {
             Primary = query.Database.ReadPreferenceOverride == CL.Data.Routing.ReadPreference.Primary,
+            ReplicaOnly = query.Database.ReadPreferenceOverride == CL.Data.Routing.ReadPreference.ReplicaOnly,
         });
         return result;
     }
@@ -94,6 +95,7 @@ public sealed class DataBatch
         }, result.Reset)
         {
             Primary = query.Database.ReadPreferenceOverride == CL.Data.Routing.ReadPreference.Primary,
+            ReplicaOnly = query.Database.ReadPreferenceOverride == CL.Data.Routing.ReadPreference.ReplicaOnly,
         });
         return result;
     }
@@ -135,7 +137,7 @@ public sealed class DataBatch
         List<RenderedSql> separate = [];
         List<string> parts = [];
         List<SqlParameterValue> parameters = [];
-        bool isWrite = false, invalidates = false, primary = false, dirtiesSession = false;
+        bool isWrite = false, invalidates = false, primary = false, replicaOnly = false, dirtiesSession = false;
         var tracksSessions = _db.Primary.TracksSessions;
         try
         {
@@ -144,6 +146,7 @@ public sealed class DataBatch
                 if (item.Statement is not null)
                 {
                     primary |= item.Primary;   // a query built with ReadFrom(Primary) keeps the whole batch on the primary
+                    replicaOnly |= item.ReplicaOnly;
                     separate.Add(SqlWriter.Render(item.Statement, dialect));
                     parts.Add(SqlWriter.Render(item.Statement, dialect, parameters.Count).Text);
                 }
@@ -165,6 +168,8 @@ public sealed class DataBatch
         {
             return DataErrors.Unsupported(ex.Message);
         }
+        if (primary && replicaOnly)
+            return DataErrors.Validation("The batch holds a query that must read the primary and one that must read a replica; one round trip reaches one server.");
         var combined = string.Join(";\n", parts);
 
         var context = new CommandContext(_db, new CommandSpec(combined, parameters), CommandKind.Query, ct)
@@ -172,7 +177,7 @@ public sealed class DataBatch
             Operation = "batch",
             IsWrite = isWrite,
             DirtiesSession = dirtiesSession,
-            ReadFrom = primary ? CL.Data.Routing.ReadPreference.Primary : null,
+            ReadFrom = primary ? CL.Data.Routing.ReadPreference.Primary : replicaOnly ? CL.Data.Routing.ReadPreference.ReplicaOnly : null,
         };
         List<Action> staged = new(_items.Count);
         var result = await _db.RunAsync(context, (Items: _items, Separate: separate, Db: _db, Staged: staged),
@@ -251,5 +256,8 @@ public sealed class DataBatch
 
         /// <summary>The query asked for the primary (<c>ReadFrom(ReadPreference.Primary)</c>).</summary>
         public bool Primary { get; init; }
+
+        /// <summary>The query asked for a replica and nothing else (<c>ReadFrom(ReadPreference.ReplicaOnly)</c>).</summary>
+        public bool ReplicaOnly { get; init; }
     }
 }
