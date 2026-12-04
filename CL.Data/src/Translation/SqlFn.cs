@@ -69,7 +69,10 @@ public static class SqlFn
     /// </summary>
     public static bool Like(string value, string pattern) => throw OutsideQuery();
 
-    /// <summary>Rounded to <paramref name="digits"/> decimals.</summary>
+    /// <summary>
+    /// Rounded to <paramref name="digits"/> decimals with SQL <c>ROUND</c>: midpoints go away from zero.
+    /// <c>Math.Round</c> rounds them to even, as in .NET.
+    /// </summary>
     public static T Round<T>(T value, int digits) where T : INumber<T> => throw OutsideQuery();
     /// <summary>Rounded down.</summary>
     public static T Floor<T>(T value) where T : INumber<T> => throw OutsideQuery();

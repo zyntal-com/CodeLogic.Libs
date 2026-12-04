@@ -80,6 +80,10 @@ public sealed class GroupedQuery<T, TKey>
     /// <summary>Builds and runs the grouped SELECT with <paramref name="selector"/> as its projection.</summary>
     internal async ValueTask<Result<List<TResult>>> RunAsync<TResult>(LambdaExpression selector, int? take, CancellationToken ct)
     {
+        // The grouped SELECT has one LIMIT, and it pages the groups; rows cannot be limited before they are grouped.
+        if (_source.HasPaging)
+            return CL.Data.Errors.DataErrors.Validation(
+                "Take and Skip before GroupBy are not supported: page the groups (GroupBy(...).Take(n)), or filter the rows with Where.");
         var plan = _source.PlanSelect();
         if (plan.IsFailure) return plan.Error!;
         var (select, accessor, table) = plan.Value!;

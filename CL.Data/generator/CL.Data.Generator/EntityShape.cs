@@ -90,7 +90,7 @@ internal sealed class EntityShape
             {
                 if (member is not IPropertySymbol p || p.IsStatic || p.IsIndexer || p.DeclaredAccessibility != Accessibility.Public) continue;
                 if (!seen.Add(p.Name)) continue;
-                var attributes = p.GetAttributes();
+                var attributes = InheritedAttributes(p);
                 if (attributes.Any(a => a.AttributeClass?.ToDisplayString() == "CL.Data.IgnoreAttribute")) continue;
                 if (p.GetMethod is not { DeclaredAccessibility: Accessibility.Public })
                 {
@@ -112,6 +112,11 @@ internal sealed class EntityShape
                     Required = p.IsRequired,
                     Attributes = attributes.Where(a => a.AttributeClass?.ContainingNamespace?.ToDisplayString() == "CL.Data").ToList(),
                 };
+
+                // An init-only setter is called through UnsafeAccessor on the type that declares it; a setter declared in a
+                // generic base type would need an accessor repeating that type's parameters and constraints.
+                if (property.Setter == SetterKind.Init && InGenericType(p.SetMethod!.ContainingType))
+                    shape.Fallback ??= $"init-only property '{p.Name}' is declared in the generic type '{p.SetMethod.ContainingType.Name}'";
 
                 if (property.Named("ColumnAttribute", "Converter") is INamedTypeSymbol converter)
                 {
@@ -162,6 +167,75 @@ internal sealed class EntityShape
 
     internal static bool HasAttribute(ISymbol symbol, string fullName) =>
         symbol.GetAttributes().Any(a => a.AttributeClass?.ToDisplayString() == fullName);
+
+    /// <summary>
+    /// The attributes of <paramref name="type"/> as <c>Attribute.GetCustomAttributes(type, inherit: true)</c> returns them at
+    /// runtime: its own, then those of its base classes that are inherited (<c>AttributeUsage.Inherited</c>) and either allow
+    /// multiple uses or are not declared on a more derived class. Reflection mapping reads them that way.
+    /// </summary>
+    internal static List<AttributeData> InheritedAttributes(INamedTypeSymbol type)
+    {
+        var levels = new List<System.Collections.Immutable.ImmutableArray<AttributeData>>();
+        for (var t = type; t is not null && t.SpecialType != SpecialType.System_Object; t = t.BaseType) levels.Add(t.GetAttributes());
+        return Inherit(levels);
+    }
+
+    /// <summary>The attributes of <paramref name="property"/> and, like <see cref="InheritedAttributes(INamedTypeSymbol)"/>, of the properties it overrides.</summary>
+    internal static List<AttributeData> InheritedAttributes(IPropertySymbol property)
+    {
+        var levels = new List<System.Collections.Immutable.ImmutableArray<AttributeData>>();
+        for (var p = property; p is not null; p = p.OverriddenProperty) levels.Add(p.GetAttributes());
+        return Inherit(levels);
+    }
+
+    private static List<AttributeData> Inherit(List<System.Collections.Immutable.ImmutableArray<AttributeData>> levels)
+    {
+        var result = new List<AttributeData>();
+        var seen = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
+        for (var level = 0; level < levels.Count; level++)
+        {
+            foreach (var attribute in levels[level])
+            {
+                if (attribute.AttributeClass is not { } cls) continue;
+                if (level > 0)
+                {
+                    var (inherited, allowMultiple) = Usage(cls);
+                    if (!inherited || (!allowMultiple && seen.Contains(cls))) continue;
+                }
+                result.Add(attribute);
+            }
+            // A base level is hidden by every more derived level, not by itself.
+            foreach (var attribute in levels[level])
+                if (attribute.AttributeClass is { } cls) seen.Add(cls);
+        }
+        return result;
+    }
+
+    /// <summary>The effective <c>[AttributeUsage]</c> of an attribute class (itself inherited from its base classes).</summary>
+    private static (bool Inherited, bool AllowMultiple) Usage(INamedTypeSymbol attributeClass)
+    {
+        for (var t = attributeClass; t is not null; t = t.BaseType)
+        {
+            var usage = t.GetAttributes().FirstOrDefault(a => a.AttributeClass?.ToDisplayString() == "System.AttributeUsageAttribute");
+            if (usage is null) continue;
+            var inherited = true;
+            var allowMultiple = false;
+            foreach (var argument in usage.NamedArguments)
+            {
+                if (argument.Key == "Inherited" && argument.Value.Value is bool i) inherited = i;
+                else if (argument.Key == "AllowMultiple" && argument.Value.Value is bool m) allowMultiple = m;
+            }
+            return (inherited, allowMultiple);
+        }
+        return (true, false);
+    }
+
+    private static bool InGenericType(INamedTypeSymbol? type)
+    {
+        for (var t = type; t is not null; t = t.ContainingType)
+            if (t.IsGenericType) return true;
+        return false;
+    }
 
     internal static bool DerivesFrom(INamedTypeSymbol type, string fullName)
     {

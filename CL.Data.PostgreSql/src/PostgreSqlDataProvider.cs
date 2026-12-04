@@ -180,8 +180,50 @@ public sealed class PostgreSqlDataProvider : DataProvider
     }
 
     /// <inheritdoc />
-    public override DbDataSource CreateDataSource(DataConnectionConfig config, NodeEndpoint node, string connectionString) =>
-        NpgsqlDataSource.Create(connectionString);
+    public override DbDataSource CreateDataSource(DataConnectionConfig config, NodeEndpoint node, string connectionString)
+    {
+        var source = NpgsqlDataSource.Create(connectionString);
+        DataSources.Add(source, Registered);
+        return source;
+    }
+
+    // The data sources this provider created, so a connection's pool can be found again. NpgsqlConnection.ClearPool and
+    // ClearAllPools only know the pools Npgsql makes for connections created from a connection string; a data source's pool
+    // is cleared through the data source alone, and a connection does not say which one it came from. Entries go away with
+    // their data source.
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<NpgsqlDataSource, object> DataSources = new();
+    private static readonly object Registered = new();
+
+    /// <summary>
+    /// Clears the pool <paramref name="connection"/> came from: idle sessions close now, sessions in use (this one included)
+    /// close when they are returned. Data sources sharing the connection string are cleared together.
+    /// </summary>
+    internal static void ClearPoolOf(NpgsqlConnection connection)
+    {
+        // A data source's connections report the data source's connection string.
+        var connectionString = connection.ConnectionString;
+        foreach (var (source, _) in DataSources)
+        {
+            if (!string.Equals(source.ConnectionString, connectionString, StringComparison.Ordinal)) continue;
+            try { source.Clear(); }
+            catch (ObjectDisposedException) { /* its sessions are closed already */ }
+        }
+        NpgsqlConnection.ClearPool(connection);   // a connection made from a connection string
+    }
+
+    /// <summary>Clears the pools of every data source connected to <paramref name="database"/>.</summary>
+    internal static void ClearPoolsOf(string database)
+    {
+        foreach (var (source, _) in DataSources)
+        {
+            try
+            {
+                if (string.Equals(new NpgsqlConnectionStringBuilder(source.ConnectionString).Database, database, StringComparison.Ordinal))
+                    source.Clear();
+            }
+            catch (ObjectDisposedException) { /* its sessions are closed already */ }
+        }
+    }
 
     // Raw statements that leave no session state: one plain query, DML or DDL statement without advisory locks, set_config or
     // temporary objects (TEMP, TEMPORARY, or anything in the pg_temp schema). Anything else (SET, RESET, DISCARD, BEGIN/START, LOCK, LISTEN, PREPARE, DECLARE, DO, CALL, COPY,
@@ -218,10 +260,13 @@ public sealed class PostgreSqlDataProvider : DataProvider
     }
 
     /// <inheritdoc />
-    /// <remarks>Clears the connection's pool: idle sessions close, and sessions in use (this one) close when they are returned.</remarks>
+    /// <remarks>
+    /// Clears the pool of the data source the connection came from: idle sessions close, and sessions in use (this one) close
+    /// when they are returned.
+    /// </remarks>
     public override Task DiscardSessionAsync(DbConnection connection, DataConnectionConfig config, CancellationToken ct)
     {
-        NpgsqlConnection.ClearPool((NpgsqlConnection)connection);
+        ClearPoolOf((NpgsqlConnection)connection);
         return Task.CompletedTask;
     }
 
@@ -374,19 +419,33 @@ public sealed class PostgreSqlDataLibrary : ILibrary
 
 /// <summary>
 /// PostgreSQL replica lag: 0 on a primary or when everything received is replayed, otherwise the age of the last replayed
-/// transaction (<c>pg_last_xact_replay_timestamp()</c>).
+/// transaction (<c>pg_last_xact_replay_timestamp()</c>; unknown while nothing was replayed since the standby started).
+/// A streaming standby whose WAL receiver is not running (<c>pg_stat_wal_receiver</c>) has lost its primary and is reported
+/// as <see cref="CL.Data.Routing.ReplicaProbe.Broken"/>: everything it received is replayed, however far the primary is ahead.
 /// </summary>
+/// <remarks>
+/// A standby that never streamed (<c>pg_last_wal_receive_lsn()</c> is NULL: WAL comes from an archive) has no WAL receiver
+/// by design and is measured by the age of its last replayed transaction. The receiver's <c>status</c> is only visible to
+/// members of <c>pg_read_all_stats</c>; other users see whether a receiver process exists, which is what is used then.
+/// </remarks>
 public sealed class PostgreSqlReplicaProbe : CL.Data.Routing.ReplicaProbe
 {
     /// <inheritdoc />
     public override string Sql =>
         "SELECT CASE WHEN NOT pg_is_in_recovery() THEN 0 " +
-        "WHEN pg_last_wal_receive_lsn() = pg_last_wal_replay_lsn() THEN 0 " +
-        "ELSE COALESCE(EXTRACT(EPOCH FROM (now() - pg_last_xact_replay_timestamp())) * 1000, 0) END AS lag_ms";
+        "WHEN pg_last_wal_receive_lsn() <= pg_last_wal_replay_lsn() THEN 0 " +
+        "ELSE EXTRACT(EPOCH FROM (now() - pg_last_xact_replay_timestamp())) * 1000 END AS lag_ms, " +
+        "CASE WHEN pg_is_in_recovery() AND pg_last_wal_receive_lsn() IS NOT NULL AND NOT EXISTS " +
+        "(SELECT 1 FROM pg_stat_wal_receiver WHERE pid IS NOT NULL AND (status IS NULL OR status = 'streaming')) " +
+        "THEN 1 ELSE 0 END AS receiver_stopped";
 
     /// <inheritdoc />
-    public override ValueTask<long?> ReadLagMsAsync(System.Data.Common.DbDataReader reader, CancellationToken ct) =>
-        ValueTask.FromResult(Number(reader, "lag_ms") is { } ms ? (long?)(long)Math.Max(0, ms) : null);
+    public override ValueTask<long?> ReadLagMsAsync(System.Data.Common.DbDataReader reader, CancellationToken ct)
+    {
+        if (Number(reader, "receiver_stopped") is > 0) return ValueTask.FromResult<long?>(Broken);
+        // The replay timestamp is the primary's commit time: with clock skew the difference can be negative.
+        return ValueTask.FromResult(Number(reader, "lag_ms") is { } ms ? (long?)(long)Math.Max(0, ms) : null);
+    }
 }
 
 /// <summary>

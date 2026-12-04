@@ -507,4 +507,29 @@ public abstract class CacheConformance(ProviderFixture fixture) : ConformanceSui
         Assert.Single(events.OfType<CL.Data.Events.CacheHitEvent>());
         Assert.Equal("conf_products", events.OfType<CL.Data.Events.CacheHitEvent>().Single().Table);
     }
+
+    [SkippableFact]
+    public async Task A_throwing_invalidation_subscriber_does_not_turn_a_committed_write_into_a_failure()
+    {
+        RequireProvider();
+        var (db, _, _) = Cached();
+        await using var __ = db;
+        var rows = await SeedAsync(db);
+        Assert.Equal(3, (await AllAsync(db)).Count);
+        db.Options.Cache!.Invalidated += _ => throw new InvalidOperationException("subscriber bug");
+
+        // A caller that saw a failure here would retry and apply the work twice.
+        var tx = (await db.BeginTransactionAsync()).ValueOrThrow();
+        await using (tx)
+        {
+            rows[0].Name = "committed";
+            (await tx.Repository<Product>().UpdateAsync(rows[0])).ValueOrThrow();
+            Assert.True((await tx.CommitAsync()).IsSuccess);
+        }
+        Assert.Equal("committed", (await AllAsync(db)).Single(p => p.Id == rows[0].Id).Name);
+
+        rows[1].Name = "autocommit";
+        Assert.True((await db.Repository<Product>().UpdateAsync(rows[1])).IsSuccess);
+        Assert.Equal("autocommit", (await AllAsync(db)).Single(p => p.Id == rows[1].Id).Name);
+    }
 }

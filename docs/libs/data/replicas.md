@@ -26,7 +26,8 @@ Routing is added only when a connection has replicas. Telemetry wraps the whole 
 
 A replica takes the primary's credentials and port unless it sets its own. When the primary is configured with a
 `connectionString`, a replica that sets only a `host` starts from that connection string (database, credentials, TLS and
-driver settings) with its own host, port and credentials on top. On SQL Server, replicas are reached with
+driver settings) with its own host, port and credentials on top. A replica with a `connectionString` of its own uses that
+string and nothing of the primary's host, port or credentials. On SQL Server, replicas are reached with
 `ApplicationIntent=ReadOnly`, typically through an availability group listener.
 
 **Routing rules:**
@@ -34,7 +35,7 @@ driver settings) with its own host, port and credentials on top. On SQL Server, 
 - **CL.Data's own bookkeeping** always reads the primary: schema sync state, migration and seed history, the database cache bus and schema introspection.
 - **Raw SQL** follows its `SqlIntent` (see [Raw SQL](queries.md#raw-sql)): a statement that is not a plain read runs on the primary.
 - **Reads follow a preference:** `Primary`, `PreferReplica` or `ReplicaOnly`. Set it per connection (`readPreference`), per view (`db.ReadFrom(ReadPreference.Primary)`) or per query (`.ReadFrom(...)`).
-- **Reads-your-writes:** for `stickyAfterWriteMs` after a write through a database, its reads stay on the primary.
+- **Reads-your-writes:** for `stickyAfterWriteMs` after a write through a database, its reads stay on the primary. The window starts when the write becomes visible: at the statement outside a transaction, at the commit inside one, after a bulk copy, and after `WithConnectionAsync` on the primary.
 - **Choosing a replica:** a replica is picked at random by weight, among those whose circuit isn't open and whose last probed lag is within `maxReplicaLagMs`.
 - **No usable replica:** `PreferReplica` reads from the primary, and `ReplicaOnly` fails with `data.no_healthy_node`.
 - **Replica down mid-read:** a `PreferReplica` read whose replica turns out to be down (unreachable, or circuit open) runs again on the primary.

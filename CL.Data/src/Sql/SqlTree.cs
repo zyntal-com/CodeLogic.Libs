@@ -13,8 +13,10 @@ public enum SqlBinaryOperator
     Subtract,
     /// <summary><c>*</c></summary>
     Multiply,
-    /// <summary><c>/</c></summary>
+    /// <summary><c>/</c> with a fractional result (the translator makes sure an operand is not an integer).</summary>
     Divide,
+    /// <summary>Division of two integers that discards the fraction (<c>/</c>; <c>DIV</c> on MySQL).</summary>
+    IntegerDivide,
     /// <summary><c>%</c></summary>
     Modulo,
     /// <summary>String concatenation (dialect renders <c>||</c>, <c>+</c> or <c>CONCAT</c>).</summary>
@@ -142,6 +144,24 @@ public enum SqlFunction
     RangeLower,
     /// <summary>Native range upper bound.</summary>
     RangeUpper,
+    /// <summary>A number as a 32-bit integer, truncated toward zero like a C# <c>(int)</c> cast.</summary>
+    CastInteger,
+    /// <summary>A number as a 64-bit integer, truncated toward zero like a C# <c>(long)</c> cast.</summary>
+    CastBigInteger,
+    /// <summary>A number as a double, so that dividing it does not discard the fraction.</summary>
+    CastDouble,
+    /// <summary>A number as a decimal, so that dividing it does not discard the fraction.</summary>
+    CastDecimal,
+    /// <summary>
+    /// Round (value, digits) of a double or float. Dialects that round floats to even, or cannot round them to digits,
+    /// round the exact decimal value instead, so the result is the same everywhere: midpoints away from zero.
+    /// </summary>
+    RoundDouble,
+    /// <summary>
+    /// Marks a date/time value as a <see cref="System.DateTimeOffset"/> in UTC. Only dialects whose DateTimeOffset values
+    /// look different from their DateTime values render anything (SQLite appends <c>+00:00</c>).
+    /// </summary>
+    UtcOffset,
 }
 
 /// <summary>Join kinds.</summary>

@@ -24,6 +24,16 @@ public sealed record SqlLexicon(bool HashComments, bool DashCommentNeedsSpace, b
     /// <summary>MySQL / MariaDB: <c>#</c> comments, <c>-- </c> needs a space, no dollar quotes, no bracket identifiers.</summary>
     public static SqlLexicon MySql { get; } = new(HashComments: true, DashCommentNeedsSpace: true, DollarQuotes: false, BracketIdentifiers: false);
 
-    /// <summary>PostgreSQL: dollar-quoted strings, no <c>#</c> comments, no bracket identifiers.</summary>
-    public static SqlLexicon PostgreSql { get; } = new(HashComments: false, DashCommentNeedsSpace: false, DollarQuotes: true, BracketIdentifiers: false);
+    /// <summary>PostgreSQL: dollar-quoted strings, nested block comments, no <c>#</c> comments, no bracket identifiers.</summary>
+    public static SqlLexicon PostgreSql { get; } = new(HashComments: false, DashCommentNeedsSpace: false, DollarQuotes: true, BracketIdentifiers: false)
+    {
+        NestedComments = true,
+    };
+
+    /// <summary>
+    /// Block comments nest (PostgreSQL): <c>/* a /* b */ c */</c> is one comment. When false the first <c>*/</c> closes the
+    /// comment, and a comment with an inner <c>/*</c> makes the statement unknown to the classifiers, because servers
+    /// disagree about where it ends (SQL Server nests, SQLite and MySQL do not).
+    /// </summary>
+    public bool NestedComments { get; init; }
 }

@@ -53,9 +53,14 @@ public sealed record CachePolicy
 public sealed class DataCache : IDisposable
 {
     private readonly MemoryCache<UInt128> _store;
-    private readonly ConcurrentDictionary<UInt128, Lazy<Task<Result<object>>>> _loading = new();
+    // Loads in flight, by key and by the generation they started in: a reader that arrives after a write must not join a
+    // load that read the database before that write.
+    private readonly ConcurrentDictionary<(UInt128 Key, long Generation), Lazy<Task<Result<object>>>> _loading = new();
     private readonly ConcurrentDictionary<UInt128, WarmEntry> _warm = new();
     private long _generation;
+    // Held while a write drops entries and while a load publishes its result, so a result read before a write can never
+    // become visible after that write's invalidation has finished.
+    private readonly Lock _publication = new();
     private long _hits;
     private long _misses;
     private long _refreshes;
@@ -123,7 +128,23 @@ public sealed class DataCache : IDisposable
     {
         ArgumentNullException.ThrowIfNull(bus);
         bus.Subscribe(tags => Invalidate(tags, notify: false));
-        Invalidated += tags => _ = PublishSafelyAsync(bus, tags);
+        PublishTo(bus);
+    }
+
+    /// <summary>
+    /// Publishes this cache's invalidations on <paramref name="bus"/> until the returned link is disposed (the host shares
+    /// one bus between several caches and replaces it when its connection changes).
+    /// </summary>
+    internal IDisposable PublishTo(ICacheInvalidationBus bus)
+    {
+        Action<IReadOnlyList<string>> handler = tags => _ = PublishSafelyAsync(bus, tags);
+        Invalidated += handler;
+        return new BusLink(this, handler);
+    }
+
+    private sealed class BusLink(DataCache cache, Action<IReadOnlyList<string>> handler) : IDisposable
+    {
+        public void Dispose() => cache.Invalidated -= handler;
     }
 
     private static async Task PublishSafelyAsync(ICacheInvalidationBus bus, IReadOnlyList<string> tags)
@@ -138,11 +159,26 @@ public sealed class DataCache : IDisposable
     internal void Invalidate(IReadOnlyList<string> tags, bool notify)
     {
         if (tags.Count == 0) return;
-        Interlocked.Increment(ref _generation);   // loads that started before this write must not store their result
-        foreach (var tag in tags) _store.RemoveByTag(tag);
-        foreach (var tag in WholeTableEntityTags(tags)) _store.RemoveByTag(tag);
+        lock (_publication)
+        {
+            Interlocked.Increment(ref _generation);   // loads that started before this write must not store their result
+            foreach (var tag in tags) _store.RemoveByTag(tag);
+            foreach (var tag in WholeTableEntityTags(tags)) _store.RemoveByTag(tag);
+        }
         MarkShielded(tags);
-        if (notify) Invalidated?.Invoke(tags);
+        if (notify) Notify(tags);
+    }
+
+    // Subscribers run after the write that caused the invalidation has succeeded: one that throws must not fail that
+    // write, nor keep the other subscribers (the invalidation bus) from hearing about it.
+    private void Notify(IReadOnlyList<string> tags)
+    {
+        if (Invalidated is not { } handlers) return;
+        foreach (var handler in Delegate.EnumerateInvocationList(handlers))
+        {
+            try { handler(tags); }
+            catch { /* the subscriber's own failure */ }
+        }
     }
 
     /// <summary>
@@ -223,25 +259,32 @@ public sealed class DataCache : IDisposable
         }
 
         // Drop the rest, then put the reloaded results straight back.
-        Interlocked.Increment(ref _generation);
-        foreach (var tag in tags) _store.RemoveByTag(tag);
-        var now = Now();
-        foreach (var (key, warm, value, size, resultTags) in fresh)
+        lock (_publication)
         {
-            Store(key, warm.Policy, resultTags, value, size);
-            Interlocked.Exchange(ref warm.Dirty, 0);
-            if (warm.Policy.Refresh is { } period) Interlocked.Exchange(ref warm.NextRefresh, now + Ticks(period));
-            Interlocked.Increment(ref _refreshes);
+            Interlocked.Increment(ref _generation);
+            foreach (var tag in tags) _store.RemoveByTag(tag);
+            foreach (var tag in WholeTableEntityTags(tags)) _store.RemoveByTag(tag);   // as Invalidate does: key lookups too
+            var now = Now();
+            foreach (var (key, warm, value, size, resultTags) in fresh)
+            {
+                Store(key, warm.Policy, resultTags, value, size);
+                Interlocked.Exchange(ref warm.Dirty, 0);
+                if (warm.Policy.Refresh is { } period) Interlocked.Exchange(ref warm.NextRefresh, now + Ticks(period));
+                Interlocked.Increment(ref _refreshes);
+            }
         }
-        Invalidated?.Invoke(tags);
+        Notify(tags);
         return fresh.Count;
     }
 
     /// <summary>Drops everything.</summary>
     public void Clear()
     {
-        Interlocked.Increment(ref _generation);
-        _store.Clear();
+        lock (_publication)
+        {
+            Interlocked.Increment(ref _generation);
+            _store.Clear();
+        }
     }
 
     /// <summary>
@@ -302,29 +345,53 @@ public sealed class DataCache : IDisposable
         }
 
         hit?.Invoke(false);
-        var loader = _loading.GetOrAdd(key, k => new Lazy<Task<Result<object>>>(() => LoadAsync(k, policy, () => load(ct))));
-        try
+        while (true)
         {
-            return await loader.Value.ConfigureAwait(false);
-        }
-        finally
-        {
-            _loading.TryRemove(new KeyValuePair<UInt128, Lazy<Task<Result<object>>>>(key, loader));
+            var generation = Interlocked.Read(ref _generation);
+            var flight = (key, generation);
+            var own = new Lazy<Task<Result<object>>>(() => LoadAsync(key, generation, policy, () => load(ct)));
+            var loader = _loading.GetOrAdd(flight, own);
+            Result<object> result;
+            try
+            {
+                // The shared load runs with the token of the caller that started it. A caller only observes its own
+                // cancellation: it stops waiting when its own token is cancelled, whatever the load does.
+                result = await loader.Value.WaitAsync(ct).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                return CL.Data.Errors.DataErrors.Cancelled();
+            }
+            finally
+            {
+                // A waiter that gave up leaves a load that is still running in place for the others.
+                if (ReferenceEquals(loader, own) || loader.Value.IsCompleted)
+                    _loading.TryRemove(new KeyValuePair<(UInt128, long), Lazy<Task<Result<object>>>>(flight, loader));
+            }
+
+            // Another caller's load, cancelled by that caller's token: this caller was not cancelled, so it loads again
+            // (as the owner of a new load, or joining one that is not cancelled).
+            if (result.IsFailure && !ReferenceEquals(loader, own) && !ct.IsCancellationRequested
+                && result.Error!.Code == CL.Data.Errors.DataErrors.CancelledCode)
+                continue;
+            return result;
         }
     }
 
-    private async Task<Result<object>> LoadAsync(UInt128 key, CachePolicy policy,
+    private async Task<Result<object>> LoadAsync(UInt128 key, long generation, CachePolicy policy,
         Func<ValueTask<Result<(object Value, long Size, IReadOnlyList<string> Tags)>>> load)
     {
         Interlocked.Increment(ref _misses);
         CL.Data.Telemetry.DataTelemetry.CacheMisses.Add(1);
-        var generation = Interlocked.Read(ref _generation);
         var loaded = await load().ConfigureAwait(false);
         if (loaded.IsFailure) return loaded.Error!;
 
         var (value, size, tags) = loaded.Value;
         // A shielded result is stored even when a write raced the load: the write marked it for a reload anyway.
-        if (!policy.InvalidateOnWrite || Interlocked.Read(ref _generation) == generation) Store(key, policy, tags, value, size);
+        lock (_publication)
+        {
+            if (!policy.InvalidateOnWrite || Interlocked.Read(ref _generation) == generation) Store(key, policy, tags, value, size);
+        }
         return Result<object>.Success(value);
     }
 
@@ -385,9 +452,20 @@ public sealed class DataCache : IDisposable
                 var generation = Interlocked.Read(ref _generation);
                 Interlocked.Exchange(ref warm.Dirty, 0);   // a write during the load marks it again
                 var loaded = await warm.Load(ct).ConfigureAwait(false);
-                if (loaded.IsSuccess && (warm.Shielded || Interlocked.Read(ref _generation) == generation))
+                var stored = false;
+                if (loaded.IsSuccess)
                 {
-                    Store(key, warm.Policy, loaded.Value.Tags, loaded.Value.Value, loaded.Value.Size);
+                    lock (_publication)
+                    {
+                        if (warm.Shielded || Interlocked.Read(ref _generation) == generation)
+                        {
+                            Store(key, warm.Policy, loaded.Value.Tags, loaded.Value.Value, loaded.Value.Size);
+                            stored = true;
+                        }
+                    }
+                }
+                if (stored)
+                {
                     Interlocked.Increment(ref _refreshes);
                     refreshed++;
                 }

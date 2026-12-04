@@ -27,7 +27,8 @@ public sealed class PostgreSqlProviderTests
     public void Second_truncates_the_fraction_before_casting_to_integer()
     {
         var sql = SqlWriter.RenderExpression(new FunctionExpr(SqlFunction.Second, [new ColumnExpr("At")]), Provider.Dialect);
-        Assert.Equal("CAST(TRUNC(EXTRACT(SECOND FROM \"At\")) AS integer)", sql.Text);
+        // Whole seconds since 1970 (floor), read as UTC: no fraction is left to round up, and the session time zone does not matter.
+        Assert.Equal("CAST(EXTRACT(SECOND FROM to_timestamp(floor(extract(epoch FROM \"At\"))) AT TIME ZONE 'UTC') AS integer)", sql.Text);
         Assert.Empty(sql.Parameters);
     }
 

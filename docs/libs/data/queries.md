@@ -57,10 +57,13 @@ var list = await q.ToListAsync();
 var first = await q.FirstOrDefaultAsync();
 var count = await q.CountAsync();
 var any = await q.AnyAsync(p => p.Stock == 0);
-var max = await q.MaxAsync(p => p.Price);                  // null over no rows; SumAsync returns 0
+var max = await db.Query<Product>().Where(p => p.Price > min).MaxAsync(p => p.Price);   // null over no rows; SumAsync returns 0
 ```
 
 **Translation:**
+- **Same results as .NET:** integer division discards the fraction and `x.Stock / 2.0` keeps it, `(int)x.Price` truncates, `Math.Round` rounds midpoints to even (`MidpointRounding.AwayFromZero` and `SqlFn.Round` use SQL `ROUND`), and date parts are UTC whatever the session time zone.
+- **NULL follows SQL:** `x.A != x.B`, `!list.Contains(x.A)` and `WhereNotIn` skip rows where the column is NULL, and two NULL columns are not equal. Add `|| x.A == null` where you want those rows.
+- **Paging belongs to the final query:** `Take`/`Skip` before `Join`, `GroupBy`, `SumAsync`, `MinAsync`, `MaxAsync` or `AverageAsync` return `data.validation` (they cannot limit rows before a join or aggregate). `CountAsync` ignores them.
 - **Supported:** comparisons, arithmetic, `Contains` (strings and collections, including C# 14 span calls), `StartsWith`/`EndsWith`, null checks, `Math`, CASE expressions and the `SqlFn` functions (JSON, full-text and more).
 - **Unsupported calls fail:** anything else is a build warning (CLD101–CLD103) and returns `data.translation_failed`. CL.Data never evaluates part of a query on the client.
 

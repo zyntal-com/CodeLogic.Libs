@@ -46,9 +46,21 @@ public sealed record IndexSchema(string Name, bool Unique, IReadOnlyList<string>
     /// </summary>
     public IReadOnlyList<string> NullableColumns { get; init; } = [];
 
-    /// <summary>Structural equality on name-insensitive content (columns, uniqueness, directions, include).</summary>
+    /// <summary>
+    /// True when <see cref="NullableColumns"/> was read from the index itself: SQL Server reports the NULL filter of a
+    /// unique index. The diff then compares the list with the model's, so a unique index that lost its filter (or has
+    /// one it should not have) is replaced. False for a model's index and on providers that need no filter.
+    /// </summary>
+    public bool NullFilterKnown { get; init; }
+
+    /// <summary>
+    /// Structural equality on name-insensitive content (columns, uniqueness, directions, include, and the NULL filter of a
+    /// unique index where one side read it from the catalog).
+    /// </summary>
     public bool SameShape(IndexSchema other) =>
         Unique == other.Unique &&
+        (!Unique || !(NullFilterKnown || other.NullFilterKnown) ||
+         NullableColumns.Order(StringComparer.OrdinalIgnoreCase).SequenceEqual(other.NullableColumns.Order(StringComparer.OrdinalIgnoreCase), StringComparer.OrdinalIgnoreCase)) &&
         Columns.SequenceEqual(other.Columns, StringComparer.OrdinalIgnoreCase) &&
         Include.Order(StringComparer.OrdinalIgnoreCase).SequenceEqual(other.Include.Order(StringComparer.OrdinalIgnoreCase), StringComparer.OrdinalIgnoreCase) &&
         (Descending.Count == 0 ? new bool[Columns.Count] : Descending).SequenceEqual(other.Descending.Count == 0 ? new bool[other.Columns.Count] : other.Descending);

@@ -231,6 +231,13 @@ public sealed class MySqlDataProvider : DataProvider
         command is MySqlCommand { LastInsertedId: > 0 } mysql ? mysql.LastInsertedId : null;
 
     /// <inheritdoc />
+    /// <remarks>
+    /// A multi-row INSERT's identities are <c>auto_increment_increment</c> apart, which is above 1 on Galera and
+    /// group-replication multi-primary servers.
+    /// </remarks>
+    public override string? IdentityStepSql => "SELECT @@SESSION.auto_increment_increment";
+
+    /// <inheritdoc />
     public override void Validate(DataConnectionConfig config, string path, List<ConfigFieldError> errors)
     {
         if (config.MySql is { } options)
