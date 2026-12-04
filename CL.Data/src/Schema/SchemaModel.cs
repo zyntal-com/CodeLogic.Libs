@@ -25,6 +25,20 @@ public sealed record ColumnSchema(string Name, string StoreType, bool Nullable, 
 
     /// <summary>True for a JSON column stored as text; providers may add a validity check (SQL Server: <c>ISJSON</c>). Not compared by the diff.</summary>
     public bool Json { get; init; }
+
+    /// <summary>
+    /// MySQL <c>ON UPDATE</c> value of a timestamp column (<c>CURRENT_TIMESTAMP</c>, optionally with a precision), as read
+    /// from the catalog. Kept through backup and restore and when schema sync restates the column; not compared by the diff.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? OnUpdateSql { get; init; }
+
+    /// <summary>
+    /// True for a <see cref="System.Guid"/> column of a model (desired schemas only). Providers that store a Guid in a
+    /// general type (SQLite: <c>BLOB</c>) need it to pick a default existing rows can be read with. Not compared by the diff.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool IsGuid { get; init; }
 }
 
 /// <summary>An index.</summary>

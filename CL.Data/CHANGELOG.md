@@ -1,5 +1,17 @@
 # Changelog
 
+## 5.0 follow-up fixes
+
+### Fixed
+
+- **`AnyAsync` counts the rows left after `Skip`,** as in .NET: `Skip(5).AnyAsync()` asks whether there is a sixth row (in the query's order, or key order). It ignored `Skip` and answered for the whole query. `Take(0).AnyAsync()` is false without a query.
+- The mapping analyzer checks a `[CompositeIndex]` inherited from a base class (unknown property names were only found at run time).
+- MySQL `ON UPDATE CURRENT_TIMESTAMP` and the SQLite default of an added Guid column: see CodeLogic.Data.MySql and CodeLogic.Data.Sqlite.
+
+### Added
+
+- `ColumnSchema.OnUpdateSql` (MySQL, read from the catalog, optional in backup manifests) and `ColumnSchema.IsGuid` (model schemas). Neither is compared by the schema diff.
+
 ## 5.0 correctness update
 
 ### Fixed

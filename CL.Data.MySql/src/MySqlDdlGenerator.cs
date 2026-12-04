@@ -34,7 +34,19 @@ public sealed class MySqlDdlGenerator(SqlDialect dialect) : DdlGenerator(dialect
     protected override string ColumnDefinition(ColumnSchema column, TableSchema? table)
     {
         if (column.Collation is { } collation) MySqlDdlToken.Checked(collation);
-        return base.ColumnDefinition(column, table);
+        var definition = base.ColumnDefinition(column, table);
+        if (column.OnUpdateSql is not { } onUpdate) return definition;
+        if (!IsCurrentTimestamp(onUpdate)) throw new SqlRenderException($"Column '{column.Name}' has an ON UPDATE value other than CURRENT_TIMESTAMP.");
+        return definition + " ON UPDATE " + onUpdate;
+    }
+
+    // CURRENT_TIMESTAMP, CURRENT_TIMESTAMP() or CURRENT_TIMESTAMP(0..6): the only ON UPDATE value MySQL has.
+    private static bool IsCurrentTimestamp(string value)
+    {
+        const string name = "CURRENT_TIMESTAMP";
+        if (!value.StartsWith(name, StringComparison.OrdinalIgnoreCase)) return false;
+        var rest = value.AsSpan(name.Length);
+        return rest.Length == 0 || rest is "()" || (rest.Length == 3 && rest[0] == '(' && rest[1] is >= '0' and <= '6' && rest[2] == ')');
     }
 
     /// <inheritdoc />
@@ -114,8 +126,12 @@ public sealed class MySqlDdlGenerator(SqlDialect dialect) : DdlGenerator(dialect
     private static ColumnSchema AlteredColumn(AlterColumnChange change)
     {
         var to = change.To;
-        if (to.CharacterSet is not null || to.Collation is not null) return to;
         var type = to.StoreType;
+        // ON UPDATE CURRENT_TIMESTAMP is not part of a model: keep it while the column is still a timestamp.
+        if (to.OnUpdateSql is null && change.From.OnUpdateSql is { } onUpdate
+            && (type.StartsWith("timestamp", StringComparison.OrdinalIgnoreCase) || type.StartsWith("datetime", StringComparison.OrdinalIgnoreCase)))
+            to = to with { OnUpdateSql = onUpdate };
+        if (to.CharacterSet is not null || to.Collation is not null) return to;
         var character = type.StartsWith("char", StringComparison.OrdinalIgnoreCase) || type.StartsWith("varchar", StringComparison.OrdinalIgnoreCase)
             || type.Contains("text", StringComparison.OrdinalIgnoreCase) || type.StartsWith("enum(", StringComparison.OrdinalIgnoreCase)
             || type.StartsWith("set(", StringComparison.OrdinalIgnoreCase);

@@ -29,6 +29,7 @@ public static class SchemaBuilder
             PreviousName = c.PreviousName,
             Comment = c.Comment,
             Json = c.DataType == DataType.Json,
+            IsGuid = c.DataType == DataType.Guid,
             Collation = provider.GetColumnCollation(c),
             CharacterSet = provider.GetColumnCharacterSet(c),
             Sparse = provider.GetColumnSparse(c),
