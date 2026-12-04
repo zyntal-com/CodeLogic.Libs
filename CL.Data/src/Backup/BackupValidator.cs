@@ -54,10 +54,21 @@ internal static partial class BackupValidator
     {
         var root = Path.GetFullPath(directory);
         var prefix = Path.EndsInDirectorySeparator(root) ? root : root + Path.DirectorySeparatorChar;
+        HashSet<(string? Schema, string Table)> targets = [];
+        HashSet<string> files = new(StringComparer.OrdinalIgnoreCase);
         foreach (var entry in manifest.Tables)
         {
             if (entry.Definition is null) return Invalid(entry.Table, "the table definition is missing");
-            if (string.IsNullOrEmpty(entry.File) || Path.IsPathRooted(entry.File)
+            // Drop and insert use the entry's name, create uses the definition's: one table, named once.
+            if (!string.Equals(entry.Table, entry.Definition.Name, StringComparison.Ordinal)
+                || !string.Equals(entry.Schema, entry.Definition.Schema, StringComparison.Ordinal))
+                return Invalid(entry.Table, $"its definition is of another table ('{entry.Definition.Name}')");
+            if (!targets.Add((entry.Schema, entry.Table))) return Invalid(entry.Table, "the manifest lists it twice");
+            if (entry.File is not null && !files.Add(entry.File)) return Invalid(entry.Table, $"rows file '{entry.File}' belongs to another table as well");
+            if (entry.Rows < 0) return Invalid(entry.Table, "the row count is negative");
+            // A backup writes its rows files next to the manifest: a name with a directory in it was not written by one.
+            if (string.IsNullOrEmpty(entry.File) || entry.File.AsSpan().IndexOfAny('/', '\\', ':') >= 0 || entry.File is "." or ".."
+                || Path.IsPathRooted(entry.File)
                 || !Path.GetFullPath(Path.Combine(root, entry.File)).StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
                 return Invalid(entry.Table, $"rows file '{entry.File}' is outside the backup directory");
 

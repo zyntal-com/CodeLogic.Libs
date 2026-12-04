@@ -25,12 +25,18 @@ public sealed class PostgreSqlDatabaseAdmin : ServerDatabaseAdmin
     protected override IReadOnlyList<string> CreateSql(string database, DataConnectionConfig config) => [$"CREATE DATABASE {Quote(database)}"];
 
     /// <inheritdoc />
-    protected override IReadOnlyList<string> DropSql(string database)
+    protected override IReadOnlyList<string> DropSql(string database) =>
+        [$"DROP DATABASE IF EXISTS {Quote(database)} WITH (FORCE)"];
+
+    /// <summary>
+    /// Clears the pools of this provider's data sources connected to <paramref name="database"/> on that server:
+    /// <c>WITH (FORCE)</c> ends their sessions, and the pools must not hand them out again. A database of the same name on
+    /// another server, and every other pool, keeps its connections.
+    /// </summary>
+    protected override void ReleasePools(string serverConnectionString, string database)
     {
-        // Our own idle connections to it: WITH (FORCE) ends their sessions, and the pools must not hand them out again.
-        PostgreSqlDataProvider.ClearPoolsOf(database);
-        NpgsqlConnection.ClearAllPools();
-        return [$"DROP DATABASE IF EXISTS {Quote(database)} WITH (FORCE)"];
+        var server = new NpgsqlConnectionStringBuilder(serverConnectionString);
+        PostgreSqlDataProvider.ClearPoolsOf(database, server.Host, server.Port);
     }
 
     private static string Quote(string database) => "\"" + Checked(database).Replace("\"", "\"\"", StringComparison.Ordinal) + "\"";

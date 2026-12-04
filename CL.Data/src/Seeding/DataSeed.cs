@@ -161,5 +161,5 @@ public sealed class SeedRunner
         SystemTables.Column(_db, "applied_at", typeof(DateTimeOffset), DataType.DateTimeOffset),
     ], ["id"]);
 
-    private static SqlIdentifier History() => SqlKit.Identifier(HistoryTable);
+    private SqlIdentifier History() => CL.Data.Schema.SystemTables.Name(_db, HistoryTable);
 }

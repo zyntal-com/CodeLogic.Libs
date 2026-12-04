@@ -1,5 +1,41 @@
 # Changelog
 
+## 5.0 restore, transaction and paging fixes
+
+### Fixed
+
+- **`DataCache.RefreshAsync` no longer hides a write that finishes while it reloads.** It read the warm results first and stored them afterwards, so a write that committed in between was followed by the rows from before it, and a result with `InvalidateOnWrite = false` lost its "reload at the next tick" mark as well. A result whose tables were written during the reload is now left dropped (the next read loads it), or, with `InvalidateOnWrite = false`, kept due for the next refresh tick. `RefreshAsync` counts only the results it stored as fresh. Writes to other tables do not affect the refresh.
+- **Restore refuses an incomplete backup.** A rows file that ended early restored "successfully" with rows missing, a short row was filled with NULLs and a long one was cut. Every row must now have exactly one value per column and every file exactly the number of rows the manifest lists; otherwise the restore returns `data.validation` and the tables stay as they were (on MySQL this is checked before anything is dropped).
+- A `manifest.json` that is not valid JSON (cut short, edited by hand) returns `data.validation` instead of throwing.
+- **A completed transaction no longer hands out its connection.** After `CommitAsync` or `RollbackAsync`, a native bulk copy, `WithConnectionAsync` or a streamed query on the transaction's database view ran on the connection outside any transaction. They now return `data.validation` (a stream throws `DataQueryException`), as other commands already did.
+- **Cursor paging returns `data.validation` when a sort column is excluded** with `Exclude(...)`. The next cursor was built from the property's default value, so pages repeated or skipped rows.
+- Cursor paging works when a text sort value contains the U+001F control character (the next cursor was rejected as invalid). Cursors issued before stay valid.
+- **A failed `DataBatch` shows no results.** Results became readable one by one while the batch was read, so after a late failure, or a failed rerun of a batch that had succeeded, `BatchResult.Value` returned a partial or old result instead of throwing.
+- A query built with `ReadFrom(ReadPreference.Primary)` keeps its batch on the primary.
+- **Restore refuses a rows file whose header does not list every column of the table.** A header with no columns restored "successfully" with zero rows, and one that left a column out lost that column's values. A column listed twice is refused too.
+- **Migration history, schema-sync state, seed history and the cache bus table are read and written in the schema they are created in.** They were created in the configured default schema but used by unqualified name, so with a schema outside the session's search path (PostgreSQL) or a login with another default schema (SQL Server) the table was not found, or a table of the same name in another schema was used instead.
+- A backup with two tables whose names differ only by case (PostgreSQL `"Users"` and `users`) threw `ArgumentException`.
+- A restore refuses an integer outside its column type's range (`data.validation`) instead of wrapping it into another number.
+- A manifest whose entry names another table than its definition, lists a table twice, or gives two tables the same rows file is refused before anything is dropped.
+- `ToPagedListAsync` returns `data.validation` for a page that cannot be skipped to (the offset overflowed and a wrong page was read) and for `pageSize` of `int.MaxValue` (it threw).
+- **String concatenation in a query treats NULL as an empty string, as .NET does**: `x.Description + "x" == "x"` now matches rows where the description is NULL (`COALESCE(…, '')` around each operand).
+- `string.IsNullOrWhiteSpace` in a query also counts tabs, line feeds, carriage returns, vertical tabs and form feeds as blank (spaces only before). Other Unicode white space still counts as text.
+- A typed batch item built with `ReadFrom(ReadPreference.ReplicaOnly)` keeps that requirement; together with a primary-only item the batch returns `data.validation`.
+- Migrations, schema sync and seeding return `data.validation` at once on a pooled connection with `MaxPoolSize` 1 where the provider has advisory locks (they waited for a second connection until the pool timed out). They need at least 2.
+
+- **A cached row hands out its own copy of a `byte[]` (or other array) value.** Every cached read returned the same array, so changing the bytes of one returned entity changed what the next cached read returned.
+- **Cached queries with `TimeOnly` parameters that differ in seconds or fractions no longer share a cache entry** (the key held hours and minutes only), and neither do entity-cache keys of a `TimeOnly` key column.
+
+### Added
+
+- `Sql.Table(name, schema)` for a schema-qualified table name in interpolated SQL.
+
+### Changed
+
+- **`DataBatch.Add` and `Count` refuse a query of another database or another transaction** (`data.validation` from `ExecuteAsync`). The batch runs every query on its own connection, so such a query silently ran against the wrong database, or outside the transaction it was built in. Views of the same database (`ForTenant`, `ReadFrom`) are accepted.
+- Rows files of a backup must be plain files directly in the backup directory: a manifest entry with a directory in its name, or a rows file that is a link, is refused.
+- `ServerDatabaseAdmin.DropAsync` calls the new `ReleasePools(serverConnectionString, database)` hook before dropping.
+
 ## 5.0 follow-up fixes
 
 ### Fixed

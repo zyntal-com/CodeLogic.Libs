@@ -287,8 +287,18 @@ internal sealed partial class ExpressionTranslator(TranslationScope scope)
         };
 
         var ctx = ContextColumn(left) ?? ContextColumn(right);
+        if (op == SqlBinaryOperator.Concat) return new BinaryExpr(op, ConcatOperand(Value(left, ctx)), ConcatOperand(Value(right, ctx)));
         return new BinaryExpr(op, Value(left, ctx), Value(right, ctx));
     }
+
+    // In .NET a null string concatenates as "": in SQL a NULL operand makes the whole result NULL (|| and MySQL's CONCAT).
+    private static SqlExpr ConcatOperand(SqlExpr operand) => operand switch
+    {
+        LiteralExpr => operand,   // a parameter may be null on a later run of the same plan
+        BinaryExpr { Operator: SqlBinaryOperator.Concat } => operand,   // its own operands are covered
+        FunctionExpr { Function: SqlFunction.Coalesce } => operand,
+        _ => new FunctionExpr(SqlFunction.Coalesce, [operand, new ParameterExpr(SqlParameterValue.Of(""))]),
+    };
 
     private SqlExpr Equality(Expression left, Expression right, bool negated)
     {

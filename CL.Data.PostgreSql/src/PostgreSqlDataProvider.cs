@@ -211,14 +211,16 @@ public sealed class PostgreSqlDataProvider : DataProvider
         NpgsqlConnection.ClearPool(connection);   // a connection made from a connection string
     }
 
-    /// <summary>Clears the pools of every data source connected to <paramref name="database"/>.</summary>
-    internal static void ClearPoolsOf(string database)
+    /// <summary>Clears the pools of every data source connected to <paramref name="database"/> on <paramref name="host"/>:<paramref name="port"/>.</summary>
+    internal static void ClearPoolsOf(string database, string? host, int port)
     {
         foreach (var (source, _) in DataSources)
         {
             try
             {
-                if (string.Equals(new NpgsqlConnectionStringBuilder(source.ConnectionString).Database, database, StringComparison.Ordinal))
+                var target = new NpgsqlConnectionStringBuilder(source.ConnectionString);
+                if (string.Equals(target.Database, database, StringComparison.Ordinal)
+                    && string.Equals(target.Host, host, StringComparison.OrdinalIgnoreCase) && target.Port == port)
                     source.Clear();
             }
             catch (ObjectDisposedException) { /* its sessions are closed already */ }
