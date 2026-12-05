@@ -8,10 +8,12 @@ using CodeLogic.Core.Results;
 
 namespace CL.Data.Query;
 
+/// <summary>Resolves repeated rows to one instance per mapped type and key during a single include query.</summary>
 internal sealed class GraphIdentityMap
 {
     private readonly Dictionary<(Type, EntityKey), object> _rows = [];
 
+    /// <summary>Returns the first instance seen for the key, or the supplied row for a keyless mapping.</summary>
     internal T Resolve<T>(T row, IEntityAccessor<T> accessor)
     {
         if (row is null || accessor.Map.Key.Columns.Count == 0) return row;
@@ -25,7 +27,9 @@ internal sealed class GraphIdentityMap
 /// <summary>A relationship that can be loaded explicitly by a query.</summary>
 public abstract class EntityRelationship<TParent, TChild>
 {
+    /// <summary>Restricts relationship implementations to the built-in loaders.</summary>
     private protected EntityRelationship() { }
+    /// <summary>Loads the next relationship level and assigns the matched rows to the supplied parents.</summary>
     internal abstract ValueTask<Result<List<TChild>>> LoadAsync(Database db, List<TParent> parents, GraphIdentityMap identities, CancellationToken ct);
 }
 
@@ -36,8 +40,11 @@ public sealed class CollectionRelationship<TParent, TChild, TKey> : EntityRelati
     private readonly string _foreignKey;
     private readonly Action<TParent, IReadOnlyList<TChild>> _assign;
 
+    /// <summary>Requires each key to identify at most one related row when loading a reference.</summary>
     internal bool ExpectSingle { get; init; }
+    /// <summary>Mapped property name used to bind child foreign-key values.</summary>
     internal string ForeignKey => _foreignKey;
+    /// <summary>Obtains the relationship key from its parent instance.</summary>
     internal TKey Key(TParent parent) => _parentKey(parent);
 
     /// <summary>Defines the parent key, the child's mapped foreign-key property and the collection assignment.</summary>
@@ -51,6 +58,7 @@ public sealed class CollectionRelationship<TParent, TChild, TKey> : EntityRelati
             ? member.Member.Name : throw new ArgumentException("Select a mapped foreign-key property.", nameof(foreignKey));
     }
 
+    /// <inheritdoc />
     internal override async ValueTask<Result<List<TChild>>> LoadAsync(Database db, List<TParent> parents, GraphIdentityMap identities, CancellationToken ct)
     {
         var children = new List<TChild>();
@@ -96,6 +104,7 @@ public sealed class ReferenceRelationship<TParent, TRelated, TKey> : EntityRelat
         _loader = new(foreignKey, targetKey, (row, matches) => assign(row, matches.SingleOrDefault())) { ExpectSingle = true };
     }
 
+    /// <inheritdoc />
     internal override ValueTask<Result<List<TRelated>>> LoadAsync(Database db, List<TParent> parents, GraphIdentityMap identities, CancellationToken ct) =>
         _loader.LoadAsync(db, parents, identities, ct);
 }
@@ -106,6 +115,7 @@ public sealed class IncludedQuery<TRoot, TRelated>
     private readonly Database _db;
     private readonly Func<GraphIdentityMap, CancellationToken, ValueTask<Result<(List<TRoot> Roots, List<TRelated> Related)>>> _load;
 
+    /// <summary>Stores the root query and the relationship-loading steps to run at materialization.</summary>
     internal IncludedQuery(Database db, Func<GraphIdentityMap, CancellationToken, ValueTask<Result<(List<TRoot>, List<TRelated>)>>> load)
     {
         _db = db;

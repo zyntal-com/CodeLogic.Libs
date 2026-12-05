@@ -53,6 +53,9 @@ jobs:
           done
           exit $fail
 
+      - name: Run the SQLite documentation walkthrough
+        run: dotnet run --project samples/Data.OrderGuide -c Release -p:CodeLogicFromNuGet=true
+
       - name: Verify SQLite reflection mapping
         env:
           CL_DATA_FORCE_REFLECTION: '1'

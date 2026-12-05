@@ -20,8 +20,10 @@ public interface IReplicaRecoveryProbe
 /// <summary>Most recent native catch-up check for a read replica.</summary>
 public sealed record ReplicaRecoveryStatus(ReplicationCheckpoint? Target, bool Applied, DateTimeOffset CheckedAt, string? Reason);
 
+/// <summary>Checks native replication progress before a returning replica can serve reads.</summary>
 internal static class ReplicaRecovery
 {
+    /// <summary>Checks a fixed writer position on the replica and reconfirms the writer history before admitting it.</summary>
     internal static async ValueTask VerifyAsync(Database db, DataNode node, IReplicaRecoveryProbe probe, CancellationToken ct)
     {
         var prior = node.Recovery;
@@ -52,6 +54,7 @@ internal static class ReplicaRecovery
         node.SetRecovery(prior, new(target, applied, now, applied ? null : result.Error?.Code ?? "awaiting_replay"));
     }
 
+    /// <summary>Reads the writer identity, replication history and current position from the primary.</summary>
     private static async ValueTask<CodeLogic.Core.Results.Result<ReplicationCheckpoint?>> ReadWriterAsync(Database db, IReplicaRecoveryProbe probe, CancellationToken ct) =>
         await db.Executor.ExecuteAsync(db.Primary, new CommandSpec(probe.WriterCheckpointSql, []), 0,
             static async (command, _, token) =>
@@ -62,6 +65,7 @@ internal static class ReplicaRecovery
                 return new ReplicationCheckpoint(reader.GetString(0), reader.GetString(1), reader.GetString(2));
             }, null, null, ct).ConfigureAwait(false);
 
+    /// <summary>Evaluates the checkpoint proof and its age under the connection's recovery policy.</summary>
     internal static bool Eligible(Database db, DataNode node) => !db.Config.VerifyReplicaRecovery ||
         node.Recovery is { Applied: true } status && db.Options.Time.GetUtcNow() - status.CheckedAt <=
             TimeSpan.FromSeconds(2L * Math.Max(1, db.Config.ReplicaProbeIntervalSeconds));

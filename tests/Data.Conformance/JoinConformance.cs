@@ -6,15 +6,22 @@ namespace Data.Conformance;
 /// <summary>Typed joins.</summary>
 public abstract class JoinConformance(ProviderFixture fixture) : ConformanceSuite(fixture)
 {
+    /// <summary>Immutable value object flattened across two columns of the product table.</summary>
     public record Details(string Name, int Stock);
+    /// <summary>Base type mapped to the product table by a fluent discriminator.</summary>
     [CL.Data.FluentMapping]
     public abstract class Item
     {
+        /// <summary>Product identifier used for queries and snapshot updates.</summary>
         public long Id { get; set; }
+        /// <summary>Stored discriminator selecting the concrete item type.</summary>
         public bool Active { get; set; }
+        /// <summary>Nested model value reconstructed from the name and stock columns.</summary>
         public Details Details { get; set; } = new("", 0);
     }
+    /// <summary>Concrete item produced when the stored discriminator is true.</summary>
     public sealed class ActiveItem : Item;
+    /// <summary>Concrete item produced when the stored discriminator is false.</summary>
     public sealed class InactiveItem : Item;
     private static readonly Lazy<CollectionRelationship<Product, ProductTag, long>> ProductTags = new(() =>
         CL.Data.Mapping.NavigationMapping.HasMany<Product, ProductTag, long>(p => p.Tags, p => p.Id, t => t.ProductId, (p, tags) => p.Tags = tags));
@@ -26,6 +33,7 @@ public abstract class JoinConformance(ProviderFixture fixture) : ConformanceSuit
             .Property(x => x.Details.Stock, (x, v) => x.Details = x.Details with { Stock = v }, new() { Name = "Stock" })
             .Discriminate(x => x.Active, active => active ? new ActiveItem() : new InactiveItem()).Register().ValueOrThrow());
 
+    /// <summary>Checks nested predicates, discriminator materialization and updates from a fluent snapshot.</summary>
     [SkippableFact]
     public async Task Fluent_nested_columns_and_discriminator_share_the_repository_pipeline()
     {
@@ -44,6 +52,7 @@ public abstract class JoinConformance(ProviderFixture fixture) : ConformanceSuit
         Assert.Equal("edited", (await Db.Repository<Product>().GetByIdAsync(a.Id)).ValueOrThrow()!.Name);
     }
 
+    /// <summary>Checks collection predicates and reference identity across inverse and link-table traversals.</summary>
     [SkippableFact]
     public async Task Navigation_predicates_and_many_to_many_resolve_shared_targets()
     {
@@ -66,6 +75,7 @@ public abstract class JoinConformance(ProviderFixture fixture) : ConformanceSuit
         Assert.Same(siblings[red[0]][0], siblings[red[1]][0]);
     }
 
+    /// <summary>Checks that a registered child collection receives its newly inserted parent's key.</summary>
     [SkippableFact]
     public async Task AddGraph_discovers_registered_children_and_propagates_generated_keys()
     {
@@ -79,14 +89,24 @@ public abstract class JoinConformance(ProviderFixture fixture) : ConformanceSuit
         Assert.Equal(product.Id, Assert.Single((await Db.Query<ProductTag>().ToListAsync()).ValueOrThrow()).ProductId);
     }
 
-    public abstract class Summary { public string Name { get; set; } = ""; }
+    /// <summary>Base type for results assembled from concrete or joined tables.</summary>
+    public abstract class Summary
+    {
+        /// <summary>Name read from the mapped product row.</summary>
+        public string Name { get; set; } = "";
+    }
+    /// <summary>Joined result combining a product and its tag detail.</summary>
     public sealed class TagSummary : Summary
     {
+        /// <summary>Key shared by the product and its tag row.</summary>
         public long Id { get; set; }
+        /// <summary>Tag from the joined detail row.</summary>
         public string Tag { get; set; } = "";
+        /// <summary>Concurrency token retained across joined-row updates.</summary>
         public int Version { get; set; }
     }
 
+    /// <summary>Checks runtime-type write dispatch and transactional persistence of joined base and detail rows.</summary>
     [SkippableFact]
     public async Task Polymorphic_writes_dispatch_concrete_types_and_save_both_joined_rows()
     {
@@ -109,6 +129,7 @@ public abstract class JoinConformance(ProviderFixture fixture) : ConformanceSuit
         (await concrete.DeleteAsync(Db, row)).ValueOrThrow();
     }
 
+    /// <summary>Checks base-type enumeration across joined and concrete table mappings.</summary>
     [SkippableFact]
     public async Task Hierarchy_reads_joined_and_concrete_mappings()
     {
@@ -123,6 +144,7 @@ public abstract class JoinConformance(ProviderFixture fixture) : ConformanceSuit
         Assert.Equal(3, rows.OfType<ProductTag>().Count());
     }
 
+    /// <summary>Checks operator order across paged queries and the error for an unsupported LINQ shape.</summary>
     [SkippableFact]
     public async Task Queryable_pages_before_a_join_or_filter_and_rejects_unsupported_operators()
     {
@@ -142,6 +164,7 @@ public abstract class JoinConformance(ProviderFixture fixture) : ConformanceSuit
         Assert.Equal(CL.Data.Errors.DataErrors.TranslationFailedCode, (await first.Reverse().ToDataListAsync()).Error!.Code);
     }
 
+    /// <summary>Checks that root paging precedes collection loading and all matching children are assigned.</summary>
     [SkippableFact]
     public async Task Include_pages_parents_before_loading_their_collections()
     {

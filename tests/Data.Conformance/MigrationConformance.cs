@@ -38,6 +38,7 @@ public sealed class DelegateMigration(string appVersion, int order, string descr
 /// <summary>Migrations: apply, record, filter by app version, roll back, checksum drift, failure atomicity.</summary>
 public abstract class MigrationConformance(ProviderFixture fixture) : ConformanceSuite(fixture)
 {
+    /// <summary>Compares offline create SQL to the provider DDL and verifies an unchanged snapshot has no diff.</summary>
     [SkippableFact]
     public void Offline_model_snapshot_generates_the_same_create_ddl_and_an_empty_second_diff()
     {

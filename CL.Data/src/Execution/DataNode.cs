@@ -64,9 +64,11 @@ public sealed class DataNode : IAsyncDisposable
     /// <summary>Latest fixed-position catch-up check when replica recovery verification is enabled.</summary>
     public CL.Data.Routing.ReplicaRecoveryStatus? Recovery => Volatile.Read(ref _recovery);
 
+    /// <summary>Publishes a probe result only if the previous recovery sample still owns the slot.</summary>
     internal void SetRecovery(CL.Data.Routing.ReplicaRecoveryStatus? previous, CL.Data.Routing.ReplicaRecoveryStatus status) =>
         Interlocked.CompareExchange(ref _recovery, status, previous);
 
+    /// <summary>Immediately removes the replica's checkpoint proof and records the reason.</summary>
     internal void InvalidateRecovery(DateTimeOffset now, string reason = "replica_unavailable") =>
         Interlocked.Exchange(ref _recovery, new(null, false, now, reason));
 

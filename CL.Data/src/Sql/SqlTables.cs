@@ -10,6 +10,7 @@ internal static class SqlTables
         return [.. tables];
     }
 
+    /// <summary>Collects table dependencies from a SQL statement, including its joins and nested sources.</summary>
     private static void Statement(SqlStatement statement, HashSet<string> tables)
     {
         switch (statement)
@@ -41,6 +42,7 @@ internal static class SqlTables
         }
     }
 
+    /// <summary>Collects table dependencies from a direct source, derived select or set operand.</summary>
     private static void Source(TableRef source, HashSet<string> tables)
     {
         if (source.Subquery is { } nested) Statement(nested, tables);

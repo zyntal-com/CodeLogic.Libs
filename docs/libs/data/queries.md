@@ -1,5 +1,8 @@
 # Queries & writes
 
+For worked examples, see [fluent mapping](mapping-models.md), [graph persistence](graph-persistence.md) and [standard LINQ](standard-linq.md).
+
+
 Every example runs unchanged on MySQL, PostgreSQL, SQL Server and SQLite. All calls are async, take a
 `CancellationToken`, and return `Result`/`Result<T>`.
 

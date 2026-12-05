@@ -12,13 +12,21 @@ namespace CL.Data.Mapping;
 /// <summary>Registers a collection navigation for explicit loading and server-side Any predicates.</summary>
 public static class NavigationMapping
 {
+    /// <summary>Builds a correlated SQL predicate for the registered collection navigation.</summary>
     internal delegate Result<SqlExpr> Exists(Database db, EntityMap parent, LambdaExpression? predicate, ParameterExpression outer);
     internal static readonly ConcurrentDictionary<(Type, string), Exists> Collections = new();
 
+    /// <summary>Visits a principal's registered children when staging a new graph.</summary>
     internal delegate Result Visit(DataUnitOfWork work, object parent);
     internal static readonly ConcurrentDictionary<Type, Visit[]> GraphNavigations = new();
 
     /// <summary>Declares a navigation once during startup. Mark the navigation property with Ignore on attribute-mapped entities.</summary>
+    /// <param name="navigation">Collection property on the principal.</param>
+    /// <param name="parentKey">Principal value matched to the child foreign key.</param>
+    /// <param name="foreignKey">Mapped child property used for matching and key propagation.</param>
+    /// <param name="assign">Assigns all matched children to one parent on include.</param>
+    /// <returns>A reusable descriptor accepted by Include and Relate.</returns>
+    /// <remarks>Register each navigation once at startup.</remarks>
     public static CollectionRelationship<TParent, TChild, TKey> HasMany<TParent, TChild, TKey>(
         Expression<Func<TParent, IEnumerable<TChild>>> navigation, Expression<Func<TParent, TKey>> parentKey,
         Expression<Func<TChild, TKey>> foreignKey, Action<TParent, IReadOnlyList<TChild>> assign) where TParent : class where TChild : class where TKey : notnull
@@ -32,6 +40,7 @@ public static class NavigationMapping
         GraphNavigations.AddOrUpdate(typeof(TParent), [VisitChildren], (_, prior) => [.. prior, VisitChildren]);
         return relationship;
 
+        // Stage each child and register the foreign-key dependency on this parent.
         Result VisitChildren(DataUnitOfWork work, object entity)
         {
             var parent = (TParent)entity;
@@ -46,6 +55,7 @@ public static class NavigationMapping
             return Result.Success();
         }
 
+        // Correlate the parent's key with the filtered child query, including the optional Any predicate.
         Result<SqlExpr> BuildExists(Database db, EntityMap parent, LambdaExpression? predicate, ParameterExpression outer)
         {
             var plan = db.Query<TChild>().PlanSelect();

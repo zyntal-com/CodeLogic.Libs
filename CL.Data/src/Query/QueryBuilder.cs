@@ -177,7 +177,9 @@ public sealed class QueryBuilder<T>
 
     internal Database Database => _db;
 
-    /// <summary>Loads a child collection after applying this query's filters, ordering and paging.</summary>
+    /// <summary>Loads the declared relationship after applying this query's filters, ordering and paging.</summary>
+    /// <param name="relationship">Collection, reference or link-table descriptor used to load the first level.</param>
+    /// <returns>A deferred include query with a per-execution identity map shared by subsequent levels.</returns>
     public IncludedQuery<T, TChild> Include<TChild>(EntityRelationship<T, TChild> relationship)
     {
         ArgumentNullException.ThrowIfNull(relationship);

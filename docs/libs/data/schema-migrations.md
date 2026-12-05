@@ -1,5 +1,8 @@
 # Schema & migrations
 
+For worked examples, see [scaffolding and offline migrations](design-tools.md).
+
+
 CL.Data keeps tables in line with entity classes (table sync), runs versioned migrations and seeds, and handles database
 and table administration, backups and retention. All of it works on all four providers.
 

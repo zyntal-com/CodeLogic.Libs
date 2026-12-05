@@ -11,7 +11,9 @@ public sealed class EntityHierarchy<TBase> where TBase : class
 {
     private readonly Dictionary<Type, Func<Database, List<TBase>, CancellationToken, ValueTask<Result>>> _readers = [];
 
+    /// <summary>Selects insert, update or delete for a concrete mapped type.</summary>
     private enum Operation { Insert, Update, Delete }
+    /// <summary>Persists a base-typed instance using the writer registered for its runtime type.</summary>
     private delegate ValueTask<Result<TBase>> Write(Database db, TBase entity, Operation operation, CancellationToken ct);
     private readonly Dictionary<Type, Write> _writers = [];
 
@@ -96,6 +98,7 @@ public sealed class EntityHierarchy<TBase> where TBase : class
     public ValueTask<Result<TBase>> DeleteAsync(Database db, TBase row, CancellationToken ct = default) =>
         WriteAsync(db, row, Operation.Delete, ct);
 
+    /// <summary>Dispatches a write by concrete CLR type and reports a missing writable mapping.</summary>
     private ValueTask<Result<TBase>> WriteAsync(Database db, TBase row, Operation op, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(row);
@@ -103,6 +106,7 @@ public sealed class EntityHierarchy<TBase> where TBase : class
             : ValueTask.FromResult<Result<TBase>>(DataErrors.Validation($"No writable mapping for '{row.GetType().Name}'."));
     }
 
+    /// <summary>Executes the requested repository operation and reports a missing row during deletion.</summary>
     private static async ValueTask<Result<T>> Persist<T>(Database db, T row, Operation op, CancellationToken ct)
     {
         var repo = db.Repository<T>();

@@ -24,7 +24,12 @@ try {
     New-Item $model -ItemType Directory | Out-Null
     @"
 <Project Sdk="Microsoft.NET.Sdk">
-  <PropertyGroup><TargetFramework>net11.0</TargetFramework><ImplicitUsings>enable</ImplicitUsings></PropertyGroup>
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <WarningsAsErrors>CS1591</WarningsAsErrors>
+  </PropertyGroup>
   <ItemGroup><PackageReference Include="CodeLogic.Data.Sqlite" Version="$version" /></ItemGroup>
 </Project>
 "@ | Set-Content (Join-Path $model 'Models.csproj')
@@ -34,10 +39,14 @@ using CL.Data.Schema;
 using CL.Data.Providers;
 using CL.Data.Mapping;
 using CodeLogic.Core.Results;
+/// <summary>Example table used to round-trip design-time output.</summary>
 [Table(Name = "cli_example")] public class Example {
+    /// <summary>Stable key used to verify the generated migration.</summary>
     [Column(Primary = true)] public long Id { get; set; }
 }
+/// <summary>Selects the example table through the design-time factory contract.</summary>
 public class CustomModel : IDataDesignModel {
+    /// <inheritdoc />
     public Result<DataModelSnapshot> Capture(DataProvider provider) => DataModelSnapshot.Capture(
         provider, new() { Provider = provider.Name }, [EntityAccessorRegistry.Get<Example>().ValueOrThrow().Map]);
 }

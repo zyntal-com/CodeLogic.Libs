@@ -22,6 +22,7 @@ public abstract class ChangedUpdateConformance(ProviderFixture fixture) : Confor
     private async Task<Product> SeedAsync(Database db) =>
         (await db.Repository<Product>().InsertAsync(new Product { Sku = "CU-1", Name = "before", Price = 10m, Stock = 1 })).ValueOrThrow();
 
+    /// <summary>Checks deferred execution and reference identity across repeated tracked queries.</summary>
     [SkippableFact]
     public async Task Tracking_resolves_keys_and_defers_writes_until_save()
     {
@@ -41,6 +42,7 @@ public abstract class ChangedUpdateConformance(ProviderFixture fixture) : Confor
         Assert.Equal("CU-2", Assert.Single((await Db.Query<Product>().ToListAsync()).ValueOrThrow()).Sku);
     }
 
+    /// <summary>Checks that rollback restores generated values and leaves a failed batch retryable.</summary>
     [SkippableFact]
     public async Task Failed_tracked_batch_restores_generated_keys_and_can_be_retried()
     {
@@ -56,6 +58,7 @@ public abstract class ChangedUpdateConformance(ProviderFixture fixture) : Confor
         Assert.Equal(2L, (await Db.Query<Product>().CountAsync()).ValueOrThrow());
     }
 
+    /// <summary>Checks insert key propagation and child-before-parent delete ordering.</summary>
     [SkippableFact]
     public async Task Related_entries_propagate_generated_keys_and_delete_children_first()
     {

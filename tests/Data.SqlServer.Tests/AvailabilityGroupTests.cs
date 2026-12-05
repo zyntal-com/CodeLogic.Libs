@@ -8,13 +8,17 @@ using CodeLogic.Core.Results;
 
 namespace Data.SqlServer.Tests;
 
+/// <summary>Exercises recovery routing against a two-member SQL Server read-scale Availability Group.</summary>
 public sealed class AvailabilityGroupTests
 {
+    /// <summary>Verifies exclusion during suspension, catch-up after independent writes and strict writer rejection.</summary>
     [SkippableFact]
     public async Task Suspended_secondary_replays_external_writes_and_read_scale_group_rejects_strict_writer()
     {
         Skip.If(Environment.GetEnvironmentVariable("CL_DATA_AG_FIXTURE") != "1", "Start the dedicated SQL Server AG fixture.");
+        // Build a connection string for one of the loopback SQL Server endpoints.
         static string Connection(int port) => $"Server=127.0.0.1,{port};Database=cl_data;User ID=sa;Password=CL_data_ag_local123!;Encrypt=False";
+        // Configure an independent database handle for the specified member.
         static DataConnectionConfig Config(int port) => new()
         {
             Provider = "sqlserver", Database = "cl_data", ConnectionString = Connection(port),
@@ -28,11 +32,13 @@ public sealed class AvailabilityGroupTests
         var adminConfig = Config(15442);
         adminConfig.Database = "master";
         await using var secondary = Database.Create("secondary-admin", SqlServerDataProvider.Instance, adminConfig).ValueOrThrow();
+        // Probe the secondary and inspect its native redo checkpoint.
         async Task<bool> CaughtUp()
         {
             await db.ProbeReplicasAsync();
             return db.Replicas.Single().Recovery?.Applied == true;
         }
+        // Allow the availability group to converge within the fixture deadline.
         static async Task Wait(Func<Task<bool>> condition)
         {
             var elapsed = Stopwatch.StartNew();

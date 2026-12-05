@@ -26,6 +26,7 @@ public sealed class ReplicaProbeTests
     [Fact]
     public async Task MariaDb_lag() => Assert.Equal(2000L, await Lag(new MySqlReplicaProbe(), [("Seconds_Behind_Master", 2L), ("Slave_IO_Running", "Yes"), ("Slave_SQL_Running", "Yes")]));
 
+    /// <summary>Checks that a receiver reporting purged required GTIDs exposes missing source history.</summary>
     [Fact]
     public async Task Purged_required_gtids_report_missing_source_history()
     {

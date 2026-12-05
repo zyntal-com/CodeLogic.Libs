@@ -16,6 +16,7 @@ public sealed class DataUnitOfWork
     private readonly List<Link> _links = [];
     private bool _requiresReconciliation;
 
+    /// <summary>Captures the tenant for the lifetime of this tracking scope.</summary>
     internal DataUnitOfWork(Database db)
     {
         _tenant = db.CurrentTenant;
@@ -23,12 +24,19 @@ public sealed class DataUnitOfWork
     }
 
     /// <summary>Starts tracking an existing row, returning the instance already tracked for that key when present.</summary>
+    /// <param name="entity">Existing row whose current values become the original snapshot.</param>
+    /// <returns>The tracked instance for this type and key. Use the returned object for subsequent edits.</returns>
     public Result<T> Attach<T>(T entity) where T : class => Track(entity, added: false);
 
     /// <summary>Schedules an insert. Use Relate to propagate a generated key to a dependent row.</summary>
+    /// <param name="entity">New instance to insert at the next save.</param>
+    /// <returns>The tracked instance. Generated values are populated during the write.</returns>
     public Result<T> Add<T>(T entity) where T : class => Track(entity, added: true);
 
     /// <summary>Schedules a new graph reachable through registered HasMany navigations. Every row must be new to the scope.</summary>
+    /// <param name="root">New principal whose registered child collections should be traversed.</param>
+    /// <returns>The staged root, or a validation error for an invalid graph.</returns>
+    /// <remarks>Use Attach, Add and Relate separately for graphs mixing existing and new rows.</remarks>
     public Result<T> AddGraph<T>(T root) where T : class
     {
         ArgumentNullException.ThrowIfNull(root);
@@ -46,6 +54,7 @@ public sealed class DataUnitOfWork
         return root;
     }
 
+    /// <summary>Visits registered child collections once per object while staging a new graph.</summary>
     internal Result VisitNewGraph<T>(T row) where T : class
     {
         if (_entries.ContainsKey(row)) return Result.Success();
@@ -60,6 +69,7 @@ public sealed class DataUnitOfWork
         return Result.Success();
     }
 
+    /// <summary>Registers a new or existing row and resolves duplicate attached keys to the tracked instance.</summary>
     private Result<T> Track<T>(T entity, bool added) where T : class
     {
         ArgumentNullException.ThrowIfNull(entity);
@@ -83,6 +93,9 @@ public sealed class DataUnitOfWork
     }
 
     /// <summary>Loads a query through this scope and resolves repeated keys to the same instance.</summary>
+    /// <param name="query">Builds a query on the scoped database and tenant view.</param>
+    /// <param name="ct">Token used to cancel database work.</param>
+    /// <returns>Tracked instances in query order. Repeated keys resolve to the original tracked object.</returns>
     public async ValueTask<Result<List<T>>> LoadAsync<T>(Func<QueryBuilder<T>, QueryBuilder<T>> query,
         CancellationToken ct = default) where T : class
     {
@@ -105,6 +118,8 @@ public sealed class DataUnitOfWork
     }
 
     /// <summary>Schedules a repository delete, or cancels an insert when the row was just added.</summary>
+    /// <param name="entity">Existing row to delete or newly added row to remove from the pending batch.</param>
+    /// <returns>Success when the requested state change was recorded.</returns>
     public Result Remove<T>(T entity) where T : class
     {
         var attached = Attach(entity);
@@ -117,6 +132,10 @@ public sealed class DataUnitOfWork
 
     /// <summary>Links two tracked objects. The parent's key is copied to the child inside the transaction
     /// after a generated parent key becomes available. Linked deletes run child first.</summary>
+    /// <param name="parent">Tracked principal supplying the key.</param>
+    /// <param name="child">Tracked dependent receiving that key.</param>
+    /// <param name="relationship">Mapping that identifies the child foreign-key property.</param>
+    /// <returns>Success when the dependency is recorded, or a validation error if it cannot be applied.</returns>
     public Result Relate<TParent, TChild, TKey>(TParent parent, TChild child, CollectionRelationship<TParent, TChild, TKey> relationship)
         where TParent : class where TChild : class where TKey : notnull
     {
@@ -144,9 +163,13 @@ public sealed class DataUnitOfWork
         return Result.Success();
     }
 
+    /// <summary>Records a dependent's foreign-key assignment, its principal and the action that can undo the assignment.</summary>
     private sealed record Link(Entry Principal, Entry Dependent, int Property, Func<bool> NeedsFixup, Func<Action> Fixup);
 
     /// <summary>Persists pending entries in dependency order inside one transaction. Snapshots advance after commit.</summary>
+    /// <param name="ct">Token used to cancel database work.</param>
+    /// <returns>The number of entries written, including zero when there is no pending work.</returns>
+    /// <remarks>Snapshots advance only after commit. If the commit outcome is unknown, reconcile it before creating another scope.</remarks>
     public async ValueTask<Result<int>> SaveChangesAsync(CancellationToken ct = default)
     {
         if (_requiresReconciliation) return Reconcile();
@@ -197,6 +220,7 @@ public sealed class DataUnitOfWork
         }
     }
 
+    /// <summary>Orders pending writes by foreign-key dependency and reports cycles or dangling tracked dependents.</summary>
     private Result<List<Entry>> PlanWrites()
     {
         var pending = _order.Where(e => e.HasChanges || _links.Any(l => l.Dependent == e && l.NeedsFixup())).ToList();
@@ -216,6 +240,7 @@ public sealed class DataUnitOfWork
         return ordered;
     }
 
+    /// <summary>Removes the entry, its relationships and any identity-map slot owned by the instance.</summary>
     private void Forget(Entry entry)
     {
         _order.Remove(entry);
@@ -225,30 +250,47 @@ public sealed class DataUnitOfWork
             _identities.Remove((entry.MappedType, entry.Key));
     }
 
+    /// <summary>Returns the failure used when the caller must determine whether the last commit succeeded.</summary>
     private static Error Reconcile() => DataErrors.Validation("Reconcile the commit outcome and start a new unit of work.");
+    /// <summary>Distinguishes pending inserts, tracked existing rows and scheduled deletes.</summary>
     private enum EntryState { Added, Attached, Removed }
 
+    /// <summary>Exposes the operations needed to save a heterogeneous collection of tracked rows.</summary>
     private abstract class Entry(object entity, Type mappedType, EntryState state)
     {
+        /// <summary>The instance whose pending changes belong to this entry.</summary>
         public object Entity => entity;
+        /// <summary>The CLR type used to resolve the repository and identity key.</summary>
         public Type MappedType => mappedType;
+        /// <summary>The write scheduled for this entry.</summary>
         public EntryState State { get; set; } = state;
+        /// <summary>The current mapped primary key, including every composite-key component.</summary>
         public abstract EntityKey Key { get; }
+        /// <summary>Whether the tracked primary key differs from the accepted snapshot.</summary>
         public abstract bool KeyChanged { get; }
+        /// <summary>Whether a scheduled operation or a changed mapped value requires a write.</summary>
         public abstract bool HasChanges { get; }
+        /// <summary>Captures values that a repository write can modify and returns their restoration action.</summary>
         public abstract Action BeforeWrite();
+        /// <summary>Runs the scheduled repository operation on the transaction's database view.</summary>
         public abstract ValueTask<Result> WriteAsync(Database db, CancellationToken ct);
+        /// <summary>Accepts the saved values as the next change-tracking baseline.</summary>
         public abstract void Accept();
     }
 
+    /// <summary>Uses the mapped accessor to compare snapshots, write a row and restore generated values after a failed batch.</summary>
     private sealed class TypedEntry<T>(T row, IEntityAccessor<T> accessor, EntryState state) : Entry(row, typeof(T), state)
         where T : class
     {
         private EntitySnapshot<T> _snapshot = accessor.Snapshot(row);
+        /// <inheritdoc />
         public override EntityKey Key => accessor.GetKey(row);
+        /// <inheritdoc />
         public override bool KeyChanged => accessor.Map.Key.Columns.Any(c => _snapshot.IsChanged(row, c.Ordinal));
+        /// <inheritdoc />
         public override bool HasChanges => State != EntryState.Attached || accessor.Map.Columns.Any(c => _snapshot.IsChanged(row, c.Ordinal));
 
+        /// <inheritdoc />
         public override Action BeforeWrite()
         {
             const ColumnRoles written = ColumnRoles.Identity | ColumnRoles.ConcurrencyToken | ColumnRoles.CreatedAt |
@@ -262,6 +304,7 @@ public sealed class DataUnitOfWork
             };
         }
 
+        /// <inheritdoc />
         public override async ValueTask<Result> WriteAsync(Database db, CancellationToken ct)
         {
             var repo = db.Repository<T>();
@@ -277,6 +320,7 @@ public sealed class DataUnitOfWork
             return result.ToResult();
         }
 
+        /// <inheritdoc />
         public override void Accept()
         {
             _snapshot = accessor.Snapshot(row);

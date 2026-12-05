@@ -9,18 +9,25 @@ public interface ISynchronousWriterProbe
     string SynchronousWriterSql { get; }
 }
 
+/// <summary>Signals that a candidate session could not prove synchronous writer authority.</summary>
 internal sealed class UnverifiedWriterException() : Exception("The endpoint could not establish synchronous writer authority.");
 
+/// <summary>Opens writer connections from candidate pools and verifies authority on the leased session.</summary>
 internal sealed class VerifiedWriterDataSource(DbDataSource[] drivers, string sql, string expectedCluster, int timeout) : DbDataSource
 {
     private int _lastWriter;
     private string? _identity;
+    /// <summary>Callback that invalidates earlier recovery proofs after a change of writer identity.</summary>
     internal Action? WriterChanged { get; set; }
+    /// <inheritdoc />
     public override string ConnectionString => drivers[0].ConnectionString;
+    /// <summary>Requires callers to open an already verified connection through this data source.</summary>
     protected override DbConnection CreateDbConnection() =>
         throw new NotSupportedException("Open a verified writer connection directly from the data source.");
+    /// <summary>Opens a verified connection for synchronous callers.</summary>
     protected override DbConnection OpenDbConnection() => OpenDbConnectionAsync().AsTask().GetAwaiter().GetResult();
 
+    /// <summary>Tries the last successful candidate first and returns the first verified session.</summary>
     protected override async ValueTask<DbConnection> OpenDbConnectionAsync(CancellationToken cancellationToken = default)
     {
         var first = Volatile.Read(ref _lastWriter);
@@ -40,6 +47,7 @@ internal sealed class VerifiedWriterDataSource(DbDataSource[] drivers, string sq
         throw new UnverifiedWriterException();
     }
 
+    /// <summary>Verifies cluster identity and synchronous writer status and disposes a rejected connection.</summary>
     private async ValueTask<DbConnection> VerifyAsync(DbDataSource driver, CancellationToken cancellationToken)
     {
         var connection = await driver.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
@@ -66,12 +74,14 @@ internal sealed class VerifiedWriterDataSource(DbDataSource[] drivers, string sq
         }
     }
 
+    /// <summary>Releases the candidate pools owned by this data source.</summary>
     protected override void Dispose(bool disposing)
     {
         if (disposing) foreach (var driver in drivers) driver.Dispose();
         base.Dispose(disposing);
     }
 
+    /// <summary>Asynchronously releases every candidate pool.</summary>
     protected override async ValueTask DisposeAsyncCore()
     {
         foreach (var driver in drivers) await driver.DisposeAsync().ConfigureAwait(false);

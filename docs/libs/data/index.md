@@ -1,4 +1,4 @@
-# CL.Data
+# CodeLogic Data
 
 > One database framework for MySQL, PostgreSQL, SQL Server and SQLite: typed LINQ queries, repositories, upserts, joins,
 > grouping, paging, transactions, schema sync and migrations, unified caching, read replicas, resilience, OpenTelemetry
@@ -14,7 +14,22 @@
 
 CL.Data replaces the 4.x libraries CL.MySQL2, CL.MSSQL, CL.PostgreSQL and CL.SQLite.
 
-**More pages:**
+## Start here
+
+Build an order application that creates a SQLite database, saves a graph in one transaction and queries it through LINQ. The walkthrough includes a runnable project and its expected output. [Build your first application](order-walkthrough.md)
+
+| If you need to? | Read |
+| --- | --- |
+| Map nested values, discriminators or joined and concrete tables | [Fluent mappings and inheritance](mapping-models.md) |
+| Load related rows or save a graph with generated keys | [Load and save related rows](graph-persistence.md) |
+| Compose filters, joins, projections and set operations | [Compose IQueryable expressions](standard-linq.md) |
+| Generate models from a database or migrations from snapshots | [Design-time tools](design-tools.md) |
+| Keep a recovered replica out of routing until it catches up | [Writer failover and replica recovery](cluster-recovery.md) |
+
+The ORM features and strict cluster policies are opt-in. The existing query builder, repositories and immediate writes are available alongside them. Add the provider package used by your application. Install `CodeLogic.Data.Tools` separately when you need the design-time commands.
+
+## Runtime reference
+
 - **[Providers](providers.md):** connection settings and what is specific to each database.
 - **[Queries & writes](queries.md):** repositories, LINQ queries, joins, grouping, paging, transactions, raw SQL, compiled queries, auditing, tenancy and bulk copy.
 - **[Caching](caching.md):** the result cache, the entity cache, warm queries and cross-node invalidation.

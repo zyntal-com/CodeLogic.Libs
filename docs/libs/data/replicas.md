@@ -1,5 +1,8 @@
 # Replicas & resilience
 
+For worked examples, see [writer failover and replica recovery](cluster-recovery.md).
+
+
 Every command passes through one pipeline:
 
 ```

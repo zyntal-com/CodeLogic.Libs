@@ -6,8 +6,10 @@ using CodeLogic.Core.Results;
 
 namespace CL.Data.Design;
 
+/// <summary>Generates partial C# entities from the provider's table catalog.</summary>
 internal static class Scaffolder
 {
+    /// <summary>Reads table metadata in name order and emits the column, key, index and foreign-key attributes.</summary>
     public static async Task<string> GenerateAsync(Database db, string? schema)
     {
         var catalog = db.Provider.Introspector ?? throw new NotSupportedException("Provider has no catalog reader.");
@@ -21,6 +23,7 @@ internal static class Scaffolder
             var type = Identifier(name, classes);
             var members = new HashSet<string>(StringComparer.Ordinal) { type };
             var properties = table.Columns.ToDictionary(c => c.Name, c => Identifier(c.Name, members), StringComparer.OrdinalIgnoreCase);
+            output.Append("/// <summary>Mapped row for <c>").Append(type).AppendLine("</c>.</summary>");
             foreach (var fk in table.ForeignKeys.OrderBy(fk => fk.Name, StringComparer.Ordinal))
             {
                 output.Append("[global::CL.Data.TableForeignKey(").Append(Literal(fk.Name)).Append(", new string[] { ")
@@ -46,6 +49,9 @@ internal static class Scaffolder
                 }
                 if (column.Identity) attributes.Add("AutoIncrement = true");
                 if (column.DefaultSql is { } expression) attributes.Add("DefaultSql = " + Literal(expression));
+                output.Append("    /// <summary>").Append(column.Identity ? "Database-generated value" :
+                    key >= 0 ? "Primary-key component" : column.Nullable ? "Optional column value" : "Required column value")
+                    .Append(" for <c>").Append(properties[column.Name]).AppendLine("</c>.</summary>");
                 output.Append("    [global::CL.Data.Column(").AppendJoin(", ", attributes).AppendLine(")]");
                 foreach (var index in table.Indexes)
                 {
@@ -67,8 +73,10 @@ internal static class Scaffolder
         return output.ToString();
     }
 
+    /// <summary>Quotes catalog text as a C# string literal.</summary>
     private static string Literal(string value) => JsonSerializer.Serialize(value);
 
+    /// <summary>Produces a valid identifier and reserves a distinct spelling within the current scope.</summary>
     private static string Identifier(string name, HashSet<string> used)
     {
         var candidate = new string(name.Select(c => char.IsAsciiLetterOrDigit(c) || c == '_' ? c : '_').ToArray());
@@ -78,6 +86,7 @@ internal static class Scaffolder
         return unique;
     }
 
+    /// <summary>Maps a native column type to a C# type, returning null when the type needs manual mapping.</summary>
     private static string? ClrType(string provider, string storeType)
     {
         var native = storeType.ToLowerInvariant();

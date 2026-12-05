@@ -1,5 +1,8 @@
 # CodeLogic.Data
 
+Read the [CodeLogic Data guide](../docs/libs/data/index.md) or start with the [runnable SQLite order walkthrough](../docs/libs/data/order-walkthrough.md).
+
+
 One database framework for MySQL, PostgreSQL, SQL Server and SQLite. It's the CodeLogic 5 replacement for CL.MySQL2,
 CL.MSSQL, CL.PostgreSQL and CL.SQLite: one core package plus one small package per database, with the same API and the
 same behaviour everywhere.

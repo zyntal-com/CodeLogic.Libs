@@ -261,7 +261,9 @@ public sealed record SubqueryExpr(SelectStatement Query) : SqlExpr;
 /// <summary>A table in a FROM, JOIN or DML target.</summary>
 public sealed record TableRef(string Name, string? Schema = null, string? Alias = null)
 {
+    /// <summary>Select statement rendered as a derived table at this source.</summary>
     internal SelectStatement? Subquery { get; init; }
+    /// <summary>Set operator and right-hand query rendered inside the derived table.</summary>
     internal (string Operator, SelectStatement Right)? SetOperation { get; init; }
 }
 

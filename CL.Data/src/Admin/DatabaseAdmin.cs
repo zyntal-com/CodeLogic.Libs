@@ -113,6 +113,7 @@ public abstract class ServerDatabaseAdmin : DatabaseAdmin
         return ran.IsFailure ? ran.Error! : Result.Success();
     }
 
+    /// <summary>Runs an administrative command on the provider's server database and classifies connection or execution errors.</summary>
     private async ValueTask<Result<T>> ServerAsync<T>(DataProvider provider, DataConnectionConfig config, CancellationToken ct,
         Func<System.Data.Common.DbConnection, CancellationToken, Task<T>> work)
     {

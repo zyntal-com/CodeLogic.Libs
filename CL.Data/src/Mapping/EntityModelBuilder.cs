@@ -7,6 +7,8 @@ using CodeLogic.Core.Results;
 namespace CL.Data.Mapping;
 
 /// <summary>Defines an explicit type mapping at startup. Nested property paths can occupy separate columns.</summary>
+/// <param name="table">Physical table name and schema settings.</param>
+/// <param name="create">Factory for an empty instance used when the map has no discriminator.</param>
 public sealed class EntityModelBuilder<T>(TableAttribute table, Func<T> create) where T : class
 {
     private readonly List<IProperty> _properties = [];
@@ -14,6 +16,9 @@ public sealed class EntityModelBuilder<T>(TableAttribute table, Func<T> create) 
     private string? _discriminator;
 
     /// <summary>Chooses a concrete entity factory from a mapped discriminator column when materializing this table.</summary>
+    /// <param name="property">Mapped property whose column selects the concrete type.</param>
+    /// <param name="factory">Creates the subtype for a stored discriminator value.</param>
+    /// <returns>This builder for further configuration.</returns>
     public EntityModelBuilder<T> Discriminate<TValue>(Expression<Func<T, TValue>> property, Func<TValue, T> factory)
     {
         ArgumentNullException.ThrowIfNull(property);
@@ -26,15 +31,29 @@ public sealed class EntityModelBuilder<T>(TableAttribute table, Func<T> create) 
     }
 
     /// <summary>Maps a property path. The setter also supplies construction of nested or immutable value objects.</summary>
+    /// <param name="path">Direct or nested property expression to map.</param>
+    /// <param name="set">Assignment used for materialization and generated values; reconstruct immutable owners here.</param>
+    /// <param name="column">Column name and storage settings. Nested paths require an explicit column name.</param>
+    /// <param name="nullable">Whether a reference-typed value may be stored as SQL NULL.</param>
+    /// <param name="roles">Additional column roles such as keys, auditing or concurrency.</param>
+    /// <returns>This builder for further configuration.</returns>
     public EntityModelBuilder<T> Property<TValue>(Expression<Func<T, TValue>> path, Action<T, TValue> set,
         ColumnAttribute column, bool nullable = false, params Attribute[] roles) =>
         BindProperty(path, set, column, null, nullable, roles);
 
     /// <summary>Maps a property through an explicitly constructed typed converter, including with Native AOT.</summary>
+    /// <param name="path">Direct or nested property expression to map.</param>
+    /// <param name="set">Assignment used for materialization and generated values; reconstruct immutable owners here.</param>
+    /// <param name="column">Column name and storage settings. Nested paths require an explicit column name.</param>
+    /// <param name="converter">Converts the bound value to its stored representation and back.</param>
+    /// <param name="nullable">Whether a reference-typed value may be stored as SQL NULL.</param>
+    /// <param name="roles">Additional column roles such as keys, auditing or concurrency.</param>
+    /// <returns>This builder for further configuration.</returns>
     public EntityModelBuilder<T> Property<TValue, TStore>(Expression<Func<T, TValue>> path, Action<T, TValue> set,
         ColumnAttribute column, ValueConverter<TValue, TStore> converter, bool nullable = false, params Attribute[] roles) =>
         BindProperty(path, set, column, converter ?? throw new ArgumentNullException(nameof(converter)), nullable, roles);
 
+    /// <summary>Binds a property path to its stored column, typed setter and optional converter.</summary>
     private EntityModelBuilder<T> BindProperty<TValue>(Expression<Func<T, TValue>> path, Action<T, TValue> set,
         ColumnAttribute column, ValueConverter? converter, bool nullable, Attribute[] roles)
     {
@@ -78,28 +97,43 @@ public sealed class EntityModelBuilder<T>(TableAttribute table, Func<T> create) 
         }
     }
 
+    /// <summary>Provides per-column operations used by the fluent accessor and change tracker.</summary>
     private interface IProperty
     {
+        /// <summary>Mapping and conversion metadata for the bound property path.</summary>
         ColumnMap Column { get; }
+        /// <summary>Reads the model value from its containing entity.</summary>
         object? Get(T row);
+        /// <summary>Assigns a converted value through the configured setter.</summary>
         void Set<TValue>(T row, TValue value);
+        /// <summary>Reads a driver column and assigns the converted model value.</summary>
         void Read(T row, DbDataReader reader, int ordinal);
+        /// <summary>Passes the current model value and column metadata to the write pipeline.</summary>
         void Write(T row, IColumnValueWriter writer);
     }
 
+    /// <summary>Keeps the typed getter and setter for a single explicitly mapped property path.</summary>
     private sealed class PropertyBinding<TValue>(ColumnMap map, Func<T, TValue> get, Action<T, TValue> set) : IProperty
     {
+        /// <inheritdoc />
         public ColumnMap Column => map;
+        /// <inheritdoc />
         public object? Get(T row) => get(row);
+        /// <inheritdoc />
         public void Set<TInput>(T row, TInput value) => set(row, GeneratedMapping.Convert<TInput, TValue>(value, map));
+        /// <inheritdoc />
         public void Read(T row, DbDataReader reader, int ordinal) => set(row, GeneratedMapping.Read<TValue>(reader, ordinal, map));
+        /// <inheritdoc />
         public void Write(T row, IColumnValueWriter writer) => writer.Write(map, get(row));
     }
 
+    /// <summary>Materializes and snapshots an explicitly mapped entity using its registered bindings.</summary>
     private sealed class Accessor(EntityMap map, Func<T> factory, IProperty[] properties, ColumnMap? discriminator,
         Func<DbDataReader, int, ColumnMap, T>? selectType) : IEntityAccessor<T>
     {
+        /// <inheritdoc />
         public EntityMap Map => map;
+        /// <inheritdoc />
         public T Materialize(DbDataReader reader, ReadOnlySpan<int> ordinals)
         {
             var row = discriminator is null ? factory() : ordinals[discriminator.Ordinal] >= 0
@@ -108,18 +142,26 @@ public sealed class EntityModelBuilder<T>(TableAttribute table, Func<T> create) 
                 if (ordinals[i] >= 0) properties[i].Read(row, reader, ordinals[i]);
             return row;
         }
+        /// <inheritdoc />
         public object? GetValue(T row, int column) => properties[column].Get(row);
+        /// <inheritdoc />
         public void SetValue<TValue>(T row, int column, TValue value) => properties[column].Set(row, value);
+        /// <inheritdoc />
         public void WriteColumn(T row, int column, IColumnValueWriter writer) => properties[column].Write(row, writer);
+        /// <inheritdoc />
         public EntityKey GetKey(T row) => EntityKey.Of(map.Key.Columns.Select(c => properties[c.Ordinal].Get(row)).ToArray().AsSpan());
+        /// <inheritdoc />
         public EntitySnapshot<T> Snapshot(T row) => new SnapshotValues(properties, row);
     }
 
+    /// <summary>Stores original column values for later comparison through the configured converters.</summary>
     private sealed class SnapshotValues(IProperty[] properties, T row) : EntitySnapshot<T>
     {
         private readonly object?[] _values = properties.Select(p => Capture(p, row)).ToArray();
+        /// <inheritdoc />
         public override bool IsChanged(T entity, int column) =>
             !GeneratedMapping.SameStore(_values[column], Capture(properties[column], entity));
+        /// <summary>Captures an independent comparison value in the column's storage representation.</summary>
         private static object? Capture(IProperty property, T entity)
         {
             var value = property.Get(entity);

@@ -11,21 +11,32 @@ namespace Data.Conformance;
 /// <summary>Crash, recover and remove the quorum of a dedicated three-node native cluster.</summary>
 public abstract class NativeFailoverSuite
 {
+    /// <summary>Driver used by every member of this fixture.</summary>
     protected abstract DataProvider Provider { get; }
+    /// <summary>Environment variable identifying the disposable Compose project.</summary>
     protected abstract string FixtureVariable { get; }
+    /// <summary>Compose file containing the cluster services.</summary>
     protected abstract string ComposeFile { get; }
+    /// <summary>Prefix used to identify numbered cluster members.</summary>
     protected abstract string ServicePrefix { get; }
+    /// <summary>Database shared by all members of the cluster.</summary>
     protected abstract string DatabaseName { get; }
+    /// <summary>Returns the connection string for a numbered member.</summary>
     protected abstract string ConnectionString(int member);
+    /// <summary>Query returning the current server's identifier.</summary>
     protected abstract string IdentitySql { get; }
+    /// <summary>Query returning the cluster identity used for writer verification.</summary>
     protected abstract string ClusterIdSql { get; }
+    /// <summary>Query returning one when a member is read-only.</summary>
     protected abstract string ReadOnlySql { get; }
+    /// <summary>Exercises a primary crash, successor discovery, rejoin checkpoint and loss of write quorum.</summary>
     [SkippableFact]
     public async Task Writer_loss_old_primary_catch_up_and_quorum_loss()
     {
         var fixture = Environment.GetEnvironmentVariable(FixtureVariable);
         Skip.If(string.IsNullOrEmpty(fixture), "Start the dedicated three-member cluster fixture.");
         var endpoints = Enumerable.Range(1, 3).Select(ConnectionString).ToArray();
+        // Build a short-timeout connection to one fixture member.
         DataConnectionConfig Config(string cs) => new()
         {
             Provider = Provider.Name, Database = DatabaseName, ConnectionString = cs, CircuitBreakerThreshold = 0,
@@ -91,6 +102,7 @@ public abstract class NativeFailoverSuite
         }
         finally { await Docker("start", original); }
 
+        // Operate only on the service in the explicitly selected Compose project.
         async Task Docker(string action, string member)
         {
             // Target only the compose project explicitly selected by the fixture runner.
@@ -105,6 +117,7 @@ public abstract class NativeFailoverSuite
         }
     }
 
+    /// <summary>Locates the repository containing the cluster fixture files.</summary>
     private static string FindRoot()
     {
         for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
@@ -112,6 +125,7 @@ public abstract class NativeFailoverSuite
         throw new DirectoryNotFoundException("Cannot locate the cluster fixtures.");
     }
 
+    /// <summary>Polls a cluster assertion until convergence or a bounded timeout.</summary>
     private static async Task Eventually(Func<Task<bool>> condition)
     {
         var deadline = Stopwatch.StartNew();

@@ -24,6 +24,7 @@ public sealed record NodeHealth(string Node, bool IsPrimary, bool Reachable, Cir
     public bool IsUsableFor(CL.Data.Configuration.DataConnectionConfig config) =>
         Reachable && Circuit != CircuitState.Open && (IsPrimary || (AllowsReplicaLag(LagMs, config) && (!config.VerifyReplicaRecovery || RecoveryVerified)));
 
+    /// <summary>Applies the connection's measured-lag requirement and configured lag threshold.</summary>
     internal static bool AllowsReplicaLag(long? lag, CL.Data.Configuration.DataConnectionConfig config)
     {
         if (config.RequireKnownReplicaLag && (lag is null or < 0 or ReplicaProbe.Broken)) return false;

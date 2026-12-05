@@ -28,6 +28,7 @@ internal sealed class RoutingState
 /// </summary>
 internal sealed class RoutingMiddleware(RoutingState state, TimeProvider time) : ICommandMiddleware
 {
+    /// <inheritdoc />
     public async ValueTask<Result<T>> InvokeAsync<T>(CommandContext context, CommandNext<T> next)
     {
         var db = context.Database;
@@ -67,6 +68,7 @@ internal sealed class RoutingMiddleware(RoutingState state, TimeProvider time) :
         return last != 0 && time.GetUtcNow().UtcTicks - last < TimeSpan.TicksPerMillisecond * window;
     }
 
+    /// <summary>Selects an eligible replica by configured weight, returning null when no ticket can be assigned.</summary>
     private static DataNode? Pick(Database db)
     {
         var replicas = db.Replicas;
@@ -88,6 +90,7 @@ internal sealed class RoutingMiddleware(RoutingState state, TimeProvider time) :
     private static bool NodeDown(CommandContext context, CodeLogic.Core.Results.Error error) =>
         context.FailedOpening || error.Code is DataErrors.UnavailableCode or DataErrors.CircuitOpenCode;
 
+    /// <summary>Checks the node's circuit, lag and recovery sample before assigning it a read.</summary>
     private static bool Usable(Database db, DataNode node) =>
         node.IsHealthy && NodeHealth.AllowsReplicaLag(node.LagMs, db.Config) && ReplicaRecovery.Eligible(db, node);
 }

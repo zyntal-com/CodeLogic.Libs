@@ -50,6 +50,7 @@ public sealed partial class Database : IAsyncDisposable
     private readonly CommandPipeline _pipeline;
     private readonly DataTransaction? _transaction;
 
+    /// <summary>Builds the root command pipeline and invalidates recovery proofs when the verified writer changes.</summary>
     private Database(string name, DataProvider provider, DataConnectionConfig config, DatabaseOptions options,
         DataNode primary, IReadOnlyList<DataNode> replicas)
     {
@@ -544,6 +545,7 @@ public sealed partial class Database : IAsyncDisposable
         return result;
     }
 
+    /// <summary>Builds the endpoint pool and wraps writer candidates with native session verification when configured.</summary>
     private static Result<DataNode> CreateNode(string database, DataProvider provider, DataConnectionConfig config, NodeEndpoint endpoint)
     {
         var connectionString = provider.BuildConnectionString(config, endpoint);

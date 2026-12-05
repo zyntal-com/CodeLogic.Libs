@@ -30,6 +30,8 @@ public static class DataDesignCommand
         """;
 
     /// <summary>Runs a command and returns its process exit code.</summary>
+    /// <param name="args">Command followed by its provider, paths and operation-specific arguments.</param>
+    /// <returns>Zero for success or help, one for an invalid command or a failed operation.</returns>
     public static async Task<int> Main(string[] args)
     {
         try
@@ -75,6 +77,7 @@ public static class DataDesignCommand
         catch (Exception ex) { Console.Error.WriteLine(ex.GetBaseException().Message); return 1; }
     }
 
+    /// <summary>Selects the built-in provider for the CLI's provider name.</summary>
     private static DataProvider Provider(string name) => name switch
     {
         "mysql" => MySqlDataProvider.Instance, "postgresql" => PostgreSqlDataProvider.Instance,
@@ -82,10 +85,12 @@ public static class DataDesignCommand
         _ => throw new ArgumentException("Unknown database provider: " + name)
     };
 
+    /// <summary>Loads the model assembly and captures its selected entities or calls its design-time factory.</summary>
     private static DataModelSnapshot Capture(DataProvider provider, string modelPath, string[] entities)
     {
         var path = Path.GetFullPath(modelPath);
         var resolver = new AssemblyDependencyResolver(path);
+        // Resolve model dependencies alongside the user's assembly while building its snapshot.
         Assembly? Resolve(AssemblyLoadContext context, AssemblyName name)
         {
             var dependency = resolver.ResolveAssemblyToPath(name);
@@ -121,8 +126,10 @@ public static class DataDesignCommand
         finally { AssemblyLoadContext.Default.Resolving -= Resolve; }
     }
 
+    /// <summary>Obtains the same entity map used by runtime queries for this CLR type.</summary>
     private static EntityMap Map<T>() => EntityAccessorRegistry.Get<T>().ValueOrThrow().Map;
 
+    /// <summary>Stages the migration class, review script and successor snapshot together before publishing their directory.</summary>
     private static void WriteMigration(string directory, MigrationVersion version, SchemaScript script, string snapshot)
     {
         var parent = Path.GetDirectoryName(directory) ?? throw new ArgumentException("Choose a migration directory.");
@@ -140,8 +147,10 @@ public static class DataDesignCommand
                 using CL.Data.Sql;
                 using CodeLogic.Core.Results;
 
+                /// <summary>Applies the reviewed {{script.Provider}} model changes for migration {{version}}.</summary>
                 public sealed class {{className}}() : Migration("{{version.AppVersion}}", {{version.Order}}, "{{className}}")
                 {
+                    /// <inheritdoc />
                     public override async System.Threading.Tasks.ValueTask<Result> UpAsync(IMigrationContext context, System.Threading.CancellationToken ct)
                     {
                         if (context.Provider.Name != "{{script.Provider}}")
@@ -169,6 +178,7 @@ public static class DataDesignCommand
         }
     }
 
+    /// <summary>Writes UTF-8 through a sibling temporary file and applies the requested overwrite policy.</summary>
     private static void WriteFile(string path, string content, bool overwrite = false)
     {
         var target = Path.GetFullPath(path);

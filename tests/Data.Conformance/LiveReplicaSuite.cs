@@ -38,6 +38,7 @@ public abstract class LiveReplicaSuite
     private static void Require() => Skip.IfNot(Environment.GetEnvironmentVariable("CL_DATA_REPLICAS") == "1",
         "CL_DATA_REPLICAS is not 1 (start tests/replicas/docker-compose.yml first).");
 
+    /// <summary>Builds the primary and replica views used by routing tests with the requested lag policy.</summary>
     private Database Create(ReadPreference preference, int maxLagMs = 5000, int replicaPort = 0, bool requireKnownLag = false)
     {
         var config = Primary();
@@ -77,6 +78,7 @@ public abstract class LiveReplicaSuite
     private static SqlText CreateTable =>
         SqlText.Raw("CREATE TABLE IF NOT EXISTS live_repl (id INT NOT NULL PRIMARY KEY, v VARCHAR(40) NOT NULL)");
 
+    /// <summary>Verifies that lag must be measured and the replica receives a write made while replay was paused.</summary>
     [SkippableFact]
     public async Task Required_lag_excludes_unprobed_replica_then_reads_the_changes_made_while_paused()
     {

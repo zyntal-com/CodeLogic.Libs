@@ -66,6 +66,7 @@ public sealed record DataModelSnapshot(string Provider, IReadOnlyList<TableSchem
         return new SchemaScript(Provider, SchemaSyncLevel.Full, provider.Ddl.SessionSetup, provider.Ddl.SessionTeardown, tables);
     }
 
+    /// <summary>Detects changes to keys, defaults or physical storage that the offline migration cannot safely generate.</summary>
     private static bool RequiresExplicitMigration(TableSchema table, TableSchema before)
     {
         if (!table.PrimaryKey.SequenceEqual(before.PrimaryKey) || table.Comment != before.Comment ||

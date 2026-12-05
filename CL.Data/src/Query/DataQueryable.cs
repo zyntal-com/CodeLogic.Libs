@@ -15,6 +15,9 @@ namespace CL.Data.Query;
 public static class DataQueryable
 {
     /// <summary>Materializes a CL.Data IQueryable using parameterized SQL on the configured provider.</summary>
+    /// <param name="source">Deferred CL.Data query, including any terminal projection.</param>
+    /// <param name="ct">Token used to cancel database work.</param>
+    /// <returns>Materialized rows or the translation, routing or database error returned by the query.</returns>
     public static ValueTask<Result<List<T>>> ToDataListAsync<T>(this IQueryable<T> source, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(source);
@@ -23,34 +26,52 @@ public static class DataQueryable
     }
 }
 
+/// <summary>Exposes query planning and asynchronous materialization to composable CL.Data query roots.</summary>
 internal interface IDataLinqProvider : IQueryProvider
 {
+    /// <summary>Database view whose tenant, filters and routing apply to this query.</summary>
     Database Database { get; }
+    /// <summary>Translates an entity query to a select statement and its mapped result shape.</summary>
     Result<(SelectStatement Select, EntityMap Map, string Table)> Plan(Expression expression);
+    /// <summary>Executes the planned query and materializes its entity or projected rows.</summary>
     ValueTask<Result<List<T>>> ListAsync<T>(Expression expression, CancellationToken ct);
 }
 
+/// <summary>Holds a deferred expression and delegates execution to its originating database view.</summary>
 internal sealed class DataLinqQuery<T>(IDataLinqProvider provider, Expression? expression = null) : IOrderedQueryable<T>
 {
+    /// <inheritdoc />
     public Type ElementType => typeof(T);
+    /// <inheritdoc />
     public Expression Expression => expression ?? Expression.Constant(this);
+    /// <inheritdoc />
     public IQueryProvider Provider => provider;
+    /// <summary>Materializes the query for synchronous LINQ enumeration and throws on a failed result.</summary>
     public IEnumerator<T> GetEnumerator() => provider.ListAsync<T>(Expression, default).AsTask().GetAwaiter().GetResult().ValueOrThrow().GetEnumerator();
+    /// <inheritdoc />
     IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
 }
 
+/// <summary>Translates standard query operators for the mapped root into CL.Data's SQL tree.</summary>
 internal sealed class DataLinqProvider<TRoot>(Database database) : IDataLinqProvider
 {
+    /// <inheritdoc />
     public Database Database => database;
+    /// <inheritdoc />
     public IQueryable<T> CreateQuery<T>(Expression expression) => new DataLinqQuery<T>(this, expression);
+    /// <inheritdoc />
     public IQueryable CreateQuery(Expression expression) => expression.Type == typeof(IQueryable<TRoot>)
         ? CreateQuery<TRoot>(expression) : throw new NotSupportedException("Use generic CreateQuery<T> for projections.");
+    /// <summary>Scalar execution through IQueryProvider is unsupported. Use the async list terminal or the typed query builder.</summary>
     public object? Execute(Expression expression) => throw new NotSupportedException("Materialize the CL.Data query with ToDataListAsync.");
+    /// <summary>Scalar execution through IQueryProvider is unsupported. Use the async list terminal or the typed query builder.</summary>
     public T Execute<T>(Expression expression) => throw new NotSupportedException("Materialize the CL.Data query with ToDataListAsync.");
 
+    /// <summary>Extracts the quoted lambda supplied by a standard Queryable operator.</summary>
     private static LambdaExpression? Lambda(Expression argument) =>
         argument is UnaryExpression { NodeType: ExpressionType.Quote, Operand: LambdaExpression lambda } ? lambda : null;
 
+    /// <inheritdoc />
     public Result<(SelectStatement Select, EntityMap Map, string Table)> Plan(Expression expression)
     {
         if (expression is ConstantExpression { Value: IQueryable root } && ReferenceEquals(root.Provider, this))
@@ -122,6 +143,7 @@ internal sealed class DataLinqProvider<TRoot>(Database database) : IDataLinqProv
         return Unsupported(expression);
     }
 
+    /// <summary>Correlates a captured query with the outer entity and builds an EXISTS predicate.</summary>
     private Result<SqlExpr> CorrelatedAny(MethodCallExpression any, ParameterExpression outer, EntityMap outerMap)
     {
         // A captured query is data. Read closure fields only, never invoke user properties or methods to discover a source.
@@ -143,6 +165,7 @@ internal sealed class DataLinqProvider<TRoot>(Database database) : IDataLinqProv
             { Projection = [new(new LiteralExpr(1))], Where = predicate });
     }
 
+    /// <summary>Reads a captured field chain without invoking application getters or methods.</summary>
     private static object? CapturedField(Expression? expression) => expression switch
     {
         ConstantExpression value => value.Value,
@@ -150,6 +173,7 @@ internal sealed class DataLinqProvider<TRoot>(Database database) : IDataLinqProv
         _ => null
     };
 
+    /// <inheritdoc />
     public async ValueTask<Result<List<T>>> ListAsync<T>(Expression expression, CancellationToken ct)
     {
         if (expression is MethodCallExpression call && call.Method.DeclaringType == typeof(Queryable))
@@ -172,6 +196,7 @@ internal sealed class DataLinqProvider<TRoot>(Database database) : IDataLinqProv
         return await database.QueryAsync(plan.Value.Select, accessor.Value, plan.Value.Table, DataTags.TableOnly(plan.Value.Table), ct).ConfigureAwait(false);
     }
 
+    /// <summary>Translates both sides of an inner join and materializes the result selector.</summary>
     private async ValueTask<Result<List<T>>> JoinAsync<T>(MethodCallExpression call, CancellationToken ct)
     {
         if (call.Arguments.Count != 5 || Lambda(call.Arguments[2]) is not { } leftKey || Lambda(call.Arguments[3]) is not { } rightKey ||
@@ -196,15 +221,18 @@ internal sealed class DataLinqProvider<TRoot>(Database database) : IDataLinqProv
         return await ProjectAsync<T>(selector, scope, select, left.Value.Table, [left.Value.Table, right.Value.Table], ct).ConfigureAwait(false);
     }
 
+    /// <summary>Wraps a select as a derived table, retaining inner ordering when paging requires it.</summary>
     private static TableRef Source(SelectStatement query, string alias) => new(query.From.Name, Alias: alias)
         { Subquery = query.Offset is null && query.Limit is null ? query with { OrderBy = [] } : query };
 
+    /// <summary>Follows the source of a query expression to its originating CL.Data provider.</summary>
     private static IDataLinqProvider? RootProvider(Expression expression)
     {
         while (expression is MethodCallExpression call && call.Method.DeclaringType == typeof(Queryable)) expression = call.Arguments[0];
         return expression is ConstantExpression { Value: IQueryable root } ? root.Provider as IDataLinqProvider : null;
     }
 
+    /// <summary>Builds the projected columns and reader, then executes them against the database view.</summary>
     private async ValueTask<Result<List<T>>> ProjectAsync<T>(LambdaExpression selector, TranslationScope scope, SelectStatement select,
         string table, IReadOnlyList<string> tags, CancellationToken ct)
     {
@@ -214,6 +242,7 @@ internal sealed class DataLinqProvider<TRoot>(Database database) : IDataLinqProv
             .ConfigureAwait(false);
     }
 
+    /// <summary>Identifies the operator or source whose expression shape could not be translated.</summary>
     private static Error Unsupported(Expression expression) => DataErrors.TranslationFailed(
         expression is MethodCallExpression call ? $"Queryable operator '{call.Method.Name}' is unsupported in this position." : "Unsupported query source.");
 }

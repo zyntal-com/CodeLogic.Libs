@@ -93,6 +93,7 @@ public sealed class QueryLambdaAnalyzer : DiagnosticAnalyzer
             }
         }
 
+        /// <summary>Checks mapped member access and recognizes supported scalar and fluent property paths.</summary>
         private void Property(IPropertyReferenceOperation reference)
         {
             var property = reference.Property;
