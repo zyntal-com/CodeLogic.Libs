@@ -88,10 +88,12 @@ public abstract class NativeFailoverSuite
             var followers = config.Replicas.Select(r => r.Name).Where(name => name != successor).ToArray();
             try
             {
-                await Task.WhenAll(followers.Select(member => Docker("stop", member)));
+                // Suspend the majority without replacing its native group membership. The earlier
+                // primary crash exercises restart; this phase isolates loss and return of quorum.
+                await Task.WhenAll(followers.Select(member => Docker("pause", member)));
                 Assert.True((await writer.ExecuteSqlAsync($"UPDATE ha_receipt SET n=3 WHERE id={key}")).IsFailure);
             }
-            finally { await Task.WhenAll(followers.Select(member => Docker("start", member))); }
+            finally { await Task.WhenAll(followers.Select(member => Docker("unpause", member))); }
             // A timed-out statement can finish as quorum returns. Read its outcome and require
             // that the earlier acknowledged change survived in either case.
             await Eventually(async () =>
