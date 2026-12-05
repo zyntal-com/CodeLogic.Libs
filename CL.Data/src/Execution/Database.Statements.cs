@@ -39,6 +39,12 @@ public sealed partial class Database
     /// <summary>A query over <typeparamref name="T"/>.</summary>
     public QueryBuilder<T> Query<T>() => new(this);
 
+    /// <summary>Creates a separate scope for identity resolution and deferred transactional writes.</summary>
+    public DataUnitOfWork CreateUnitOfWork() => new(this);
+
+    /// <summary>Starts a standard LINQ query translated through the CL.Data SQL pipeline.</summary>
+    public IQueryable<T> AsQueryable<T>() => new DataLinqQuery<T>(new DataLinqProvider<T>(this));
+
     /// <summary>
     /// Runs <paramref name="work"/> with a raw driver connection: the transaction's connection inside a transaction view,
     /// otherwise a pooled connection of the primary, closed afterwards. An escape hatch for driver features CL.Data does not
@@ -325,7 +331,7 @@ public sealed partial class Database
     private async ValueTask<Result<TResult>> ReadAsync<TState, TResult>(CommandContext context, CachePolicy? cache, SqlStatement? tablesFrom,
         string? table, TState state, Func<DbDataReader, TState, CancellationToken, ValueTask<TResult>> read, Func<TResult, long>? rows)
     {
-        if (cache is null || Options.Cache is not { } store || _transaction is not null)
+        if (cache is null || Options.Cache is not { } store || _transaction is not null || Config.RequireSynchronousWriter || Config.VerifyReplicaRecovery)
         {
             return await RunAsync(context, (State: state, Read: read),
                 static async (cmd, s, token) =>

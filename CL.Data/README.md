@@ -50,3 +50,9 @@ Multi-row writes respect both the provider parameter limit and its maximum INSER
 **Important:** MySQL and PostgreSQL retain the optimized `WhenDirty` reset default; `Always` is available for stricter isolation. MySQL and SQLite unique covering indexes retain the declared unique key. Existing same-name index definitions require an Additive or Full sync to replace.
 
 For trusted troubleshooting, set `IncludeSensitiveErrorDetails = true` (JSON `includeSensitiveErrorDetails`). The default preserves structured diagnostics without raw driver text; enabling it may expose confidential values in error details.
+
+## Graphs, tracking and design tools
+
+Use `db.AsQueryable<T>()` for composable server queries and `ToDataListAsync()` to materialize a result. Use `db.CreateUnitOfWork()` when several related writes need one transaction. Explicit relationship mappings support batched collection, reference and many-to-many reads.
+
+See the [query guide](../docs/libs/data/queries.md), [design-time commands](../docs/libs/data/schema-migrations.md) and [native cluster configuration](../docs/libs/data/replicas.md).

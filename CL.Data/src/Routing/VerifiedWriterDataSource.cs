@@ -1,0 +1,79 @@
+using System.Data.Common;
+
+namespace CL.Data.Routing;
+
+/// <summary>Optional check executed on the leased writer connection in a natively fenced cluster.</summary>
+public interface ISynchronousWriterProbe
+{
+    /// <summary>A read-only statement returning the cluster and writer identities for a writable primary with synchronous durability enabled.</summary>
+    string SynchronousWriterSql { get; }
+}
+
+internal sealed class UnverifiedWriterException() : Exception("The endpoint could not establish synchronous writer authority.");
+
+internal sealed class VerifiedWriterDataSource(DbDataSource[] drivers, string sql, string expectedCluster, int timeout) : DbDataSource
+{
+    private int _lastWriter;
+    private string? _identity;
+    internal Action? WriterChanged { get; set; }
+    public override string ConnectionString => drivers[0].ConnectionString;
+    protected override DbConnection CreateDbConnection() =>
+        throw new NotSupportedException("Open a verified writer connection directly from the data source.");
+    protected override DbConnection OpenDbConnection() => OpenDbConnectionAsync().AsTask().GetAwaiter().GetResult();
+
+    protected override async ValueTask<DbConnection> OpenDbConnectionAsync(CancellationToken cancellationToken = default)
+    {
+        var first = Volatile.Read(ref _lastWriter);
+        for (var attempt = 0; attempt < drivers.Length; attempt++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var index = (first + attempt) % drivers.Length;
+            try
+            {
+                var connection = await VerifyAsync(drivers[index], cancellationToken).ConfigureAwait(false);
+                Volatile.Write(ref _lastWriter, index);
+                return connection;
+            }
+            catch (Exception ex) when (ex is DbException or TimeoutException or UnverifiedWriterException) { }
+        }
+        cancellationToken.ThrowIfCancellationRequested();
+        throw new UnverifiedWriterException();
+    }
+
+    private async ValueTask<DbConnection> VerifyAsync(DbDataSource driver, CancellationToken cancellationToken)
+    {
+        var connection = await driver.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            var command = connection.CreateCommand();
+            await using var lifetime = command.ConfigureAwait(false);
+            command.CommandText = sql;
+            command.CommandTimeout = timeout;
+            var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+            await using var readLifetime = reader.ConfigureAwait(false);
+            if (!await reader.ReadAsync(cancellationToken).ConfigureAwait(false) ||
+                !string.Equals(reader.GetString(0), expectedCluster, StringComparison.OrdinalIgnoreCase) || reader.IsDBNull(1))
+                throw new UnverifiedWriterException();
+            var identity = reader.GetString(1);
+            var previous = Interlocked.Exchange(ref _identity, identity);
+            if (previous is not null && previous != identity) WriterChanged?.Invoke();
+            return connection;
+        }
+        catch
+        {
+            await connection.DisposeAsync().ConfigureAwait(false);
+            throw;
+        }
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing) foreach (var driver in drivers) driver.Dispose();
+        base.Dispose(disposing);
+    }
+
+    protected override async ValueTask DisposeAsyncCore()
+    {
+        foreach (var driver in drivers) await driver.DisposeAsync().ConfigureAwait(false);
+    }
+}

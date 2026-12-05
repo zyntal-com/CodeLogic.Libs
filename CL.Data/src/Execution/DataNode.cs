@@ -50,7 +50,25 @@ public sealed class DataNode : IAsyncDisposable
     /// Replication lag in milliseconds (replicas); null when unknown. Set by the replica probe; hosts with their own
     /// monitoring may set it too. Routing skips replicas lagging more than <c>MaxReplicaLagMs</c>.
     /// </summary>
-    public long? LagMs { get; set; }
+    public long? LagMs
+    {
+        get { lock (_lagLock) return _lagMs; }
+        set { lock (_lagLock) _lagMs = value; }
+    }
+
+    private readonly Lock _lagLock = new();
+    private long? _lagMs;
+
+    private CL.Data.Routing.ReplicaRecoveryStatus? _recovery;
+
+    /// <summary>Latest fixed-position catch-up check when replica recovery verification is enabled.</summary>
+    public CL.Data.Routing.ReplicaRecoveryStatus? Recovery => Volatile.Read(ref _recovery);
+
+    internal void SetRecovery(CL.Data.Routing.ReplicaRecoveryStatus? previous, CL.Data.Routing.ReplicaRecoveryStatus status) =>
+        Interlocked.CompareExchange(ref _recovery, status, previous);
+
+    internal void InvalidateRecovery(DateTimeOffset now, string reason = "replica_unavailable") =>
+        Interlocked.Exchange(ref _recovery, new(null, false, now, reason));
 
     /// <summary>True unless the node's circuit is open.</summary>
     public bool IsHealthy => Breaker is null || Breaker.State != CL.Common.Resilience.CircuitState.Open;

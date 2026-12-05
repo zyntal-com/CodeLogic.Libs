@@ -15,10 +15,10 @@ internal static class SqlTables
         switch (statement)
         {
             case SelectStatement select:
-                tables.Add(select.From.Name);
+                Source(select.From, tables);
                 foreach (var join in select.Joins)
                 {
-                    tables.Add(join.Table.Name);
+                    Source(join.Table, tables);
                     Expr(join.On, tables);
                 }
                 Expr(select.Where, tables);
@@ -39,6 +39,13 @@ internal static class SqlTables
             default:
                 break;   // other statements carry their table in the write command's tags
         }
+    }
+
+    private static void Source(TableRef source, HashSet<string> tables)
+    {
+        if (source.Subquery is { } nested) Statement(nested, tables);
+        else tables.Add(source.Name);
+        if (source.SetOperation is { } set) Statement(set.Right, tables);
     }
 
     private static void Expr(SqlExpr? expr, HashSet<string> tables)

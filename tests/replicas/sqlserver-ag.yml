@@ -1,0 +1,23 @@
+name: cl-data-ag
+x-sql: &sql
+  image: mcr.microsoft.com/mssql/server:2019-latest
+  environment:
+    ACCEPT_EULA: "Y"
+    MSSQL_PID: Developer
+    MSSQL_ENABLE_HADR: "1"
+    MSSQL_MEMORY_LIMIT_MB: "2048"
+    MSSQL_SA_PASSWORD: "CL_data_ag_local123!"
+  healthcheck:
+    test: ["CMD-SHELL", "/opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P \"$$MSSQL_SA_PASSWORD\" -Q 'SELECT 1' > /dev/null"]
+    interval: 3s
+    timeout: 5s
+    retries: 60
+services:
+  ag1:
+    <<: *sql
+    hostname: ag1
+    ports: ["127.0.0.1:15441:1433"]
+  ag2:
+    <<: *sql
+    hostname: ag2
+    ports: ["127.0.0.1:15442:1433"]

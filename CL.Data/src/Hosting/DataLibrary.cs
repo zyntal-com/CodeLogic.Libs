@@ -438,7 +438,7 @@ public sealed class DataLibrary : ILibrary, IConfigReloadable
         {
             foreach (var node in await db.CheckHealthAsync().ConfigureAwait(false))
             {
-                var usable = node.IsUsable(db.Config.MaxReplicaLagMs);
+                var usable = node.IsUsableFor(db.Config);
                 var key = $"{db.Name}/{node.Node}";
                 if (_lastHealth.TryGetValue(key, out var before) && before != usable)
                     Forward(new NodeHealthChangedEvent(db.Name, db.Provider.Name, node.Node, Time.GetUtcNow(), usable,

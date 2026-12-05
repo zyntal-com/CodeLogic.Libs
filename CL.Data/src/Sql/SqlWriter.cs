@@ -123,7 +123,18 @@ public sealed class SqlWriter
     /// <summary>Appends a (possibly qualified and aliased) table.</summary>
     public SqlWriter Table(TableRef table, bool withAlias = true)
     {
-        _sb.Append(Dialect.QuotedTable(table.Name, table.Schema));
+        if (table.Subquery is { } subquery)
+        {
+            _sb.Append('(');
+            Select(subquery);
+            if (table.SetOperation is { } set)
+            {
+                _sb.Append(' ').Append(set.Operator).Append(' ');
+                Select(set.Right);
+            }
+            _sb.Append(')');
+        }
+        else _sb.Append(Dialect.QuotedTable(table.Name, table.Schema));
         if (withAlias && table.Alias is not null) _sb.Append(' ').Append(Dialect.Quoted(table.Alias));
         return this;
     }

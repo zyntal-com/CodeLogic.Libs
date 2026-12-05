@@ -1,5 +1,9 @@
 # Changelog
 
+## 5.0 ORM and cluster recovery
+
+- Added native writer authority and replica checkpoint probes for opt-in cluster routing.
+
 ## 5.0 restore, transaction and paging fixes
 
 ### Fixed

@@ -1,3 +1,4 @@
+using CL.Data.Query;
 using CodeLogic.Core.Results;
 
 namespace Data.Conformance;
@@ -5,6 +6,156 @@ namespace Data.Conformance;
 /// <summary>Typed joins.</summary>
 public abstract class JoinConformance(ProviderFixture fixture) : ConformanceSuite(fixture)
 {
+    public record Details(string Name, int Stock);
+    [CL.Data.FluentMapping]
+    public abstract class Item
+    {
+        public long Id { get; set; }
+        public bool Active { get; set; }
+        public Details Details { get; set; } = new("", 0);
+    }
+    public sealed class ActiveItem : Item;
+    public sealed class InactiveItem : Item;
+    private static readonly Lazy<CollectionRelationship<Product, ProductTag, long>> ProductTags = new(() =>
+        CL.Data.Mapping.NavigationMapping.HasMany<Product, ProductTag, long>(p => p.Tags, p => p.Id, t => t.ProductId, (p, tags) => p.Tags = tags));
+    private static readonly Lazy<CL.Data.Mapping.EntityMap> ItemMap = new(() =>
+        new CL.Data.Mapping.EntityModelBuilder<Item>(new CL.Data.TableAttribute { Name = ConformanceTables.Products }, () => new ActiveItem())
+            .Property(x => x.Id, (x, v) => x.Id = v, new() { Primary = true, Name = "Id" })
+            .Property(x => x.Active, (x, v) => x.Active = v, new() { Name = "Active" })
+            .Property(x => x.Details.Name, (x, v) => x.Details = x.Details with { Name = v }, new() { Name = "Name" })
+            .Property(x => x.Details.Stock, (x, v) => x.Details = x.Details with { Stock = v }, new() { Name = "Stock" })
+            .Discriminate(x => x.Active, active => active ? new ActiveItem() : new InactiveItem()).Register().ValueOrThrow());
+
+    [SkippableFact]
+    public async Task Fluent_nested_columns_and_discriminator_share_the_repository_pipeline()
+    {
+        RequireProvider();
+        _ = ItemMap.Value;
+        var (a, _, _) = await SeedAsync();
+        a.Active = false;
+        (await Db.Repository<Product>().UpdateAsync(a)).ValueOrThrow();
+        var items = (await Db.Query<Item>().Where(x => x.Details.Stock == 0).OrderBy(x => x.Id).ToListAsync()).ValueOrThrow();
+        Assert.Equal(3, items.Count);
+        Assert.IsType<InactiveItem>(items[0]);
+        Assert.IsType<ActiveItem>(items[1]);
+        var snapshot = Db.Repository<Item>().Snapshot(items[0]).ValueOrThrow();
+        items[0].Details = new("edited", 3);
+        (await Db.Repository<Item>().UpdateAsync(items[0], snapshot)).ValueOrThrow();
+        Assert.Equal("edited", (await Db.Repository<Product>().GetByIdAsync(a.Id)).ValueOrThrow()!.Name);
+    }
+
+    [SkippableFact]
+    public async Task Navigation_predicates_and_many_to_many_resolve_shared_targets()
+    {
+        RequireProvider();
+        await SeedAsync();
+        var productTags = ProductTags.Value;
+        var match = await Db.AsQueryable<Product>().Where(p => p.Tags.Any(t => t.Tag == "big")).Select(p => p.Sku).ToDataListAsync();
+        Assert.Equal(["A"], match.ValueOrThrow());
+        var owners = new Dictionary<ProductTag, Product?>();
+        var inverse = new ReferenceRelationship<ProductTag, Product, long>(t => t.ProductId, p => p.Id, (t, p) => owners[t] = p);
+        var roots = (await Db.Query<Product>().OrderBy(p => p.Sku).Include(productTags).ThenInclude(inverse).ToListAsync()).ValueOrThrow();
+        Assert.Same(roots[0], owners[roots[0].Tags[0]]);
+        Assert.Same(owners[roots[0].Tags[0]], owners[roots[0].Tags[1]]);
+        var siblings = new Dictionary<ProductTag, IReadOnlyList<Product>>();
+        var through = new ManyToManyRelationship<ProductTag, ProductTag, Product, string, long>(
+            t => t.Tag, t => t.Tag, t => t.ProductId, p => p.Id, (t, products) => siblings[t] = products);
+        var red = (await Db.Query<ProductTag>().Where(t => t.Tag == "red").Include(through).ToListAsync()).ValueOrThrow();
+        Assert.Equal(2, red.Count);
+        Assert.Equal(["A","B"], siblings[red[0]].Select(p => p.Sku).Order());
+        Assert.Same(siblings[red[0]][0], siblings[red[1]][0]);
+    }
+
+    [SkippableFact]
+    public async Task AddGraph_discovers_registered_children_and_propagates_generated_keys()
+    {
+        RequireProvider();
+        _ = ProductTags.Value;
+        var unit = Db.CreateUnitOfWork();
+        var product = new Product { Name = "new", Sku = "graph", Tags = [new ProductTag { Tag = "fresh" }] };
+        unit.AddGraph(product).ValueOrThrow();
+        Assert.True(unit.AddGraph(product).IsFailure);
+        Assert.Equal(2, (await unit.SaveChangesAsync()).ValueOrThrow());
+        Assert.Equal(product.Id, Assert.Single((await Db.Query<ProductTag>().ToListAsync()).ValueOrThrow()).ProductId);
+    }
+
+    public abstract class Summary { public string Name { get; set; } = ""; }
+    public sealed class TagSummary : Summary
+    {
+        public long Id { get; set; }
+        public string Tag { get; set; } = "";
+        public int Version { get; set; }
+    }
+
+    [SkippableFact]
+    public async Task Polymorphic_writes_dispatch_concrete_types_and_save_both_joined_rows()
+    {
+        RequireProvider();
+        var hierarchy = new EntityHierarchy<Summary>().Joined<Product, ProductTag, long, TagSummary>(
+            p => p.Id, t => t.ProductId,
+            (p, t) => new TagSummary { Id = p.Id, Name = p.Name, Tag = t.Tag, Version = p.Version },
+            row => new Product { Id = row.Id, Name = row.Name, Sku = "hierarchy", Version = row.Version },
+            row => new ProductTag { Tag = row.Tag }, (tag, id) => tag.ProductId = id);
+        var saved = Assert.IsType<TagSummary>((await hierarchy.InsertAsync(Db, new TagSummary { Name = "one", Tag = "detail" })).ValueOrThrow());
+        Assert.True(saved.Id > 0);
+        saved.Name = "changed";
+        var edited = (await hierarchy.UpdateAsync(Db, saved)).ValueOrThrow();
+        Assert.Equal("changed", Assert.Single((await hierarchy.ToListAsync(Db)).ValueOrThrow()).Name);
+        (await hierarchy.DeleteAsync(Db, edited)).ValueOrThrow();
+        Assert.Empty((await Db.Query<ProductTag>().ToListAsync()).ValueOrThrow());
+        var concrete = new EntityHierarchy<object>().Concrete<Product>();
+        var row = (await concrete.InsertAsync(Db, new Product { Name = "two", Sku = "concrete" })).ValueOrThrow();
+        Assert.IsType<Product>(row);
+        (await concrete.DeleteAsync(Db, row)).ValueOrThrow();
+    }
+
+    [SkippableFact]
+    public async Task Hierarchy_reads_joined_and_concrete_mappings()
+    {
+        RequireProvider();
+        await SeedAsync();
+        var hierarchy = new EntityHierarchy<Summary>().Joined<Product, ProductTag, long, TagSummary>(
+            p => p.Id, t => t.ProductId, (p, t) => new TagSummary { Name = t.Tag });
+        Assert.Equal(["big","red","red"], (await hierarchy.ToListAsync(Db)).ValueOrThrow().Select(row => row.Name).Order());
+        var concrete = new EntityHierarchy<object>().Concrete<Product>().Concrete<ProductTag>();
+        var rows = (await concrete.ToListAsync(Db)).ValueOrThrow();
+        Assert.Equal(3, rows.OfType<Product>().Count());
+        Assert.Equal(3, rows.OfType<ProductTag>().Count());
+    }
+
+    [SkippableFact]
+    public async Task Queryable_pages_before_a_join_or_filter_and_rejects_unsupported_operators()
+    {
+        RequireProvider();
+        await SeedAsync();
+        var first = Db.AsQueryable<Product>().OrderBy(p => p.Sku).Take(1);
+        var rows = await first.Join(Db.AsQueryable<ProductTag>(), p => p.Id, t => t.ProductId,
+            (p, t) => new { p.Sku, t.Tag }).ToDataListAsync();
+        Assert.Equal(["big","red"], rows.ValueOrThrow().Select(r => r.Tag).Order());
+        Assert.Empty((await first.Where(p => p.Sku == "B").ToDataListAsync()).ValueOrThrow());
+        var all = Db.AsQueryable<Product>();
+        var union = first.Union(all.Where(p => p.Price < 3)).OrderBy(p => p.Sku).Select(p => p.Sku);
+        Assert.Equal(["A", "B"], (await union.ToDataListAsync()).ValueOrThrow());
+        var tags = Db.AsQueryable<ProductTag>().Where(t => t.Tag == "big");
+        var hasBigTag = all.Where(p => tags.Any(t => t.ProductId == p.Id)).Select(p => p.Sku);
+        Assert.Equal(["A"], (await hasBigTag.ToDataListAsync()).ValueOrThrow());
+        Assert.Equal(CL.Data.Errors.DataErrors.TranslationFailedCode, (await first.Reverse().ToDataListAsync()).Error!.Code);
+    }
+
+    [SkippableFact]
+    public async Task Include_pages_parents_before_loading_their_collections()
+    {
+        RequireProvider();
+        await SeedAsync();
+        var collections = new Dictionary<long, IReadOnlyList<ProductTag>>();
+        var tags = new CL.Data.Query.CollectionRelationship<Product, ProductTag, long>(
+            p => p.Id, t => t.ProductId, (p, items) => collections.Add(p.Id, items));
+        var roots = (await Db.Query<Product>().OrderBy(p => p.Sku).Take(2).Include(tags).ToListAsync()).ValueOrThrow();
+        Assert.Equal(["A", "B"], roots.Select(p => p.Sku));
+        Assert.Equal(["big", "red"], collections[roots[0].Id].Select(t => t.Tag).Order());
+        Assert.Equal("red", Assert.Single(collections[roots[1].Id]).Tag);
+    }
+
     private async Task<(Product A, Product B, Product C)> SeedAsync()
     {
         var a = new Product { Sku = "A", Name = "alpha", Price = 1m };

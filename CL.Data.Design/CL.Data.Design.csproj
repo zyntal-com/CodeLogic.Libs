@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <PackageId>CodeLogic.Data.Design</PackageId>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <Description>Design-time model snapshots, migrations and scaffolding for CL.Data.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <None Update="README.md" Pack="true" PackagePath="/" />
+    <ProjectReference Include="../CL.Data.MySql/CL.Data.MySql.csproj" />
+    <ProjectReference Include="../CL.Data.PostgreSql/CL.Data.PostgreSql.csproj" />
+    <ProjectReference Include="../CL.Data.SqlServer/CL.Data.SqlServer.csproj" />
+    <ProjectReference Include="../CL.Data.Sqlite/CL.Data.Sqlite.csproj" />
+  </ItemGroup>
+</Project>

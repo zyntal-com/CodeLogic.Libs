@@ -116,6 +116,7 @@ public abstract class ServerDatabaseAdmin : DatabaseAdmin
     private async ValueTask<Result<T>> ServerAsync<T>(DataProvider provider, DataConnectionConfig config, CancellationToken ct,
         Func<System.Data.Common.DbConnection, CancellationToken, Task<T>> work)
     {
+        if (config.RequireSynchronousWriter) return DataErrors.Unsupported("Create and administer clustered databases through the native cluster manager.");
         var node = NodeEndpoint.Primary(config);
         var cs = provider.BuildConnectionString(config, node);
         if (cs.IsFailure) return cs.Error!;

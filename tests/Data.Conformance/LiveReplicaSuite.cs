@@ -38,12 +38,14 @@ public abstract class LiveReplicaSuite
     private static void Require() => Skip.IfNot(Environment.GetEnvironmentVariable("CL_DATA_REPLICAS") == "1",
         "CL_DATA_REPLICAS is not 1 (start tests/replicas/docker-compose.yml first).");
 
-    private Database Create(ReadPreference preference, int maxLagMs = 5000, int replicaPort = 0)
+    private Database Create(ReadPreference preference, int maxLagMs = 5000, int replicaPort = 0, bool requireKnownLag = false)
     {
         var config = Primary();
         config.ReadPreference = preference;
         config.StickyAfterWriteMs = 0;
         config.MaxReplicaLagMs = maxLagMs;
+        config.RequireKnownReplicaLag = requireKnownLag;
+        config.VerifyReplicaRecovery = requireKnownLag;
         config.RetryCount = 0;
         config.CircuitBreakerThreshold = 1;
         config.ConnectTimeoutSeconds = 2;
@@ -74,6 +76,38 @@ public abstract class LiveReplicaSuite
 
     private static SqlText CreateTable =>
         SqlText.Raw("CREATE TABLE IF NOT EXISTS live_repl (id INT NOT NULL PRIMARY KEY, v VARCHAR(40) NOT NULL)");
+
+    [SkippableFact]
+    public async Task Required_lag_excludes_unprobed_replica_then_reads_the_changes_made_while_paused()
+    {
+        Require();
+        await using var db = Create(ReadPreference.ReplicaOnly, maxLagMs: 1, requireKnownLag: true);
+        Assert.Equal(DataErrors.NoHealthyNodeCode, (await db.SqlScalarAsync<long>($"SELECT 1")).Error!.Code);
+        await using var admin = ReplicaAdmin();
+        var id = Random.Shared.Next(1, int.MaxValue);
+        (await db.ExecuteSqlAsync(CreateTable)).ValueOrThrow();
+        try
+        {
+            (await admin.ExecuteSqlAsync(SqlText.Raw(PauseSql))).ValueOrThrow();
+            (await db.ExecuteSqlAsync($"INSERT INTO live_repl (id, v) VALUES ({id}, {"before"})")).ValueOrThrow();
+            (await db.ExecuteSqlAsync($"UPDATE live_repl SET v = {"after"} WHERE id = {id}")).ValueOrThrow();
+            await Eventually(async () =>
+            {
+                await db.ProbeReplicasAsync();
+                return (await db.SqlScalarAsync<long>($"SELECT 1")).Error?.Code == DataErrors.NoHealthyNodeCode;
+            }, "paused replica to be excluded");
+        }
+        finally
+        {
+            (await admin.ExecuteSqlAsync(SqlText.Raw(ResumeSql))).ValueOrThrow();
+        }
+        await Eventually(async () =>
+        {
+            await db.ProbeReplicasAsync();
+            var value = await db.SqlScalarAsync<string>($"SELECT v FROM live_repl WHERE id = {id}");
+            return value.IsSuccess && value.Value == "after";
+        }, "the replica to serve the updated row");
+    }
 
     [SkippableFact]
     public async Task Replica_reads_see_primary_writes_and_report_live_lag()

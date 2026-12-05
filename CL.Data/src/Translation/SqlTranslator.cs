@@ -232,11 +232,18 @@ internal sealed partial class ExpressionTranslator(TranslationScope scope)
     {
         while (expression is UnaryExpression { NodeType: ExpressionType.Convert or ExpressionType.ConvertChecked } convert)
             expression = convert.Operand;
-        if (expression is not MemberExpression { Expression: ParameterExpression parameter } member) return null;
+        if (expression is not MemberExpression member) return null;
+        var owner = member.Expression;
+        while (owner is MemberExpression parent) owner = parent.Expression;
+        if (owner is not ParameterExpression parameter) return null;
         if (scope.TableOf(parameter) is not { } table) return null;
 
-        var column = table.Map.FindProperty(member.Member.Name)
-            ?? throw Unsupported($"'{table.Map.ClrType.Name}.{member.Member.Name}' is not a mapped column.");
+        var path = member.Member.Name;
+        for (var nested = member.Expression as MemberExpression; nested is not null; nested = nested.Expression as MemberExpression)
+            path = nested.Member.Name + "." + path;
+        var column = table.Map.FindProperty(path);
+        if (column is null && member.Expression is not ParameterExpression) return null;
+        if (column is null) throw Unsupported($"'{table.Map.ClrType.Name}.{path}' is not a mapped column.");
         var name = table.Map.GetNames(scope.Policy).Of(column);
         return (new ColumnExpr(name, table.Alias), column);
     }

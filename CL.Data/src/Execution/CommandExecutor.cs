@@ -91,6 +91,7 @@ internal sealed class CommandExecutor(DataProvider provider, int defaultTimeoutS
     /// <summary>Maps an exception to a CL.Data error (cancellation by <paramref name="ct"/> → <c>data.cancelled</c>).</summary>
     public Error Map(Exception exception, CancellationToken ct)
     {
+        if (exception is CL.Data.Routing.UnverifiedWriterException) return Error.Unavailable(DataErrors.UnavailableCode, exception.Message);
         if (exception is OperationCanceledException && ct.IsCancellationRequested) return DataErrors.Cancelled();
         try
         {

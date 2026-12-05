@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(UseReleasedData)' == 'true'">
+    <PackageReference Include="CodeLogic.Data.Sqlite" Version="5.0.128" />
+    <PackageReference Include="CodeLogic.Data.MySql" Version="5.0.128" />
+    <PackageReference Include="CodeLogic.Data.PostgreSql" Version="5.0.128" />
+    <PackageReference Include="CodeLogic.Data.SqlServer" Version="5.0.128" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(UseReleasedData)' != 'true'">
+    <ProjectReference Include="../../CL.Data.Sqlite/CL.Data.Sqlite.csproj" />
+    <ProjectReference Include="../../CL.Data.MySql/CL.Data.MySql.csproj;../../CL.Data.PostgreSql/CL.Data.PostgreSql.csproj;../../CL.Data.SqlServer/CL.Data.SqlServer.csproj" />
+  </ItemGroup>
+</Project>

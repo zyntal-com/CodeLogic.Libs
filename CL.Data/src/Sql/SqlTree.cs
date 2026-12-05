@@ -259,7 +259,11 @@ public sealed record ExcludedExpr(string Column) : SqlExpr;
 public sealed record SubqueryExpr(SelectStatement Query) : SqlExpr;
 
 /// <summary>A table in a FROM, JOIN or DML target.</summary>
-public sealed record TableRef(string Name, string? Schema = null, string? Alias = null);
+public sealed record TableRef(string Name, string? Schema = null, string? Alias = null)
+{
+    internal SelectStatement? Subquery { get; init; }
+    internal (string Operator, SelectStatement Right)? SetOperation { get; init; }
+}
 
 /// <summary>A join.</summary>
 public sealed record SqlJoin(SqlJoinKind Kind, TableRef Table, SqlExpr? On);

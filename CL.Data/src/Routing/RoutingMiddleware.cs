@@ -51,7 +51,9 @@ internal sealed class RoutingMiddleware(RoutingState state, TimeProvider time) :
 
         context.Node = replica;
         var result = await next.InvokeAsync(context).ConfigureAwait(false);
-        if (result.IsSuccess || preference != ReadPreference.PreferReplica || !NodeDown(context, result.Error!)) return result;
+        if (result.IsSuccess || !NodeDown(context, result.Error!)) return result;
+        if (db.Config.VerifyReplicaRecovery) replica.InvalidateRecovery(time.GetUtcNow());
+        if (preference != ReadPreference.PreferReplica) return result;
 
         context.Node = null;   // the replica is down: read from the primary instead
         return await next.InvokeAsync(context).ConfigureAwait(false);
@@ -68,25 +70,24 @@ internal sealed class RoutingMiddleware(RoutingState state, TimeProvider time) :
     private static DataNode? Pick(Database db)
     {
         var replicas = db.Replicas;
-        var maxLag = db.Config.MaxReplicaLagMs;
         var total = 0;
         foreach (var node in replicas)
-            if (Usable(node, maxLag)) total += node.Endpoint.Weight;
+            if (Usable(db, node)) total += node.Endpoint.Weight;
         if (total == 0) return null;
 
         var ticket = Random.Shared.Next(total);
         foreach (var node in replicas)
         {
-            if (!Usable(node, maxLag)) continue;
+            if (!Usable(db, node)) continue;
             ticket -= node.Endpoint.Weight;
             if (ticket < 0) return node;
         }
         return null;
     }
 
-    private static bool Usable(DataNode node, int maxLagMs) =>
-        node.IsHealthy && (maxLagMs <= 0 || node.LagMs is not { } lag || lag <= maxLagMs);
-
     private static bool NodeDown(CommandContext context, CodeLogic.Core.Results.Error error) =>
         context.FailedOpening || error.Code is DataErrors.UnavailableCode or DataErrors.CircuitOpenCode;
+
+    private static bool Usable(Database db, DataNode node) =>
+        node.IsHealthy && NodeHealth.AllowsReplicaLag(node.LagMs, db.Config) && ReplicaRecovery.Eligible(db, node);
 }

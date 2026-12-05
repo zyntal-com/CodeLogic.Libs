@@ -38,6 +38,18 @@ public sealed class DelegateMigration(string appVersion, int order, string descr
 /// <summary>Migrations: apply, record, filter by app version, roll back, checksum drift, failure atomicity.</summary>
 public abstract class MigrationConformance(ProviderFixture fixture) : ConformanceSuite(fixture)
 {
+    [SkippableFact]
+    public void Offline_model_snapshot_generates_the_same_create_ddl_and_an_empty_second_diff()
+    {
+        RequireProvider();
+        var map = CL.Data.Mapping.EntityAccessorRegistry.Get<MigrationItem>().ValueOrThrow().Map;
+        var snapshot = DataModelSnapshot.Capture(Db.Provider, Db.Config, [map]).ValueOrThrow();
+        var baseline = new DataModelSnapshot(Db.Provider.Name, []);
+        var script = snapshot.ScriptFrom(baseline, Db.Provider).ValueOrThrow();
+        Assert.Equal(Db.Provider.Ddl.Generate(new CreateTableChange(snapshot.Tables.Single())), script.Tables.Single().Statements);
+        Assert.True(snapshot.ScriptFrom(snapshot, Db.Provider).ValueOrThrow().IsEmpty);
+    }
+
     private static async ValueTask<Result> Done<T>(ValueTask<Result<T>> work)
     {
         var result = await work;

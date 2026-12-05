@@ -23,6 +23,12 @@ public static class EntityAccessorRegistry
     /// <summary>The map of <paramref name="type"/> when its accessor has been resolved before (schema sync, foreign keys).</summary>
     public static EntityMap? FindMap(Type type) => Maps.GetValueOrDefault(type);
 
+    internal static void RegisterExplicit<T>(IEntityAccessor<T> accessor)
+    {
+        if (!Maps.TryAdd(typeof(T), accessor.Map)) throw new InvalidOperationException("The entity mapping was already resolved.");
+        Cache<T>.Instance = accessor;
+    }
+
     /// <summary>
     /// True when types without a generated accessor are mapped by reflection. Off when the app switch
     /// <c>CL.Data.ReflectionMapping</c> is false or <see cref="AllowReflection"/> was set to false.

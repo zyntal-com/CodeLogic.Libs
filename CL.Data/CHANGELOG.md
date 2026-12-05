@@ -1,5 +1,12 @@
 # Changelog
 
+## 5.0 ORM and cluster recovery
+
+- Added opt-in fluent mappings, hierarchy reads, batched graph loading, unit-of-work saves and LINQ queries.
+- Added table-level mappings for ordered composite and cross-schema foreign keys.
+- Added provider-specific model snapshots for offline migration scripts.
+- Added opt-in native writer verification and checkpoint-gated replica routing.
+
 ## 5.0 restore, transaction and paging fixes
 
 ### Fixed
