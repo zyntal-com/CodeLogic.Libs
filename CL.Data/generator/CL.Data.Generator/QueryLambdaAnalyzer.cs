@@ -93,6 +93,7 @@ public sealed class QueryLambdaAnalyzer : DiagnosticAnalyzer
             }
         }
 
+        /// <summary>Checks mapped member access and recognizes supported scalar and fluent property paths.</summary>
         private void Property(IPropertyReferenceOperation reference)
         {
             var property = reference.Property;
@@ -111,6 +112,10 @@ public sealed class QueryLambdaAnalyzer : DiagnosticAnalyzer
                 (IsDate(ownerType) && DateParts.Contains(property.Name));
             if (!supported)
             {
+                var root = reference.Instance;
+                while (root is IPropertyReferenceOperation nested) root = nested.Instance;
+                if (root is IParameterReferenceOperation parameterRoot && parameterRoot.Type?.GetAttributes()
+                    .Any(a => a.AttributeClass?.ToDisplayString() == "CL.Data.FluentMappingAttribute") == true) return;
                 context.ReportDiagnostic(Diagnostic.Create(UnsupportedMember, reference.Syntax.GetLocation(), property.Name));
                 return;
             }
@@ -149,7 +154,7 @@ public sealed class QueryLambdaAnalyzer : DiagnosticAnalyzer
                     return ReadsRow(collection) ? "Contains on a collection that depends on the row (use WhereIn with a subquery)" : null;
             }
 
-            if (declaring is "CL.Data.SqlFn" or "CL.Data.SqlFn.Json" or "CL.Data.SqlFn.FullText") return null;
+            if (declaring is "CL.Data.SqlFn" or "CL.Data.SqlFn.Json" or "CL.Data.SqlFn.FullText" or "CL.Data.SqlFn.Array" or "CL.Data.SqlFn.Range" or "CL.Data.PostgreSql.PostgresRange") return null;
 
             if (declaring == "string")
             {
@@ -167,12 +172,17 @@ public sealed class QueryLambdaAnalyzer : DiagnosticAnalyzer
                 };
             }
 
+            static bool IsMidpointRounding(ITypeSymbol? type) => type?.ToDisplayString() == "System.MidpointRounding";
+
             if (declaring is "System.Math" or "System.MathF")
             {
                 return method.Name switch
                 {
                     "Abs" or "Floor" or "Ceiling" when args == 1 => null,
-                    "Round" when args == 1 || (args == 2 && call.Arguments[1].Value.Type?.SpecialType == SpecialType.System_Int32) => null,
+                    // (x), (x, digits), (x, mode), (x, digits, mode): the translator checks the mode's value.
+                    "Round" when args == 1
+                        || (args == 2 && (call.Arguments[1].Value.Type?.SpecialType == SpecialType.System_Int32 || IsMidpointRounding(call.Arguments[1].Value.Type)))
+                        || (args == 3 && call.Arguments[1].Value.Type?.SpecialType == SpecialType.System_Int32 && IsMidpointRounding(call.Arguments[2].Value.Type)) => null,
                     "Min" or "Max" when args == 2 => null,
                     _ => "this Math method or overload is not supported",
                 };

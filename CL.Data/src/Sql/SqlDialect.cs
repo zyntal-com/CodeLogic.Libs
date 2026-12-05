@@ -74,24 +74,29 @@ public abstract class SqlDialect
     /// <summary>Placeholder for the parameter at <paramref name="index"/> (<c>@p0</c>).</summary>
     public virtual string ParameterName(int index)
     {
-        var names = _parameterNames;
+        var names = Volatile.Read(ref _parameterNames);
         return (uint)index < (uint)names.Length ? names[index] : GrowParameterNames(index);
     }
 
     // Placeholder names are built once per dialect and index: a 100-row insert needs 500 of them, twice (render and bind).
     private string[] _parameterNames = [];
+    private readonly Lock _parameterNameGrowth = new();
 
     private string GrowParameterNames(int index)
     {
         if (index >= MaxCachedParameterNames) return string.Create(null, stackalloc char[16], $"{ParameterPrefix}p{index}");
-        var size = Math.Min(MaxCachedParameterNames, Math.Max(64, (int)System.Numerics.BitOperations.RoundUpToPowerOf2((uint)index + 1)));
-        var current = _parameterNames;
-        var grown = new string[size];
-        current.CopyTo(grown, 0);
-        Span<char> buffer = stackalloc char[16];
-        for (var i = current.Length; i < size; i++) grown[i] = string.Create(null, buffer, $"{ParameterPrefix}p{i}");
-        _parameterNames = grown;   // a racing thread builds the same names; either array is correct
-        return grown[index];
+        lock (_parameterNameGrowth)
+        {
+            var current = _parameterNames;
+            if ((uint)index < (uint)current.Length) return current[index];
+            var size = Math.Min(MaxCachedParameterNames, Math.Max(64, (int)System.Numerics.BitOperations.RoundUpToPowerOf2((uint)index + 1)));
+            var grown = new string[size];
+            current.CopyTo(grown, 0);
+            Span<char> buffer = stackalloc char[16];
+            for (var i = current.Length; i < size; i++) grown[i] = string.Create(null, buffer, $"{ParameterPrefix}p{i}");
+            Volatile.Write(ref _parameterNames, grown);
+            return grown[index];
+        }
     }
 
     private const int MaxCachedParameterNames = 65536;
@@ -111,6 +116,20 @@ public abstract class SqlDialect
 
     /// <summary>True when <c>[</c> is a LIKE wildcard (SQL Server).</summary>
     protected virtual bool EscapesBracketInLike => false;
+
+    /// <summary>
+    /// Wraps a SQL string expression (a column) so that its LIKE wildcards match literally: the same escaping as
+    /// <see cref="EscapeLike(string)"/>, done by the database with nested <c>REPLACE</c> calls.
+    /// </summary>
+    public virtual SqlExpr EscapeLike(SqlExpr value)
+    {
+        // The escape character first, so the escapes added for the wildcards are not escaped again.
+        ReadOnlySpan<char> special = EscapesBracketInLike ? [LikeEscape, '%', '_', '['] : [LikeEscape, '%', '_'];
+        foreach (var c in special)
+            value = new FunctionExpr(SqlFunction.Replace,
+                [value, new ParameterExpr(SqlParameterValue.Of(c.ToString())), new ParameterExpr(SqlParameterValue.Of($"{LikeEscape}{c}"))]);
+        return value;
+    }
 
     // ── Rendering hooks (ANSI defaults; dialects override what differs) ─────
 
@@ -155,6 +174,15 @@ public abstract class SqlDialect
     /// <summary>Writes the ESCAPE clause after a LIKE pattern.</summary>
     public virtual void RenderLikeEscape(SqlWriter w) => w.Append(" ESCAPE '").Append(LikeEscape).Append('\'');
 
+    /// <summary>The operator that divides two integers and discards the fraction. Default: <c>/</c>.</summary>
+    public virtual string IntegerDivideOperator => " / ";
+
+    /// <summary>
+    /// True when a decimal column or parameter can hold an integer that divides as one (SQLite types each value, not
+    /// each column). Fractional division then always converts an operand first.
+    /// </summary>
+    public virtual bool IntegralDecimalsAreIntegers => false;
+
     /// <summary>Writes string concatenation. Default: <c>||</c>.</summary>
     public virtual void RenderConcat(SqlWriter w, SqlExpr left, SqlExpr right) =>
         w.Parenthesized(left).Append(" || ").Parenthesized(right);
@@ -177,6 +205,19 @@ public abstract class SqlDialect
         w.Append(')');
     }
 
+    /// <summary>Resolves a provider-specific typed query marker to a SQL function.</summary>
+    public virtual bool TryGetQueryFunction(System.Reflection.MethodInfo method, out SqlFunction function)
+    {
+        function = default;
+        return false;
+    }
+
+    /// <summary>Whether native array functions are supported by this dialect.</summary>
+    public virtual bool SupportsArrayFunctions => false;
+
+    /// <summary>Whether native range functions are supported by this dialect.</summary>
+    public virtual bool SupportsRangeFunctions => false;
+
     /// <summary>Writes a scalar function. Default: standard SQL names; date parts with <c>EXTRACT</c>.</summary>
     public virtual void RenderFunction(SqlWriter w, FunctionExpr function)
     {
@@ -191,7 +232,7 @@ public abstract class SqlDialect
             case SqlFunction.Replace: Call(w, "REPLACE", a); break;
             case SqlFunction.Coalesce: Call(w, "COALESCE", a); break;
             case SqlFunction.Abs: Call(w, "ABS", a); break;
-            case SqlFunction.Round: Call(w, "ROUND", a); break;
+            case SqlFunction.Round or SqlFunction.RoundDouble: Call(w, "ROUND", a); break;
             case SqlFunction.Floor: Call(w, "FLOOR", a); break;
             case SqlFunction.Ceiling: Call(w, "CEILING", a); break;
             case SqlFunction.Least: Call(w, "LEAST", a); break;
@@ -204,12 +245,29 @@ public abstract class SqlDialect
             case SqlFunction.Second: Extract(w, "SECOND", a[0]); break;
             case SqlFunction.Date: w.Append("CAST(").Expr(a[0]).Append(" AS DATE)"); break;
             case SqlFunction.UtcNow: w.Append("CURRENT_TIMESTAMP"); break;
+            case SqlFunction.CastInteger: w.Append("CAST(").Expr(a[0]).Append(" AS INTEGER)"); break;
+            case SqlFunction.CastBigInteger: w.Append("CAST(").Expr(a[0]).Append(" AS BIGINT)"); break;
+            case SqlFunction.CastDouble: w.Append("CAST(").Expr(a[0]).Append(" AS DOUBLE PRECISION)"); break;
+            case SqlFunction.CastDecimal: w.Append("CAST(").Expr(a[0]).Append(" AS DECIMAL(29, 10))"); break;
+            case SqlFunction.UtcOffset: w.Expr(a[0]); break;
             case SqlFunction.DayOfWeek:
             case SqlFunction.BucketUtc:
             case SqlFunction.JsonValue:
             case SqlFunction.JsonExists:
             case SqlFunction.JsonContains:
             case SqlFunction.FullTextMatch:
+            case SqlFunction.ArrayContains:
+            case SqlFunction.ArrayContainsAll:
+            case SqlFunction.ArrayContainedBy:
+            case SqlFunction.ArrayOverlaps:
+            case SqlFunction.ArrayLength:
+            case SqlFunction.RangeContains:
+            case SqlFunction.RangeContainedBy:
+            case SqlFunction.RangeOverlaps:
+            case SqlFunction.RangeAdjacent:
+            case SqlFunction.RangeIsEmpty:
+            case SqlFunction.RangeLower:
+            case SqlFunction.RangeUpper:
                 throw new SqlRenderException($"{GetType().Name} cannot render {function.Function}.");
             default:
                 throw new ArgumentOutOfRangeException(nameof(function), function.Function, null);
@@ -236,6 +294,12 @@ public abstract class SqlDialect
     /// <summary>How many times an upsert binds each row's parameters (SQL Server's two-statement upsert binds them twice).</summary>
     public virtual int UpsertParameterMultiplier => 1;
 
+    /// <summary>Whether a conflict target must be declared in the entity's key or unique indexes.</summary>
+    public virtual bool UpsertRequiresMappedConflictKey => false;
+
+    /// <summary>Whether ascending ORDER BY puts NULL before every non-null value.</summary>
+    public virtual bool NullsFirstAscending => true;
+
     /// <summary>
     /// Qualifies bare column references in <paramref name="expression"/> with <paramref name="table"/>, for upserts whose
     /// incoming-row alias has the same column names as the target (MySQL row alias, SQL Server VALUES source).
@@ -258,8 +322,17 @@ public abstract class SqlDialect
     /// <summary>Writes an INSERT. Default: <c>INSERT INTO t (cols) VALUES (...), (...) [RETURNING ...]</c>.</summary>
     public virtual void RenderInsert(SqlWriter w, InsertStatement insert)
     {
-        w.Append("INSERT INTO ").Table(insert.Table, withAlias: false).Append(" (").Identifiers(insert.Columns).Append(')');
-        RenderInsertValues(w, insert);
+        w.Append("INSERT INTO ").Table(insert.Table, withAlias: false);
+        if (insert.Columns.Count == 0)
+        {
+            if (insert.Rows.Count != 1) throw new SqlRenderException("A default-values INSERT requires one row.");
+            w.Append(" DEFAULT VALUES");
+        }
+        else
+        {
+            w.Append(" (").Identifiers(insert.Columns).Append(')');
+            RenderInsertValues(w, insert);
+        }
         if (insert.Returning.Count > 0) RenderReturning(w, insert.Returning);
     }
 

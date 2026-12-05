@@ -1,3 +1,4 @@
+using CL.Data;
 using CL.Data.Errors;
 using CL.Data.Events;
 using CL.Data.Execution;
@@ -34,6 +35,40 @@ public abstract class SyncConformance(ProviderFixture fixture) : ConformanceSuit
     {
         foreach (var statement in Db.Provider.Ddl.Generate(change))
             (await Db.ExecuteSqlAsync(SqlText.Raw(statement))).ValueOrThrow();
+    }
+
+    [Table(Name = "sch_unique_cover")]
+    public sealed class UniqueCoverRow
+    {
+        [Column(Primary = true)] public int Id { get; set; }
+        [Index(Name = "ux_sch_unique_cover", Unique = true, Include = [nameof(Payload)])] public int KeyPart { get; set; }
+        public int Payload { get; set; }
+    }
+
+    [SkippableFact]
+    public async Task Unique_covering_indexes_can_replace_legacy_definitions_at_additive_level()
+    {
+        RequireProvider();
+        Skip.If(Db.Provider.Capabilities.IncludeColumns, "Native INCLUDE providers never had the widened key.");
+        var map = EntityAccessorRegistry.Get<UniqueCoverRow>().ValueOrThrow().Map;
+        var desired = SchemaBuilder.FromMap(map, Db.Provider, Db.Config).ValueOrThrow();
+        var index = Assert.Single(desired.Indexes);
+        (await Db.ExecuteSqlAsync($"DROP TABLE IF EXISTS {Sql.Identifier(desired.Name)}")).ValueOrThrow();
+        try
+        {
+            await RunAsync(new CreateTableChange(desired with { Indexes = [index with { Columns = ["KeyPart", "Payload"] }] }));
+            var safe = (await Db.Schema.SyncAsync<UniqueCoverRow>(At(SchemaSyncLevel.Safe, true))).ValueOrThrow();
+            Assert.True(safe.HasDrift);
+            Assert.Empty(Assert.Single(safe.Tables).Applied);
+            (await Db.Schema.SyncAsync<UniqueCoverRow>(At(SchemaSyncLevel.Additive, true))).ValueOrThrow();
+            var actual = (await Db.Provider.Introspector!.ReadTableAsync(Db, desired.Name, desired.Schema)).ValueOrThrow()!;
+            Assert.Equal(["KeyPart"], Assert.Single(actual.Indexes).Columns);
+            Assert.True((await Db.Schema.PlanAsync<UniqueCoverRow>()).ValueOrThrow().IsEmpty);
+        }
+        finally
+        {
+            (await Db.ExecuteSqlAsync($"DROP TABLE IF EXISTS {Sql.Identifier(desired.Name)}")).ValueOrThrow();
+        }
     }
 
     [SkippableFact]
@@ -86,6 +121,28 @@ public abstract class SyncConformance(ProviderFixture fixture) : ConformanceSuit
         var full = (await db.Schema.SyncAsync(Maps, At(SchemaSyncLevel.Full))).ValueOrThrow();
         Assert.Equal(TableSyncOutcome.Altered, Assert.Single(full.Tables, t => t.Table.EndsWith("sch_parent", StringComparison.Ordinal)).Outcome);
         Assert.Null((await ParentAsync()).Column("Extra"));
+    }
+
+    [SkippableFact]
+    public async Task Safe_sync_adds_foreign_keys_while_preserving_columns_outside_the_model()
+    {
+        RequireProvider();
+        await ResetSchemaAsync();
+        (await Db.Schema.SyncAsync([Maps[1]], At(SchemaSyncLevel.Safe))).ValueOrThrow();
+        var child = SchemaBuilder.FromMap(Maps[0], Db.Provider, Db.Config).ValueOrThrow();
+        var extra = new ColumnSchema("Legacy", "int", true);
+        await RunAsync(new CreateTableChange(child with { Columns = [.. child.Columns, extra], ForeignKeys = [] }));
+        var parent = (await Db.Repository<SchemaParent>().InsertAsync(new())).ValueOrThrow();
+        (await Db.Repository<SchemaChild>().InsertAsync(new() { ParentId = parent.Id })).ValueOrThrow();
+        (await Db.ExecuteSqlAsync($"UPDATE {Sql.Identifier(child.Name)} SET {Sql.Identifier("Legacy")} = {42}")).ValueOrThrow();
+
+        var report = (await Db.Schema.SyncAsync(Maps, At(SchemaSyncLevel.Safe))).ValueOrThrow();
+
+        Assert.Contains(Assert.Single(report.Tables, t => t.Table.EndsWith("sch_child", StringComparison.Ordinal)).Pending,
+            p => p.Contains("Legacy", StringComparison.Ordinal));
+        var actual = (await Db.Provider.Introspector!.ReadTableAsync(Db, child.Name, child.Schema)).ValueOrThrow()!;
+        Assert.Single(actual.ForeignKeys);
+        Assert.Equal(42, (await Db.SqlScalarAsync<int>($"SELECT {Sql.Identifier("Legacy")} FROM {Sql.Identifier(child.Name)}")).ValueOrThrow());
     }
 
     [SkippableFact]

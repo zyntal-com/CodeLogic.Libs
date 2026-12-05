@@ -35,6 +35,13 @@ public static class SqlTranslator
         Run(body, scope, ValueMode);
 
     /// <summary>
+    /// True when the SQL of <paramref name="body"/> is an integer (its .NET type, or a cast of one to double or decimal),
+    /// so an average over it needs promoting first.
+    /// </summary>
+    internal static bool IsIntegerValued(Expression body, TranslationScope scope) =>
+        new ExpressionTranslator(scope).MayBeIntegerSql(body, dynamicDecimals: false);
+
+    /// <summary>
     /// Set while a compiled query is planned (on this thread; planning is synchronous): every translation records into
     /// this recorder, reads the compiled-query arguments symbolically and bypasses the plan cache.
     /// </summary>
@@ -225,11 +232,18 @@ internal sealed partial class ExpressionTranslator(TranslationScope scope)
     {
         while (expression is UnaryExpression { NodeType: ExpressionType.Convert or ExpressionType.ConvertChecked } convert)
             expression = convert.Operand;
-        if (expression is not MemberExpression { Expression: ParameterExpression parameter } member) return null;
+        if (expression is not MemberExpression member) return null;
+        var owner = member.Expression;
+        while (owner is MemberExpression parent) owner = parent.Expression;
+        if (owner is not ParameterExpression parameter) return null;
         if (scope.TableOf(parameter) is not { } table) return null;
 
-        var column = table.Map.FindProperty(member.Member.Name)
-            ?? throw Unsupported($"'{table.Map.ClrType.Name}.{member.Member.Name}' is not a mapped column.");
+        var path = member.Member.Name;
+        for (var nested = member.Expression as MemberExpression; nested is not null; nested = nested.Expression as MemberExpression)
+            path = nested.Member.Name + "." + path;
+        var column = table.Map.FindProperty(path);
+        if (column is null && member.Expression is not ParameterExpression) return null;
+        if (column is null) throw Unsupported($"'{table.Map.ClrType.Name}.{path}' is not a mapped column.");
         var name = table.Map.GetNames(scope.Policy).Of(column);
         return (new ColumnExpr(name, table.Alias), column);
     }
@@ -260,6 +274,8 @@ internal sealed partial class ExpressionTranslator(TranslationScope scope)
             }
             case ExpressionType.Equal or ExpressionType.NotEqual:
                 return Equality(left, right, binary.NodeType == ExpressionType.NotEqual);
+            case ExpressionType.Divide when Division(binary) is { } division:
+                return division;
         }
 
         var op = binary.NodeType switch
@@ -278,8 +294,18 @@ internal sealed partial class ExpressionTranslator(TranslationScope scope)
         };
 
         var ctx = ContextColumn(left) ?? ContextColumn(right);
+        if (op == SqlBinaryOperator.Concat) return new BinaryExpr(op, ConcatOperand(Value(left, ctx)), ConcatOperand(Value(right, ctx)));
         return new BinaryExpr(op, Value(left, ctx), Value(right, ctx));
     }
+
+    // In .NET a null string concatenates as "": in SQL a NULL operand makes the whole result NULL (|| and MySQL's CONCAT).
+    private static SqlExpr ConcatOperand(SqlExpr operand) => operand switch
+    {
+        LiteralExpr => operand,   // a parameter may be null on a later run of the same plan
+        BinaryExpr { Operator: SqlBinaryOperator.Concat } => operand,   // its own operands are covered
+        FunctionExpr { Function: SqlFunction.Coalesce } => operand,
+        _ => new FunctionExpr(SqlFunction.Coalesce, [operand, new ParameterExpr(SqlParameterValue.Of(""))]),
+    };
 
     private SqlExpr Equality(Expression left, Expression right, bool negated)
     {
@@ -308,10 +334,109 @@ internal sealed partial class ExpressionTranslator(TranslationScope scope)
     {
         ExpressionType.Not when IsBool(unary.Operand.Type) => Negate(Predicate(unary.Operand)),
         ExpressionType.Negate or ExpressionType.NegateChecked => new UnaryExpr(SqlUnaryOperator.Negate, Value(unary.Operand, context)),
-        ExpressionType.Convert or ExpressionType.ConvertChecked or ExpressionType.TypeAs => Value(unary.Operand, context),
+        ExpressionType.Convert or ExpressionType.ConvertChecked => Conversion(unary, context),
+        ExpressionType.TypeAs => Value(unary.Operand, context),
         ExpressionType.UnaryPlus => Value(unary.Operand, context),
         _ => throw Unsupported($"Operator '{unary.NodeType}' cannot be translated to SQL."),
     };
+
+    // ── Numbers: SQL must compute what .NET computes ────────────────────────
+
+    private static Type NonNullable(Type type) => Nullable.GetUnderlyingType(type) ?? type;
+
+    private static bool IsFractional(Type type) => type == typeof(double) || type == typeof(float) || type == typeof(decimal);
+
+    /// <summary>
+    /// A cast. Only a narrowing cast from a fractional number to an integer changes the value (<c>(int)x.Price</c> discards
+    /// the fraction); every other cast leaves the SQL as it is, and division looks at the operand types itself.
+    /// </summary>
+    private SqlExpr Conversion(UnaryExpression unary, ColumnMap? context)
+    {
+        var operand = Value(unary.Operand, context);
+        var to = NonNullable(unary.Type);
+        if (!IsFractional(NonNullable(unary.Operand.Type)) || !EntityMap.IsInteger(to)) return operand;
+        var wide = to == typeof(long) || to == typeof(ulong) || to == typeof(uint);
+        return new FunctionExpr(wide ? SqlFunction.CastBigInteger : SqlFunction.CastInteger, [operand]);
+    }
+
+    /// <summary>
+    /// Numeric division as .NET does it: between integers the fraction is discarded; with a double, float or decimal
+    /// result at least one operand is not an integer in SQL either. Null for other operand types.
+    /// </summary>
+    private SqlExpr? Division(BinaryExpression binary)
+    {
+        var type = NonNullable(binary.Type);
+        var integer = EntityMap.IsInteger(type);
+        if (!integer && !IsFractional(type)) return null;
+
+        var context = ContextColumn(binary.Left) ?? ContextColumn(binary.Right);
+        var left = Value(binary.Left, context);
+        var right = Value(binary.Right, context);
+        if (integer) return new BinaryExpr(SqlBinaryOperator.IntegerDivide, left, right);
+
+        left = FractionalLiteral(left);
+        right = FractionalLiteral(right);
+        var dynamic = scope.Dialect.IntegralDecimalsAreIntegers;
+        if (IsIntegerSql(left, binary.Left, dynamic) && IsIntegerSql(right, binary.Right, dynamic))
+            left = new FunctionExpr(type == typeof(decimal) ? SqlFunction.CastDecimal : SqlFunction.CastDouble, [left]);
+        return new BinaryExpr(SqlBinaryOperator.Divide, left, right);
+    }
+
+    /// <summary>A whole decimal literal (<c>2m</c> is written <c>2</c>, an integer in SQL) with a fraction digit: <c>2.0</c>.</summary>
+    private static SqlExpr FractionalLiteral(SqlExpr expression) =>
+        expression is LiteralExpr { Value: decimal { Scale: 0 } value } ? new LiteralExpr(value + 0.0m) : expression;
+
+    private bool IsIntegerSql(SqlExpr sql, Expression expression, bool dynamicDecimals) =>
+        sql is LiteralExpr literal ? literal.Value is not (double or float or decimal) : MayBeIntegerSql(expression, dynamicDecimals);
+
+    /// <summary>
+    /// True when the SQL of <paramref name="expression"/> can be an integer although its .NET type may be fractional:
+    /// casts to double or decimal are not written into the SQL, so <c>(double)x.Done</c> is still an integer column.
+    /// With <paramref name="dynamicDecimals"/> a decimal column or parameter counts too (SQLite stores 7.00 as the integer 7).
+    /// </summary>
+    internal bool MayBeIntegerSql(Expression expression, bool dynamicDecimals)
+    {
+        var type = NonNullable(expression.Type);
+        if (EntityMap.IsInteger(type) || type.IsEnum) return true;
+        if (!IsFractional(type)) return false;
+        var decimals = type == typeof(decimal) && dynamicDecimals;
+        if (!DependsOnParameters(expression))
+            return expression is ConstantExpression { Value: decimal constant } ? constant.Scale == 0 : decimals;
+
+        bool May(Expression e) => MayBeIntegerSql(e, dynamicDecimals);
+        switch (expression)
+        {
+            case UnaryExpression { NodeType: ExpressionType.Convert or ExpressionType.ConvertChecked or ExpressionType.Negate
+                or ExpressionType.NegateChecked or ExpressionType.UnaryPlus } unary:
+                return May(unary.Operand);
+            case BinaryExpression { NodeType: ExpressionType.Divide }:
+                return false;
+            case BinaryExpression { NodeType: ExpressionType.Add or ExpressionType.AddChecked or ExpressionType.Subtract
+                or ExpressionType.SubtractChecked or ExpressionType.Multiply or ExpressionType.MultiplyChecked
+                or ExpressionType.Modulo or ExpressionType.Coalesce } binary:
+                return May(binary.Left) && May(binary.Right);
+            case ConditionalExpression conditional:
+                return May(conditional.IfTrue) && May(conditional.IfFalse);
+            case MemberExpression { Member.Name: nameof(Nullable<int>.Value), Expression: { } owner } when Nullable.GetUnderlyingType(owner.Type) is not null:
+                return May(owner);
+            case MethodCallExpression call when call.Method.DeclaringType == typeof(Math) || call.Method.DeclaringType == typeof(MathF):
+                return call.Method.Name switch
+                {
+                    nameof(Math.Abs) or nameof(Math.Round) => May(call.Arguments[0]),
+                    nameof(Math.Min) or nameof(Math.Max) => May(call.Arguments[0]) && May(call.Arguments[1]),
+                    nameof(Math.Floor) or nameof(Math.Ceiling) => dynamicDecimals || May(call.Arguments[0]),
+                    _ => decimals,
+                };
+            case MethodCallExpression { Method.Name: "Sum" or "Min" or "Max", Arguments: [var selector] } call
+                when scope.Group is { } group && call.Object == group.Parameter:
+            {
+                while (selector is UnaryExpression { NodeType: ExpressionType.Quote } quote) selector = quote.Operand;
+                return selector is LambdaExpression lambda ? May(lambda.Body) : decimals;
+            }
+            default:
+                return decimals;
+        }
+    }
 
     private static SqlExpr Negate(SqlExpr predicate) => predicate switch
     {

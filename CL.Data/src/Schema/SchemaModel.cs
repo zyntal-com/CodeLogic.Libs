@@ -14,11 +14,31 @@ public sealed record ColumnSchema(string Name, string StoreType, bool Nullable, 
     /// <summary>Collation, when declared.</summary>
     public string? Collation { get; init; }
 
+    /// <summary>MySQL column character set; null leaves the existing or table default unchanged.</summary>
+    public string? CharacterSet { get; init; }
+
+    /// <summary>SQL Server sparse storage; null leaves the existing or default setting unmanaged.</summary>
+    public bool? Sparse { get; init; }
+
     /// <summary>Former name (desired schemas only): the column is renamed instead of added.</summary>
     public string? PreviousName { get; init; }
 
     /// <summary>True for a JSON column stored as text; providers may add a validity check (SQL Server: <c>ISJSON</c>). Not compared by the diff.</summary>
     public bool Json { get; init; }
+
+    /// <summary>
+    /// MySQL <c>ON UPDATE</c> value of a timestamp column (<c>CURRENT_TIMESTAMP</c>, optionally with a precision), as read
+    /// from the catalog. Kept through backup and restore and when schema sync restates the column; not compared by the diff.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? OnUpdateSql { get; init; }
+
+    /// <summary>
+    /// True for a <see cref="System.Guid"/> column of a model (desired schemas only). Providers that store a Guid in a
+    /// general type (SQLite: <c>BLOB</c>) need it to pick a default existing rows can be read with. Not compared by the diff.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool IsGuid { get; init; }
 }
 
 /// <summary>An index.</summary>
@@ -40,9 +60,21 @@ public sealed record IndexSchema(string Name, bool Unique, IReadOnlyList<string>
     /// </summary>
     public IReadOnlyList<string> NullableColumns { get; init; } = [];
 
-    /// <summary>Structural equality on name-insensitive content (columns, uniqueness, directions, include).</summary>
+    /// <summary>
+    /// True when <see cref="NullableColumns"/> was read from the index itself: SQL Server reports the NULL filter of a
+    /// unique index. The diff then compares the list with the model's, so a unique index that lost its filter (or has
+    /// one it should not have) is replaced. False for a model's index and on providers that need no filter.
+    /// </summary>
+    public bool NullFilterKnown { get; init; }
+
+    /// <summary>
+    /// Structural equality on name-insensitive content (columns, uniqueness, directions, include, and the NULL filter of a
+    /// unique index where one side read it from the catalog).
+    /// </summary>
     public bool SameShape(IndexSchema other) =>
         Unique == other.Unique &&
+        (!Unique || !(NullFilterKnown || other.NullFilterKnown) ||
+         NullableColumns.Order(StringComparer.OrdinalIgnoreCase).SequenceEqual(other.NullableColumns.Order(StringComparer.OrdinalIgnoreCase), StringComparer.OrdinalIgnoreCase)) &&
         Columns.SequenceEqual(other.Columns, StringComparer.OrdinalIgnoreCase) &&
         Include.Order(StringComparer.OrdinalIgnoreCase).SequenceEqual(other.Include.Order(StringComparer.OrdinalIgnoreCase), StringComparer.OrdinalIgnoreCase) &&
         (Descending.Count == 0 ? new bool[Columns.Count] : Descending).SequenceEqual(other.Descending.Count == 0 ? new bool[other.Columns.Count] : other.Descending);
@@ -75,6 +107,9 @@ public sealed record ForeignKeySchema(string Name, IReadOnlyList<string> Columns
     private static ForeignKeyAction Normalize(ForeignKeyAction action) => action == ForeignKeyAction.NoAction ? ForeignKeyAction.Restrict : action;
 }
 
+/// <summary>Base for opaque provider-native live catalog metadata. Providers consume only their own metadata type.</summary>
+public abstract record ProviderSchemaMetadata;
+
 /// <summary>A table: columns, primary key, indexes, foreign keys and provider options.</summary>
 /// <param name="Name">Table name.</param>
 /// <param name="Schema">Schema, where the provider has schemas.</param>
@@ -82,6 +117,10 @@ public sealed record ForeignKeySchema(string Name, IReadOnlyList<string> Columns
 /// <param name="PrimaryKey">Primary-key columns in order.</param>
 public sealed record TableSchema(string Name, string? Schema, IReadOnlyList<ColumnSchema> Columns, IReadOnlyList<string> PrimaryKey)
 {
+    /// <summary>Opaque live-catalog metadata for provider-specific schema operations. Not serialized or included in portable backups.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public ProviderSchemaMetadata? NativeMetadata { get; init; }
+
     /// <summary>Indexes (not including the primary key).</summary>
     public IReadOnlyList<IndexSchema> Indexes { get; init; } = [];
 

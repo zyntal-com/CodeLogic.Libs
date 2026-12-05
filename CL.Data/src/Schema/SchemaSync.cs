@@ -105,7 +105,7 @@ public sealed class SchemaSync
             if (state.IsFailure) return state.Error!;
 
             List<TableSyncResult> results = [];
-            foreach (var map in Order(maps))
+            foreach (var map in Order(maps, _db.NamingPolicy, _db.Provider.GetDefaultSchema(_db.Config)))
             {
                 var result = await SyncTableAsync(map, level, options.Force, state.Value!, introspector, ct).ConfigureAwait(false);
                 if (result.IsFailure) return result.Error!;
@@ -156,7 +156,7 @@ public sealed class SchemaSync
         var ddl = provider.Ddl;
 
         List<SchemaScriptTable> tables = [];
-        foreach (var map in Order(maps))
+        foreach (var map in Order(maps, _db.NamingPolicy, _db.Provider.GetDefaultSchema(_db.Config)))
         {
             var desired = SchemaBuilder.FromMap(map, provider, _db.Config);
             if (desired.IsFailure) return desired.Error!;
@@ -165,7 +165,8 @@ public sealed class SchemaSync
             var plan = SchemaDiff.Compare(desired.Value, actual.Value, level);
             if (plan.IsEmpty) continue;
             var key = desired.Value.Schema is null ? desired.Value.Name : desired.Value.Schema + "." + desired.Value.Name;
-            tables.Add(new SchemaScriptTable(key, plan.Apply, plan.Pending, ddl.GenerateAll(plan.Apply)));
+            try { tables.Add(new SchemaScriptTable(key, plan.Apply, plan.Pending, ddl.GenerateAll(plan.Apply, actual.Value))); }
+            catch (SqlRenderException ex) { return DataErrors.Unsupported(ex.Message); }
         }
         return new SchemaScript(provider.Name, level, ddl.SessionSetup, ddl.SessionTeardown, tables);
     }
@@ -196,7 +197,7 @@ public sealed class SchemaSync
 
         if (plan.Apply.Count > 0)
         {
-            var applied = await ApplyAsync(key, plan.Apply, ct).ConfigureAwait(false);
+            var applied = await ApplyAsync(key, plan.Apply, actual.Value, ct).ConfigureAwait(false);
             if (applied.IsFailure) return applied.Error!;
         }
 
@@ -226,9 +227,12 @@ public sealed class SchemaSync
     }
 
     /// <summary>Applies one table's changes on a single session, in a transaction where DDL is transactional.</summary>
-    private async ValueTask<Result> ApplyAsync(string table, IReadOnlyList<SchemaChange> changes, CancellationToken ct)
+    private async ValueTask<Result> ApplyAsync(string table, IReadOnlyList<SchemaChange> changes, TableSchema? actual, CancellationToken ct)
     {
         var ddl = _db.Provider.Ddl;
+        IReadOnlyList<string> statements;
+        try { statements = ddl.GenerateAll(changes, actual); }
+        catch (SqlRenderException ex) { return DataErrors.Unsupported(ex.Message); }
         var opened = await DataSession.OpenAsync(_db, ct).ConfigureAwait(false);
         if (opened.IsFailure) return opened.Error!;
         var session = opened.Value!;
@@ -248,7 +252,7 @@ public sealed class SchemaSync
                 if (begun.IsFailure) return begun.Error!;
             }
 
-            foreach (var statement in ddl.GenerateAll(changes))
+            foreach (var statement in statements)
             {
                 var executed = await session.ExecuteAsync(SqlText.Raw(statement), ct).ConfigureAwait(false);
                 if (executed.IsFailure)
@@ -318,7 +322,7 @@ public sealed class SchemaSync
         return deleted.IsFailure ? deleted.Error! : Result.Success();
     }
 
-    private SqlIdentifier Table() => SqlKit.Identifier(StateTable);
+    private SqlIdentifier Table() => SystemTables.Name(_db, StateTable);
 
     private TableSchema StateDefinition() => SystemTables.Table(_db, StateTable,
     [
@@ -328,9 +332,10 @@ public sealed class SchemaSync
     ], ["table_name"]);
 
     /// <summary>Referenced tables first (foreign keys within the set); otherwise the given order.</summary>
-    private static List<EntityMap> Order(IReadOnlyList<EntityMap> maps)
+    internal static List<EntityMap> Order(IReadOnlyList<EntityMap> maps, NamingPolicy policy, string? defaultSchema)
     {
         var byType = maps.ToDictionary(m => m.ClrType);
+        var named = maps.ToLookup(m => (m.Schema ?? defaultSchema, m.GetNames(policy).Table));
         List<EntityMap> ordered = [];
         HashSet<Type> visiting = [];
         HashSet<Type> done = [];
@@ -340,6 +345,11 @@ public sealed class SchemaSync
             foreach (var fk in map.ForeignKeys)
                 if (fk.ReferencedEntity is { } target && target != map.ClrType && byType.TryGetValue(target, out var referenced))
                     Visit(referenced);
+            foreach (var fk in map.TableForeignKeys)
+                foreach (var target in named[(fk.ReferencedSchema ?? defaultSchema, fk.ReferencedTable)]) Visit(target);
+            foreach (var fk in map.ForeignKeys)
+                if (fk.ReferencedEntity is null && fk.ReferencedTable is { } name)
+                    foreach (var target in named[(defaultSchema, name)]) Visit(target);
             visiting.Remove(map.ClrType);
             done.Add(map.ClrType);
             ordered.Add(map);

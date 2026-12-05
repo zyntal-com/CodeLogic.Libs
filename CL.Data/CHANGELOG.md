@@ -1,6 +1,173 @@
 # Changelog
 
-## 5.0 (unreleased)
+## 5.0 ORM and cluster recovery
+
+- Added a dedicated CodeLogic Data documentation section with a runnable SQLite order example, ORM and migration guides, and a native cluster recovery walkthrough.
+- Added opt-in fluent mappings, hierarchy reads, batched graph loading, unit-of-work saves and LINQ queries.
+- Added table-level mappings for ordered composite and cross-schema foreign keys.
+- Added provider-specific model snapshots for offline migration scripts.
+- Added opt-in native writer verification and checkpoint-gated replica routing.
+
+## 5.0 restore, transaction and paging fixes
+
+### Fixed
+
+- **`DataCache.RefreshAsync` no longer hides a write that finishes while it reloads.** It read the warm results first and stored them afterwards, so a write that committed in between was followed by the rows from before it, and a result with `InvalidateOnWrite = false` lost its "reload at the next tick" mark as well. A result whose tables were written during the reload is now left dropped (the next read loads it), or, with `InvalidateOnWrite = false`, kept due for the next refresh tick. `RefreshAsync` counts only the results it stored as fresh. Writes to other tables do not affect the refresh.
+- **Restore refuses an incomplete backup.** A rows file that ended early restored "successfully" with rows missing, a short row was filled with NULLs and a long one was cut. Every row must now have exactly one value per column and every file exactly the number of rows the manifest lists; otherwise the restore returns `data.validation` and the tables stay as they were (on MySQL this is checked before anything is dropped).
+- A `manifest.json` that is not valid JSON (cut short, edited by hand) returns `data.validation` instead of throwing.
+- **A completed transaction no longer hands out its connection.** After `CommitAsync` or `RollbackAsync`, a native bulk copy, `WithConnectionAsync` or a streamed query on the transaction's database view ran on the connection outside any transaction. They now return `data.validation` (a stream throws `DataQueryException`), as other commands already did.
+- **Cursor paging returns `data.validation` when a sort column is excluded** with `Exclude(...)`. The next cursor was built from the property's default value, so pages repeated or skipped rows.
+- Cursor paging works when a text sort value contains the U+001F control character (the next cursor was rejected as invalid). Cursors issued before stay valid.
+- **A failed `DataBatch` shows no results.** Results became readable one by one while the batch was read, so after a late failure, or a failed rerun of a batch that had succeeded, `BatchResult.Value` returned a partial or old result instead of throwing.
+- A query built with `ReadFrom(ReadPreference.Primary)` keeps its batch on the primary.
+- **Restore refuses a rows file whose header does not list every column of the table.** A header with no columns restored "successfully" with zero rows, and one that left a column out lost that column's values. A column listed twice is refused too.
+- **Migration history, schema-sync state, seed history and the cache bus table are read and written in the schema they are created in.** They were created in the configured default schema but used by unqualified name, so with a schema outside the session's search path (PostgreSQL) or a login with another default schema (SQL Server) the table was not found, or a table of the same name in another schema was used instead.
+- A backup with two tables whose names differ only by case (PostgreSQL `"Users"` and `users`) threw `ArgumentException`.
+- A restore refuses an integer outside its column type's range (`data.validation`) instead of wrapping it into another number.
+- A manifest whose entry names another table than its definition, lists a table twice, or gives two tables the same rows file is refused before anything is dropped.
+- `ToPagedListAsync` returns `data.validation` for a page that cannot be skipped to (the offset overflowed and a wrong page was read) and for `pageSize` of `int.MaxValue` (it threw).
+- **String concatenation in a query treats NULL as an empty string, as .NET does**: `x.Description + "x" == "x"` now matches rows where the description is NULL (`COALESCE(…, '')` around each operand).
+- `string.IsNullOrWhiteSpace` in a query also counts tabs, line feeds, carriage returns, vertical tabs and form feeds as blank (spaces only before). Other Unicode white space still counts as text.
+- A typed batch item built with `ReadFrom(ReadPreference.ReplicaOnly)` keeps that requirement; together with a primary-only item the batch returns `data.validation`.
+- Migrations, schema sync and seeding return `data.validation` at once on a pooled connection with `MaxPoolSize` 1 where the provider has advisory locks (they waited for a second connection until the pool timed out). They need at least 2.
+
+- **A cached row hands out its own copy of a `byte[]` (or other array) value.** Every cached read returned the same array, so changing the bytes of one returned entity changed what the next cached read returned.
+- **Cached queries with `TimeOnly` parameters that differ in seconds or fractions no longer share a cache entry** (the key held hours and minutes only), and neither do entity-cache keys of a `TimeOnly` key column.
+
+### Added
+
+- `Sql.Table(name, schema)` for a schema-qualified table name in interpolated SQL.
+
+### Changed
+
+- **`DataBatch.Add` and `Count` refuse a query of another database or another transaction** (`data.validation` from `ExecuteAsync`). The batch runs every query on its own connection, so such a query silently ran against the wrong database, or outside the transaction it was built in. Views of the same database (`ForTenant`, `ReadFrom`) are accepted.
+- Rows files of a backup must be plain files directly in the backup directory: a manifest entry with a directory in its name, or a rows file that is a link, is refused.
+- `ServerDatabaseAdmin.DropAsync` calls the new `ReleasePools(serverConnectionString, database)` hook before dropping.
+
+## 5.0 follow-up fixes
+
+### Fixed
+
+- **`AnyAsync` counts the rows left after `Skip`,** as in .NET: `Skip(5).AnyAsync()` asks whether there is a sixth row (in the query's order, or key order). It ignored `Skip` and answered for the whole query. `Take(0).AnyAsync()` is false without a query.
+- The mapping analyzer checks a `[CompositeIndex]` inherited from a base class (unknown property names were only found at run time).
+- MySQL `ON UPDATE CURRENT_TIMESTAMP` and the SQLite default of an added Guid column: see CodeLogic.Data.MySql and CodeLogic.Data.Sqlite.
+
+### Added
+
+- `ColumnSchema.OnUpdateSql` (MySQL, read from the catalog, optional in backup manifests) and `ColumnSchema.IsGuid` (model schemas). Neither is compared by the schema diff.
+
+## 5.0 correctness update
+
+### Fixed
+
+- **A committed transaction is never reported as failed.** `CommitAsync` ran the cache invalidation inside the same `try` as the database commit, so an exception from a `DataCache.Invalidated` subscriber came back as a failed commit, and a caller that retried applied the work twice. Subscribers now run isolated from the write and from each other. When the outcome of a commit is unknown (the connection dropped), the written tables' cached results are dropped as well.
+- **A cached read can no longer bring back data from before a write.** A load that raced a write could store its result after the invalidation had finished, and a read that started after a write could join a load that had started before it. Results are now published under the same lock as invalidation, and loads are shared only within one invalidation generation.
+- **`Contains`, `StartsWith` and `EndsWith` with another column as the search text match it literally**, as in .NET: `Name.Contains(row.SearchText)` no longer treats a stored `%` or `_` (or `[` on SQL Server) as a wildcard. The column is escaped in SQL with nested `REPLACE` calls (`SqlDialect.EscapeLike(SqlExpr)`).
+- `DataCache.RefreshAsync` also drops the key lookups of the refreshed tables, as `Invalidate` does.
+
+#### Queries compute what .NET computes
+
+- **Division keeps its .NET meaning.** `x.Stock / 2.0` and `(double)x.Done / x.Total` were written as integer division on PostgreSQL, SQL Server and SQLite (7 / 2.0 gave 3); a double or float literal now keeps its fraction (`2.0`) and an integer operand of a fractional division is cast. Integer division on MySQL uses `DIV` (`/` gave 3.5 there, so `x.Stock / 2 == 3` missed the row).
+- **`(int)x.Price` and `(long)x.Price` discard the fraction** on every database; before, the cast was dropped from the SQL.
+- **`Math.Round` rounds midpoints to even, as in .NET** (`Math.Round(2.5m)` is 2). `MidpointRounding.AwayFromZero` gives plain SQL `ROUND`; other modes are a translation error. Rounding a double works on PostgreSQL (there is no `round(double precision, integer)`) and no longer follows the platform's float rounding on MySQL. `SqlFn.Round` keeps SQL rounding (away from zero).
+- `QueryBuilder.AverageAsync` over an integer column no longer truncates on SQL Server.
+- **Cursor paging works with typed-id keys and with `DateOnly`, `TimeOnly` and `TimeSpan` sort columns** (page two returned `data.invalid_cursor` or bound the wrong value). `UpdateAndGetAsync` works for entities with a typed-id key.
+- `-(-x.A)` is written `-(-"A")`; `--"A"` started a SQL comment.
+- `SqlFn.BucketUtc(x.At, x.Minutes * 60)` parenthesizes a computed bucket size.
+
+#### Read-your-writes, caching and background jobs
+
+- **Reads stay on the primary after a transaction commits.** The `StickyAfterWriteMs` window started when each statement ran, not at the commit, so a read right after a long transaction could go to a replica that did not have the rows yet. The window now starts at the commit (also when its outcome is unknown), after a native bulk copy and after `WithConnectionAsync` used a primary connection.
+- **A cancelled request no longer fails the other requests waiting for the same cached query.** Each caller observes only its own cancellation; a waiter whose shared load was cancelled by another caller loads again.
+- `InTransactionAsync` returns `data.cancelled` when it is cancelled while waiting to retry; it threw `OperationCanceledException`.
+- **The database invalidation bus no longer skips messages that commit out of order.** Ids are assigned at insert time, so a row could become visible after a higher id had been read. Polls now read a 10-second overlap again and skip what they have applied. A message that commits later than that is still missed; its entries live until their TTL.
+- **A live `data` config change moves the background jobs with the connections.** The invalidation bus kept using the retired database (publish and poll failed silently about 30 seconds later), and replica probes of a removed or changed connection kept running. A failed bus poll is now reported through the scheduler once per outage.
+- **Caches of single connections (`cacheEnabled` on a connection while `data.cache.enabled` is off) get the refresh loop and the invalidation bus.**
+
+#### Replicas and sessions
+
+- **A replica with its own `connectionString` connects to that server.** The primary's host, port, user name and password were written over it, so "replica" reads ran on the primary with the primary's credentials. A replica without a connection string still starts from the primary's settings; a replica's own `host`, `port`, `username` and `password` apply on top either way. `NodeEndpoint.Host` is null for a replica that only has a connection string.
+- **Multi-row inserts report the right identities when `auto_increment_increment` is above 1** (Galera, group replication): see CodeLogic.Data.MySql.
+- The session-state classifier treats MariaDB `/*M! ... */` comments as executable and follows PostgreSQL's nested block comments; on the other databases a block comment that contains `/*` makes the statement count as "may change the session" (servers disagree where it ends).
+
+#### Schema sync
+
+- **A removed property with `[ForeignKey]` and `[Index]` can be dropped.** The index of a foreign key that is no longer in the model was protected, so SQLite's rebuild recreated it on the missing column and SQL Server refused `DROP COLUMN` (error 5074) on every sync. Such an index is now dropped with its key at Additive or higher and reported as pending at Safe (this includes the key index MySQL creates itself).
+
+#### Backup and restore
+
+- **Restore checks everything before it drops a table,** and **is one transaction on PostgreSQL, SQL Server and SQLite**: the manifest, the DDL, and every rows file and its columns are checked first, and any later failure rolls back to the tables as they were. On MySQL (no transactional DDL) every row is parsed first and the tables are dropped in one atomic statement.
+- **Restoring a parent table on SQLite no longer deletes or nulls the rows that reference it.** Restore runs with foreign keys off and checks them before the commit; a restore that would leave rows without their parent is rolled back with `data.foreign_key_violation`. On the other databases a table referenced by tables outside the backup is refused and nothing is changed (before, the other tables of the backup were already gone).
+- Restore clears the sync fingerprint of the restored tables, so the next sync compares them with the models again.
+- Restore leaves out columns the database fills itself (SQL Server `rowversion`).
+- Unique indexes over nullable columns keep their NULL filter through backup and restore on SQL Server; backups made before this get the filter from the columns' nullability.
+
+#### Generated mapping
+
+- **Entities that inherit an init-only property materialize** (`MissingMethodException` before; reflection mapping worked). An init-only property declared in a generic base type falls back to reflection mapping with warning CLD001.
+- Attributes inherited from a base class or an overridden property (`[CompositeIndex]`, `[Column(Primary = true)]`, `[Ignore]`) are part of the generated map, as they are with reflection mapping.
+
+### Changed
+
+- **`Take` and `Skip` before `Join`, `GroupBy`, `SumAsync`, `MinAsync`, `MaxAsync` or `AverageAsync` return `data.validation`.** They were silently ignored, so the join, group or aggregate covered every row. Page the joined or grouped query instead, or filter with `Where`. `CountAsync` still ignores paging, as documented.
+- **`RestoreAsync` inside a transaction returns `data.validation`**; it runs in its own.
+- On SQLite a restore fails when `PRAGMA foreign_key_check` reports a violation, including one that was there before.
+- Cursors issued by earlier versions for a sort column with a value converter (other than an enum) are not accepted; request the first page again.
+- `WithConnectionAsync` on the primary starts the read-your-writes window, whether or not the caller wrote.
+
+### Added
+
+- `Math.Round(x, MidpointRounding)` and `Math.Round(x, digits, MidpointRounding)` translate (`ToEven`, `AwayFromZero`).
+- Backups record SQLite's `AUTOINCREMENT` high-water mark (`BackupTable.IdentityHighWater`, optional in the manifest; format version stays 1).
+- Provider extension points: `DataProvider.IdentityStepSql`; `SqlDialect.IntegerDivideOperator`, `IntegralDecimalsAreIntegers`; `SqlBinaryOperator.IntegerDivide`; `SqlFunction.CastInteger`, `CastBigInteger`, `CastDouble`, `CastDecimal`, `RoundDouble`, `UtcOffset`; `SqlWriter.Operand`; `SqlLexicon.NestedComments`; `DdlGenerator.BackupColumn`, `RestoreValue`, `Insertable`, `IdentityHighWaterSql`, `IdentityInsertTeardown(table, highWater)`; `IndexSchema.NullFilterKnown`. `SqlWriter.FormatNumber` writes `2.0` for a whole double or float.
+
+### Known limits
+
+- SQL keeps its own NULL rules: `x.A != x.B`, `!list.Contains(x.A)` and `WhereNotIn` do not match rows where the column is NULL, and comparing two columns never matches two NULLs. Add `|| x.A == null` where those rows are wanted.
+- `AnyAsync` ignores `Skip`.
+- A backup holds columns, keys, indexes and foreign keys. Computed columns come back as plain columns on SQL Server and MySQL and are refused on PostgreSQL; CHECK constraints (other than a JSON column's) and triggers are not part of it.
+
+## 5.0 schema and diagnostics update
+
+### Added
+
+- **Native array and range functions:** `SqlFn.Array` (`Contains`, `ContainsAll`, `ContainedBy`, `Overlaps`, `Length`) and `SqlFn.Range` (`Contains`, `ContainsRange`, `ContainedBy`, `Overlaps`, `Adjacent`, `IsEmpty`) translate to native SQL, with analyzer support. PostgreSQL implements them; other providers reject them at translation time.
+- **`includeSensitiveErrorDetails`** connection option (default `false`): appends the raw driver messages to `Error.Details` for trusted troubleshooting.
+- **Column storage hints are applied:** `[MySqlColumn(Charset = ...)]` and `[SqlServerColumn(Sparse = ...)]` are no longer obsolete. They are part of the schema fingerprint and compared with the database. Changing them on an existing column needs Full schema sync.
+- Entities whose only column is a generated identity can be inserted, also in batches and through bulk copy (which uses the INSERT fallback).
+- Provider extension points: `ProviderCapabilities.MaxInsertRows`, `DataProvider.GetColumnCharacterSet` / `GetColumnSparse`, `DdlGenerator.RequiresLiveSchema`, `SqlDialect.TryGetQueryFunction`, `SqlQueryMarkerAttribute`, `TableSchema.NativeMetadata` (never serialized, not part of portable backups).
+
+### Changed
+
+- **Error details no longer contain raw driver messages by default.** They keep the stable CL.Data error code and structured driver data (error numbers, SQLSTATE, PostgreSQL constraint names). An invalid connection string names the option that is wrong without echoing its value. Set `includeSensitiveErrorDetails` to get the driver text back.
+- **Unique indexes keep their declared key** on providers without `INCLUDE` (MySQL, SQLite): covering columns are no longer appended to a unique key, which weakened the constraint. Existing widened indexes are replaced at Additive or Full sync, and the key values must be unique.
+- An index that has the name of an existing index but another shape replaces it (drop, then create) at Additive or Full sync; before, the create failed.
+- Schema sync and `IMigrationContext.ApplyAsync` generate the plan against the live table where the provider needs it (SQLite) and return changes the provider cannot make as `data.unsupported` instead of throwing.
+
+### Fixed
+
+- Multi-row inserts and the bulk fallback respect a provider's maximum row count per INSERT (SQL Server: 1,000), next to the parameter limit.
+- `BulkOptions.ChunkSize` below 1 is a validation error, returned before the input is enumerated.
+- The cache of parameter names grows safely when several threads render at once.
+
+## 5.0 dependency refresh
+
+- Build the bundled source generator with Roslyn 5.12.0, matching the .NET 11 SDK compiler. The generator remains part of this package.
+- Keep legacy PostgreSQL multiplexing configuration readable. The updated PostgreSQL provider uses regular connection pooling.
+
+## 5.0 maintenance update
+
+### Performance
+
+- **First-row reads avoid temporary lists:** ordinary and compiled `FirstOrDefaultAsync`, and repository key lookups with user filters, read the first entity directly through the existing command and cache pipeline. Ordinary first-row queries also avoid copying the query builder just to apply their one-row limit. SQL, parameters, filters, cache invalidation and interceptor handling are preserved.
+
+### Fixed
+
+- Require every applied migration above a rollback target to be registered and reversible before changing the database.
+- Track related-table dependencies for all cached compiled query terminals, keep primary and replica cache entries separate, and replay retained database cache-bus messages on the first poll.
+- Invalidate cached results after a failed bulk copy that may have committed rows, and support nullable sort columns in cursor paging.
+
+## 5.0 (2026-11-10)
 
 ### Breaking
 

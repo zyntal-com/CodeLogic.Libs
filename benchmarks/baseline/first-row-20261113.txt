@@ -1,0 +1,56 @@
+﻿Before library changes (--quick GetById)
+SqliteBenchmarks                         B/op      us/op    calls
+Ado_GetById                             1.680        7,7  161.290
+CLData_GetById                          2.488       11,9   97.402
+CLData_Linq_GetById                     4.856       20,5   57.803
+CLData_Compiled_GetById                 2.664       13,6  107.913
+MySqlBenchmarks                          B/op      us/op    calls
+Ado_GetById                             5.073      781,0    1.703
+CLData_GetById                          6.160      774,3    1.879
+CLData_Linq_GetById                     8.881      793,1    1.971
+CLData_Compiled_GetById                 6.297      768,9    1.905
+CLData_AlwaysReset_GetById              8.052    1.541,6      999
+CLData_Cached_GetById                     640        1,6  200.000
+CLData_GetById_Tx                      10.689    2.257,0      656
+CLData_Compiled_GetById_Tx             10.798    2.251,1      661
+
+After library changes (--quick GetById)
+SqliteBenchmarks                         B/op      us/op    calls
+Ado_GetById                             1.680        7,9  165.745
+CLData_GetById                          2.488       10,6  105.263
+CLData_Linq_GetById                     4.632       18,9   65.934
+CLData_Compiled_GetById                 2.576       12,8  117.187
+MySqlBenchmarks                          B/op      us/op    calls
+Ado_GetById                             5.073      764,5    1.782
+CLData_GetById                          6.121      775,9    1.945
+CLData_Linq_GetById                     8.249      764,5    1.920
+CLData_Compiled_GetById                 6.208      754,3    1.977
+CLData_AlwaysReset_GetById              8.026    1.404,6    1.052
+CLData_Cached_GetById                     640        1,6  200.000
+CLData_GetById_Tx                      10.653    2.143,5      706
+CLData_Compiled_GetById_Tx             10.730    2.179,3      681
+
+External DbBench adapter copy reproduction
+1 rows copied: 168 B, 0.164 KiB per call
+50 rows copied: 3696 B, 3.609 KiB per call
+1000 rows copied: 72096 B, 70.406 KiB per call
+
+Performance-budget results (--check-budgets benchmarks/budgets.json)
+
+Benchmark                       Allocated       Budget   Ratio    Max  Result
+CLData_Bulk5000                 5,414,082    6,200,000   0.390   0.80  ok
+CLData_Cached_Filter100            13,800       15,500   0.024   0.10  ok
+CLData_Cached_GetById                 640          720   0.001   0.05  ok
+CLData_Compiled_Count               6,296        7,550   1.016   1.25  ok
+CLData_Compiled_Filter100          32,561       36,700   1.045   1.35  ok
+CLData_Compiled_GetById             7,015        9,000   1.082   1.25  ok
+CLData_Compiled_GetById_Tx         10,860       12,150   0.999   1.25  ok
+CLData_Count                        8,901       10,450   1.021   1.25  ok
+CLData_Filter100                   36,359       41,000   1.063   1.40  ok
+CLData_GetById                      7,118        8,700   1.032   1.25  ok
+CLData_GetById_Tx                  10,769       12,100   1.010   1.25  ok
+CLData_Insert                       8,071        9,800   0.993   1.25  ok
+CLData_InsertMany100              225,638      253,000   0.014   0.10  ok
+CLData_Update                       8,039        9,700   1.020   1.25  ok
+CLData_UpdateChanged                6,594        8,300   1.059   1.25  ok
+All benchmarks within budget.

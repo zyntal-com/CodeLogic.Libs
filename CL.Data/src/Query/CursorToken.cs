@@ -60,12 +60,17 @@ internal static class CursorToken
     private static string EncodeValue(object? value) => value switch
     {
         null => "n",
-        string s => "s" + s,
+        // Text that holds the separator travels encoded, so it cannot be taken for the end of the value.
+        string s => s.Contains(Separator) ? "e" + Base64Url.EncodeToString(Encoding.UTF8.GetBytes(s)) : "s" + s,
         bool b => b ? "b1" : "b0",
         Guid g => "g" + g.ToString("N"),
         DateTimeOffset dto => "t" + dto.UtcTicks.ToString(CultureInfo.InvariantCulture),
         DateTime dt => "t" + (dt.Kind == DateTimeKind.Local ? dt.ToUniversalTime() : dt).Ticks.ToString(CultureInfo.InvariantCulture),
         Enum e => "i" + Convert.ToInt64(e, CultureInfo.InvariantCulture).ToString(CultureInfo.InvariantCulture),
+        // Convert.ChangeType cannot read these back from text.
+        DateOnly d => "d" + d.DayNumber.ToString(CultureInfo.InvariantCulture),
+        TimeOnly o => "o" + o.Ticks.ToString(CultureInfo.InvariantCulture),
+        TimeSpan p => "p" + p.Ticks.ToString(CultureInfo.InvariantCulture),
         IFormattable f => "v" + f.ToString(null, CultureInfo.InvariantCulture),
         _ => "s" + value,
     };
@@ -80,17 +85,21 @@ internal static class CursorToken
             {
                 'n' => null,
                 's' => body,
+                'e' => Encoding.UTF8.GetString(Base64Url.DecodeFromChars(body)),
                 'b' => body == "1",
                 'g' => Guid.ParseExact(body, "N"),
                 't' when type == typeof(DateTime) => new DateTime(long.Parse(body, CultureInfo.InvariantCulture), DateTimeKind.Utc),
                 't' => new DateTimeOffset(long.Parse(body, CultureInfo.InvariantCulture), TimeSpan.Zero),
+                'd' => DateOnly.FromDayNumber(int.Parse(body, CultureInfo.InvariantCulture)),
+                'o' => new TimeOnly(long.Parse(body, CultureInfo.InvariantCulture)),
+                'p' => new TimeSpan(long.Parse(body, CultureInfo.InvariantCulture)),
                 'i' when type.IsEnum => Enum.ToObject(type, long.Parse(body, CultureInfo.InvariantCulture)),
                 'i' or 'v' => Convert.ChangeType(body, type, CultureInfo.InvariantCulture),
                 _ => throw new FormatException(),
             };
             return new Box(value);
         }
-        catch (Exception ex) when (ex is FormatException or InvalidCastException or OverflowException)
+        catch (Exception ex) when (ex is FormatException or InvalidCastException or OverflowException or ArgumentException)
         {
             return null;
         }

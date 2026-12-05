@@ -3,6 +3,7 @@ using CL.Data.Configuration;
 using CL.Data.Mapping;
 using CL.Data.PostgreSql;
 using CL.Data.Providers;
+using CL.Data.Sql;
 using CodeLogic.Core.Results;
 using Npgsql;
 using NpgsqlTypes;
@@ -14,13 +15,30 @@ public sealed class PostgreSqlProviderTests
     private static readonly PostgreSqlDataProvider Provider = PostgreSqlDataProvider.Instance;
 
     [Fact]
+    public void Server_errors_keep_the_classification_and_sqlstate()
+    {
+        var classified = Provider.Errors.Classify(new PostgresException("driver detail", "ERROR", "ERROR", "23505", constraintName: "ux_example"));
+        Assert.Equal(CL.Data.Errors.DataErrors.DuplicateKeyCode, classified.Error.Code);
+        Assert.Equal("PostgreSQL SQLSTATE 23505. Constraint: ux_example.", classified.Error.Details);
+        Assert.False(classified.IsTransient);
+    }
+
+    [Fact]
+    public void Second_truncates_the_fraction_before_casting_to_integer()
+    {
+        var sql = SqlWriter.RenderExpression(new FunctionExpr(SqlFunction.Second, [new ColumnExpr("At")]), Provider.Dialect);
+        // Whole seconds since 1970 (floor), read as UTC: no fraction is left to round up, and the session time zone does not matter.
+        Assert.Equal("CAST(EXTRACT(SECOND FROM to_timestamp(floor(extract(epoch FROM \"At\"))) AT TIME ZONE 'UTC') AS integer)", sql.Text);
+        Assert.Empty(sql.Parameters);
+    }
+
+    [Fact]
     public void Connection_string_carries_settings_and_failover()
     {
         var config = new DataConnectionConfig
         {
             Provider = "postgresql", Host = "pg1", Port = 5433, Database = "app", Username = "u", Password = "p",
             FailoverHosts = ["pg2"], SslMode = DataSslMode.VerifyFull, PrepareStatements = false,
-            PostgreSql = new PostgreSqlOptions { Multiplexing = true },
         };
         var cs = new NpgsqlConnectionStringBuilder(Provider.BuildConnectionString(config, NodeEndpoint.Primary(config)).ValueOrThrow());
         Assert.Equal("pg1,pg2", cs.Host);
@@ -28,7 +46,6 @@ public sealed class PostgreSqlProviderTests
         Assert.Equal((5433, "app", "u"), (cs.Port, cs.Database, cs.Username));
         Assert.Equal(SslMode.VerifyFull, cs.SslMode);
         Assert.Equal(0, cs.MaxAutoPrepare);
-        Assert.True(cs.Multiplexing);
         Assert.Equal("public", Provider.GetDefaultSchema(config));
     }
 
@@ -44,20 +61,39 @@ public sealed class PostgreSqlProviderTests
     }
 
     [Theory]
-    [InlineData(ConnectionResetMode.WhenDirty, false, true, true)]
-    [InlineData(ConnectionResetMode.Always, false, false, false)]
-    [InlineData(ConnectionResetMode.Never, false, true, false)]
-    [InlineData(ConnectionResetMode.WhenDirty, true, false, false)]   // multiplexing: Npgsql's default, no tracking
-    public void Connection_reset_mode_decides_who_resets(ConnectionResetMode mode, bool multiplexing, bool noResetOnClose, bool cldataResets)
+    [InlineData(ConnectionResetMode.WhenDirty, true, true)]
+    [InlineData(ConnectionResetMode.Always, false, false)]
+    [InlineData(ConnectionResetMode.Never, true, false)]
+    public void Connection_reset_mode_decides_who_resets(ConnectionResetMode mode, bool noResetOnClose, bool cldataResets)
     {
         var config = new DataConnectionConfig
         {
             Provider = "postgresql", ConnectionString = $"Host=db;No Reset On Close={!noResetOnClose}",
-            PostgreSql = new PostgreSqlOptions { ConnectionReset = mode, Multiplexing = multiplexing },
+            PostgreSql = new PostgreSqlOptions { ConnectionReset = mode },
         };
         var cs = new Npgsql.NpgsqlConnectionStringBuilder(Provider.BuildConnectionString(config, NodeEndpoint.Primary(config)).ValueOrThrow());
         Assert.Equal(noResetOnClose, cs.NoResetOnClose);
         Assert.Equal(cldataResets, Provider.ResetsDirtySessions(config));
+    }
+
+    [Theory]
+    [InlineData("Multiplexing=true;Write Coalescing Buffer Threshold Bytes=512")]
+    [InlineData("multiplexing=false;WriteCoalescingBufferThresholdBytes=512")]
+    public void Legacy_multiplexing_options_use_regular_pooling(string legacy)
+    {
+        var config = new DataConnectionConfig
+        {
+            Provider = "postgresql", ConnectionString = $"Host=db;{legacy}",
+            PostgreSql = new PostgreSqlOptions { Multiplexing = true },
+        };
+        var connectionString = Provider.BuildConnectionString(config, NodeEndpoint.Primary(config)).ValueOrThrow();
+        var cs = new NpgsqlConnectionStringBuilder(connectionString);
+        Assert.Equal("db", cs.Host);
+        Assert.True(cs.Pooling);
+        Assert.DoesNotContain("Multiplexing", connectionString, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("Coalescing", connectionString, StringComparison.OrdinalIgnoreCase);
+        Assert.True(Provider.ResetsDirtySessions(config));
+        Assert.True(cs.NoResetOnClose);
     }
 
     [Theory]

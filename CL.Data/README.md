@@ -1,6 +1,7 @@
 # CodeLogic.Data
 
-> **Status: 5.0 preview.**
+Read the [CodeLogic Data guide](../docs/libs/data/index.md) or start with the [runnable SQLite order walkthrough](../docs/libs/data/order-walkthrough.md).
+
 
 One database framework for MySQL, PostgreSQL, SQL Server and SQLite. It's the CodeLogic 5 replacement for CL.MySQL2,
 CL.MSSQL, CL.PostgreSQL and CL.SQLite: one core package plus one small package per database, with the same API and the
@@ -9,9 +10,9 @@ same behaviour everywhere.
 | Package | Database | Driver |
 |---|---|---|
 | `CodeLogic.Data` | core (no driver) | — |
-| `CodeLogic.Data.MySql` | MySQL / MariaDB | MySqlConnector |
-| `CodeLogic.Data.PostgreSql` | PostgreSQL | Npgsql |
-| `CodeLogic.Data.SqlServer` | SQL Server / Azure SQL | Microsoft.Data.SqlClient |
+| `CodeLogic.Data.MySql` | MySQL / MariaDB | MySqlConnector 3.0.0 |
+| `CodeLogic.Data.PostgreSql` | PostgreSQL | Npgsql 11.0.0 |
+| `CodeLogic.Data.SqlServer` | SQL Server / Azure SQL | Microsoft.Data.SqlClient 8.0.0 |
 | `CodeLogic.Data.Sqlite` | SQLite | Microsoft.Data.Sqlite |
 
 ```bash
@@ -30,17 +31,31 @@ var cheap = await db.Query<Product>().WithCache().Where(p => p.Price < 20m).Orde
 ```
 
 **Features:**
-- **Queries:** typed LINQ (strictly translated, never evaluated on the client), projections, joins over 2–5 tables, grouping with HAVING, cursor paging and streaming, and compiled queries.
+- **Queries:** typed LINQ (strictly translated, never evaluated on the client), projections, joins over 2–5 tables, grouping with HAVING, cursor paging and streaming, and compiled queries. Ordinary and compiled first-row queries materialize directly without a temporary result list.
 - **Writes:** repositories with upserts, counters and changed-column updates; set-based updates and deletes; transactions, savepoints, row locks, advisory locks (not on SQLite) and batches; raw SQL with an explicit or conservatively detected intent (`SqlIntent`).
 - **Schema:** table sync with safe levels and drift detection, migrations, seeding, admin, backup and retention.
-- **Caching:** query and entity caching with exact tag invalidation, warm queries and cross-node invalidation.
+- **Caching:** query and entity caching with related-table invalidation, separate cache entries for primary and replica reads, warm queries and cross-node invalidation.
 - **Replicas and resilience:** read replicas with lag probes, sticky reads and failover; retries and per-node circuit breakers.
 - **Entity behaviour:** auditing, optimistic concurrency, multi-tenancy, global filters and interceptors.
 - **Telemetry:** OpenTelemetry spans and metrics, slow-query plans and N+1 detection.
 - **Bulk copy:** native on every provider.
-- **Mapping:** a source generator (shipped in this package) writes it at build time, with no reflection, and CL.Data is Native AOT compatible. Custom types (typed IDs, value objects) use value converters; see [Entities](../docs/libs/data/index.md#value-converters).
+- **Mapping:** a source generator built with Roslyn 5.12 writes the mapping at build time and supports Native AOT. Custom types such as typed IDs and value objects use value converters. [Entities](../docs/libs/data/index.md#value-converters)
 
 **Measured:** within a few percent of raw ADO.NET and Dapper. Against CL.MySQL2 4.9 it uses 20–45% less memory, and cached reads take microseconds.
 
 **Documentation:** [docs/libs/data](../docs/libs/data/index.md).
 - [Changelog](CHANGELOG.md)
+
+Multi-row writes respect both the provider parameter limit and its maximum INSERT row count. Entities with only a generated identity can be inserted normally, including in batches. Bulk copy of such rows uses the regular INSERT fallback without reading identities back.
+
+**Important:** MySQL column charset and SQL Server sparse-storage hints now apply. Changes to existing column storage require Full schema sync.
+
+**Important:** MySQL and PostgreSQL retain the optimized `WhenDirty` reset default; `Always` is available for stricter isolation. MySQL and SQLite unique covering indexes retain the declared unique key. Existing same-name index definitions require an Additive or Full sync to replace.
+
+For trusted troubleshooting, set `IncludeSensitiveErrorDetails = true` (JSON `includeSensitiveErrorDetails`). The default preserves structured diagnostics without raw driver text; enabling it may expose confidential values in error details.
+
+## Graphs, tracking and design tools
+
+Use `db.AsQueryable<T>()` for composable server queries and `ToDataListAsync()` to materialize a result. Use `db.CreateUnitOfWork()` when several related writes need one transaction. Explicit relationship mappings support batched collection, reference and many-to-many reads.
+
+See the [query guide](../docs/libs/data/queries.md), [design-time commands](../docs/libs/data/schema-migrations.md) and [native cluster configuration](../docs/libs/data/replicas.md).

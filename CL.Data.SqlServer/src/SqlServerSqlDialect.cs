@@ -90,7 +90,9 @@ public sealed class SqlServerSqlDialect : SqlDialect
         var a = function.Arguments;
         switch (function.Function)
         {
-            case SqlFunction.Length: Call(w, "LEN", a); break;
+            // LEN ignores trailing spaces; .NET Length counts UTF-16 code units, which is what nvarchar stores.
+            case SqlFunction.Length: w.Append("CAST(DATALENGTH(CAST(").Expr(a[0]).Append(" AS nvarchar(max))) / 2 AS int)"); break;
+            case SqlFunction.CastDouble: w.Append("CAST(").Expr(a[0]).Append(" AS float)"); break;
             case SqlFunction.Year: Call(w, "YEAR", a); break;
             case SqlFunction.Month: Call(w, "MONTH", a); break;
             case SqlFunction.Day: Call(w, "DAY", a); break;
@@ -106,7 +108,7 @@ public sealed class SqlServerSqlDialect : SqlDialect
             {
                 // DATEADD takes an int, and seconds since 1970 pass int.MaxValue in January 2038 (error 8115). Add whole days,
                 // then the remaining seconds of the day, both well inside int for any datetime2.
-                void Bucketed() => w.Append("((DATEDIFF_BIG(second, '1970-01-01', ").Expr(a[0]).Append(") / ").Expr(a[1]).Append(") * ").Expr(a[1]).Append(')');
+                void Bucketed() => w.Append("((DATEDIFF_BIG(second, '1970-01-01', ").Expr(a[0]).Append(") / ").Operand(a[1]).Append(") * ").Operand(a[1]).Append(')');
                 w.Append("DATEADD(second, CAST(");
                 Bucketed();
                 w.Append(" % 86400 AS int), DATEADD(day, CAST(");
@@ -156,7 +158,16 @@ public sealed class SqlServerSqlDialect : SqlDialect
         var target = insert.Table with { Alias = null };
         IdentityInsert(w, insert, target, () =>
         {
-            w.Append("INSERT INTO ").Table(target).Append(" (").Identifiers(insert.Columns).Append(')');
+            w.Append("INSERT INTO ").Table(target);
+            if (insert.Columns.Count == 0)
+            {
+                if (insert.Rows.Count != 1)
+                    throw new SqlRenderException("SQL Server requires one DEFAULT VALUES insert per row.");
+                Output(w, insert.Returning);
+                w.Append(" DEFAULT VALUES");
+                return;
+            }
+            w.Append(" (").Identifiers(insert.Columns).Append(')');
             Output(w, insert.Returning);
             RenderInsertValues(w, insert);
         });
@@ -204,6 +215,22 @@ public sealed class SqlServerSqlDialect : SqlDialect
         // DELETE TOP (n) takes arbitrary rows; an ordered batch goes through the key subquery (SELECT TOP (n) ... ORDER BY).
         if (delete.Limit is not null && delete.OrderBy.Count > 0)
         {
+            if (delete.KeyColumns.Count > 1)
+            {
+                // SQL Server has no row-value IN predicate. An updatable CTE selects exactly the rows
+                // requested in the ordered TOP and avoids a second lookup by their composite key.
+                var cte = string.Equals(delete.Table.Name, "cl_delete", StringComparison.OrdinalIgnoreCase)
+                    ? "cl_delete_rows" : "cl_delete";
+                w.Append(";WITH ").Identifier(cte).Append(" AS (");
+                w.Select(new SelectStatement(delete.Table with { Alias = null })
+                {
+                    Where = delete.Where,
+                    OrderBy = delete.OrderBy,
+                    Limit = delete.Limit,
+                });
+                w.Append(") DELETE FROM ").Identifier(cte);
+                return;
+            }
             base.RenderDelete(w, delete);
             return;
         }

@@ -70,6 +70,35 @@ public abstract class CacheConformance(ProviderFixture fixture) : ConformanceSui
     }
 
     [SkippableFact]
+    public async Task First_queries_cache_fresh_objects_and_track_correlated_tables()
+    {
+        RequireProvider();
+        var (db, reads, _) = Cached();
+        await using var lifetime = db;
+        var rows = await SeedAsync(db);
+        var query = db.Query<Product>().WithCache().WhereExists<ProductTag>((p, t) => p.Id == t.ProductId).OrderBy(p => p.Sku);
+
+        Assert.Null((await query.FirstOrDefaultAsync()).ValueOrThrow());
+        var before = reads.Count;
+        Assert.Null((await query.FirstOrDefaultAsync()).ValueOrThrow());
+        Assert.Equal(before, reads.Count);
+
+        var tag = new ProductTag { ProductId = rows[0].Id, Tag = "first", Weight = 1 };
+        (await db.Repository<ProductTag>().InsertAsync(tag)).ValueOrThrow();
+        var first = (await query.FirstOrDefaultAsync()).ValueOrThrow()!;
+        Assert.Equal("C-1", first.Sku);
+        first.Name = "caller mutation";
+        before = reads.Count;
+        var second = (await query.FirstOrDefaultAsync()).ValueOrThrow()!;
+        Assert.Equal(before, reads.Count);
+        Assert.NotSame(first, second);
+        Assert.Equal("n1", second.Name);
+
+        (await db.Repository<ProductTag>().DeleteAsync(tag)).ValueOrThrow();
+        Assert.Null((await query.FirstOrDefaultAsync()).ValueOrThrow());
+    }
+
+    [SkippableFact]
     public async Task Every_write_path_drops_stale_results()
     {
         RequireProvider();
@@ -405,6 +434,22 @@ public abstract class CacheConformance(ProviderFixture fixture) : ConformanceSui
     }
 
     [SkippableFact]
+    public async Task Database_bus_delivers_messages_published_before_the_first_poll()
+    {
+        RequireProvider();
+        await using var publisher = new DatabaseCacheBus(Db);
+        await using var subscriber = new DatabaseCacheBus(Db);
+        var tag = $"startup-{Guid.NewGuid():N}|*";
+        List<string> received = [];
+        subscriber.Subscribe(received.AddRange);
+
+        await publisher.PublishAsync([tag]);
+        (await subscriber.PollAsync()).ValueOrThrow();
+
+        Assert.Contains(tag, received);
+    }
+
+    [SkippableFact]
     public async Task Invalidations_reach_other_nodes_through_the_bus()
     {
         RequireProvider();
@@ -461,5 +506,30 @@ public abstract class CacheConformance(ProviderFixture fixture) : ConformanceSui
         Assert.Single(events.OfType<CL.Data.Events.CacheMissEvent>());
         Assert.Single(events.OfType<CL.Data.Events.CacheHitEvent>());
         Assert.Equal("conf_products", events.OfType<CL.Data.Events.CacheHitEvent>().Single().Table);
+    }
+
+    [SkippableFact]
+    public async Task A_throwing_invalidation_subscriber_does_not_turn_a_committed_write_into_a_failure()
+    {
+        RequireProvider();
+        var (db, _, _) = Cached();
+        await using var __ = db;
+        var rows = await SeedAsync(db);
+        Assert.Equal(3, (await AllAsync(db)).Count);
+        db.Options.Cache!.Invalidated += _ => throw new InvalidOperationException("subscriber bug");
+
+        // A caller that saw a failure here would retry and apply the work twice.
+        var tx = (await db.BeginTransactionAsync()).ValueOrThrow();
+        await using (tx)
+        {
+            rows[0].Name = "committed";
+            (await tx.Repository<Product>().UpdateAsync(rows[0])).ValueOrThrow();
+            Assert.True((await tx.CommitAsync()).IsSuccess);
+        }
+        Assert.Equal("committed", (await AllAsync(db)).Single(p => p.Id == rows[0].Id).Name);
+
+        rows[1].Name = "autocommit";
+        Assert.True((await db.Repository<Product>().UpdateAsync(rows[1])).IsSuccess);
+        Assert.Equal("autocommit", (await AllAsync(db)).Single(p => p.Id == rows[1].Id).Name);
     }
 }

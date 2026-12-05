@@ -22,6 +22,61 @@ public abstract class ChangedUpdateConformance(ProviderFixture fixture) : Confor
     private async Task<Product> SeedAsync(Database db) =>
         (await db.Repository<Product>().InsertAsync(new Product { Sku = "CU-1", Name = "before", Price = 10m, Stock = 1 })).ValueOrThrow();
 
+    /// <summary>Checks deferred execution and reference identity across repeated tracked queries.</summary>
+    [SkippableFact]
+    public async Task Tracking_resolves_keys_and_defers_writes_until_save()
+    {
+        RequireProvider();
+        await SeedAsync(Db);
+        var unit = Db.CreateUnitOfWork();
+        var row = Assert.Single((await unit.LoadAsync<Product>(q => q.Where(p => p.Stock == 1))).ValueOrThrow());
+        Assert.Same(row, Assert.Single((await unit.LoadAsync<Product>(q => q)).ValueOrThrow()));
+        row.Stock = 4;
+        var added = unit.Add(new Product { Sku = "CU-2", Name = "new" }).ValueOrThrow();
+        Assert.Equal(1L, (await Db.Query<Product>().Where(p => p.Stock == 1).CountAsync()).ValueOrThrow());
+        Assert.Equal(2, (await unit.SaveChangesAsync()).ValueOrThrow());
+        Assert.True(added.Id > 0);
+        Assert.Equal(0, (await unit.SaveChangesAsync()).ValueOrThrow());
+        unit.Remove(row).ThrowIfFailure();
+        Assert.Equal(1, (await unit.SaveChangesAsync()).ValueOrThrow());
+        Assert.Equal("CU-2", Assert.Single((await Db.Query<Product>().ToListAsync()).ValueOrThrow()).Sku);
+    }
+
+    /// <summary>Checks that rollback restores generated values and leaves a failed batch retryable.</summary>
+    [SkippableFact]
+    public async Task Failed_tracked_batch_restores_generated_keys_and_can_be_retried()
+    {
+        RequireProvider();
+        var unit = Db.CreateUnitOfWork();
+        var first = unit.Add(new Product { Sku = "same", Name = "first" }).ValueOrThrow();
+        var second = unit.Add(new Product { Sku = "same", Name = "second" }).ValueOrThrow();
+        Assert.True((await unit.SaveChangesAsync()).IsFailure);
+        Assert.Equal(0L, first.Id);
+        Assert.Equal(0L, (await Db.Query<Product>().CountAsync()).ValueOrThrow());
+        second.Sku = "different";
+        Assert.Equal(2, (await unit.SaveChangesAsync()).ValueOrThrow());
+        Assert.Equal(2L, (await Db.Query<Product>().CountAsync()).ValueOrThrow());
+    }
+
+    /// <summary>Checks insert key propagation and child-before-parent delete ordering.</summary>
+    [SkippableFact]
+    public async Task Related_entries_propagate_generated_keys_and_delete_children_first()
+    {
+        RequireProvider();
+        var unit = Db.CreateUnitOfWork();
+        var tag = unit.Add(new ProductTag { Tag = "linked" }).ValueOrThrow();
+        var product = unit.Add(new Product { Sku = "graph", Name = "graph" }).ValueOrThrow();
+        var relationship = new CL.Data.Query.CollectionRelationship<Product, ProductTag, long>(
+            p => p.Id, t => t.ProductId, (_, _) => { });
+        unit.Relate(product, tag, relationship).ThrowIfFailure();
+        Assert.Equal(2, (await unit.SaveChangesAsync()).ValueOrThrow());
+        Assert.Equal(product.Id, tag.ProductId);
+        Assert.Equal(product.Id, Assert.Single((await Db.Query<ProductTag>().ToListAsync()).ValueOrThrow()).ProductId);
+        unit.Remove(product).ThrowIfFailure();
+        unit.Remove(tag).ThrowIfFailure();
+        Assert.Equal(2, (await unit.SaveChangesAsync()).ValueOrThrow());
+    }
+
     [SkippableFact]
     public async Task Only_changed_columns_are_written()
     {

@@ -1,6 +1,69 @@
 # Changelog
 
-## 5.0 (unreleased)
+## 5.0 ORM and cluster recovery
+
+- Added native writer authority and replica checkpoint probes for opt-in cluster routing.
+
+## 5.0 follow-up fixes
+
+### Fixed
+
+- **`ON UPDATE CURRENT_TIMESTAMP` is kept.** Introspection reads it (`ColumnSchema.OnUpdateSql`), so a restored table has it again, and schema sync no longer removes it when it restates the column for another change (`MODIFY COLUMN`). Backups made before this do not contain it.
+
+## 5.0 correctness update
+
+### Fixed
+
+- **Multi-row inserts write back the right identities when `auto_increment_increment` is above 1** (Galera, group replication multi-primary). `InsertManyAsync` of three rows that got 10, 13 and 16 gave the entities 10, 11 and 12. The session's step is read in the same round trip as the INSERT.
+- **Integer division uses `DIV`.** `x.Stock / 2 == 3` was written with `/`, which is decimal division in MySQL (7 / 2 is 3.5), so the row was missed.
+- **`SqlFn.BucketUtc` no longer depends on the session time zone** (`UNIX_TIMESTAMP` and `FROM_UNIXTIME` read the stored UTC value in the session's zone).
+- `Math.Round` and `SqlFn.Round` of a `double` round the exact decimal value; MySQL rounds DOUBLE midpoints as the platform's C library does.
+- **A table with string defaults can be backed up and restored.** MySQL reports `DEFAULT ''` as an empty value, which became `DEFAULT ,` in the restored `CREATE TABLE` (after the tables had been dropped); other string and date defaults were refused. Introspection now reports defaults as SQL (`ColumnSchema.DefaultSql` is `'a'`, not `a`). MariaDB already did.
+- A replica with its own `connectionString` connects to that server, not to the primary (see CodeLogic.Data).
+- MariaDB `/*M! ... */` executable comments count as "may change the session".
+
+### Changed
+
+- Restore parses every row before it drops anything and drops the backed-up tables in one atomic statement (see CodeLogic.Data).
+
+## 5.0 schema and diagnostics update
+
+### Added
+
+- `[MySqlColumn(Charset = ...)]` creates the column with that `CHARACTER SET` and is compared with the database. Changing the character set of an existing column needs Full schema sync; check first that the stored values exist in the new character set. Other alterations of a text column keep its existing character set and collation.
+- `db.MySql.CheckTableAsync<T>()` runs `CHECK TABLE` on the primary.
+- Introspection reports a table's row format and each column's character set.
+- Entities whose only column is a generated identity can be inserted (`INSERT INTO t () VALUES ()`).
+
+### Changed
+
+- **Error details carry the MySQL error number, SQLSTATE and driver error name instead of the server message**, which can contain row values. Client-side failures (no server error number) say so. `includeSensitiveErrorDetails: true` on the connection adds the raw driver text.
+- Character set, collation, engine and row-format options must be plain names (ASCII letters, digits, underscores); anything else is a validation error.
+- Unique indexes with covering columns keep their declared key (see CodeLogic.Data). Existing widened indexes are replaced at Additive or Full sync.
+
+### Performance
+
+- Reading a table's schema and listing tables take one catalog round trip less.
+
+### Fixed
+
+- A native bulk-copy chunk is rolled back to its savepoint when local-infile turns out to be disabled, before the batched fallback runs.
+- New required `json` and `time` columns get a valid implicit default (`'{}'`, `'00:00:00'`).
+- The replica probe understands MariaDB's status fields, counts a replica with stopped or connecting replication threads as broken, and uses the largest lag when several channels are reported.
+
+## 5.0 dependency refresh
+
+- Upgrade MySqlConnector from 2.6.2 to 3.0.0.
+- Retire pooled sessions after a caller could prepare statements, or after a failed reset, so stale driver handles cannot reach the next caller.
+
+## 5.0 maintenance update
+
+### Fixed
+
+- Match the selected key when updating during an upsert and report collisions on other unique keys. Explicit update targets must match a mapped primary key or unique index.
+- Roll back native bulk-copy chunks when MySQL reports warnings, including within caller transactions. Nontransactional tables use batched inserts.
+
+## 5.0 (2026-11-10)
 
 ### Breaking
 

@@ -15,9 +15,9 @@ public static class MySqlDatabaseExtensions
     }
 }
 
-/// <summary>One row of a MySQL table-maintenance result (<c>OPTIMIZE</c>, <c>ANALYZE</c>).</summary>
+/// <summary>One row of a MySQL table-maintenance result (<c>OPTIMIZE</c>, <c>ANALYZE</c>, <c>CHECK</c>).</summary>
 /// <param name="Table">Table the message is about.</param>
-/// <param name="Operation">Operation (<c>optimize</c>, <c>analyze</c>).</param>
+/// <param name="Operation">Operation (<c>optimize</c>, <c>analyze</c>, <c>check</c>).</param>
 /// <param name="Type">Message type (<c>status</c>, <c>note</c>, <c>error</c>).</param>
 /// <param name="Text">Message text.</param>
 public sealed record MySqlTableMessage(string Table, string Operation, string Type, string Text);
@@ -31,6 +31,9 @@ public readonly struct MySqlFeatures(Database db)
     /// <summary>Refreshes the key distribution statistics of <typeparamref name="T"/>'s table (<c>ANALYZE TABLE</c>).</summary>
     public ValueTask<Result<IReadOnlyList<MySqlTableMessage>>> AnalyzeTableAsync<T>(CancellationToken ct = default) => MaintainAsync<T>("ANALYZE", ct);
 
+    /// <summary>Checks <typeparamref name="T"/>'s table for integrity problems (<c>CHECK TABLE</c>), on the primary.</summary>
+    public ValueTask<Result<IReadOnlyList<MySqlTableMessage>>> CheckTableAsync<T>(CancellationToken ct = default) => MaintainAsync<T>("CHECK", ct);
+
     private async ValueTask<Result<IReadOnlyList<MySqlTableMessage>>> MaintainAsync<T>(string statement, CancellationToken ct)
     {
         if (db.Provider is not MySqlDataProvider) return DataErrors.Unsupported($"{statement} TABLE needs MySQL; this connection uses {db.Provider.Name}.");
@@ -40,7 +43,7 @@ public readonly struct MySqlFeatures(Database db)
         var rows = await db.SqlReadAsync(SqlText.Raw($"{statement} TABLE {table.Value}"),
             static r => new MySqlTableMessage(r.GetString(0), r.GetString(1), r.GetString(2), r.GetString(3)), SqlIntent.SideEffect, ct).ConfigureAwait(false);
         if (rows.IsFailure) return rows.Error!;
-        return rows.Value!.FirstOrDefault(m => m.Type == "error") is { } failed
+        return rows.Value!.FirstOrDefault(m => m.Type.Equals("error", StringComparison.OrdinalIgnoreCase)) is { } failed
             ? DataErrors.ProviderError($"{statement} TABLE failed.", failed.Text)
             : rows.Value!;
     }

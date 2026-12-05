@@ -6,6 +6,7 @@ on:
       - main
     paths:
       - 'docs/**'
+      - 'samples/Data.OrderGuide/**'
       - 'CL.Common/**'
       - 'CL.GitHelper/**'
       - 'CL.Imaging/**'
@@ -37,9 +38,9 @@ jobs:
       - name: Checkout CodeLogic.Libs
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
-      # SDK version comes from global.json (11.0 line; prerelease allowed until GA).
+      # SDK version comes from global.json (the released .NET 11 SDK, 11.0.100 or a later 11.0 feature band).
       - name: Setup .NET 11
-        uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
         with:
           global-json-file: global.json
 
@@ -60,7 +61,7 @@ jobs:
       - name: Build all projects (generates XML docs)
         shell: bash
         run: |
-          for proj in CL.Common CL.GameNetQuery CL.GitHelper CL.Data CL.Data.MySql CL.Data.PostgreSql CL.Data.SqlServer CL.Data.Sqlite CL.Imaging CL.Mail CL.Mqtt CL.NetUtils CL.SocialConnect CL.Storage CL.SystemStats CL.TwoFactorAuth; do
+          for proj in CL.Common CL.GameNetQuery CL.GitHelper CL.Data CL.Data.Design CL.Data.MySql CL.Data.PostgreSql CL.Data.SqlServer CL.Data.Sqlite CL.Imaging CL.Mail CL.Mqtt CL.NetUtils CL.SocialConnect CL.Storage CL.SystemStats CL.TwoFactorAuth; do
             dotnet build $proj/$proj.csproj --configuration Release
           done
 

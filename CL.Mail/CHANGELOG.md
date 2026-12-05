@@ -3,7 +3,11 @@
 All notable changes to **CodeLogic.Mail** are documented here. Versions follow
 [Semantic Versioning](https://semver.org/).
 
-## 5.0 (unreleased)
+## 5.0 dependency refresh
+
+- Upgrade MailKit and MimeKit from 4.18.2 to 5.0.0 and use their updated SMTP send, IMAP capability and MIME transfer encoding APIs.
+
+## 5.0 (2026-11-10)
 
 ### Breaking
 

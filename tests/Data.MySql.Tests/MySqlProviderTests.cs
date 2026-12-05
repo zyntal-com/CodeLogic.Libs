@@ -3,6 +3,8 @@ using CL.Data.Configuration;
 using CL.Data.Mapping;
 using CL.Data.MySql;
 using CL.Data.Providers;
+using CL.Data.Schema;
+using CL.Data.Sql;
 using CodeLogic.Core.Results;
 using MySqlConnector;
 
@@ -158,6 +160,42 @@ public sealed class MySqlProviderTests
         Assert.Equal("DATETIME(6)", Type(nameof(Typed.At)));
         Assert.Equal("JSON", Type(nameof(Typed.Doc)));
         Assert.Equal("MEDIUMTEXT", Type(nameof(Typed.Body)));
+    }
+
+    [Theory]
+    [InlineData("utf8mb4", "utf8mb4_unicode_ci", "InnoDB")]
+    [InlineData("latin1", "latin1_swedish_ci", "MyISAM")]
+    public void Valid_named_ddl_options_are_accepted(string charset, string collation, string engine)
+    {
+        var config = new DataConnectionConfig { MySql = new MySqlOptions { CharacterSet = charset, Collation = collation, DefaultEngine = engine } };
+        Assert.True(Provider.BuildConnectionString(config, NodeEndpoint.Primary(config)).IsSuccess);
+    }
+
+    [Theory]
+    [InlineData("", "utf8mb4_unicode_ci", "InnoDB")]
+    [InlineData("utf8mb4", "", "InnoDB")]
+    [InlineData("utf8mb4", "utf8mb4_unicode_ci", "")]
+    public void Missing_named_ddl_options_are_validation_errors(string charset, string collation, string engine)
+    {
+        var config = new DataConnectionConfig { MySql = new MySqlOptions { CharacterSet = charset, Collation = collation, DefaultEngine = engine } };
+        Assert.Equal(CL.Data.Errors.DataErrors.ValidationCode, Provider.BuildConnectionString(config, NodeEndpoint.Primary(config)).Error!.Code);
+    }
+
+    [Theory]
+    [InlineData("json", "('{}')")]
+    [InlineData("time(6)", "'00:00:00'")]
+    [InlineData("mediumtext", "('')")]
+    public void Required_columns_receive_valid_implicit_defaults(string type, string expected)
+    {
+        var change = new AddColumnChange("items", null, new ColumnSchema("data", type, false));
+        Assert.Contains("DEFAULT " + expected, Assert.Single(Provider.Ddl.Generate(change)));
+    }
+
+    [Fact]
+    public void Identity_only_insert_renders_empty_values_tuple()
+    {
+        var insert = new InsertStatement(new TableRef("items"), [], [[]]);
+        Assert.Equal("INSERT INTO `items` () VALUES ()", SqlWriter.Render(insert, Provider.Dialect).Text);
     }
 
     [Fact]

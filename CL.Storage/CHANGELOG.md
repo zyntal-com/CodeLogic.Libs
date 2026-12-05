@@ -1,6 +1,10 @@
 # Changelog
 
-## 5.0 (unreleased)
+## 5.0 dependency refresh
+
+- Upgrade AWSSDK.S3 from 4.0.104.6 to 4.1.3, Azure.Storage.Blobs from 12.30.1 to 12.30.2, and SSH.NET from 2026.0.0 to 2026.0.1.
+
+## 5.0 (2026-11-10)
 
 ### Changed
 

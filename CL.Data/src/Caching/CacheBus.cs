@@ -65,9 +65,14 @@ public sealed class DatabaseCacheBus : ICacheInvalidationBus
     private readonly Database _db;
     private readonly TimeSpan _retention;
     private Action<IReadOnlyList<string>>? _handler;
-    private long _lastSeen = -1;
+    // Ids are handed out when a row is inserted, not when it commits, so a row can become visible after a row with a higher
+    // id was already read. Every poll therefore reads again from _floor, the highest id first seen at least Overlap ago,
+    // and skips the rows it has applied (_seen: id and when it was first seen).
+    private readonly Dictionary<long, long> _seen = [];
+    private long _floor;
     private int _polls;
     private bool _ensured;
+    private bool _pollFailing;
     private IDisposable? _job;
 
     /// <summary>A bus over <paramref name="db"/>; rows older than <paramref name="retention"/> (default 10 minutes) are pruned.</summary>
@@ -81,6 +86,12 @@ public sealed class DatabaseCacheBus : ICacheInvalidationBus
     /// <summary>This node's identity in the bus table.</summary>
     public string Node { get; } = Guid.NewGuid().ToString("N");
 
+    /// <summary>
+    /// How long after a row was first seen rows with lower ids are still picked up (an insert that commits later than that
+    /// is missed; cached results then live until their TTL).
+    /// </summary>
+    internal TimeSpan Overlap { get; set; } = TimeSpan.FromSeconds(10);
+
     /// <inheritdoc />
     public void Subscribe(Action<IReadOnlyList<string>> onRemote) => _handler = onRemote;
 
@@ -91,7 +102,7 @@ public sealed class DatabaseCacheBus : ICacheInvalidationBus
         var text = string.Join('\n', tags);
         if (text.Length > MaxTagsLength) text = tags[0][..(tags[0].IndexOf('|') + 1)] + "*";   // too many tags: drop the whole connection
         await _db.ExecuteSqlAsync(
-            $"INSERT INTO {SqlKit.Identifier(Table)} ({SqlKit.Identifier("node")}, {SqlKit.Identifier("tags")}, {SqlKit.Identifier("created_at")}) VALUES ({Node}, {text}, {_db.Options.Time.GetUtcNow()})",
+            $"INSERT INTO {CL.Data.Schema.SystemTables.Name(_db, Table)} ({SqlKit.Identifier("node")}, {SqlKit.Identifier("tags")}, {SqlKit.Identifier("created_at")}) VALUES ({Node}, {text}, {_db.Options.Time.GetUtcNow()})",
             ct, invalidate: false).ConfigureAwait(false);
     }
 
@@ -100,31 +111,35 @@ public sealed class DatabaseCacheBus : ICacheInvalidationBus
     {
         var ensured = await EnsureAsync(ct).ConfigureAwait(false);
         if (ensured.IsFailure) return ensured.Error!;
-        if (_lastSeen < 0)
-        {
-            // Start after what is already there: older invalidations happened before this node cached anything.
-            var max = await _db.SqlScalarAsync<long?>($"SELECT MAX({SqlKit.Identifier("id")}) FROM {SqlKit.Identifier(Table)}", SqlIntent.ReadPrimary, ct).ConfigureAwait(false);
-            if (max.IsFailure) return max.Error!;
-            _lastSeen = max.Value ?? 0;
-            return 0;
-        }
-
+        // Replay retained messages on the first poll. The subscriber can already have cached data by then.
         var rows = await _db.SqlReadAsync(
-            $"SELECT {SqlKit.Identifier("id")}, {SqlKit.Identifier("node")}, {SqlKit.Identifier("tags")} FROM {SqlKit.Identifier(Table)} WHERE {SqlKit.Identifier("id")} > {_lastSeen} ORDER BY {SqlKit.Identifier("id")}",
+            $"SELECT {SqlKit.Identifier("id")}, {SqlKit.Identifier("node")}, {SqlKit.Identifier("tags")} FROM {CL.Data.Schema.SystemTables.Name(_db, Table)} WHERE {SqlKit.Identifier("id")} > {_floor} ORDER BY {SqlKit.Identifier("id")}",
             static r => (Id: Convert.ToInt64(r.GetValue(0), System.Globalization.CultureInfo.InvariantCulture), Node: r.GetString(1), Tags: r.GetString(2)), SqlIntent.ReadPrimary, ct).ConfigureAwait(false);
         if (rows.IsFailure) return rows.Error!;
 
         var applied = 0;
+        var now = _db.Options.Time.GetUtcNow().UtcTicks;
         foreach (var row in rows.Value!)
         {
-            _lastSeen = Math.Max(_lastSeen, row.Id);
+            if (!_seen.TryAdd(row.Id, now)) continue;   // read again inside the overlap: already applied
             if (row.Node == Node) continue;
             _handler?.Invoke(row.Tags.Split('\n'));
             applied++;
         }
 
+        // Stop reading again below the highest id that has been known for the whole overlap.
+        var floor = _floor;
+        foreach (var (id, seenAt) in _seen)
+            if (id > floor && now - seenAt >= Overlap.Ticks) floor = id;
+        if (floor != _floor)
+        {
+            _floor = floor;
+            foreach (var id in _seen.Keys)
+                if (id <= floor) _seen.Remove(id);
+        }
+
         if (++_polls % 100 == 0)
-            await _db.ExecuteSqlAsync($"DELETE FROM {SqlKit.Identifier(Table)} WHERE {SqlKit.Identifier("created_at")} < {_db.Options.Time.GetUtcNow() - _retention}",
+            await _db.ExecuteSqlAsync($"DELETE FROM {CL.Data.Schema.SystemTables.Name(_db, Table)} WHERE {SqlKit.Identifier("created_at")} < {_db.Options.Time.GetUtcNow() - _retention}",
                 ct, invalidate: false).ConfigureAwait(false);
         return applied;
     }
@@ -134,7 +149,20 @@ public sealed class DatabaseCacheBus : ICacheInvalidationBus
     {
         ArgumentNullException.ThrowIfNull(scheduler);
         _job?.Dispose();
-        _job = scheduler.Every("cache-bus-" + Node, interval ?? TimeSpan.FromMilliseconds(500), async ct => await PollAsync(ct).ConfigureAwait(false));
+        _job = scheduler.Every("cache-bus-" + Node, interval ?? TimeSpan.FromMilliseconds(500), async ct =>
+        {
+            var polled = await PollAsync(ct).ConfigureAwait(false);
+            if (polled.IsSuccess)
+            {
+                _pollFailing = false;
+                return;
+            }
+            // A failed poll surfaces through the scheduler's job results (the host logs them): once per outage, not on
+            // every poll.
+            if (_pollFailing || ct.IsCancellationRequested) return;
+            _pollFailing = true;
+            throw new InvalidOperationException($"Cache bus poll on '{_db.Name}' failed: {polled.Error!.Message}");
+        });
     }
 
     private async ValueTask<Result<bool>> EnsureAsync(CancellationToken ct)

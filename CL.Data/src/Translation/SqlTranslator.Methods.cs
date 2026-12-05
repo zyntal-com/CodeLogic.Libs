@@ -29,6 +29,10 @@ internal sealed partial class ExpressionTranslator
                 return InList(args[0], args[1]);
         }
 
+        if (scope.Dialect.TryGetQueryFunction(method, out var providerFunction))
+            return Function(providerFunction, args.ToArray());
+        if (declaring == typeof(SqlFn.Array)) return ArrayMethod(call);
+        if (declaring == typeof(SqlFn.Range)) return RangeMethod(call);
         if (declaring == typeof(SqlFn) || declaring == typeof(SqlFn.Json) || declaring == typeof(SqlFn.FullText))
             return SqlFnMethod(call);
         if (declaring == typeof(string)) return StringMethod(call);
@@ -69,8 +73,13 @@ internal sealed partial class ExpressionTranslator
             case nameof(string.IsNullOrWhiteSpace) when args.Count == 1:
             {
                 var value = Value(args[0]);
+                // Blank: nothing left once tab, line feed, vertical tab, form feed, carriage return and spaces are taken
+                // away (TRIM alone removes spaces only). Other Unicode white space counts as text.
+                SqlExpr stripped = value;
+                foreach (var c in "\t\n\v\f\r")
+                    stripped = new FunctionExpr(SqlFunction.Replace, [stripped, new ParameterExpr(SqlParameterValue.Of(c.ToString())), new ParameterExpr(SqlParameterValue.Of(""))]);
                 return new BinaryExpr(SqlBinaryOperator.Or, new IsNullExpr(value),
-                    new BinaryExpr(SqlBinaryOperator.Equal, new FunctionExpr(SqlFunction.Trim, [value]), new ParameterExpr(SqlParameterValue.Of(""))));
+                    new BinaryExpr(SqlBinaryOperator.Equal, new FunctionExpr(SqlFunction.Trim, [stripped]), new ParameterExpr(SqlParameterValue.Of(""))));
             }
             case nameof(string.ToLower) or nameof(string.ToLowerInvariant) when target is not null && args.Count == 0:
                 return Function(SqlFunction.Lower, target);
@@ -90,7 +99,7 @@ internal sealed partial class ExpressionTranslator
                 return new FunctionExpr(SqlFunction.Substring, parts);
             }
             case nameof(string.Concat) when target is null && args.All(a => a.Type == typeof(string)):
-                return args.Select(a => Value(a)).Aggregate((l, r) => new BinaryExpr(SqlBinaryOperator.Concat, l, r));
+                return args.Select(a => ConcatOperand(Value(a))).Aggregate((l, r) => new BinaryExpr(SqlBinaryOperator.Concat, l, r));
             case nameof(string.Equals) when args.Count == 1 && target is not null:
                 return Equality(target, args[0], negated: false);
             case nameof(string.Equals) when args.Count == 2 && target is null:
@@ -100,7 +109,10 @@ internal sealed partial class ExpressionTranslator
         throw Unsupported($"String method '{name}' with these arguments cannot be translated to SQL.", call.ToString());
     }
 
-    /// <summary><c>col LIKE '%value%'</c>: a client value is escaped and bound; a column operand is concatenated with the wildcards.</summary>
+    /// <summary>
+    /// <c>col LIKE '%value%'</c>: a client value is escaped and bound; a column operand is escaped in SQL (nested
+    /// <c>REPLACE</c>) before the wildcards are added, so a stored <c>%</c> or <c>_</c> matches literally, as in .NET.
+    /// </summary>
     private SqlExpr Like(Expression target, Expression argument, bool prefix, bool suffix)
     {
         var operand = Value(target);
@@ -115,7 +127,7 @@ internal sealed partial class ExpressionTranslator
                 v => SqlParameterValue.Of((prefix ? "%" : "") + dialect.EscapeLike((string)v!) + (suffix ? "%" : ""))));
         }
 
-        SqlExpr patternExpr = Value(argument);
+        SqlExpr patternExpr = scope.Dialect.EscapeLike(Value(argument));
         if (prefix) patternExpr = new BinaryExpr(SqlBinaryOperator.Concat, new ParameterExpr(SqlParameterValue.Of("%")), patternExpr);
         if (suffix) patternExpr = new BinaryExpr(SqlBinaryOperator.Concat, patternExpr, new ParameterExpr(SqlParameterValue.Of("%")));
         return new LikeExpr(operand, patternExpr);
@@ -129,13 +141,67 @@ internal sealed partial class ExpressionTranslator
             nameof(Math.Abs) when args.Count == 1 => Function(SqlFunction.Abs, args[0]),
             nameof(Math.Floor) when args.Count == 1 => Function(SqlFunction.Floor, args[0]),
             nameof(Math.Ceiling) when args.Count == 1 => Function(SqlFunction.Ceiling, args[0]),
-            nameof(Math.Round) when args.Count == 1 => new FunctionExpr(SqlFunction.Round, [Value(args[0]), new LiteralExpr(0)]),
-            nameof(Math.Round) when args.Count == 2 && args[1].Type == typeof(int) => Function(SqlFunction.Round, args[0], args[1]),
+            nameof(Math.Round) => Round(call),
             nameof(Math.Min) when args.Count == 2 => Function(SqlFunction.Least, args[0], args[1]),
             nameof(Math.Max) when args.Count == 2 => Function(SqlFunction.Greatest, args[0], args[1]),
             _ => throw Unsupported($"Math method '{call.Method.Name}' with these arguments cannot be translated to SQL.", call.ToString()),
         };
     }
+
+    private static readonly Func<object?, long> RoundingFact = static v => v is MidpointRounding mode ? (long)mode : -1;
+
+    /// <summary>
+    /// <c>Math.Round</c>: half-to-even like .NET unless <see cref="MidpointRounding.AwayFromZero"/> is given, which is what
+    /// SQL <c>ROUND</c> does. Other modes have no SQL form.
+    /// </summary>
+    private SqlExpr Round(MethodCallExpression call)
+    {
+        var args = call.Arguments;
+        Expression? digits = null, mode = null;
+        switch (args.Count)
+        {
+            case 1: break;
+            case 2 when args[1].Type == typeof(int): digits = args[1]; break;
+            case 2 when args[1].Type == typeof(MidpointRounding): mode = args[1]; break;
+            case 3 when args[1].Type == typeof(int) && args[2].Type == typeof(MidpointRounding): digits = args[1]; mode = args[2]; break;
+            default: throw Unsupported("Math method 'Round' with these arguments cannot be translated to SQL.", call.ToString());
+        }
+
+        var awayFromZero = false;
+        if (mode is not null)
+        {
+            if (DependsOnParameters(mode))
+                throw Unsupported("The MidpointRounding mode of Math.Round cannot depend on the row.", call.ToString());
+            var (value, root) = Evaluate(mode);
+            Guard(root, RoundingFact, value);
+            awayFromZero = value switch
+            {
+                MidpointRounding.AwayFromZero => true,
+                MidpointRounding.ToEven => false,
+                _ => throw Unsupported($"Math.Round with MidpointRounding.{value} cannot be translated to SQL; use ToEven or AwayFromZero.", call.ToString()),
+            };
+        }
+
+        var x = Value(args[0]);
+        var places = digits is null ? new LiteralExpr(0) : Value(digits);
+        var round = RoundFunction(args[0]);
+        SqlExpr Rounded(SqlExpr value) => new FunctionExpr(round, [value, places]);
+        if (awayFromZero) return Rounded(x);
+
+        // SQL ROUND rounds a midpoint away from zero (or as the platform likes, for floats). At a midpoint, and only there,
+        // 2x has no digit left to round while x has; half of x is then never a midpoint, so rounding it and doubling
+        // gives the even neighbour: 2.5 -> ROUND(1.25) * 2 = 2, 3.5 -> ROUND(1.75) * 2 = 4.
+        var two = new LiteralExpr(2);
+        var doubled = new BinaryExpr(SqlBinaryOperator.Multiply, x, two);
+        var midpoint = new BinaryExpr(SqlBinaryOperator.And,
+            new BinaryExpr(SqlBinaryOperator.Equal, Rounded(doubled), doubled),
+            new BinaryExpr(SqlBinaryOperator.NotEqual, Rounded(x), x));
+        var even = new BinaryExpr(SqlBinaryOperator.Multiply, Rounded(new BinaryExpr(SqlBinaryOperator.Divide, x, two)), two);
+        return new CaseExpr([new CaseWhen(midpoint, even)], Rounded(x));
+    }
+
+    private static SqlFunction RoundFunction(Expression value) =>
+        NonNullable(value.Type) is var type && (type == typeof(double) || type == typeof(float)) ? SqlFunction.RoundDouble : SqlFunction.Round;
 
     /// <summary><c>x.Col IN (@p0, @p1, ...)</c> from a client-side collection; long lists are split into OR'ed lists.</summary>
     private SqlExpr InList(Expression collection, Expression item)
@@ -196,6 +262,38 @@ internal sealed partial class ExpressionTranslator
             (type.GetGenericTypeDefinition() == typeof(ReadOnlySpan<>) || type.GetGenericTypeDefinition() == typeof(Span<>));
     }
 
+    private SqlExpr ArrayMethod(MethodCallExpression call)
+    {
+        if (!scope.Dialect.SupportsArrayFunctions)
+            throw Unsupported("Native array functions are not supported by this provider.", call.ToString());
+        var a = call.Arguments;
+        return call.Method.Name switch
+        {
+            nameof(SqlFn.Array.Contains) => Function(SqlFunction.ArrayContains, a[0], a[1]),
+            nameof(SqlFn.Array.ContainsAll) => Function(SqlFunction.ArrayContainsAll, a[0], a[1]),
+            nameof(SqlFn.Array.ContainedBy) => Function(SqlFunction.ArrayContainedBy, a[0], a[1]),
+            nameof(SqlFn.Array.Overlaps) => Function(SqlFunction.ArrayOverlaps, a[0], a[1]),
+            nameof(SqlFn.Array.Length) => Function(SqlFunction.ArrayLength, a[0]),
+            _ => throw Unsupported($"SqlFn.Array.{call.Method.Name} is not supported.", call.ToString()),
+        };
+    }
+
+    private SqlExpr RangeMethod(MethodCallExpression call)
+    {
+        if (!scope.Dialect.SupportsRangeFunctions)
+            throw Unsupported("Native range functions are not supported by this provider.", call.ToString());
+        var a = call.Arguments;
+        return call.Method.Name switch
+        {
+            nameof(SqlFn.Range.Contains) or nameof(SqlFn.Range.ContainsRange) => Function(SqlFunction.RangeContains, a[0], a[1]),
+            nameof(SqlFn.Range.ContainedBy) => Function(SqlFunction.RangeContainedBy, a[0], a[1]),
+            nameof(SqlFn.Range.Overlaps) => Function(SqlFunction.RangeOverlaps, a[0], a[1]),
+            nameof(SqlFn.Range.Adjacent) => Function(SqlFunction.RangeAdjacent, a[0], a[1]),
+            nameof(SqlFn.Range.IsEmpty) => Function(SqlFunction.RangeIsEmpty, a[0]),
+            _ => throw Unsupported($"SqlFn.Range.{call.Method.Name} is not supported.", call.ToString()),
+        };
+    }
+
     private SqlExpr SqlFnMethod(MethodCallExpression call)
     {
         var a = call.Arguments;
@@ -213,8 +311,8 @@ internal sealed partial class ExpressionTranslator
             nameof(SqlFn.Hour) => Function(SqlFunction.Hour, a[0]),
             nameof(SqlFn.Minute) => Function(SqlFunction.Minute, a[0]),
             nameof(SqlFn.DayOfWeek) => Function(SqlFunction.DayOfWeek, a[0]),
-            nameof(SqlFn.Date) => Function(SqlFunction.Date, a[0]),
-            nameof(SqlFn.BucketUtc) => Function(SqlFunction.BucketUtc, a[0], a[1]),
+            nameof(SqlFn.Date) => AsReturned(call, Function(SqlFunction.Date, a[0])),
+            nameof(SqlFn.BucketUtc) => AsReturned(call, Function(SqlFunction.BucketUtc, a[0], a[1])),
             nameof(SqlFn.UtcNow) => new FunctionExpr(SqlFunction.UtcNow, []),
             nameof(SqlFn.Coalesce) => new FunctionExpr(SqlFunction.Coalesce, Expand(a[0])),
             nameof(SqlFn.IfNull) => Function(SqlFunction.Coalesce, a[0], a[1]),
@@ -226,13 +324,17 @@ internal sealed partial class ExpressionTranslator
             nameof(SqlFn.Length) => Function(SqlFunction.Length, a[0]),
             nameof(SqlFn.Concat) => Expand(a[0]).Aggregate((l, r) => new BinaryExpr(SqlBinaryOperator.Concat, l, r)),
             nameof(SqlFn.Like) => new LikeExpr(Value(a[0]), Value(a[1])),
-            nameof(SqlFn.Round) => Function(SqlFunction.Round, a[0], a[1]),
+            nameof(SqlFn.Round) => Function(RoundFunction(a[0]), a[0], a[1]),
             nameof(SqlFn.Floor) => Function(SqlFunction.Floor, a[0]),
             nameof(SqlFn.Ceiling) => Function(SqlFunction.Ceiling, a[0]),
             nameof(SqlFn.Abs) => Function(SqlFunction.Abs, a[0]),
             _ => throw Unsupported($"SqlFn.{call.Method.Name} is not supported.", call.ToString()),
         };
     }
+
+    /// <summary>A date/time function's result in the form of the value the call returns (DateTimeOffset or DateTime).</summary>
+    private static SqlExpr AsReturned(MethodCallExpression call, SqlExpr value) =>
+        call.Type == typeof(DateTimeOffset) ? new FunctionExpr(SqlFunction.UtcOffset, [value]) : value;
 
     /// <summary>Arguments of a <c>params</c> array: each element when written inline, else the evaluated array's items.</summary>
     private SqlExpr[] Expand(Expression array)

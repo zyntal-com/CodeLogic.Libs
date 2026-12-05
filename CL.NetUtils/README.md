@@ -150,7 +150,7 @@ Full guide: **[CL.NetUtils documentation](https://zyntal-com.github.io/CodeLogic
 ## Requirements
 
 - [CodeLogic 5.0+](https://github.com/zyntal-com/CodeLogic) · .NET 11
-- MaxMind.GeoIP2 6.x
+- MaxMind.GeoIP2 6.2.0
 - A MaxMind GeoLite2/GeoIP2 `.mmdb` for GeoIP (on disk, or auto-downloaded with credentials)
 
 ## License

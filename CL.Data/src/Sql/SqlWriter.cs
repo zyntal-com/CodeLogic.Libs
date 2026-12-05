@@ -123,7 +123,18 @@ public sealed class SqlWriter
     /// <summary>Appends a (possibly qualified and aliased) table.</summary>
     public SqlWriter Table(TableRef table, bool withAlias = true)
     {
-        _sb.Append(Dialect.QuotedTable(table.Name, table.Schema));
+        if (table.Subquery is { } subquery)
+        {
+            _sb.Append('(');
+            Select(subquery);
+            if (table.SetOperation is { } set)
+            {
+                _sb.Append(' ').Append(set.Operator).Append(' ');
+                Select(set.Right);
+            }
+            _sb.Append(')');
+        }
+        else _sb.Append(Dialect.QuotedTable(table.Name, table.Schema));
         if (withAlias && table.Alias is not null) _sb.Append(' ').Append(Dialect.Quoted(table.Alias));
         return this;
     }
@@ -289,9 +300,14 @@ public sealed class SqlWriter
                 else Expression(not.Operand, 8, false);
                 break;
             case UnaryExpr negate:
+            {
                 _sb.Append('-');
+                // "--" starts a comment: an operand that itself begins with a minus sign is parenthesized.
+                var start = _sb.Length;
                 Expression(negate.Operand, precedence, false);
+                if (_sb.Length > start && _sb[start] == '-') _sb.Insert(start, '(').Append(')');
                 break;
+            }
             case IsNullExpr isNull:
                 Expression(isNull.Operand, precedence, false);
                 _sb.Append(isNull.Negated ? " IS NOT NULL" : " IS NULL");
@@ -379,6 +395,7 @@ public sealed class SqlWriter
             SqlBinaryOperator.Subtract => " - ",
             SqlBinaryOperator.Multiply => " * ",
             SqlBinaryOperator.Divide => " / ",
+            SqlBinaryOperator.IntegerDivide => Dialect.IntegerDivideOperator,
             SqlBinaryOperator.Modulo => " % ",
             SqlBinaryOperator.Equal => " = ",
             SqlBinaryOperator.NotEqual => " <> ",
@@ -404,6 +421,16 @@ public sealed class SqlWriter
         return this;
     }
 
+    /// <summary>
+    /// Appends <paramref name="expression"/> as an operand of arithmetic a dialect writes itself: parenthesized unless
+    /// it is atomic (a column, parameter, literal or function call).
+    /// </summary>
+    public SqlWriter Operand(SqlExpr expression)
+    {
+        Expression(expression, 8, false);
+        return this;
+    }
+
     /// <summary>Operator precedence: higher binds tighter; 8 = atomic.</summary>
     private static int Precedence(SqlExpr expression) => expression switch
     {
@@ -420,10 +447,17 @@ public sealed class SqlWriter
         _ => 8,
     };
 
-    /// <summary>Formats a numeric literal invariantly.</summary>
+    /// <summary>
+    /// Formats a numeric literal invariantly. A double or float always has a fraction or exponent (<c>2.0</c>, not
+    /// <c>2</c>), so the database does not read it as an integer and divide by it as one.
+    /// </summary>
     public static string FormatNumber(object value) => value switch
     {
+        double d => Fractional(d.ToString("R", CultureInfo.InvariantCulture)),
+        float s => Fractional(s.ToString("R", CultureInfo.InvariantCulture)),
         IFormattable f => f.ToString(null, CultureInfo.InvariantCulture),
         _ => throw new SqlRenderException($"Literal of type {value.GetType().Name} cannot be written into SQL; bind it as a parameter."),
     };
+
+    private static string Fractional(string text) => text.AsSpan().IndexOfAny(".EeNI∞") >= 0 ? text : text + ".0";
 }

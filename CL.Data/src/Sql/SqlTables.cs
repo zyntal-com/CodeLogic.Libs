@@ -10,15 +10,16 @@ internal static class SqlTables
         return [.. tables];
     }
 
+    /// <summary>Collects table dependencies from a SQL statement, including its joins and nested sources.</summary>
     private static void Statement(SqlStatement statement, HashSet<string> tables)
     {
         switch (statement)
         {
             case SelectStatement select:
-                tables.Add(select.From.Name);
+                Source(select.From, tables);
                 foreach (var join in select.Joins)
                 {
-                    tables.Add(join.Table.Name);
+                    Source(join.Table, tables);
                     Expr(join.On, tables);
                 }
                 Expr(select.Where, tables);
@@ -39,6 +40,14 @@ internal static class SqlTables
             default:
                 break;   // other statements carry their table in the write command's tags
         }
+    }
+
+    /// <summary>Collects table dependencies from a direct source, derived select or set operand.</summary>
+    private static void Source(TableRef source, HashSet<string> tables)
+    {
+        if (source.Subquery is { } nested) Statement(nested, tables);
+        else tables.Add(source.Name);
+        if (source.SetOperation is { } set) Statement(set.Right, tables);
     }
 
     private static void Expr(SqlExpr? expr, HashSet<string> tables)

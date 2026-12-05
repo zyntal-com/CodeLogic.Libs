@@ -33,14 +33,16 @@ public sealed class DataLibrary : ILibrary, IConfigReloadable
     private readonly ConcurrentDictionary<string, Database> _databases = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, Error> _failed = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, bool> _lastHealth = new(StringComparer.OrdinalIgnoreCase);
-    private readonly List<IDisposable> _jobs = [];
+    private readonly Dictionary<string, IDisposable> _probes = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, DataCache> _ownCaches = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<DataCache, IDisposable> _busLinks = new();
     private LibraryContext? _context;
     private DataConfig _config = new();
     private DataCacheConfig _cacheConfig = new();
     private DataCache? _cache;
     private DataScheduler? _scheduler;
     private ICacheInvalidationBus? _bus;
+    private Database? _busHost;
     private bool _started;
 
     /// <inheritdoc />
@@ -222,14 +224,54 @@ public sealed class DataLibrary : ILibrary, IConfigReloadable
         foreach (var db in _databases.Values)
         {
             await db.ProbeReplicasAsync().ConfigureAwait(false);
-            if (db.StartReplicaProbes(_scheduler) is { } probes) _jobs.Add(probes);
+            StartProbes(db);
         }
-        if (_cache is not null)
+        foreach (var cache in Caches) cache.StartRefreshing(_scheduler);
+        StartBus();
+    }
+
+    /// <summary>The shared cache, or the caches of the connections that opted in on their own (<c>CacheEnabled</c>).</summary>
+    private IEnumerable<DataCache> Caches => _cache is not null ? _ownCaches.Values.Prepend(_cache) : _ownCaches.Values;
+
+    private void StartProbes(Database db)
+    {
+        if (db.StartReplicaProbes(_scheduler!) is { } probes) _probes[db.Name] = probes;
+    }
+
+    /// <summary>
+    /// Creates the invalidation bus (when one is configured and there is a cache to serve) and links every cache that is
+    /// not linked yet. One bus serves all caches: tags carry the connection name, so each cache drops only its own results.
+    /// </summary>
+    private void StartBus()
+    {
+        if (_bus is null)
         {
-            _cache.StartRefreshing(_scheduler);
-            _bus = CreateBus();
-            if (_bus is not null) _cache.UseBus(_bus);
+            if (!Caches.Any() || CreateBus() is not { } bus) return;
+            _bus = bus;
+            bus.Subscribe(tags =>
+            {
+                foreach (var cache in Caches) cache.Invalidate(tags, notify: false);
+            });
         }
+        foreach (var cache in Caches)
+            if (!_busLinks.ContainsKey(cache)) _busLinks[cache] = cache.PublishTo(_bus);
+    }
+
+    private async Task StopBusAsync()
+    {
+        foreach (var cache in _busLinks.Keys)
+            if (_busLinks.TryRemove(cache, out var link)) link.Dispose();
+        if (_bus is not null) await _bus.DisposeAsync().ConfigureAwait(false);
+        _bus = null;
+        _busHost = null;
+    }
+
+    /// <summary>True when the bus table's connection was removed or reopened: its <see cref="Database"/> is retired.</summary>
+    private bool BusHostReplaced()
+    {
+        if (_busHost is null) return false;
+        var current = Db(_cacheConfig.BusConnection);
+        return current.IsFailure || !ReferenceEquals(current.Value, _busHost);
     }
 
     /// <summary>Opens <c>MinPoolSize</c> connections per node so the first requests do not pay for connecting.</summary>
@@ -264,6 +306,7 @@ public sealed class DataLibrary : ILibrary, IConfigReloadable
                     _context?.Logger.Error($"CL.Data cache bus connection is not available: {host.Error!.Message}");
                     return null;
                 }
+                _busHost = host.Value!;
                 var bus = new DatabaseCacheBus(host.Value!);
                 bus.Start(_scheduler!, TimeSpan.FromMilliseconds(_cacheConfig.BusPollIntervalMs));
                 return bus;
@@ -276,7 +319,9 @@ public sealed class DataLibrary : ILibrary, IConfigReloadable
 
     /// <summary>
     /// Applies a config change without a restart. <c>data</c>: removed and changed connections are closed (after in-flight
-    /// commands had time to finish) and changed and added ones opened; untouched connections keep their pools.
+    /// commands had time to finish) and changed and added ones opened; untouched connections keep their pools. Their
+    /// background jobs follow: replica probes stop and start with their connection, and the invalidation bus moves to the
+    /// reopened connection when its table lives in one that changed.
     /// <c>data.cache</c>: the cache, the databases and the background jobs are rebuilt.
     /// </summary>
     public async Task OnConfigChangedAsync(LibraryContext context, ConfigChangedEventArgs change, CancellationToken cancellationToken)
@@ -297,8 +342,14 @@ public sealed class DataLibrary : ILibrary, IConfigReloadable
                     if (_started && _databases.TryGetValue(name, out var db))
                     {
                         await WarmAsync(db).ConfigureAwait(false);
-                        if (db.StartReplicaProbes(_scheduler!) is { } probes) _jobs.Add(probes);
+                        StartProbes(db);
+                        if (_ownCaches.TryGetValue(name, out var own)) own.StartRefreshing(_scheduler!);
                     }
+                }
+                if (_started)
+                {
+                    if (BusHostReplaced()) await StopBusAsync().ConfigureAwait(false);
+                    StartBus();
                 }
                 context.Logger.Info($"CL.Data connections: {diff.Added.Count} added, {diff.Changed.Count} changed, {diff.Removed.Count} removed");
                 break;
@@ -327,23 +378,35 @@ public sealed class DataLibrary : ILibrary, IConfigReloadable
         _failed.TryRemove(name, out _);
         _lastHealth.TryRemove(name, out _);
         _ownCaches.TryRemove(name, out var ownCache);
-        if (!_databases.TryRemove(name, out var db)) return;
+        if (_probes.Remove(name, out var probes)) probes.Dispose();   // or the job keeps probing the retired data sources
+        if (!_databases.TryRemove(name, out var db))
+        {
+            Unlink(ownCache);
+            return;
+        }
         _ = Task.Run(async () =>
         {
             await Task.Delay(TimeSpan.FromSeconds(Math.Min(db.Config.CommandTimeoutSeconds, 30)), Time).ConfigureAwait(false);
             await db.DisposeAsync().ConfigureAwait(false);
-            ownCache?.Dispose();
+            Unlink(ownCache);
         });
+    }
+
+    /// <summary>Takes a retired connection's own cache off the bus and disposes it (which stops its refresh loop).</summary>
+    private void Unlink(DataCache? cache)
+    {
+        if (cache is null) return;
+        if (_busLinks.TryRemove(cache, out var link)) link.Dispose();
+        cache.Dispose();
     }
 
     // ── Stop, health ────────────────────────────────────────────────────────
 
     private async Task StopJobsAsync()
     {
-        foreach (var job in _jobs) job.Dispose();
-        _jobs.Clear();
-        if (_bus is not null) await _bus.DisposeAsync().ConfigureAwait(false);
-        _bus = null;
+        foreach (var job in _probes.Values) job.Dispose();
+        _probes.Clear();
+        await StopBusAsync().ConfigureAwait(false);
     }
 
     /// <inheritdoc />
@@ -375,7 +438,7 @@ public sealed class DataLibrary : ILibrary, IConfigReloadable
         {
             foreach (var node in await db.CheckHealthAsync().ConfigureAwait(false))
             {
-                var usable = node.IsUsable(db.Config.MaxReplicaLagMs);
+                var usable = node.IsUsableFor(db.Config);
                 var key = $"{db.Name}/{node.Node}";
                 if (_lastHealth.TryGetValue(key, out var before) && before != usable)
                     Forward(new NodeHealthChangedEvent(db.Name, db.Provider.Name, node.Node, Time.GetUtcNow(), usable,
@@ -393,8 +456,9 @@ public sealed class DataLibrary : ILibrary, IConfigReloadable
     /// <inheritdoc />
     public void Dispose()
     {
-        foreach (var job in _jobs) job.Dispose();
+        foreach (var job in _probes.Values) job.Dispose();
         _cache?.Dispose();
+
     }
 }
 

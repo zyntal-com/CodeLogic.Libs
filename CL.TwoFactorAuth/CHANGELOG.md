@@ -3,7 +3,11 @@
 All notable changes to **CodeLogic.TwoFactorAuth** are documented here. Versions follow
 [Semantic Versioning](https://semver.org/).
 
-## 5.0 (unreleased)
+## 5.0 dependency refresh
+
+- Upgrade QRCoder from 1.8.1 to 1.9.0.
+
+## 5.0 (2026-11-10)
 
 ### Breaking
 

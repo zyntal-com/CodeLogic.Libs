@@ -1,3 +1,5 @@
+using System.Text;
+using System.Text.RegularExpressions;
 using CL.Data.Execution;
 using CL.Data.Schema;
 using CL.Data.Sql;
@@ -6,29 +8,84 @@ using CodeLogic.Core.Results;
 namespace CL.Data.MySql;
 
 /// <summary>Reads MySQL tables from <c>information_schema</c> (the current database unless a schema is given).</summary>
-public sealed class MySqlSchemaIntrospector : SchemaIntrospector
+public sealed partial class MySqlSchemaIntrospector : SchemaIntrospector
 {
+    /// <summary>
+    /// <c>COLUMN_DEFAULT</c> as SQL. MySQL reports a literal default as its bare value (<c>DEFAULT ''</c> as an empty
+    /// string, <c>DEFAULT 'a'</c> as <c>a</c>, an empty binary default as <c>0x</c>), which is not valid after
+    /// <c>DEFAULT</c>. An expression default (<c>EXTRA</c> holds <c>DEFAULT_GENERATED</c>) is reported as its text with
+    /// quotes and backslashes escaped.
+    /// </summary>
+    internal static string? DefaultSql(string? value, string? extra, string columnType)
+    {
+        if (value is null) return null;
+        if (extra?.Contains("DEFAULT_GENERATED", StringComparison.OrdinalIgnoreCase) == true)
+        {
+            var expression = new StringBuilder(value.Length);
+            for (var i = 0; i < value.Length; i++)
+            {
+                if (value[i] == '\\' && i + 1 < value.Length && value[i + 1] is '\'' or '\\') i++;   // information_schema's escapes
+                expression.Append(value[i]);
+            }
+            // The introducer names the character set of the session that declared the default; the connection's is utf8mb4.
+            var text = expression.ToString().Replace("_utf8mb4'", "'", StringComparison.OrdinalIgnoreCase);
+            return CurrentTimestamp().IsMatch(text) ? text : "(" + text + ")";
+        }
+        if (Numeric().IsMatch(columnType) && Number().IsMatch(value)) return value;
+        if (columnType.StartsWith("bit", StringComparison.OrdinalIgnoreCase) && BitLiteral().IsMatch(value)) return value;
+        if (columnType.Contains("binary", StringComparison.OrdinalIgnoreCase) && HexLiteral().IsMatch(value)) return value.Length == 2 ? "''" : value;
+        return "'" + value.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("'", "''", StringComparison.Ordinal) + "'";
+    }
+
+    [GeneratedRegex(@"^CURRENT_TIMESTAMP(?:\(\d?\))?$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex CurrentTimestamp();
+
+    [GeneratedRegex(@"^(?:tinyint|smallint|mediumint|int|integer|bigint|decimal|numeric|float|double|real|year)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex Numeric();
+
+    [GeneratedRegex(@"^-?\d+(?:\.\d+)?(?:e[+-]?\d+)?$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex Number();
+
+    // EXTRA: "on update CURRENT_TIMESTAMP(6)", possibly after DEFAULT_GENERATED (MariaDB: "on update current_timestamp(6)").
+    [GeneratedRegex(@"on update (current_timestamp(?:\(\d?\))?)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex OnUpdate();
+
+    [GeneratedRegex(@"^b'[01]*'$", RegexOptions.CultureInvariant)]
+    private static partial Regex BitLiteral();
+
+    [GeneratedRegex(@"^0x[0-9a-f]*$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex HexLiteral();
+
+
     /// <inheritdoc />
     public override async ValueTask<Result<TableSchema?>> ReadTableAsync(Database db, string table, string? schema = null, CancellationToken ct = default)
     {
-        var database = await DatabaseOf(db, schema, ct).ConfigureAwait(false);
-        if (database.IsFailure) return database.Error!;
-        var name = database.Value!;
-
+        // Fetch the current database and table metadata together. The left join still returns the database name
+        // when a table is missing, so a missing table and a connection without a database stay distinct outcomes.
         var info = await db.SqlReadAsync(
-            $"SELECT ENGINE, TABLE_COLLATION, TABLE_COMMENT FROM information_schema.TABLES WHERE TABLE_SCHEMA = {name} AND TABLE_NAME = {table} AND TABLE_TYPE = 'BASE TABLE'",
-            r => (Engine: Text(r, 0), Collation: Text(r, 1), Comment: Text(r, 2)), SqlIntent.ReadPrimary, ct).ConfigureAwait(false);
+            $"SELECT COALESCE({schema}, DATABASE()), t.TABLE_NAME, t.ENGINE, t.TABLE_COLLATION, t.TABLE_COMMENT, t.ROW_FORMAT, VERSION() " +
+            $"FROM (SELECT 1) AS cl_current LEFT JOIN information_schema.TABLES t " +
+            $"ON t.TABLE_SCHEMA = COALESCE({schema}, DATABASE()) AND t.TABLE_NAME = {table} AND t.TABLE_TYPE = 'BASE TABLE'",
+            static r => (Database: Text(r, 0), Table: Text(r, 1), Engine: Text(r, 2), Collation: Text(r, 3), Comment: Text(r, 4), RowFormat: Text(r, 5), Version: Text(r, 6)),
+            SqlIntent.ReadPrimary, ct).ConfigureAwait(false);
         if (info.IsFailure) return info.Error!;
-        if (info.Value!.Count == 0) return (TableSchema?)null;
+        var metadata = info.Value![0];
+        // MariaDB reports a default as SQL already; MySQL reports the bare value of a literal.
+        var mariaDb = metadata.Version?.Contains("MariaDB", StringComparison.OrdinalIgnoreCase) == true;
+        if (metadata.Database is not { } name) return CL.Data.Errors.DataErrors.Validation("The connection has no current database.");
+        if (metadata.Table is null) return (TableSchema?)null;
 
         var columns = await db.SqlReadAsync(
-            $"SELECT COLUMN_NAME, COLUMN_TYPE, IS_NULLABLE, COLUMN_DEFAULT, EXTRA, COLUMN_COMMENT, COLLATION_NAME FROM information_schema.COLUMNS " +
+            $"SELECT COLUMN_NAME, COLUMN_TYPE, IS_NULLABLE, COLUMN_DEFAULT, EXTRA, COLUMN_COMMENT, COLLATION_NAME, CHARACTER_SET_NAME FROM information_schema.COLUMNS " +
             $"WHERE TABLE_SCHEMA = {name} AND TABLE_NAME = {table} ORDER BY ORDINAL_POSITION",
             r => new ColumnSchema(Text(r, 0)!, db.Provider.NormalizeStoreType(Text(r, 1)!), Text(r, 2) == "YES",
-                (Text(r, 4) ?? "").Contains("auto_increment", StringComparison.OrdinalIgnoreCase), Text(r, 3))
+                (Text(r, 4) ?? "").Contains("auto_increment", StringComparison.OrdinalIgnoreCase),
+                mariaDb ? Text(r, 3) : DefaultSql(Text(r, 3), Text(r, 4), Text(r, 1)!))
             {
                 Comment = Text(r, 5) is { Length: > 0 } comment ? comment : null,
+                OnUpdateSql = OnUpdate().Match(Text(r, 4) ?? "") is { Success: true } onUpdate ? onUpdate.Groups[1].Value.ToUpperInvariant() : null,
                 Collation = Text(r, 6),
+                CharacterSet = Text(r, 7),
             }, SqlIntent.ReadPrimary, ct).ConfigureAwait(false);
         if (columns.IsFailure) return columns.Error!;
 
@@ -48,9 +105,10 @@ public sealed class MySqlSchemaIntrospector : SchemaIntrospector
                 Text(r, 5)!, ParseAction(Text(r, 6)), ParseAction(Text(r, 7))), SqlIntent.ReadPrimary, ct).ConfigureAwait(false);
         if (foreignKeys.IsFailure) return foreignKeys.Error!;
 
-        var (engine, collation, tableComment) = info.Value[0];
+        var (_, _, engine, collation, tableComment, rowFormat, _) = metadata;
         Dictionary<string, string> options = [];
         if (engine is not null) options["engine"] = engine;
+        if (rowFormat is not null) options["row_format"] = rowFormat;
         if (collation is not null)
         {
             options["collation"] = collation;
@@ -70,18 +128,12 @@ public sealed class MySqlSchemaIntrospector : SchemaIntrospector
     /// <inheritdoc />
     public override async ValueTask<Result<IReadOnlyList<string>>> ListTablesAsync(Database db, string? schema = null, CancellationToken ct = default)
     {
-        var database = await DatabaseOf(db, schema, ct).ConfigureAwait(false);
-        if (database.IsFailure) return database.Error!;
-        var tables = await db.SqlQueryAsync<string>(
-            $"SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA = {database.Value!} AND TABLE_TYPE = 'BASE TABLE' ORDER BY TABLE_NAME", SqlIntent.ReadPrimary, ct).ConfigureAwait(false);
-        return tables.IsFailure ? tables.Error! : tables.Value!;
-    }
-
-    private static async ValueTask<Result<string>> DatabaseOf(Database db, string? schema, CancellationToken ct)
-    {
-        if (schema is not null) return schema;
-        var current = await db.SqlScalarAsync<string>($"SELECT DATABASE()", SqlIntent.ReadPrimary, ct).ConfigureAwait(false);
-        if (current.IsFailure) return current.Error!;
-        return current.Value is { } name ? name : CL.Data.Errors.DataErrors.Validation("The connection has no current database.");
+        var tables = await db.SqlReadAsync(
+            $"SELECT COALESCE({schema}, DATABASE()), t.TABLE_NAME FROM (SELECT 1) AS cl_current LEFT JOIN information_schema.TABLES t " +
+            $"ON t.TABLE_SCHEMA = COALESCE({schema}, DATABASE()) AND t.TABLE_TYPE = 'BASE TABLE' ORDER BY t.TABLE_NAME",
+            static r => (Database: Text(r, 0), Table: Text(r, 1)), SqlIntent.ReadPrimary, ct).ConfigureAwait(false);
+        if (tables.IsFailure) return tables.Error!;
+        if (tables.Value![0].Database is null) return CL.Data.Errors.DataErrors.Validation("The connection has no current database.");
+        return tables.Value.Where(t => t.Table is not null).Select(t => t.Table!).ToArray();
     }
 }

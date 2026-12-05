@@ -58,8 +58,14 @@ public static partial class SchemaDiff
             }
 
             matched.Add(current.Name);
-            if (SameType(current.StoreType, column.StoreType) && current.Nullable == column.Nullable) continue;
-            var widening = (SameType(current.StoreType, column.StoreType) || IsWidening(current.StoreType, column.StoreType))
+            var charsetChange = column.CharacterSet is not null &&
+                (!string.Equals(current.CharacterSet, column.CharacterSet, StringComparison.OrdinalIgnoreCase) ||
+                 (column.Collation is not null && !string.Equals(current.Collation, column.Collation, StringComparison.OrdinalIgnoreCase)));
+            var sparseChange = column.Sparse is not null && current.Sparse != column.Sparse;
+            if (SameType(current.StoreType, column.StoreType) && current.Nullable == column.Nullable && !charsetChange && !sparseChange) continue;
+            // Changing storage or encoding can rewrite a table (or lose values); require explicit Full sync.
+            var widening = !charsetChange && !sparseChange &&
+                           (SameType(current.StoreType, column.StoreType) || IsWidening(current.StoreType, column.StoreType))
                            && (column.Nullable || !current.Nullable);
             Plan(new AlterColumnChange(table, schema, current, column, desired), widening ? SchemaSyncLevel.Safe : SchemaSyncLevel.Full);
         }
@@ -68,16 +74,29 @@ public static partial class SchemaDiff
             Plan(new DropColumnChange(table, schema, column.Name, desired), SchemaSyncLevel.Full);
 
         // Indexes are matched by shape, not name (databases name some indexes themselves).
-        foreach (var index in desired.Indexes.Where(i => !actual.Indexes.Any(a => a.SameShape(i))))
-            Plan(new CreateIndexChange(table, schema, index), SchemaSyncLevel.Safe);
-        foreach (var index in actual.Indexes.Where(a => !desired.Indexes.Any(i => i.SameShape(a))))
+        bool CanDropIndex(IndexSchema index)
         {
             // Keep indexes that back a foreign key (MySQL creates them and refuses to drop them while the key exists).
-            var backsForeignKey = desired.ForeignKeys.Concat(actual.ForeignKeys)
+            // Only the model's keys count: a key that is no longer declared is dropped at the same level as its index
+            // (and before it), so it protects nothing. Its index would otherwise stay behind unreported, and block
+            // dropping the column on SQL Server and SQLite.
+            var backsForeignKey = desired.ForeignKeys
                 .Any(f => index.Columns.Count >= f.Columns.Count && index.Columns.Take(f.Columns.Count).SequenceEqual(f.Columns, StringComparer.OrdinalIgnoreCase));
             var isPrimary = index.Columns.SequenceEqual(actual.PrimaryKey, StringComparer.OrdinalIgnoreCase) && index.Unique;
-            if (!backsForeignKey && !isPrimary) Plan(new DropIndexChange(table, schema, index.Name), SchemaSyncLevel.Additive);
+            return !backsForeignKey && !isPrimary;
         }
+        foreach (var index in desired.Indexes.Where(i => !actual.Indexes.Any(a => a.SameShape(i))))
+        {
+            // An index with the same name but a different shape requires its old definition to be removed first.
+            var replaces = actual.Indexes.FirstOrDefault(a => string.Equals(a.Name, index.Name, StringComparison.OrdinalIgnoreCase));
+            var create = new CreateIndexChange(table, schema, index);
+            if (replaces is not null && (!CanDropIndex(replaces) || desired.Indexes.Any(i => i.SameShape(replaces))))
+                pending.Add(create); // a protected or still-required index cannot be removed automatically
+            else
+                Plan(create, replaces is not null ? SchemaSyncLevel.Additive : SchemaSyncLevel.Safe);
+        }
+        foreach (var index in actual.Indexes.Where(a => !desired.Indexes.Any(i => i.SameShape(a))))
+            if (CanDropIndex(index)) Plan(new DropIndexChange(table, schema, index.Name), SchemaSyncLevel.Additive);
 
         foreach (var fk in desired.ForeignKeys.Where(f => !actual.ForeignKeys.Any(a => a.SameShape(f))))
             Plan(new AddForeignKeyChange(table, schema, fk, desired), SchemaSyncLevel.Safe);

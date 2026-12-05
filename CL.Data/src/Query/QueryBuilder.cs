@@ -135,7 +135,11 @@ public sealed class QueryBuilder<T>
     /// <summary>Adds a secondary descending sort.</summary>
     public QueryBuilder<T> ThenByDescending<TKey>(Expression<Func<T, TKey>> key) => With(_state with { Order = [.. _state.Order, new Sort(key, true)] });
 
-    /// <summary>Returns at most <paramref name="count"/> rows.</summary>
+    /// <summary>
+    /// Returns at most <paramref name="count"/> rows. Take and Skip page this query's own rows: a join, a group or an
+    /// aggregate (other than <see cref="CountAsync"/>, which ignores them) built on a paged query fails with
+    /// <c>data.validation</c>; page the joined or grouped query instead.
+    /// </summary>
     public QueryBuilder<T> Take(int count)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(count);
@@ -173,6 +177,26 @@ public sealed class QueryBuilder<T>
 
     internal Database Database => _db;
 
+    /// <summary>Loads the declared relationship after applying this query's filters, ordering and paging.</summary>
+    /// <param name="relationship">Collection, reference or link-table descriptor used to load the first level.</param>
+    /// <returns>A deferred include query with a per-execution identity map shared by subsequent levels.</returns>
+    public IncludedQuery<T, TChild> Include<TChild>(EntityRelationship<T, TChild> relationship)
+    {
+        ArgumentNullException.ThrowIfNull(relationship);
+        return new IncludedQuery<T, T>(Database, async (identities, ct) =>
+        {
+            var roots = await ToListAsync(ct).ConfigureAwait(false);
+            if (roots.IsFailure) return roots.Error!;
+            var accessor = EntityAccessorRegistry.Get<T>();
+            if (accessor.IsFailure) return accessor.Error!;
+            var rows = roots.Value!.Select(row => identities.Resolve(row, accessor.Value!)).ToList();
+            return (rows, rows);
+        }).ThenInclude(relationship);
+    }
+
+    /// <summary>True when Take or Skip limit this query's rows.</summary>
+    internal bool HasPaging => _state.Take is not null || _state.Skip is > 0;
+
     internal Result<(SelectStatement Select, IEntityAccessor<T> Accessor, string Table)> PlanSelect() => BuildSelect();
 
     /// <summary>The statement a terminal runs (compiled queries plan it once and replay it).</summary>
@@ -183,7 +207,7 @@ public sealed class QueryBuilder<T>
             case CompiledTerminal.List:
                 return BuildSelect();
             case CompiledTerminal.First:
-                return Take(1).BuildSelect();
+                return BuildSelect(takeOverride: 1);
             case CompiledTerminal.Count:
             {
                 var plan = BuildSelect(ignorePaging: true);
@@ -193,10 +217,7 @@ public sealed class QueryBuilder<T>
             }
             case CompiledTerminal.Any:
             {
-                var plan = BuildSelect(projectKeyOnly: true, ignorePaging: true);
-                if (plan.IsFailure) return plan;
-                var (select, accessor, table) = plan.Value!;
-                return (select with { Projection = [new ProjectionItem(new LiteralExpr(1))], Limit = LimitParam(1), OrderBy = [] }, accessor, table);
+                return PlanAny();
             }
             default:
                 throw new ArgumentOutOfRangeException(nameof(terminal), terminal, null);
@@ -252,6 +273,10 @@ public sealed class QueryBuilder<T>
         var source = With(_state with { Correlated = true });
         return () =>
         {
+            // A join has one FROM table, so the source cannot be limited before it is joined; say so instead of joining every row.
+            if (source.HasPaging)
+                return Result<(SelectStatement, EntityMap)>.Failure(DataErrors.Validation(
+                    "Take and Skip on the source query of a join are not supported: page the joined query (Join(...).Take(n)), or filter the source with Where."));
             var plan = source.BuildSelect(ignorePaging: true);
             return plan.IsFailure
                 ? Result<(SelectStatement, EntityMap)>.Failure(plan.Error!)
@@ -273,8 +298,10 @@ public sealed class QueryBuilder<T>
     /// <summary>The first row, or null.</summary>
     public async ValueTask<Result<T?>> FirstOrDefaultAsync(CancellationToken ct = default)
     {
-        var rows = await Take(1).ToListAsync(ct).ConfigureAwait(false);
-        return rows.IsSuccess ? Result<T?>.Success(rows.Value!.Count > 0 ? rows.Value[0] : default) : rows.Error!;
+        var plan = BuildSelect(takeOverride: 1);
+        if (plan.IsFailure) return plan.Error!;
+        var (select, accessor, table) = plan.Value!;
+        return await _db.QueryFirstAsync(select, accessor, table, DataTags.TableOnly(table), ct, _state.Cache).ConfigureAwait(false);
     }
 
     /// <summary>The first row matching <paramref name="predicate"/>, or null.</summary>
@@ -291,12 +318,25 @@ public sealed class QueryBuilder<T>
     /// <summary>True when any row matches.</summary>
     public async ValueTask<Result<bool>> AnyAsync(CancellationToken ct = default)
     {
-        var plan = BuildSelect(projectKeyOnly: true, ignorePaging: true);
+        if (_state.Take == 0) return Result<bool>.Success(false);   // Take(0) has no rows
+        var plan = PlanAny();
         if (plan.IsFailure) return plan.Error!;
         var (select, _, table) = plan.Value!;
-        var rows = await _db.QueryAsync<long>(select with { Projection = [new ProjectionItem(new LiteralExpr(1))], Limit = LimitParam(1), OrderBy = [] },
-            null, table, DataTags.TableOnly(table), ct, _state.Cache).ConfigureAwait(false);
+        var rows = await _db.QueryAsync<long>(select, null, table, DataTags.TableOnly(table), ct, _state.Cache).ConfigureAwait(false);
         return rows.IsSuccess ? Result<bool>.Success(rows.Value!.Count > 0) : rows.Error!;
+    }
+
+    /// <summary>
+    /// <c>SELECT 1 ... LIMIT 1</c> over this query's rows. Skip counts, as in .NET: <c>Skip(5).AnyAsync()</c> asks for a sixth
+    /// row (in the query's order, or key order). Take only matters when it is 0.
+    /// </summary>
+    private Result<(SelectStatement Select, IEntityAccessor<T> Accessor, string Table)> PlanAny()
+    {
+        var plan = BuildSelect(projectKeyOnly: true, takeOverride: Math.Min(_state.Take ?? 1, 1));
+        if (plan.IsFailure) return plan;
+        var (select, accessor, table) = plan.Value!;
+        // Without an offset the order decides nothing.
+        return (select with { Projection = [new ProjectionItem(new LiteralExpr(1))], OrderBy = select.Offset is null ? [] : select.OrderBy }, accessor, table);
     }
 
     /// <summary>True when any row matches <paramref name="predicate"/>.</summary>
@@ -330,6 +370,10 @@ public sealed class QueryBuilder<T>
     private async ValueTask<Result<TValue?>> AggregateAsync<TValue>(SqlAggregate aggregate, LambdaExpression? selector, CancellationToken ct)
         where TValue : struct
     {
+        // Only CountAsync documents that it ignores paging; any other aggregate over "the first n rows" would silently cover all rows.
+        if (aggregate != SqlAggregate.Count && HasPaging)
+            return DataErrors.Validation(
+                "Take and Skip cannot be combined with Sum, Min, Max or Average: the aggregate is computed over every matching row. Filter the rows with Where instead.");
         var plan = BuildSelect(ignorePaging: true);
         if (plan.IsFailure) return plan.Error!;
         var (select, accessor, table) = plan.Value!;
@@ -337,9 +381,13 @@ public sealed class QueryBuilder<T>
         SqlExpr? operand = null;
         if (selector is not null)
         {
-            var value = SqlTranslator.TranslateValue(selector, Scope(accessor.Map, selector.Parameters[0]));
+            var scope = Scope(accessor.Map, selector.Parameters[0]);
+            var value = SqlTranslator.TranslateValue(selector, scope);
             if (value.IsFailure) return value.Error!;
             operand = value.Value;
+            // AVG over an integer column truncates on SQL Server; promote it first, as the grouped Average does.
+            if (aggregate == SqlAggregate.Average && SqlTranslator.IsIntegerValued(selector.Body, scope))
+                operand = new BinaryExpr(SqlBinaryOperator.Multiply, operand!, new LiteralExpr(1.0m));
         }
 
         var statement = select with { Projection = [new ProjectionItem(new AggregateExpr(aggregate, operand))], OrderBy = [] };
@@ -357,7 +405,10 @@ public sealed class QueryBuilder<T>
     public async ValueTask<Result<PagedResult<T>>> ToPagedListAsync(int page, int pageSize, bool withTotal = false, CancellationToken ct = default)
     {
         if (page < 1 || pageSize < 1) return DataErrors.Validation("Page and page size must be at least 1.");
-        var rows = await Skip((page - 1) * pageSize).Take(pageSize + 1).ToListAsync(ct).ConfigureAwait(false);
+        var offset = (page - 1L) * pageSize;
+        if (offset > int.MaxValue || pageSize == int.MaxValue)
+            return DataErrors.Validation($"Page {page} with page size {pageSize} is beyond the rows a query can skip; use cursor paging for deep pages.");
+        var rows = await Skip((int)offset).Take(pageSize + 1).ToListAsync(ct).ConfigureAwait(false);
         if (rows.IsFailure) return rows.Error!;
         var items = rows.Value!;
         var hasMore = items.Count > pageSize;
@@ -380,7 +431,7 @@ public sealed class QueryBuilder<T>
     /// </summary>
     public async ValueTask<Result<CursorPage<T>>> ToCursorPageAsync(int pageSize, string? after = null, CancellationToken ct = default)
     {
-        if (pageSize < 1) return DataErrors.Validation("Page size must be at least 1.");
+        if (pageSize is < 1 or int.MaxValue) return DataErrors.Validation("Cursor page size must be between 1 and Int32.MaxValue - 1.");
         var accessor = EntityAccessorRegistry.Get<T>();
         if (accessor.IsFailure) return accessor.Error!;
         var map = accessor.Value!.Map;
@@ -393,6 +444,13 @@ public sealed class QueryBuilder<T>
             if (body is not MemberExpression { Expression: ParameterExpression } member || map.FindProperty(member.Member.Name) is not { } column)
                 return DataErrors.Validation("Cursor paging can only order by mapped properties.");
             if (order.All(o => o.Column != column)) order.Add((column, sort.Descending));
+        }
+        // The next cursor is read from the last entity of the page: a sort column that is not loaded has no value there.
+        foreach (var lambda in _state.Excluded)
+        {
+            var body = lambda.Body is UnaryExpression { NodeType: ExpressionType.Convert } convert ? convert.Operand : lambda.Body;
+            if (body is MemberExpression { Expression: ParameterExpression } member && order.Any(o => o.Column.PropertyName == member.Member.Name))
+                return DataErrors.Validation($"Cursor paging cannot order by '{member.Member.Name}' while it is excluded from the result.");
         }
         var lastDescending = order.Count > 0 && order[^1].Descending;
         foreach (var key in map.Key.Columns)
@@ -414,21 +472,44 @@ public sealed class QueryBuilder<T>
 
         if (after is not null)
         {
-            var values = CursorToken.Decode(after, fingerprint, order.Select(o => o.Column.ClrType).ToArray());
+            var values = CursorToken.Decode(after, fingerprint, order.Select(o => CursorConverter(o.Column)?.StoreType ?? o.Column.ClrType).ToArray());
             if (values.IsFailure) return values.Error!;
+            try
+            {
+                // Back to the model value (a typed id), which is what the column binds.
+                for (var i = 0; i < order.Count; i++)
+                    if (values.Value![i] is { } stored && CursorConverter(order[i].Column) is { } converter)
+                        values.Value[i] = converter.FromStoreObject(stored);
+            }
+            catch (Exception ex) when (ex is FormatException or InvalidCastException or OverflowException or ArgumentException)
+            {
+                return DataErrors.InvalidCursor("The cursor is not valid.");
+            }
             SqlExpr? seek = null;
             for (var i = 0; i < order.Count; i++)
             {
-                if (values.Value![i] is null) return DataErrors.InvalidCursor("Cursor paging needs non-null sort values.");
+                var current = new ColumnExpr(names.Of(order[i].Column), alias);
+                var nullsFirst = _db.Provider.Dialect.NullsFirstAscending != order[i].Descending;
+                var value = values.Value![i];
+                if (value is null && !nullsFirst) continue;
                 SqlExpr? branch = null;
                 for (var j = 0; j < i; j++)
-                    branch = ReadPlanner.And(branch, new BinaryExpr(SqlBinaryOperator.Equal, new ColumnExpr(names.Of(order[j].Column), alias),
-                        new ParameterExpr(SqlParameterValue.ForColumn(values.Value[j], order[j].Column))));
-                branch = ReadPlanner.And(branch, new BinaryExpr(order[i].Descending ? SqlBinaryOperator.LessThan : SqlBinaryOperator.GreaterThan,
-                    new ColumnExpr(names.Of(order[i].Column), alias), new ParameterExpr(SqlParameterValue.ForColumn(values.Value[i], order[i].Column))));
+                {
+                    var prefix = new ColumnExpr(names.Of(order[j].Column), alias);
+                    branch = ReadPlanner.And(branch, values.Value[j] is { } prefixValue
+                        ? new BinaryExpr(SqlBinaryOperator.Equal, prefix, new ParameterExpr(SqlParameterValue.ForColumn(prefixValue, order[j].Column)))
+                        : new IsNullExpr(prefix));
+                }
+                SqlExpr afterValue = value is null
+                    ? new IsNullExpr(current, Negated: true)
+                    : new BinaryExpr(order[i].Descending ? SqlBinaryOperator.LessThan : SqlBinaryOperator.GreaterThan,
+                        current, new ParameterExpr(SqlParameterValue.ForColumn(value, order[i].Column)));
+                if (value is not null && !nullsFirst && order[i].Column.IsNullable)
+                    afterValue = new BinaryExpr(SqlBinaryOperator.Or, afterValue, new IsNullExpr(current));
+                branch = ReadPlanner.And(branch, afterValue);
                 seek = seek is null ? branch : new BinaryExpr(SqlBinaryOperator.Or, seek, branch!);
             }
-            select = select with { Where = ReadPlanner.And(select.Where, seek) };
+            select = select with { Where = ReadPlanner.And(select.Where, seek ?? new LiteralExpr(false)) };
         }
 
         var rows = await _db.QueryAsync(select, accessor.Value, table, DataTags.TableOnly(table), ct, _state.Cache).ConfigureAwait(false);
@@ -439,10 +520,21 @@ public sealed class QueryBuilder<T>
         {
             items.RemoveAt(items.Count - 1);
             var last = items[^1];
-            next = CursorToken.Encode(fingerprint, order.Select(o => accessor.Value.GetValue(last, o.Column.Ordinal)).ToArray());
+            next = CursorToken.Encode(fingerprint, order.Select(o =>
+            {
+                var value = accessor.Value.GetValue(last, o.Column.Ordinal);
+                return value is not null && CursorConverter(o.Column) is { } converter ? converter.ToStoreObject(value) : value;
+            }).ToArray());
         }
         return new CursorPage<T>(items, next);
     }
+
+    /// <summary>
+    /// The converter whose stored form a cursor carries for <paramref name="column"/> (a typed id travels as its number).
+    /// Enums are encoded as themselves, with or without a converter.
+    /// </summary>
+    private static CL.Data.Mapping.Conversion.ValueConverter? CursorConverter(ColumnMap column) =>
+        column.ValueType.IsEnum ? null : column.Converter;
 
     /// <summary>
     /// Streams the rows without buffering them; one connection stays open until enumeration ends. Failures are thrown
@@ -565,7 +657,9 @@ public sealed class QueryBuilder<T>
         var keyColumns = map.Key.Columns;
         var keys = await _db.QueryProjectedAsync(
             select with { Projection = keyColumns.Select((c, i) => new ProjectionItem(new ColumnExpr(names.Of(c), alias), "k" + i)).ToArray() },
-            reader => EntityKey.Of(keyColumns.Select((c, i) => ValueConversion.FromDb(reader.GetValue(i), c.ValueType)).ToArray()),
+            reader => EntityKey.Of(keyColumns.Select((c, i) => c.Converter is { } converter
+                ? converter.FromStoreObject(ValueConversion.FromDb(reader.GetValue(i), converter.StoreType)!)   // a typed id
+                : ValueConversion.FromDb(reader.GetValue(i), c.ValueType)).ToArray()),
             table, DataTags.TableOnly(table), ct).ConfigureAwait(false);
         if (keys.IsFailure) return keys.Error!;
         if (keys.Value!.Count == 0) return Result<List<T>>.Success([]);
@@ -622,7 +716,8 @@ public sealed class QueryBuilder<T>
 
     // ── Planning ────────────────────────────────────────────────────────────
 
-    private Result<(SelectStatement Select, IEntityAccessor<T> Accessor, string Table)> BuildSelect(bool projectKeyOnly = false, bool ignorePaging = false)
+    private Result<(SelectStatement Select, IEntityAccessor<T> Accessor, string Table)> BuildSelect(bool projectKeyOnly = false,
+        bool ignorePaging = false, int? takeOverride = null)
     {
         var accessor = EntityAccessorRegistry.Get<T>();
         if (accessor.IsFailure) return accessor.Error!;
@@ -676,12 +771,13 @@ public sealed class QueryBuilder<T>
             statement = statement with { Lock = lockClause };
         }
 
-        if (!ignorePaging && (_state.Take is not null || _state.Skip is not null))
+        var take = takeOverride ?? _state.Take;
+        if (!ignorePaging && (take is not null || _state.Skip is not null))
         {
             statement = statement with
             {
                 OrderBy = statement.OrderBy.Count > 0 || _state.Skip is null ? statement.OrderBy : ReadPlanner.KeyOrder(map, names, alias),
-                Limit = _state.Take is { } take ? LimitParam(take) : null,
+                Limit = take is { } count ? LimitParam(count) : null,
                 Offset = _state.Skip is > 0 ? LimitParam(_state.Skip.Value) : null,
             };
         }

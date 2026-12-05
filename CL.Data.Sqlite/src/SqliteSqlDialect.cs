@@ -27,6 +27,9 @@ public sealed class SqliteSqlDialect : SqlDialect
     public override void RenderLock(SqlWriter w, LockClause clause) { }   // BEGIN IMMEDIATE transactions serialize writers
 
     /// <inheritdoc />
+    public override bool IntegralDecimalsAreIntegers => true;   // NUMERIC affinity stores 7.00 as the integer 7
+
+    /// <inheritdoc />
     public override void RenderFunction(SqlWriter w, FunctionExpr function)
     {
         var a = function.Arguments;
@@ -49,11 +52,16 @@ public sealed class SqliteSqlDialect : SqlDialect
             case SqlFunction.Minute: Part(w, "%M", a[0]); break;
             case SqlFunction.Second: Part(w, "%S", a[0]); break;
             case SqlFunction.DayOfWeek: Part(w, "%w", a[0]); break;
-            case SqlFunction.Date: w.Append("date(").Expr(a[0]).Append(')'); break;
+            // Date/time values are text, so a result must look like the bound value it is compared with: a DateTime is
+            // 'yyyy-MM-dd HH:mm:ss', a DateTimeOffset has '+00:00' after it (UtcOffset).
+            case SqlFunction.Date: w.Append("strftime('%Y-%m-%d 00:00:00', ").Expr(a[0]).Append(')'); break;
             case SqlFunction.BucketUtc:
-                w.Append("datetime((CAST(strftime('%s', ").Expr(a[0]).Append(") AS INTEGER) / ").Expr(a[1]).Append(") * ").Expr(a[1])
+                w.Append("datetime((CAST(strftime('%s', ").Expr(a[0]).Append(") AS INTEGER) / ").Operand(a[1]).Append(") * ").Operand(a[1])
                  .Append(", 'unixepoch')");
                 break;
+            case SqlFunction.UtcOffset: w.Append('(').Expr(a[0]).Append(" || '+00:00')"); break;
+            // A decimal has no storage class of its own: REAL makes the division fractional.
+            case SqlFunction.CastDouble or SqlFunction.CastDecimal: w.Append("CAST(").Expr(a[0]).Append(" AS REAL)"); break;
             case SqlFunction.UtcNow: w.Append("strftime('%Y-%m-%d %H:%M:%f+00:00', 'now')"); break;
             case SqlFunction.JsonValue: Call(w, "json_extract", a); break;
             case SqlFunction.JsonExists: w.Append("(json_type(").Expr(a[0]).Append(", ").Expr(a[1]).Append(") IS NOT NULL)"); break;
@@ -61,7 +69,8 @@ public sealed class SqliteSqlDialect : SqlDialect
                 w.Append("EXISTS (SELECT 1 FROM json_each(").Expr(a[0]).Append(") WHERE json_each.value = ").Expr(a[1]).Append(')');
                 break;
             case SqlFunction.FullTextMatch:
-                throw new SqlRenderException("SQLite full-text search needs an FTS5 virtual table; query it with raw SQL.");
+                w.Append('(').Expr(a[0]).Append(" MATCH ").Expr(a[1]).Append(')');
+                break;
             default: base.RenderFunction(w, function); break;
         }
     }

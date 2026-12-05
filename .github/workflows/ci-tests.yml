@@ -16,9 +16,9 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
-      # SDK version comes from global.json (11.0 line; prerelease allowed until GA).
+      # SDK version comes from global.json (the released .NET 11 SDK, 11.0.100 or a later 11.0 feature band).
       - name: Setup .NET 11
-        uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
         with:
           global-json-file: global.json
 
@@ -29,6 +29,14 @@ jobs:
       # Live-service tests (SMTP, S3, Steam, Postgres, DNSBL/GeoIP, git remote, and the
       # CL.Data provider suites) self-skip when their connection/env vars are absent, so this job
       # runs the full offline suite with no external infrastructure or secrets.
+      - name: Check CL.Data source and binary consumer compatibility
+        shell: pwsh
+        run: ./tests/Data.Compatibility/verify.ps1
+
+      - name: Install CL.Data tool, execute generated migration and compile scaffold
+        shell: pwsh
+        run: ./tests/Data.Compatibility/design-tool.ps1
+
       - name: Run tests
         shell: bash
         run: |
@@ -44,6 +52,14 @@ jobs:
             echo "::endgroup::"
           done
           exit $fail
+
+      - name: Run the SQLite documentation walkthrough
+        run: dotnet run --project samples/Data.OrderGuide -c Release -p:CodeLogicFromNuGet=true
+
+      - name: Verify SQLite reflection mapping
+        env:
+          CL_DATA_FORCE_REFLECTION: '1'
+        run: dotnet test tests/Data.Sqlite.Tests -c Release --no-build
 
   # CL.Data live conformance suites. Each provider test project derives from tests/Data.Conformance and
   # self-skips without its CL_DATA_*_CS connection string; SQLite runs in-process in the `test` job above.
@@ -70,7 +86,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Setup .NET 11
-        uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
         with:
           global-json-file: global.json
 
@@ -79,6 +95,11 @@ jobs:
 
       - name: Run CL.Data MySQL tests
         run: dotnet test tests/Data.MySql.Tests/Data.MySql.Tests.csproj --configuration Release -p:CodeLogicFromNuGet=true --logger "console;verbosity=normal"
+
+      - name: Verify MySQL reflection mapping
+        env:
+          CL_DATA_FORCE_REFLECTION: '1'
+        run: dotnet test tests/Data.MySql.Tests -c Release --no-build
 
   data-replicas:
     # Live primary/replica pairs (MySQL GTID, PostgreSQL streaming). Not required: replica startup is the most fragile part of CI.
@@ -92,7 +113,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Setup .NET 11
-        uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
         with:
           global-json-file: global.json
 
@@ -111,6 +132,67 @@ jobs:
         run: |
           dotnet test tests/Data.MySql.Tests/Data.MySql.Tests.csproj --configuration Release -p:CodeLogicFromNuGet=true --filter "FullyQualifiedName~LiveReplica" --logger "console;verbosity=normal"
           dotnet test tests/Data.PostgreSql.Tests/Data.PostgreSql.Tests.csproj --configuration Release -p:CodeLogicFromNuGet=true --filter "FullyQualifiedName~LiveReplica" --logger "console;verbosity=normal"
+
+      - name: Verify native catch-up after a replica process restart
+        shell: pwsh
+        run: ./tests/replicas/verify-restart.ps1 -Project cl-data-replicas
+
+  data-native-failover:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        cluster: [mysql, postgres, sqlserver]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
+        with:
+          global-json-file: global.json
+      - name: Exercise InnoDB writer election and rejoin
+        if: matrix.cluster == 'mysql'
+        env:
+          CL_DATA_INNODB_FIXTURE: cl-data-innodb
+        run: |
+          docker compose -f tests/replicas/mysql-cluster.yml up -d --wait
+          docker compose -f tests/replicas/mysql-cluster.yml cp tests/replicas/mysql-cluster-init.js member1:/tmp/init.js
+          docker compose -f tests/replicas/mysql-cluster.yml exec -T member1 mysqlsh --js --uri root:cl_data_local_cluster@member1:3306 --file /tmp/init.js
+          dotnet test tests/Data.MySql.Tests -c Release -p:CodeLogicFromNuGet=true --filter InnoDbFailoverTests
+      - name: Rebuild a MySQL member from a native clone
+        if: matrix.cluster == 'mysql'
+        shell: pwsh
+        run: ./tests/replicas/verify-innodb-clone.ps1 -Project cl-data-innodb
+      - name: Exercise Patroni writer election and rejoin
+        if: matrix.cluster == 'postgres'
+        env:
+          CL_DATA_PATRONI_FIXTURE: cl-data-patroni
+        run: |
+          docker build -t cl-data-patroni-test:pg18 tests/replicas/patroni
+          docker compose -f tests/replicas/postgres-cluster.yml up -d --no-build
+          for attempt in {1..90}; do
+            ready=0
+            for node in pg1 pg2 pg3; do
+              if docker compose -f tests/replicas/postgres-cluster.yml exec -T "$node" pg_isready -U postgres; then ready=$((ready+1)); fi
+            done
+            if [ "$ready" -eq 3 ]; then break; fi
+            sleep 2
+          done
+          dotnet test tests/Data.PostgreSql.Tests -c Release -p:CodeLogicFromNuGet=true --filter PatroniFailoverTests
+
+      - name: Partition and rebuild a PostgreSQL standby
+        if: matrix.cluster == 'postgres'
+        shell: pwsh
+        run: ./tests/replicas/verify-patroni-reseed.ps1 -Project cl-data-patroni
+
+      - name: Exercise SQL Server AG redo and writer eligibility
+        if: matrix.cluster == 'sqlserver'
+        shell: pwsh
+        env:
+          CL_DATA_AG_FIXTURE: '1'
+        run: |
+          docker compose -f tests/replicas/sqlserver-ag.yml up -d --wait
+          ./tests/replicas/init-sqlserver-ag.ps1 -Project cl-data-ag
+          dotnet test tests/Data.SqlServer.Tests -c Release -p:CodeLogicFromNuGet=true --filter AvailabilityGroupTests
 
   data-perf:
     # Performance budgets (benchmarks/budgets.json): allocations per operation and time relative to Dapper/ADO.NET.
@@ -138,7 +220,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Setup .NET 11
-        uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
         with:
           global-json-file: global.json
 
@@ -171,12 +253,17 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Setup .NET 11
-        uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
         with:
           global-json-file: global.json
 
       - name: Run CL.Data PostgreSQL tests
         run: dotnet test tests/Data.PostgreSql.Tests/Data.PostgreSql.Tests.csproj --configuration Release -p:CodeLogicFromNuGet=true --logger "console;verbosity=normal"
+
+      - name: Verify PostgreSQL reflection mapping
+        env:
+          CL_DATA_FORCE_REFLECTION: '1'
+        run: dotnet test tests/Data.PostgreSql.Tests -c Release --no-build
 
   data-sqlserver:
     runs-on: ubuntu-latest
@@ -189,7 +276,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Setup .NET 11
-        uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
         with:
           global-json-file: global.json
 
@@ -206,6 +293,11 @@ jobs:
       - name: Run CL.Data SQL Server tests
         run: dotnet test tests/Data.SqlServer.Tests/Data.SqlServer.Tests.csproj --configuration Release -p:CodeLogicFromNuGet=true --logger "console;verbosity=normal"
 
+      - name: Verify SQL Server reflection mapping
+        env:
+          CL_DATA_FORCE_REFLECTION: '1'
+        run: dotnet test tests/Data.SqlServer.Tests -c Release --no-build
+
   # The Linux job below proves TLS against OpenSSL; Windows classifies TLS failures through SChannel and keeps
   # a client certificate's key in a temporary key container, and neither ran in CI while every live test
   # skipped on the windows job above. GitHub's Windows runners cannot start the Linux containers, so this job
@@ -220,7 +312,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Setup .NET 11
-        uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
         with:
           global-json-file: global.json
       - name: Native toolchain
@@ -254,9 +346,9 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
-      # SDK version comes from global.json (11.0 line; prerelease allowed until GA).
+      # SDK version comes from global.json (the released .NET 11 SDK, 11.0.100 or a later 11.0 feature band).
       - name: Setup .NET 11
-        uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
         with:
           global-json-file: global.json
 
@@ -324,9 +416,9 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
-      # SDK version comes from global.json (11.0 line; prerelease allowed until GA).
+      # SDK version comes from global.json (the released .NET 11 SDK, 11.0.100 or a later 11.0 feature band).
       - name: Setup .NET 11
-        uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
         with:
           global-json-file: global.json
 

@@ -39,7 +39,23 @@ public readonly struct PostgresFeatures(Database db)
     /// every notification until the returned listener is disposed. Handler exceptions are swallowed so one bad message does
     /// not stop the listener; a lost connection ends it (dispose and listen again).
     /// </summary>
-    public async ValueTask<Result<IAsyncDisposable>> ListenAsync(string channel, Func<PostgresNotification, ValueTask> handler, CancellationToken ct = default)
+    public ValueTask<Result<IAsyncDisposable>> ListenAsync(string channel, Func<PostgresNotification, ValueTask> handler, CancellationToken ct) =>
+        ListenAsync(channel, handler, ct, null);
+
+    /// <summary>
+    /// Starts listening on <paramref name="channel"/> like <see cref="ListenAsync(string, Func{PostgresNotification, ValueTask}, CancellationToken)"/>,
+    /// and reports a lost connection through <paramref name="onConnectionLost"/>.
+    /// </summary>
+    /// <param name="channel">Channel name.</param>
+    /// <param name="handler">Called for every notification.</param>
+    /// <param name="ct">Cancels opening the listener (not the listener itself).</param>
+    /// <param name="onConnectionLost">
+    /// Called once, with the driver's exception, when the listener ends because its connection was lost (server restart,
+    /// failover, terminated backend); not called when the listener is disposed. No notification arrives after it: dispose the
+    /// listener and listen again. Exceptions it throws are swallowed.
+    /// </param>
+    public async ValueTask<Result<IAsyncDisposable>> ListenAsync(string channel, Func<PostgresNotification, ValueTask> handler, CancellationToken ct = default,
+        Func<Exception, ValueTask>? onConnectionLost = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(channel);
         ArgumentNullException.ThrowIfNull(handler);
@@ -53,12 +69,18 @@ public readonly struct PostgresFeatures(Database db)
             {
                 await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
             }
-            return new Listener(connection, handler);
+            return new Listener(connection, handler, onConnectionLost);
         }
         catch (Exception ex)
         {
-            if (connection is not null) await connection.DisposeAsync().ConfigureAwait(false);
-            return db.Provider.Errors.Classify(ex).Error;
+            if (connection is not null)
+            {
+                // LISTEN may have taken effect even if the command failed or was cancelled before
+                // the client received confirmation. Never return an uncertain session to the pool.
+                PostgreSqlDataProvider.ClearPoolOf(connection);
+                await connection.DisposeAsync().ConfigureAwait(false);
+            }
+            return db.Provider.Errors.Classify(ex, db.Config.IncludeSensitiveErrorDetails).Error;
         }
     }
 
@@ -80,8 +102,10 @@ public readonly struct PostgresFeatures(Database db)
         private readonly NpgsqlConnection _connection;
         private readonly CancellationTokenSource _stop = new();
         private readonly Task _loop;
+        private readonly Lock _disposeLock = new();
+        private Task? _disposeTask;
 
-        public Listener(NpgsqlConnection connection, Func<PostgresNotification, ValueTask> handler)
+        public Listener(NpgsqlConnection connection, Func<PostgresNotification, ValueTask> handler, Func<Exception, ValueTask>? onConnectionLost)
         {
             _connection = connection;
             connection.Notification += (_, e) =>
@@ -95,25 +119,52 @@ public readonly struct PostgresFeatures(Database db)
                 {
                     while (!_stop.IsCancellationRequested) await connection.WaitAsync(_stop.Token).ConfigureAwait(false);
                 }
-                catch (OperationCanceledException) { }
-                catch (Exception) { /* connection lost: the listener ends */ }
+                catch (OperationCanceledException) when (_stop.IsCancellationRequested) { }
+                catch (Exception ex)
+                {
+                    // Connection lost: the listener ends. The callback runs on its own task, so it may dispose the
+                    // listener (which waits for this loop).
+                    if (onConnectionLost is not null && !_stop.IsCancellationRequested)
+                    {
+                        _ = Task.Run(async () =>
+                        {
+                            try { await onConnectionLost(ex).ConfigureAwait(false); }
+                            catch { /* a failing callback has nobody to report to */ }
+                        });
+                    }
+                }
             });
         }
 
-        public async ValueTask DisposeAsync()
+        public ValueTask DisposeAsync()
         {
-            await _stop.CancelAsync().ConfigureAwait(false);
-            try { await _loop.ConfigureAwait(false); } catch { /* already reported as ended */ }
-            // Pooled connections may skip Npgsql's reset on close (postgreSql.connectionReset): stop listening explicitly so
-            // the next user of this connection receives no notifications. A broken connection is dropped by the pool.
+            lock (_disposeLock)
+                return new ValueTask(_disposeTask ??= DisposeCoreAsync());
+        }
+
+        private async Task DisposeCoreAsync()
+        {
             try
             {
-                var unlisten = new NpgsqlCommand("UNLISTEN *", _connection);
-                await using (unlisten.ConfigureAwait(false)) await unlisten.ExecuteNonQueryAsync(CancellationToken.None).ConfigureAwait(false);
+                await _stop.CancelAsync().ConfigureAwait(false);
+                try { await _loop.ConfigureAwait(false); } catch { /* already reported as ended */ }
+                // Pooled connections may skip Npgsql's reset on close (postgreSql.connectionReset): stop listening explicitly.
+                try
+                {
+                    var unlisten = new NpgsqlCommand("UNLISTEN *", _connection);
+                    await using (unlisten.ConfigureAwait(false)) await unlisten.ExecuteNonQueryAsync(CancellationToken.None).ConfigureAwait(false);
+                }
+                catch
+                {
+                    // A live session with an unsuccessful UNLISTEN must not re-enter the pool (the driver drops a lost one).
+                    if (_connection.State == System.Data.ConnectionState.Open) PostgreSqlDataProvider.ClearPoolOf(_connection);
+                }
             }
-            catch { /* the connection is gone */ }
-            await _connection.DisposeAsync().ConfigureAwait(false);
-            _stop.Dispose();
+            finally
+            {
+                try { await _connection.DisposeAsync().ConfigureAwait(false); }
+                finally { _stop.Dispose(); }
+            }
         }
     }
 }

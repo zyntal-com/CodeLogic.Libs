@@ -18,7 +18,7 @@ public readonly record struct CommandSpec(string Sql, IReadOnlyList<SqlParameter
 /// parameters through the provider's type mapper and maps every failure to a CL.Data error. It never throws
 /// for database or cancellation failures.
 /// </summary>
-internal sealed class CommandExecutor(DataProvider provider, int defaultTimeoutSeconds)
+internal sealed class CommandExecutor(DataProvider provider, int defaultTimeoutSeconds, bool includeSensitiveErrorDetails = false)
 {
     public DataProvider Provider { get; } = provider;
 
@@ -51,7 +51,7 @@ internal sealed class CommandExecutor(DataProvider provider, int defaultTimeoutS
             await using var commandLifetime = command.ConfigureAwait(false);
             command.Transaction = transaction;
             Prepare(command, spec);
-            return Result<TResult>.Success(await body(command, state, ct).ConfigureAwait(false));
+            return Result<TResult>.Success(node.ConfirmResult(connection, await body(command, state, ct).ConfigureAwait(false)));
         }
         catch (Exception ex)
         {
@@ -91,21 +91,23 @@ internal sealed class CommandExecutor(DataProvider provider, int defaultTimeoutS
     /// <summary>Maps an exception to a CL.Data error (cancellation by <paramref name="ct"/> → <c>data.cancelled</c>).</summary>
     public Error Map(Exception exception, CancellationToken ct)
     {
+        if (exception is DataNode.UnconfirmedCommitException or CL.Data.Routing.UnverifiedWriterException) return Error.Unavailable(DataErrors.UnavailableCode, exception.Message);
         if (exception is OperationCanceledException && ct.IsCancellationRequested) return DataErrors.Cancelled();
         try
         {
-            return Provider.Errors.Classify(exception).Error;
+            return Provider.Errors.Classify(exception, includeSensitiveErrorDetails).Error;
         }
         catch
         {
             // A classifier bug must not hide the original failure.
-            return DataErrors.FromException(exception);
+            return DataErrors.WithDriverDetails(DataErrors.FromDriverException(exception), exception, includeSensitiveErrorDetails);
         }
     }
 
     /// <summary>True when the provider classifies <paramref name="exception"/> as transient.</summary>
     public bool IsTransient(Exception exception)
     {
+        if (exception is DataNode.UnconfirmedCommitException) return false;
         try { return Provider.Errors.Classify(exception).IsTransient; }
         catch { return false; }
     }

@@ -1,0 +1,33 @@
+name: cl-data-patroni
+x-pg: &pg
+  build: ./patroni
+  image: cl-data-patroni-test:pg18
+  depends_on:
+    - dcs
+services:
+  dcs:
+    build: ./patroni
+    image: cl-data-patroni-test:pg18
+    entrypoint: ["etcd"]
+    command: ["--data-dir=/tmp/cl-data-dcs", "--listen-client-urls=http://0.0.0.0:2379", "--advertise-client-urls=http://dcs:2379"]
+  pg1:
+    <<: *pg
+    environment:
+      PATRONI_NAME: pg1
+      PATRONI_RESTAPI_CONNECT_ADDRESS: pg1:8008
+      PATRONI_POSTGRESQL_CONNECT_ADDRESS: pg1:5432
+    ports: ["127.0.0.1:15541:5432"]
+  pg2:
+    <<: *pg
+    environment:
+      PATRONI_NAME: pg2
+      PATRONI_RESTAPI_CONNECT_ADDRESS: pg2:8008
+      PATRONI_POSTGRESQL_CONNECT_ADDRESS: pg2:5432
+    ports: ["127.0.0.1:15542:5432"]
+  pg3:
+    <<: *pg
+    environment:
+      PATRONI_NAME: pg3
+      PATRONI_RESTAPI_CONNECT_ADDRESS: pg3:8008
+      PATRONI_POSTGRESQL_CONNECT_ADDRESS: pg3:5432
+    ports: ["127.0.0.1:15543:5432"]

@@ -183,6 +183,10 @@ public sealed class DataConnectionConfig
     [ConfigField(Label = "N+1 Threshold", Min = 0, Group = "Diagnostics", Order = 72)]
     public int NPlusOneThreshold { get; set; }
 
+    /// <summary>Include raw driver exception messages in error details. May expose confidential values; enable only for trusted diagnostics.</summary>
+    [ConfigField(Label = "Include Sensitive Error Details", RequiresRestart = true, Group = "Diagnostics", Order = 74, Collapsed = true)]
+    public bool IncludeSensitiveErrorDetails { get; set; }
+
     /// <summary>Publish a <c>QueryExecutedEvent</c> for every command (frequent; off by default).</summary>
     [ConfigField(Label = "Publish Query Events", Group = "Diagnostics", Order = 73, Collapsed = true)]
     public bool PublishQueryEvents { get; set; }
@@ -222,6 +226,26 @@ public sealed class DataConnectionConfig
     /// <summary>Replicas lagging more than this many milliseconds are skipped (0 = no lag check).</summary>
     [ConfigField(Label = "Max Replica Lag (ms)", Min = 0, Group = "Replicas", Order = 93)]
     public int MaxReplicaLagMs { get; set; } = 5000;
+
+    /// <summary>Route replica reads only when replication reports a known lag within the configured limit.</summary>
+    [ConfigField(Label = "Require Known Replica Lag", Group = "Replicas", Order = 95)]
+    public bool RequireKnownReplicaLag { get; set; }
+
+    /// <summary>Require native replication position and role checks before routing replica reads.</summary>
+    [ConfigField(Label = "Verify Replica Recovery", Group = "Replicas", Order = 96)]
+    public bool VerifyReplicaRecovery { get; set; }
+
+    /// <summary>Verify the role and synchronous durability of each writer connection. Requires a fenced native cluster.</summary>
+    [ConfigField(Label = "Require Synchronous Writer", Group = "Replicas", Order = 97)]
+    public bool RequireSynchronousWriter { get; set; }
+
+    /// <summary>Expected MySQL replication group UUID, PostgreSQL system identifier, or SQL Server availability group database UUID.</summary>
+    [ConfigField(Label = "Expected Cluster ID", Group = "Replicas", Order = 98)]
+    public string? ExpectedClusterId { get; set; }
+
+    /// <summary>Additional native cluster member connection strings to try when the first endpoint cannot verify writer authority.</summary>
+    [ConfigField(Label = "Writer Connection Strings", Secret = true, Group = "Replicas", Order = 99)]
+    public List<string> WriterConnectionStrings { get; set; } = [];
 
     /// <summary>Seconds between replica health and lag checks.</summary>
     [ConfigField(Label = "Replica Probe Interval (s)", Min = 1, Group = "Replicas", Order = 94, Collapsed = true)]

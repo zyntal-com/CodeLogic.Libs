@@ -1,0 +1,33 @@
+scope: cl-data
+restapi:
+  listen: 0.0.0.0:8008
+etcd3:
+  host: dcs:2379
+bootstrap:
+  dcs:
+    ttl: 20
+    loop_wait: 3
+    retry_timeout: 5
+    synchronous_mode: true
+    synchronous_mode_strict: true
+    synchronous_node_count: 1
+    postgresql:
+      use_pg_rewind: true
+      parameters:
+        synchronous_commit: remote_apply
+        wal_log_hints: 'on'
+  initdb:
+    - encoding: UTF8
+    - data-checksums
+  pg_hba:
+    - host replication replicator all trust
+    - host all all all trust
+postgresql:
+  listen: 0.0.0.0:5432
+  data_dir: /tmp/cl-data-pg
+  bin_dir: /usr/lib/postgresql/18/bin
+  authentication:
+    superuser:
+      username: postgres
+    replication:
+      username: replicator

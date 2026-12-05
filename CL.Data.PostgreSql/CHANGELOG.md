@@ -1,6 +1,65 @@
 # Changelog
 
-## 5.0 (unreleased)
+## 5.0 ORM and cluster recovery
+
+- A verified writer now reports an uncertain outcome if PostgreSQL cancels the synchronous commit wait after committing locally.
+- Added native writer authority and replica checkpoint probes for opt-in cluster routing.
+
+## 5.0 restore, transaction and paging fixes
+
+### Fixed
+
+- **Dropping a database clears only the pools connected to that database on that server.** The lookup matched the database name alone, so a database of the same name on another host lost its idle connections too, and `NpgsqlConnection.ClearAllPools()` cleared every other Npgsql pool in the process.
+- A native bulk copy (`COPY`) on a transaction that was already committed or rolled back is refused instead of running outside it (see CodeLogic.Data).
+
+## 5.0 correctness update
+
+### Fixed
+
+- **A discarded session really leaves the pool.** `NpgsqlConnection.ClearPool` does nothing for connections of an `NpgsqlDataSource`, so after a failed session reset the connection went back to the pool with its role, `search_path`, temporary tables, advisory locks or `LISTEN` registrations. The provider now clears the pool of the data source the connection came from; the listener and `DROP DATABASE` paths do the same.
+- **Date parts (`.Year`, `.Month`, `.Day`, `.Hour`, `.Minute`, `.Second`, `.DayOfWeek`) are UTC,** whatever the session's `TimeZone`. `.Date` is midnight UTC as a `timestamptz`, so it compares correctly with a bound date in any session time zone.
+- `Math.Round` works on `double precision` columns and rounds midpoints to even, as in .NET (see CodeLogic.Data).
+- **Tables with `jsonb`, `json`, `xml`, array, range, `inet`, `interval` or enum columns can be backed up and restored.** These values are written in PostgreSQL's text form and cast back to the column's type; before, `jsonb` failed with SQLSTATE 42804 and arrays were written as `System.Int32[]`.
+- **The replica probe reports a standby that lost its primary as broken.** A standby whose WAL receiver is down has replayed everything it received and showed a lag of 0. A standby that has replayed nothing since it started reports an unknown lag instead of 0.
+- A replica with its own `connectionString` connects to that server, not to the primary (see CodeLogic.Data).
+- Nested block comments are lexed as PostgreSQL does, so a statement hidden behind `/* /* */ ' */` no longer counts as session-neutral.
+
+### Added
+
+- `db.Postgres.ListenAsync(channel, handler, ct, onConnectionLost)`: the callback runs once when the listener's connection is lost (failover, restart, terminated backend), so the application can listen again. Before, the listener ended silently.
+
+## 5.0 schema and diagnostics update
+
+### Added
+
+- **Native arrays and ranges in LINQ:** `SqlFn.Array.Contains`, `ContainsAll`, `ContainedBy`, `Overlaps`, `Length` and `SqlFn.Range.Contains`, `ContainsRange`, `ContainedBy`, `Overlaps`, `Adjacent`, `IsEmpty`, plus the typed `PostgresRange.Lower` / `PostgresRange.Upper` for `NpgsqlRange<T>`, translate to PostgreSQL's array and range functions and operators. Captured arrays and ranges are bound parameters and work in compiled queries.
+
+### Changed
+
+- **Error details carry the SQLSTATE and the constraint name instead of the server message**, which can contain row values. `includeSensitiveErrorDetails: true` on the connection adds the raw driver text and turns on Npgsql's `Include Error Detail`.
+
+### Performance
+
+- Reading a table's schema takes one catalog round trip less.
+
+### Fixed
+
+- A translated `.Second` truncates fractional seconds instead of rounding them (59.7 seconds was 60).
+- Introspection recognizes tables without columns and no longer counts `INCLUDE` columns as part of the primary key.
+- Disposing a notification listener more than once, also concurrently, is safe. When `LISTEN` or `UNLISTEN` fails, the pool is cleared so that no other caller gets a session that still listens.
+
+## 5.0 dependency refresh
+
+- Upgrade Npgsql from 10.0.3 to 11.0.0. Npgsql 11 removes multiplexing. Legacy `postgreSql.multiplexing` and connection-string multiplexing settings are accepted for configuration compatibility and are ignored. Existing connections use regular pooling.
+
+## 5.0 maintenance update
+
+### Fixed
+
+- Advance identity sequences transactionally after bulk copy with `KeepIdentity`. The database role needs permission to alter a sequence when it must advance.
+- Follow PostgreSQL's NULL ordering when seeking a cursor page.
+
+## 5.0 (2026-11-10)
 
 ### Changed
 

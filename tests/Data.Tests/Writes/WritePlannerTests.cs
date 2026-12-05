@@ -92,6 +92,15 @@ public sealed class WritePlannerTests
     }
 
     [Fact]
+    public void Batches_respect_the_provider_row_limit()
+    {
+        var ctx = Pg(batch: 5000) with { Capabilities = new ProviderCapabilities { Returning = true, ParameterLimit = 65535, MaxInsertRows = 1000 } };
+        var users = Enumerable.Range(0, 2001).Select(i => NewUser($"u{i}")).ToList();
+        var commands = WritePlanner.Insert(Users, users, ctx).ValueOrThrow();
+        Assert.Equal([1000, 1000, 1], commands.Select(c => c.Rows));
+    }
+
+    [Fact]
     public void Missing_tenant_is_an_error()
     {
         var result = WritePlanner.Insert(Users, [NewUser()], Pg(tenant: null));

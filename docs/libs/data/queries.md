@@ -1,5 +1,8 @@
 # Queries & writes
 
+For worked examples, see [fluent mapping](mapping-models.md), [graph persistence](graph-persistence.md) and [standard LINQ](standard-linq.md).
+
+
 Every example runs unchanged on MySQL, PostgreSQL, SQL Server and SQLite. All calls are async, take a
 `CancellationToken`, and return `Result`/`Result<T>`.
 
@@ -57,10 +60,13 @@ var list = await q.ToListAsync();
 var first = await q.FirstOrDefaultAsync();
 var count = await q.CountAsync();
 var any = await q.AnyAsync(p => p.Stock == 0);
-var max = await q.MaxAsync(p => p.Price);                  // null over no rows; SumAsync returns 0
+var max = await db.Query<Product>().Where(p => p.Price > min).MaxAsync(p => p.Price);   // null over no rows; SumAsync returns 0
 ```
 
 **Translation:**
+- **Same results as .NET:** integer division discards the fraction and `x.Stock / 2.0` keeps it, `(int)x.Price` truncates, `Math.Round` rounds midpoints to even (`MidpointRounding.AwayFromZero` and `SqlFn.Round` use SQL `ROUND`), and date parts are UTC whatever the session time zone.
+- **NULL follows SQL:** `x.A != x.B`, `!list.Contains(x.A)` and `WhereNotIn` skip rows where the column is NULL, and two NULL columns are not equal. Add `|| x.A == null` where you want those rows.
+- **Paging belongs to the final query:** `Take`/`Skip` before `Join`, `GroupBy`, `SumAsync`, `MinAsync`, `MaxAsync` or `AverageAsync` return `data.validation` (they cannot limit rows before a join or aggregate). `CountAsync` ignores them.
 - **Supported:** comparisons, arithmetic, `Contains` (strings and collections, including C# 14 span calls), `StartsWith`/`EndsWith`, null checks, `Math`, CASE expressions and the `SqlFn` functions (JSON, full-text and more).
 - **Unsupported calls fail:** anything else is a build warning (CLD101–CLD103) and returns `data.translation_failed`. CL.Data never evaluates part of a query on the client.
 
@@ -136,6 +142,8 @@ var orders = batch.Count(db.Query<Order>());
 Console.WriteLine($"{products.Value.Count} products, {orders.Value} orders");
 ```
 
+A batch runs every query on its own connection: build the queries from the same database (and transaction) as the batch, or `ExecuteAsync` returns `data.validation`. Results are readable only after the whole batch succeeded.
+
 **Transaction rules:**
 - **Inside a transaction:** reads skip the cache, nothing is retried, and everything runs on the primary.
 - **Savepoints:** available on every provider.
@@ -192,6 +200,10 @@ var hits = await Above.ToListAsync(db, 25m);
 ```
 
 `WithCache(...)` and `ReadFrom(...)` in the chain apply to every call, as on a regular query.
+Cached compiled queries track related tables for write invalidation. Explicit primary reads have separate cache entries from replica reads.
+
+Ordinary and compiled `FirstOrDefaultAsync` materialize one entity directly, without an intermediate result list.
+They retain the normal command pipeline and cache behavior, including fresh objects when replaying cached rows.
 
 **When to compile:** a LINQ query builds its expression tree on every call (the C# compiler does that for each lambda),
 and CL.Data builds and renders its SQL. The plan cache only saves the translation. Compile the queries on hot paths: a
@@ -219,5 +231,43 @@ await db.Bulk<Product>().InsertAsync(StreamRowsAsync(), new BulkOptions { ChunkS
 
 **What bulk copy does:**
 - Values are stamped and converted exactly as an insert does, and a copy joins a transaction view.
-- It does not read back server-generated identities, and it doesn't run entity save hooks or interceptors.
+- It does not read back server-generated identities or run entity save hooks. Native bulk copy bypasses command interceptors; fallback INSERTs (including identity-only rows) run through the command pipeline. Ordinary repository inserts return their generated identities.
 - See [Providers](providers.md) for each database's native path.
+
+## Graph reads and writes
+
+Define a relationship once. Supply the parent key, the mapped child foreign key and an assignment callback. Include applies the root filter and paging first, then reads each level in batches within the driver's parameter limit. The materialization keeps a shared instance for each mapped type and primary key across the graph. Use a transaction view at a suitable isolation level when the reads must share a database snapshot.
+
+```csharp
+var lines = new CollectionRelationship<Order, Line, long>(
+    order => order.Id, line => line.OrderId,
+    (order, rows) => order.Lines = rows.ToList());
+var page = await db.Query<Order>().OrderBy(o => o.Id).Take(20)
+    .Include(lines).ToListAsync();
+```
+
+Use `ThenInclude` to follow a path, `ReferenceRelationship` for a unique target and `ManyToManyRelationship` for a mapped link table. Register a collection with `NavigationMapping.HasMany` to translate its `Any` predicate.
+
+A unit of work tracks rows explicitly. `LoadAsync` and `Attach` return the tracked instance for a key. `Add` schedules an insert and `Remove` schedules a delete. Use `AddGraph(root)` to insert an entirely new graph reachable through registered `HasMany` navigations. Declare other dependencies with `Relate` to propagate generated keys and order writes.
+
+```csharp
+var work = db.CreateUnitOfWork();
+work.Add(order).ValueOrThrow();
+work.Add(line).ValueOrThrow();
+work.Relate(order, line, lines).ThrowIfFailure();
+var changed = await work.SaveChangesAsync();
+```
+
+Use one unit of work per operation. A successful commit accepts snapshots. After an ambiguous commit, check the outcome using an application identifier before starting a fresh unit of work.
+
+## Explicit mappings and LINQ
+
+Register `EntityModelBuilder<T>` at startup before resolving the model. `Property` accepts a property expression, setter, column and roles. For a flattened value object, give each leaf a column name and a setter that reconstructs its value. `Discriminate` chooses a concrete factory from a mapped column. `EntityHierarchy<T>.Concrete` reads mapped concrete tables. `Joined` projects base and detail rows into a concrete result. Use the writable `Joined` overload to supply detached base/detail copies and the detail key setter. Hierarchy insert, update and delete dispatch by concrete type. Joined writes use a transaction and return the projected saved values, including generated keys.
+
+```csharp
+var result = await db.AsQueryable<Order>()
+    .Where(o => o.Total > minimum).OrderBy(o => o.Id)
+    .Take(20).Select(o => o.Id).ToDataListAsync();
+```
+
+The LINQ adapter supports entity filters, ordering, paging, terminal scalar and DTO projections, inner joins, correlated `Any`, and same-model `Union`, `Concat`, `Except` and `Intersect`. Translation depends on query shape and provider SQL support. Unsupported shapes return a translation error at async materialization. Use the existing query builder for aggregate terminals.

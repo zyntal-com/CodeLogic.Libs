@@ -1,0 +1,34 @@
+- name: CodeLogic Data
+  href: index.md
+- name: Build your first application
+  href: order-walkthrough.md
+- name: Model and query data
+  items:
+    - name: Fluent mappings and inheritance
+      href: mapping-models.md
+    - name: Load and save related rows
+      href: graph-persistence.md
+    - name: Compose IQueryable expressions
+      href: standard-linq.md
+    - name: Repositories, queries and bulk writes
+      href: queries.md
+- name: Evolve a database
+  items:
+    - name: Scaffold a schema and generate migrations
+      href: design-tools.md
+    - name: Schema sync, migration runner and backups
+      href: schema-migrations.md
+- name: Operate a database
+  items:
+    - name: Provider configuration
+      href: providers.md
+    - name: Writer failover and replica recovery
+      href: cluster-recovery.md
+    - name: Read routing and retry policies
+      href: replicas.md
+    - name: Caching
+      href: caching.md
+    - name: Telemetry
+      href: telemetry.md
+    - name: Performance and Native AOT
+      href: performance.md

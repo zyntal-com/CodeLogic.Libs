@@ -1,5 +1,8 @@
 # Schema & migrations
 
+For worked examples, see [scaffolding and offline migrations](design-tools.md).
+
+
 CL.Data keeps tables in line with entity classes (table sync), runs versioned migrations and seeds, and handles database
 and table administration, backups and retention. All of it works on all four providers.
 
@@ -31,7 +34,7 @@ var plan = (await db.Schema.PlanAsync<Product>()).ValueOrThrow();   // what woul
 
 **Provider details:**
 - **SQLite** rebuilds a table for changes it can't `ALTER`, then checks foreign keys afterwards.
-- **MySQL** applies `[MySqlTable]`/`[MySqlColumn]` engine, charset and collation.
+- **MySQL** applies `[MySqlTable]`/`[MySqlColumn]` engine, charset and collation. Column encoding changes on existing tables require Full sync. SQL Server applies explicit `[SqlServerColumn(Sparse = true/false)]` storage settings; existing changes likewise require Full sync.
 - **SQL Server** adds `ISJSON` checks to JSON columns.
 
 **Backup before altering:** set `backupDirectory`, and sync writes a backup of a table before a change that can lose data
@@ -74,7 +77,7 @@ await runner.RollbackAsync(new MigrationVersion("2.0.0", 0));         // down to
 
 **How migrations run:**
 - **Versions:** an application version plus an order number.
-- **Tracking:** applied migrations are recorded in `cl_data_migrations` with a checksum. `AppliedAsync()` reports migrations whose code changed after they ran.
+- **Tracking:** applied migrations are recorded in `cl_data_migrations` with a checksum. `AppliedAsync()` reports migrations with a changed version-and-description checksum. Rollback requires every applied migration above the target to be registered and reversible before it changes the database.
 - **The context:** `IMigrationContext` runs SQL, applies schema changes, reads live tables, and can sync an entity's table (`SyncTableAsync<T>()`).
 
 ## Seeding
@@ -120,6 +123,22 @@ a default built only from literals, parentheses, casts and known functions (`CUR
 Tables with user-defined types or computed defaults need a native dump instead. Restore only backups you trust: rows are
 inserted as they are.
 
+A logical backup reads the tables one after another, not in one snapshot: stop writes while it runs (or use the SQLite
+snapshot) when tables must be consistent with each other. Restore checks that every rows file holds exactly the rows the
+manifest lists, each with one value per column, so a file that was cut short is refused instead of restored with rows
+missing. Rows files must be plain files directly in the backup directory, and each must list every column of its table.
+
+The bookkeeping tables (`cl_data_migrations`, `cl_data_schema`, `cl_data_seeds`, `cl_data_cache_bus`) live in the
+connection's default schema and are always addressed there. Migrations, schema sync and seeding hold an advisory lock on
+one connection while they work on another: a pooled connection needs `MaxPoolSize` of at least 2.
+
+The DDL and every rows file are checked before a table is dropped. On PostgreSQL, SQL Server and SQLite the whole restore is
+one transaction, so a failure leaves the tables as they were; on MySQL the rows are parsed first and the tables are dropped
+in one statement. Start a restore outside a transaction. A table that tables outside the backup reference can be restored
+on SQLite when every referencing row still finds its parent afterwards (otherwise `data.foreign_key_violation`, nothing
+changed); the other databases refuse it, so back up the referencing tables with it. A backup holds columns, keys, indexes
+and foreign keys: computed columns, CHECK constraints (other than a JSON column's) and triggers are not part of it.
+
 ## Retention
 
 Rows of `[RetainDays(30)]` entities older than their retention are deleted in batches:
@@ -141,3 +160,22 @@ For a `[TenantKey]` entity, a purge from a tenant view (`db.ForTenant(id).Retent
 | `cl_data_migrations` | applied migrations, with checksums |
 | `cl_data_seeds` | applied seeds, with versions |
 | `cl_data_cache_bus` | cross-node cache invalidations (only with the `Database` bus) |
+
+**Important for SQLite:** automatic rebuilds preserve native CHECK clauses, generated columns, collations, triggers and advanced indexes from the live catalog. Native dependencies that cannot safely be rewritten require an explicit migration. Virtual FTS5 tables must also be created and managed through migrations. Use file snapshots for full native-object backup fidelity.
+
+Explicit migration `ApplyAsync` reads live catalog metadata only for providers requiring it. SQLite rebuild DDL requires that metadata; `TableSchema` copies preserve it, portable serialization does not.
+
+## Scaffolding and offline migrations
+
+Install the version of `CodeLogic.Data.Tools` matching your 5.x packages with `dotnet tool install --global CodeLogic.Data.Tools --version <version>`. The tool uses the .NET 11 SDK and restores its matching design package from the configured NuGet sources.
+
+```sh
+dotnet cl-data scaffold postgresql CL_DATA_PG_CS public Catalog.cs
+dotnet cl-data migrations baseline postgresql Models.dll initial.json
+dotnet cl-data migrations script postgresql Models.dll initial.json
+dotnet cl-data migrations add postgresql Models.dll initial.json 1.0.0/001 Migrations/First
+```
+
+Scaffold reads the connection string from the named environment variable. Use `-` for the default schema and `--force` to replace an existing source file. Review native column types, nullability, key order, indexes and relationships. Composite and cross-schema foreign keys use ordered table-level mappings. Unrepresentable store types produce an error naming the affected column.
+
+Capture the baseline before editing the model. Rebuild the model assembly before running script or add. Optionally append fully qualified entity names to select the model. The commands use default provider naming and schema options. Pass `--model MyApp.DesignModel` instead of entity names to select an `IDataDesignModel` with a public parameterless constructor. Its `Capture` method can register fluent maps and call `DataModelSnapshot.Capture` with their runtime config and mappings. Add creates a new directory containing the migration class, `review.sql` and the next snapshot. Review drops and narrowing changes before registering the class with the existing migration runner. Table renames, ambiguous column renames and operations requiring live catalog information need an explicit migration.

@@ -64,7 +64,7 @@ public class MySqlBenchmarks
         var cs = Environment.GetEnvironmentVariable("CL_DATA_MYSQL_CS") ?? throw new InvalidOperationException("Set CL_DATA_MYSQL_CS.");
         _db = Database.Create("bench", MySqlDataProvider.Instance, new DataConnectionConfig
         {
-            Provider = "mysql", ConnectionString = cs, MySql = new MySqlOptions { AllowLoadLocalInfile = true },
+            Provider = "mysql", ConnectionString = cs, MySql = new MySqlOptions { AllowLoadLocalInfile = true, ConnectionReset = ConnectionResetMode.WhenDirty },
         }).ValueOrThrow();
         // The baselines run without the driver's reset on open, like CL.Data's default (MySql.ConnectionReset = WhenDirty),
         // so the comparison stays like-for-like. CLData_AlwaysReset_GetById shows the cost of a reset on every open.
@@ -73,7 +73,7 @@ public class MySqlBenchmarks
         {
             Provider = "mysql", ConnectionString = cs, MySql = new MySqlOptions { ConnectionReset = ConnectionResetMode.Always },
         }).ValueOrThrow();
-        _cached = Database.Create("bench-cached", MySqlDataProvider.Instance, new DataConnectionConfig { Provider = "mysql", ConnectionString = cs },
+        _cached = Database.Create("bench-cached", MySqlDataProvider.Instance, new DataConnectionConfig { Provider = "mysql", ConnectionString = cs, MySql = new MySqlOptions { ConnectionReset = ConnectionResetMode.WhenDirty } },
             new DatabaseOptions { Cache = new CL.Data.Caching.DataCache(new DataCacheConfig { EntityCache = true }) }).ValueOrThrow();
         (await _db.Schema.SyncAsync<BenchItem>(new CL.Data.Schema.SchemaSyncOptions { Force = true })).ValueOrThrow();
         (await _db.Admin.TruncateAsync<BenchItem>()).ThrowIfFailure();
@@ -118,6 +118,9 @@ public class MySqlBenchmarks
 
     [Benchmark, BenchmarkCategory("GetById")]
     public async Task<BenchItem?> CLData_GetById() => (await _db.Repository<BenchItem>().GetByIdAsync(_id)).Value;
+
+    [Benchmark, BenchmarkCategory("GetById")]
+    public async Task<BenchItem?> CLData_Linq_GetById() => (await _db.Query<BenchItem>().Where(i => i.Id == _id).FirstOrDefaultAsync()).Value;
 
     [Benchmark, BenchmarkCategory("GetById")]
     public async Task<BenchItem?> CLData_Compiled_GetById() => (await ById.FirstOrDefaultAsync(_db, _id)).Value;

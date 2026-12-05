@@ -104,7 +104,7 @@ public sealed class DialectGoldenTests
         };
         Golden(select,
             "SELECT YEAR(`At`), (DAYOFWEEK(`At`) - 1), CONCAT(`First`, `Last`), GREATEST(`A`, `B`) FROM `users`",
-            "SELECT CAST(EXTRACT(YEAR FROM \"At\") AS integer), CAST(EXTRACT(DOW FROM \"At\") AS integer), (\"First\") || (\"Last\"), GREATEST(\"A\", \"B\") FROM \"users\"",
+            "SELECT CAST(EXTRACT(YEAR FROM to_timestamp(floor(extract(epoch FROM \"At\"))) AT TIME ZONE 'UTC') AS integer), CAST(EXTRACT(DOW FROM to_timestamp(floor(extract(epoch FROM \"At\"))) AT TIME ZONE 'UTC') AS integer), (\"First\") || (\"Last\"), GREATEST(\"A\", \"B\") FROM \"users\"",
             "SELECT YEAR([At]), ((DATEPART(weekday, [At]) + @@DATEFIRST - 1) % 7), CONCAT([First], [Last]), CASE WHEN [A] >= [B] THEN [A] ELSE [B] END FROM [users]",
             "SELECT CAST(strftime('%Y', \"At\") AS INTEGER), CAST(strftime('%w', \"At\") AS INTEGER), (\"First\") || (\"Last\"), MAX(\"A\", \"B\") FROM \"users\"");
     }
@@ -138,7 +138,11 @@ public sealed class DialectGoldenTests
             UpdateSet = [new("Hits", B(SqlBinaryOperator.Add, C("Hits"), new ExcludedExpr("Hits")))],
         };
         Golden(upsert,
-            "INSERT INTO `counters` (`Key`, `Hits`) VALUES (@p0, @p1) AS `excluded` ON DUPLICATE KEY UPDATE `counters`.`Hits` = `counters`.`Hits` + `excluded`.`Hits`",
+            "UPDATE `counters` `cl_target` INNER JOIN (SELECT @p0 AS `Key`, @p1 AS `Hits`) AS `excluded` " +
+            "ON `cl_target`.`Key` = `excluded`.`Key` SET `cl_target`.`Hits` = `cl_target`.`Hits` + `excluded`.`Hits`;\n" +
+            "INSERT INTO `counters` (`Key`, `Hits`) SELECT `excluded`.`Key`, `excluded`.`Hits` " +
+            "FROM (SELECT @p2 AS `Key`, @p3 AS `Hits`) AS `excluded` WHERE NOT EXISTS " +
+            "(SELECT 1 FROM `counters` `cl_target` WHERE `cl_target`.`Key` = `excluded`.`Key` FOR UPDATE);\n",
             "INSERT INTO \"counters\" (\"Key\", \"Hits\") VALUES (@p0, @p1) ON CONFLICT (\"Key\") DO UPDATE SET \"Hits\" = \"counters\".\"Hits\" + EXCLUDED.\"Hits\"",
             "UPDATE [counters] SET [counters].[Hits] = [counters].[Hits] + [excluded].[Hits] FROM [counters] WITH (UPDLOCK, SERIALIZABLE) " +
             "INNER JOIN ( VALUES (@p0, @p1)) AS [excluded] ([Key], [Hits]) ON [counters].[Key] = [excluded].[Key];\n" +

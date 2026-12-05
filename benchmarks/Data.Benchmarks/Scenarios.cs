@@ -9,6 +9,7 @@ using CL.Data.Configuration;
 using CL.Data.Execution;
 using CL.Data.MySql;
 using CL.Data.PostgreSql;
+using CL.Data.Query;
 using CodeLogic.Core.Results;
 using Dapper;
 using MySqlConnector;
@@ -55,7 +56,7 @@ public class ConcurrencyBenchmarks
         var cs = BenchSeed.MySqlConnectionString();
         _db = Database.Create("bench-concurrency", MySqlDataProvider.Instance, new DataConnectionConfig
         {
-            Provider = "mysql", ConnectionString = cs, MaxPoolSize = 64,
+            Provider = "mysql", ConnectionString = cs, MaxPoolSize = 64, MySql = new MySqlOptions { ConnectionReset = ConnectionResetMode.WhenDirty },
         }).ValueOrThrow();
         _source = new MySqlDataSource(new MySqlConnectionStringBuilder(cs) { ConnectionReset = false, MaximumPoolSize = 64 }.ConnectionString);
         _ids = await BenchSeed.SeedAsync(_db);
@@ -112,7 +113,7 @@ public class CacheMixBenchmarks
     public async Task Setup()
     {
         _db = Database.Create("bench-cachemix", MySqlDataProvider.Instance,
-            new DataConnectionConfig { Provider = "mysql", ConnectionString = BenchSeed.MySqlConnectionString() },
+            new DataConnectionConfig { Provider = "mysql", ConnectionString = BenchSeed.MySqlConnectionString(), MySql = new MySqlOptions { ConnectionReset = ConnectionResetMode.WhenDirty } },
             new DatabaseOptions { Cache = new CL.Data.Caching.DataCache(new DataCacheConfig { EntityCache = true }) }).ValueOrThrow();
         var ids = await BenchSeed.SeedAsync(_db);
         var repo = _db.Repository<BenchItem>();
@@ -159,7 +160,7 @@ public class PostgreSqlBenchmarks
     public async Task Setup()
     {
         var cs = Environment.GetEnvironmentVariable("CL_DATA_PG_CS") ?? throw new InvalidOperationException("Set CL_DATA_PG_CS.");
-        _db = Database.Create("bench-pg", PostgreSqlDataProvider.Instance, new DataConnectionConfig { Provider = "postgresql", ConnectionString = cs })
+        _db = Database.Create("bench-pg", PostgreSqlDataProvider.Instance, new DataConnectionConfig { Provider = "postgresql", ConnectionString = cs, PostgreSql = new PostgreSqlOptions { ConnectionReset = ConnectionResetMode.WhenDirty } })
             .ValueOrThrow();
         _reset = NpgsqlDataSource.Create(cs);
         _noReset = NpgsqlDataSource.Create(new NpgsqlConnectionStringBuilder(cs) { NoResetOnClose = true }.ConnectionString);
@@ -203,6 +204,8 @@ public class PostgreSqlBenchmarks
 [CategoriesColumn]
 public class SqliteBenchmarks
 {
+    private static readonly CompiledQuery<BenchItem, long> ById = CompiledQuery.For<BenchItem, long>((q, id) => q.Where(i => i.Id == id));
+
     private string _path = null!;
     private string _cs = null!;
     private Database _db = null!;
@@ -244,6 +247,12 @@ public class SqliteBenchmarks
 
     [Benchmark, BenchmarkCategory("SqliteGetById")]
     public async Task<BenchItem?> CLData_GetById() => (await _db.Repository<BenchItem>().GetByIdAsync(_id)).Value;
+
+    [Benchmark, BenchmarkCategory("SqliteGetById")]
+    public async Task<BenchItem?> CLData_Linq_GetById() => (await _db.Query<BenchItem>().Where(i => i.Id == _id).FirstOrDefaultAsync()).Value;
+
+    [Benchmark, BenchmarkCategory("SqliteGetById")]
+    public async Task<BenchItem?> CLData_Compiled_GetById() => (await ById.FirstOrDefaultAsync(_db, _id)).Value;
 
     [Benchmark, BenchmarkCategory("SqliteGetById")]
     public async Task<int> CLData_Filter100()

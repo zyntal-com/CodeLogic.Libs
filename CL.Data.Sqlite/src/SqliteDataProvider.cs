@@ -43,7 +43,7 @@ public sealed class SqliteDataProvider : DataProvider
         Replicas = false,
         NativeBulkCopy = false,
         Json = true,
-        FullText = false,
+        FullText = true,
         IncludeColumns = false,
         FilteredIndexes = true,
     };
@@ -99,13 +99,14 @@ public sealed class SqliteDataProvider : DataProvider
         {
             builder = new SqliteConnectionStringBuilder(config.ConnectionString ?? "");
         }
-        catch (ArgumentException ex)
+        catch (Exception ex) when (ex is ArgumentException or FormatException or OverflowException or InvalidCastException)
         {
-            return DataErrors.Validation("The SQLite connection string is not valid.", ex.Message);
+            return DataErrors.InvalidConnectionString("SQLite", config.ConnectionString, ex, static () => new SqliteConnectionStringBuilder(), config.IncludeSensitiveErrorDetails);
         }
 
         var options = config.Sqlite ?? new SqliteOptions();
         var database = config.Database;
+        if (string.IsNullOrWhiteSpace(database) && IsMemory(builder.DataSource)) database = builder.DataSource;
         if (!string.IsNullOrWhiteSpace(database))
         {
             if (IsMemory(database))
@@ -118,29 +119,48 @@ public sealed class SqliteDataProvider : DataProvider
             }
             else
             {
-                builder.DataSource = Path.GetFullPath(database);
-                builder.Mode = options.ReadOnly ? SqliteOpenMode.ReadOnly
-                    : options.CreateFile ? SqliteOpenMode.ReadWriteCreate : SqliteOpenMode.ReadWrite;
+                try { builder.DataSource = Path.GetFullPath(database); }
+                catch (Exception ex) when (ex is ArgumentException or NotSupportedException or IOException)
+                {
+                    return DataErrors.Validation("The SQLite database path is invalid.", ex.GetType().Name);
+                }
+                builder.Mode = FileMode(builder, options, config.ConnectionString);
             }
         }
+        else if (!string.IsNullOrWhiteSpace(builder.DataSource) && builder.Mode != SqliteOpenMode.Memory)
+        {
+            // The file is named in the connection string: readOnly and createFile apply to it just the same.
+            builder.Mode = FileMode(builder, options, config.ConnectionString);
+        }
 
+        if (builder.Mode == SqliteOpenMode.Memory && builder.Cache == SqliteCacheMode.Default) builder.Cache = SqliteCacheMode.Shared;
         builder.Pooling = config.Pooling;
         builder.DefaultTimeout = config.CommandTimeoutSeconds;
         if (!string.IsNullOrEmpty(config.Password)) builder.Password = config.Password;
         return builder.ToString();
     }
 
+    // How a database file is opened. readOnly: true always gives a read-only connection. Otherwise a Mode written in the
+    // connection string wins over the option defaults (like Encrypt on SQL Server), and without one createFile decides.
+    private static SqliteOpenMode FileMode(SqliteConnectionStringBuilder builder, SqliteOptions options, string? connectionString)
+    {
+        if (options.ReadOnly) return SqliteOpenMode.ReadOnly;
+        var written = new DbConnectionStringBuilder { ConnectionString = connectionString ?? "" };
+        if (written.ContainsKey("Mode") && builder.Mode != SqliteOpenMode.Memory) return builder.Mode;
+        return options.CreateFile ? SqliteOpenMode.ReadWriteCreate : SqliteOpenMode.ReadWrite;
+    }
+
     /// <inheritdoc />
     public override DbDataSource CreateDataSource(DataConnectionConfig config, NodeEndpoint node, string connectionString) =>
         new SqliteDataSource(connectionString, config.Sqlite ?? new SqliteOptions(),
-            !string.IsNullOrWhiteSpace(config.Database) && IsMemory(config.Database));
+            new SqliteConnectionStringBuilder(connectionString).Mode == SqliteOpenMode.Memory);
 
     // Raw statements that cannot change the connection's pragmas: one plain query, DML or DDL statement. Anything else
     // (PRAGMA, ATTACH, several statements) may.
     private static readonly SessionSqlRules SessionRules = new(
         ["SELECT", "WITH", "VALUES", "EXPLAIN", "INSERT", "REPLACE", "UPDATE", "DELETE", "CREATE", "ALTER", "DROP", "ANALYZE",
          "REINDEX", "VACUUM"],
-        [], parameterPrefix: '@', atIsVariable: false);
+        [], parameterPrefix: '@', atIsVariable: false) { DetectTemporaryObjectCreation = true };
 
     /// <inheritdoc />
     /// <remarks>
@@ -154,10 +174,11 @@ public sealed class SqliteDataProvider : DataProvider
     public override bool MayChangeSession(string sql) => SessionRules.MayChangeSession(sql);
 
     /// <inheritdoc />
-    /// <remarks>Nothing is sent: the native connection is marked, and its next open applies the pragmas again.</remarks>
+    /// <remarks>Retire the pool after a potentially stateful operation; SQLite does not have a driver reset that clears every kind of session state.</remarks>
     public override Task ResetSessionAsync(DbConnection connection, DataConnectionConfig config, bool handedToUser, CancellationToken ct)
     {
         SqliteDataSource.Forget(connection);
+        SqliteConnection.ClearPool((SqliteConnection)connection);
         return Task.CompletedTask;
     }
 
@@ -168,14 +189,18 @@ public sealed class SqliteDataProvider : DataProvider
             errors.Add(new($"{path}.replicas", "SQLite does not support replicas."));
         if (config.Sqlite is { BusyTimeoutMs: < 0 })
             errors.Add(new($"{path}.sqlite.busyTimeoutMs", "Busy timeout cannot be negative."));
-        if (!string.IsNullOrWhiteSpace(config.Database) && !IsMemory(config.Database) &&
-            config.Sqlite is { CreateFile: true, ReadOnly: false })
+        if (!string.IsNullOrWhiteSpace(config.Database) && !IsMemory(config.Database))
         {
-            var directory = Path.GetDirectoryName(Path.GetFullPath(config.Database));
-            if (!string.IsNullOrEmpty(directory) && !Directory.Exists(directory))
+            try
             {
-                try { Directory.CreateDirectory(directory); }
-                catch (Exception ex) { errors.Add(new($"{path}.database", $"Cannot create the database directory: {ex.Message}")); }
+                var directory = Path.GetDirectoryName(Path.GetFullPath(config.Database));
+                if ((config.Sqlite ?? new SqliteOptions()) is { CreateFile: true, ReadOnly: false } &&
+                    !string.IsNullOrEmpty(directory) && !Directory.Exists(directory))
+                    Directory.CreateDirectory(directory);
+            }
+            catch (Exception ex) when (ex is ArgumentException or NotSupportedException or IOException or UnauthorizedAccessException)
+            {
+                errors.Add(new($"{path}.database", $"Cannot use the database path: {ex.GetType().Name}."));
             }
         }
     }

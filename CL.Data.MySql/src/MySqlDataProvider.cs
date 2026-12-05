@@ -64,6 +64,10 @@ public sealed class MySqlDataProvider : DataProvider
     public override string? GetColumnCollation(ColumnMap column) => column.Hint<MySqlColumnAttribute>()?.Collation;
 
     /// <inheritdoc />
+    public override string? GetColumnCharacterSet(ColumnMap column) => column.Hint<MySqlColumnAttribute>()?.Charset is { } charset
+        ? (charset.Equals("utf8", StringComparison.OrdinalIgnoreCase) ? "utf8mb3" : charset) : null;
+
+    /// <inheritdoc />
     public override IErrorClassifier Errors { get; } = new MySqlErrorClassifier();
 
     /// <inheritdoc />
@@ -106,17 +110,21 @@ public sealed class MySqlDataProvider : DataProvider
     /// <inheritdoc />
     public override Result<string> BuildConnectionString(DataConnectionConfig config, NodeEndpoint node)
     {
+        var options = config.MySql ?? new MySqlOptions();
+        if (!MySqlDdlToken.IsValid(options.CharacterSet) || !MySqlDdlToken.IsValid(options.Collation) ||
+            !MySqlDdlToken.IsValid(options.DefaultEngine))
+            return DataErrors.Validation("MySQL character set, collation and engine must be names containing only letters, digits and underscores.");
+
         MySqlConnectionStringBuilder builder;
         try
         {
             builder = new MySqlConnectionStringBuilder(node.ConnectionString ?? "");
         }
-        catch (ArgumentException ex)
+        catch (Exception ex) when (ex is ArgumentException or FormatException or OverflowException or InvalidCastException)
         {
-            return DataErrors.Validation("The MySQL connection string is not valid.", ex.Message);
+            return DataErrors.InvalidConnectionString("MySQL", node.ConnectionString, ex, static () => new MySqlConnectionStringBuilder(), config.IncludeSensitiveErrorDetails);
         }
 
-        var options = config.MySql ?? new MySqlOptions();
         if (!string.IsNullOrWhiteSpace(node.Host))
         {
             // Extra hosts give driver-level failover of the primary.
@@ -187,12 +195,16 @@ public sealed class MySqlDataProvider : DataProvider
     /// locks, rolls back an open transaction and restores session variables to the global defaults. It keeps the current
     /// database and, unlike the driver's own reset, does not restore the connection character set: <c>SET NAMES utf8mb4</c>
     /// follows (what the driver sends after its reset), and the database is switched back when a raw <c>USE</c> changed it.
-    /// When user code had the connection it may have prepared statements, whose handles the driver caches: switching the
-    /// database through <c>ChangeDatabase</c> makes the driver run its full reset, which clears that cache, on the next open.
+    /// When user code could prepare statements, retire sessions through the driver so its cached handles are cleared too.
     /// </remarks>
     public override async Task ResetSessionAsync(DbConnection connection, DataConnectionConfig config, bool handedToUser, CancellationToken ct)
     {
         var mysql = (MySqlConnection)connection;
+        if (handedToUser && config.PrepareStatements)
+        {
+            await MySqlConnection.ClearPoolAsync(mysql, ct).ConfigureAwait(false);
+            return;
+        }
         await mysql.ResetConnectionAsync(ct).ConfigureAwait(false);
         string? current;
         var command = mysql.CreateCommand();
@@ -203,32 +215,40 @@ public sealed class MySqlDataProvider : DataProvider
         }
         var database = new MySqlConnectionStringBuilder(mysql.ConnectionString).Database;
         if (string.IsNullOrEmpty(database)) return;
-        if (!string.Equals(current, database, StringComparison.Ordinal) || (handedToUser && config.PrepareStatements))
+        if (!string.Equals(current, database, StringComparison.Ordinal))
             await mysql.ChangeDatabaseAsync(database, ct).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
     /// <remarks>
-    /// Switching the database sets the driver's database override, and MySqlConnector then runs its full reset
-    /// (<c>COM_CHANGE_USER</c>) when the session is next opened, dropping the session if that fails. (A pool-wide
-    /// <c>ClearPool</c> would not help: it does not reach the pool a <see cref="MySqlDataSource"/> owns.)
+    /// MySqlConnector clears the owning data source's pool, retiring any checked-out sessions when they are returned.
     /// </remarks>
-    public override async Task DiscardSessionAsync(DbConnection connection, DataConnectionConfig config, CancellationToken ct)
-    {
-        var mysql = (MySqlConnection)connection;
-        var database = new MySqlConnectionStringBuilder(mysql.ConnectionString).Database;
-        await mysql.ChangeDatabaseAsync(string.IsNullOrEmpty(database) ? "information_schema" : database, ct).ConfigureAwait(false);
-    }
+    public override Task DiscardSessionAsync(DbConnection connection, DataConnectionConfig config, CancellationToken ct) =>
+        MySqlConnection.ClearPoolAsync((MySqlConnection)connection, ct);
 
     /// <inheritdoc />
     public override object? ReadLastInsertId(DbCommand command) =>
         command is MySqlCommand { LastInsertedId: > 0 } mysql ? mysql.LastInsertedId : null;
 
     /// <inheritdoc />
+    /// <remarks>
+    /// A multi-row INSERT's identities are <c>auto_increment_increment</c> apart, which is above 1 on Galera and
+    /// group-replication multi-primary servers.
+    /// </remarks>
+    public override string? IdentityStepSql => "SELECT @@SESSION.auto_increment_increment";
+
+    /// <inheritdoc />
     public override void Validate(DataConnectionConfig config, string path, List<ConfigFieldError> errors)
     {
-        if (config.MySql is { CharacterSet: { Length: 0 } })
-            errors.Add(new($"{path}.mySql.characterSet", "A character set is required."));
+        if (config.MySql is { } options)
+        {
+            if (!MySqlDdlToken.IsValid(options.CharacterSet))
+                errors.Add(new($"{path}.mySql.characterSet", "A character set name is required (letters, digits and underscores only)."));
+            if (!MySqlDdlToken.IsValid(options.Collation))
+                errors.Add(new($"{path}.mySql.collation", "A collation name is required (letters, digits and underscores only)."));
+            if (!MySqlDdlToken.IsValid(options.DefaultEngine))
+                errors.Add(new($"{path}.mySql.defaultEngine", "A storage engine name is required (letters, digits and underscores only)."));
+        }
         if (config.MySql is { ConnectionIdleTimeoutSeconds: < 1 })
             errors.Add(new($"{path}.mySql.connectionIdleTimeoutSeconds", "The idle timeout must be at least 1 second."));
     }
@@ -297,10 +317,14 @@ public sealed class MySqlErrorClassifier : IErrorClassifier
     /// <inheritdoc />
     public ErrorClassification Classify(Exception exception)
     {
+        if (exception is MySqlBulkWarningException warning)
+            return new(DataErrors.ProviderError("MySQL reported a bulk copy warning.", $"MySQL warning {warning.Number}."), false);
         if (exception is not MySqlException mysql)
-            return new(DataErrors.FromException(exception), exception is TimeoutException);
+            return new(DataErrors.FromDriverException(exception), exception is TimeoutException);
 
-        var details = $"MySQL error {mysql.Number} ({mysql.SqlState}): {mysql.Message}";
+        var state = string.IsNullOrWhiteSpace(mysql.SqlState) ? "no SQLSTATE" : mysql.SqlState;
+        var details = $"MySQL error {mysql.Number} ({state}; {mysql.ErrorCode}).";
+        if (mysql.Number == 0) details += " Client-side failure without a server error code. Check connection settings, connectivity and TLS. " + DataErrors.DriverExceptionContext(mysql);
         return mysql.Number switch
         {
             1062 or 1586 => new(DataErrors.DuplicateKey("A row with the same key already exists.", details), false),
@@ -362,17 +386,81 @@ public sealed class MySqlDataLibrary : ILibrary
 }
 
 /// <summary>
-/// MySQL replica lag from <c>SHOW REPLICA STATUS</c> (<c>Seconds_Behind_Source</c>, MySQL 8.0.22+). No row: not a replica.
-/// A NULL lag means the replication threads are stopped.
+/// MySQL replica lag from <c>SHOW REPLICA STATUS</c> (<c>Seconds_Behind_Source</c>, MySQL 8.0.22+).
+/// MariaDB reports <c>Seconds_Behind_Master</c>. Stopped or connecting threads and NULL lag count as broken;
+/// with more than one returned channel, the largest lag wins.
 /// </summary>
-public sealed class MySqlReplicaProbe : CL.Data.Routing.ReplicaProbe
+public sealed class MySqlReplicaProbe : CL.Data.Routing.ReplicaProbe, CL.Data.Routing.IReplicaRecoveryProbe, CL.Data.Routing.ISynchronousWriterProbe
 {
+    /// <inheritdoc />
+    public string SynchronousWriterSql => """
+        SELECT @@global.group_replication_group_name, @@server_uuid WHERE @@global.group_replication_single_primary_mode = 1
+           AND @@session.group_replication_consistency = 'BEFORE_AND_AFTER'
+           AND @@global.innodb_flush_log_at_trx_commit = 1 AND @@global.sync_binlog = 1
+           AND @@global.read_only = 0 AND @@global.super_read_only = 0
+           AND EXISTS (SELECT 1 FROM performance_schema.replication_group_members
+                       WHERE member_id = @@server_uuid AND member_role = 'PRIMARY' AND member_state = 'ONLINE')
+           AND (SELECT COUNT(*) FROM performance_schema.replication_group_members WHERE member_state = 'ONLINE') >= 2
+        """;
+
+    /// <inheritdoc />
+    public string WriterCheckpointSql => """
+        SELECT @@server_uuid, COALESCE((SELECT VARIABLE_VALUE FROM performance_schema.global_variables
+                   WHERE VARIABLE_NAME='group_replication_group_name' AND VARIABLE_VALUE <> ''), 'GTID'), @@global.gtid_executed
+        WHERE @@global.gtid_mode = 'ON' AND @@global.read_only = 0 AND @@global.super_read_only = 0
+        """;
+
+    /// <inheritdoc />
+    public string ReplicaAppliedSql => """
+        SELECT @@global.super_read_only = 1 AND @@global.gtid_mode = 'ON'
+           AND ((@p1 = 'GTID' AND EXISTS (SELECT 1 FROM performance_schema.replication_connection_status
+                       WHERE SOURCE_UUID = @p0 AND SERVICE_STATE = 'ON'))
+             OR (EXISTS (SELECT 1 FROM performance_schema.global_variables WHERE VARIABLE_NAME='group_replication_group_name' AND VARIABLE_VALUE=@p1)
+                 AND EXISTS (SELECT 1 FROM performance_schema.replication_group_members WHERE MEMBER_ID=@@server_uuid AND MEMBER_ROLE='SECONDARY' AND MEMBER_STATE='ONLINE')
+                 AND EXISTS (SELECT 1 FROM performance_schema.replication_group_members WHERE MEMBER_ID=@p0 AND MEMBER_ROLE='PRIMARY' AND MEMBER_STATE='ONLINE')))
+           AND GTID_SUBSET(@p2, @@global.gtid_executed)
+        """;
+
     /// <inheritdoc />
     public override string Sql => "SHOW REPLICA STATUS";
 
     /// <inheritdoc />
-    public override ValueTask<long?> ReadLagMsAsync(System.Data.Common.DbDataReader reader, CancellationToken ct) =>
-        ValueTask.FromResult<long?>(Number(reader, "Seconds_Behind_Source") is { } seconds ? (long)(seconds * 1000) : Broken);
+    public override async ValueTask<long?> ReadLagMsAsync(DbDataReader reader, CancellationToken ct) =>
+        (await ReadSampleAsync(reader, ct).ConfigureAwait(false)).LagMs;
+
+    /// <inheritdoc />
+    public override async ValueTask<CL.Data.Routing.ReplicaLagSample> ReadSampleAsync(DbDataReader reader, CancellationToken ct)
+    {
+        long maximum = 0;
+        do
+        {
+            if (!Running(reader, "Replica_IO_Running", "Slave_IO_Running") ||
+                !Running(reader, "Replica_SQL_Running", "Slave_SQL_Running"))
+            {
+                var historyMissing = Number(reader, "Last_IO_Errno") == 1236 &&
+                    reader["Last_IO_Error"] is string error && error.Contains("purged", StringComparison.OrdinalIgnoreCase);
+                return new(Broken, historyMissing);
+            }
+
+            var seconds = Number(reader, "Seconds_Behind_Source") ?? Number(reader, "Seconds_Behind_Master");
+            if (seconds is not { } lag || !double.IsFinite(lag) || lag < 0 || lag >= Broken / 1000d)
+                return new(Broken);
+            maximum = Math.Max(maximum, (long)(lag * 1000d));
+        } while (await reader.ReadAsync(ct).ConfigureAwait(false));
+        return new(maximum);
+    }
+
+    // Status fields are normally present; some servers omit them, so still use their lag field if available.
+    private static bool Running(DbDataReader reader, string mysqlName, string mariaDbName)
+    {
+        for (var i = 0; i < reader.FieldCount; i++)
+        {
+            var name = reader.GetName(i);
+            if (name.Equals(mysqlName, StringComparison.OrdinalIgnoreCase) || name.Equals(mariaDbName, StringComparison.OrdinalIgnoreCase))
+                return !reader.IsDBNull(i) && string.Equals(reader.GetString(i), "Yes", StringComparison.OrdinalIgnoreCase);
+        }
+        return true;
+    }
 }
 
 /// <summary>
@@ -381,13 +469,31 @@ public sealed class MySqlReplicaProbe : CL.Data.Routing.ReplicaProbe
 /// </summary>
 public sealed class MySqlBulkCopier : CL.Data.Bulk.BulkCopier
 {
-    private volatile bool _serverRefused;
-
     /// <inheritdoc />
     public override async Task<long?> CopyAsync(CL.Data.Bulk.BulkCopyRequest request, CancellationToken ct)
     {
-        if (_serverRefused || request.Database.Config.MySql?.AllowLoadLocalInfile != true) return null;
-        var bulk = new MySqlBulkCopy((MySqlConnection)request.Connection, (MySqlTransaction?)request.Transaction)
+        if (request.Database.Config.MySql?.AllowLoadLocalInfile != true) return null;
+        var connection = (MySqlConnection)request.Connection;
+        var existing = (MySqlTransaction?)request.Transaction;
+        // LOAD DATA can turn invalid rows into warnings. Use it only when a rollback can discard those rows.
+        var engine = new MySqlCommand(
+            "SELECT MIN(e.TRANSACTIONS) FROM information_schema.TABLES t JOIN information_schema.ENGINES e ON e.ENGINE = t.ENGINE " +
+            "WHERE t.TABLE_SCHEMA = COALESCE(@schema, DATABASE()) AND t.TABLE_NAME = @table",
+            connection, existing)
+        {
+            CommandTimeout = request.TimeoutSeconds,
+        };
+        await using var engineLifetime = engine.ConfigureAwait(false);
+        engine.Parameters.AddWithValue("@schema", (object?)request.Table.Schema ?? DBNull.Value);
+        engine.Parameters.AddWithValue("@table", request.Table.Name);
+        if (await engine.ExecuteScalarAsync(ct).ConfigureAwait(false) is not "YES") return null;
+
+        var owned = existing is null ? await connection.BeginTransactionAsync(ct).ConfigureAwait(false) : null;
+        var transaction = existing ?? owned!;
+        var savepoint = existing is null ? null : $"cl_bulk_{Guid.NewGuid():N}";
+        if (savepoint is not null) await transaction.SaveAsync(savepoint, ct).ConfigureAwait(false);
+
+        var bulk = new MySqlBulkCopy(connection, transaction)
         {
             DestinationTableName = request.QuotedTable,
             BulkCopyTimeout = request.TimeoutSeconds,
@@ -396,14 +502,41 @@ public sealed class MySqlBulkCopier : CL.Data.Bulk.BulkCopier
             bulk.ColumnMappings.Add(new MySqlBulkCopyColumnMapping(i, request.Columns[i]));   // MySqlBulkCopy quotes names itself
         try
         {
-            var result = await bulk.WriteToServerAsync(request.CreateReader(), ct).ConfigureAwait(false);
+            var reader = request.CreateReader();
+            await using var readerLifetime = reader.ConfigureAwait(false);
+            var result = await bulk.WriteToServerAsync(reader, ct).ConfigureAwait(false);
+            if (result.Warnings.Count > 0)
+                throw new MySqlBulkWarningException((int)result.Warnings[0].ErrorCode, result.Warnings[0].Message);
+            if (savepoint is not null) await transaction.ReleaseAsync(savepoint, ct).ConfigureAwait(false);
+            else await transaction.CommitAsync(ct).ConfigureAwait(false);
             return result.RowsInserted;
         }
         catch (MySqlException ex) when (ex.Number is 3948 or 1148)
         {
-            // The server has local_infile off: remember it and batch inserts from now on.
-            _serverRefused = true;
+            if (savepoint is not null)
+            {
+                await transaction.RollbackAsync(savepoint, CancellationToken.None).ConfigureAwait(false);
+                await transaction.ReleaseAsync(savepoint, CancellationToken.None).ConfigureAwait(false);
+            }
             return null;
         }
+        catch
+        {
+            if (savepoint is not null)
+            {
+                await transaction.RollbackAsync(savepoint, CancellationToken.None).ConfigureAwait(false);
+                await transaction.ReleaseAsync(savepoint, CancellationToken.None).ConfigureAwait(false);
+            }
+            throw;
+        }
+        finally
+        {
+            if (owned is not null) await owned.DisposeAsync().ConfigureAwait(false);
+        }
     }
+}
+
+internal sealed class MySqlBulkWarningException(int number, string message) : Exception(message)
+{
+    public int Number { get; } = number;
 }

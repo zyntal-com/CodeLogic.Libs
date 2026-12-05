@@ -34,6 +34,7 @@ public sealed class SqlServerDataProvider : DataProvider
     public override ProviderCapabilities Capabilities { get; } = new()
     {
         ParameterLimit = 2098,          // 2100 minus headroom for parameters added by the provider
+        MaxInsertRows = 1000,           // INSERT ... VALUES has a 1000-row limit
         MaxIdentifierLength = 128,
         Returning = true,
         ReturningPreservesOrder = false, // OUTPUT does not promise insert order
@@ -63,6 +64,9 @@ public sealed class SqlServerDataProvider : DataProvider
 
     /// <inheritdoc/>
     public override string? GetColumnCollation(ColumnMap column) => column.Hint<SqlServerColumnAttribute>()?.Collation;
+
+    /// <inheritdoc />
+    public override bool? GetColumnSparse(ColumnMap column) => column.Hint<SqlServerColumnAttribute>() is { SparseSpecified: true } hint ? hint.Sparse : null;
 
     /// <inheritdoc />
     public override IReadOnlyDictionary<string, string> TableOptions(EntityMap map, DataConnectionConfig config) => SqlServerTableOptions.For(map);
@@ -112,9 +116,9 @@ public sealed class SqlServerDataProvider : DataProvider
         {
             builder = new SqlConnectionStringBuilder(node.ConnectionString ?? "");
         }
-        catch (ArgumentException ex)
+        catch (Exception ex) when (ex is ArgumentException or FormatException or OverflowException or InvalidCastException)
         {
-            return DataErrors.Validation("The SQL Server connection string is not valid.", ex.Message);
+            return DataErrors.InvalidConnectionString("SQL Server", node.ConnectionString, ex, static () => new SqlConnectionStringBuilder(), config.IncludeSensitiveErrorDetails);
         }
 
         var options = config.SqlServer ?? new SqlServerOptions();
@@ -164,7 +168,15 @@ public sealed class SqlServerDataProvider : DataProvider
         // Replicas of an availability group are reached through the listener with read-only intent.
         if (!node.IsPrimary) builder.ApplicationIntent = ApplicationIntent.ReadOnly;
         if (config.SslMode == DataSslMode.Disable) builder.Encrypt = SqlConnectionEncryptOption.Optional;
-        if (config.SslMode is DataSslMode.VerifyCA or DataSslMode.VerifyFull) builder.TrustServerCertificate = false;
+        // Never allow an optional connection when the requested mode requires encryption.
+        // Strict is stronger than Mandatory; retain it when explicitly configured.
+        if (config.SslMode is DataSslMode.Require or DataSslMode.VerifyCA or DataSslMode.VerifyFull)
+        {
+            if (builder.Encrypt != SqlConnectionEncryptOption.Strict)
+                builder.Encrypt = SqlConnectionEncryptOption.Mandatory;
+            if (config.SslMode is DataSslMode.VerifyCA or DataSslMode.VerifyFull)
+                builder.TrustServerCertificate = false;
+        }
         return builder.ConnectionString;
     }
 
@@ -276,9 +288,10 @@ public sealed class SqlServerErrorClassifier : IErrorClassifier
     public ErrorClassification Classify(Exception exception)
     {
         if (exception is not SqlException sql)
-            return new(DataErrors.FromException(exception), exception is TimeoutException);
+            return new(DataErrors.FromDriverException(exception), exception is TimeoutException);
 
-        var details = $"SQL Server error {sql.Number}: {sql.Message}";
+        // Driver text can include duplicate key values, truncated column data, or login details.
+        var details = $"SQL Server error {sql.Number}, state {sql.State}, class {sql.Class}";
         return sql.Number switch
         {
             2627 or 2601 => new(DataErrors.DuplicateKey("A row with the same key already exists.", details), false),
@@ -339,19 +352,66 @@ public sealed class SqlServerDataLibrary : ILibrary
 /// SQL Server replica lag from <c>sys.dm_hadr_database_replica_states</c> (<c>secondary_lag_seconds</c>, SQL Server 2016+)
 /// for the current database on the local replica. No row: not in an availability group.
 /// </summary>
-public sealed class SqlServerReplicaProbe : CL.Data.Routing.ReplicaProbe
+/// <remarks>
+/// SQL Server calculates <c>secondary_lag_seconds</c> on the primary replica; the probe runs on the secondary, where the
+/// column can be NULL. The lag is then estimated from what the secondary knows about itself: 0 when its redo queue is empty,
+/// otherwise the time redo needs to work the queue off (<c>redo_queue_size / redo_rate</c>, Microsoft's redo-time estimate).
+/// Times are not compared: <c>last_commit_time</c> is on the primary's clock and says nothing while the primary is idle.
+/// Log the primary has not sent yet is invisible to a secondary; a secondary that is disconnected or suspended is reported
+/// as <see cref="CL.Data.Routing.ReplicaProbe.Broken"/>.
+/// </remarks>
+public sealed class SqlServerReplicaProbe : CL.Data.Routing.ReplicaProbe, CL.Data.Routing.IReplicaRecoveryProbe, CL.Data.Routing.ISynchronousWriterProbe
 {
     /// <inheritdoc />
+    public string SynchronousWriterSql => """
+        SELECT CONVERT(varchar(36),self.group_database_id), CONVERT(varchar(36),self.replica_id) FROM sys.dm_hadr_database_replica_states self
+        WHERE self.is_local = 1 AND self.database_id = DB_ID() AND sys.fn_hadr_is_primary_replica(DB_NAME()) = 1
+          AND EXISTS (SELECT 1 FROM sys.dm_hadr_database_replica_states d
+            JOIN sys.availability_groups g ON g.group_id = d.group_id
+            JOIN sys.availability_replicas r ON r.replica_id = d.replica_id
+            WHERE d.group_database_id = self.group_database_id AND d.is_local = 0 AND d.is_suspended = 0
+              AND g.cluster_type IN (0,2) AND g.required_synchronized_secondaries_to_commit >= 1
+              AND d.synchronization_state = 2 AND r.availability_mode = 1)
+          AND (SELECT delayed_durability FROM sys.databases WHERE database_id = DB_ID()) = 0
+        """;
+
+    /// <inheritdoc />
+    public string WriterCheckpointSql => """
+        SELECT CONVERT(varchar(36),replica_id), CONVERT(varchar(36),group_database_id), CONVERT(varchar(32),last_commit_lsn)
+        FROM sys.dm_hadr_database_replica_states
+        WHERE is_local = 1 AND database_id = DB_ID() AND is_primary_replica = 1
+        """;
+
+    /// <inheritdoc />
+    public string ReplicaAppliedSql => """
+        SELECT CASE WHEN EXISTS (
+          SELECT 1 FROM sys.dm_hadr_database_replica_states d
+          JOIN sys.dm_hadr_availability_group_states g ON g.group_id = d.group_id
+          JOIN sys.availability_replicas w ON w.group_id = g.group_id AND w.replica_server_name = g.primary_replica
+          WHERE d.is_local = 1 AND d.database_id = DB_ID() AND d.is_primary_replica = 0 AND d.is_suspended = 0
+            AND w.replica_id = CONVERT(uniqueidentifier,@p0) AND d.group_database_id = CONVERT(uniqueidentifier,@p1)
+            AND d.last_redone_lsn >= CONVERT(numeric(25,0),@p2)) THEN 1 ELSE 0 END
+        """;
+
+    /// <inheritdoc />
     public override string Sql =>
-        "SELECT secondary_lag_seconds, synchronization_state_desc FROM sys.dm_hadr_database_replica_states " +
-        "WHERE is_local = 1 AND database_id = DB_ID()";
+        "SELECT secondary_lag_seconds, synchronization_state_desc, is_suspended, is_primary_replica, redo_queue_size, redo_rate " +
+        "FROM sys.dm_hadr_database_replica_states WHERE is_local = 1 AND database_id = DB_ID()";
 
     /// <inheritdoc />
     public override ValueTask<long?> ReadLagMsAsync(System.Data.Common.DbDataReader reader, CancellationToken ct)
     {
         var state = reader.GetOrdinal("synchronization_state_desc") is var i && !reader.IsDBNull(i) ? reader.GetString(i) : null;
-        if (state is "NOT SYNCHRONIZING") return ValueTask.FromResult<long?>(Broken);
-        return ValueTask.FromResult<long?>(Number(reader, "secondary_lag_seconds") is { } seconds ? (long)(seconds * 1000) : 0);
+        if (state is "NOT SYNCHRONIZING" or "REVERTING" or "INITIALIZING") return ValueTask.FromResult<long?>(Broken);
+        // Suspended data movement shows a lag of 0 while the replica falls behind.
+        if (Number(reader, "is_suspended") is > 0) return ValueTask.FromResult<long?>(Broken);
+        if (Number(reader, "secondary_lag_seconds") is { } lag && lag >= 0) return ValueTask.FromResult<long?>((long)(lag * 1000));
+        if (Number(reader, "is_primary_replica") is > 0) return ValueTask.FromResult<long?>(null);
+
+        // On the secondary itself: the redo queue (KB) and the redo rate (KB/s).
+        if (Number(reader, "redo_queue_size") is not { } queue) return ValueTask.FromResult<long?>(null);
+        if (queue <= 0) return ValueTask.FromResult<long?>(0);
+        return ValueTask.FromResult<long?>(Number(reader, "redo_rate") is { } rate && rate > 0 ? (long)Math.Ceiling(queue / rate * 1000) : null);
     }
 }
 
@@ -397,13 +457,18 @@ public sealed class SqlServerExplainer : CL.Data.Telemetry.QueryExplainer
     };
 }
 
-/// <summary>SQL Server bulk copy through <c>SqlBulkCopy</c> (streamed, constraints checked, identity kept on request).</summary>
+/// <summary>
+/// SQL Server bulk copy through <c>SqlBulkCopy</c> (streamed, identity kept on request). It behaves like ordinary inserts:
+/// CHECK and foreign key constraints are validated (and stay trusted), INSERT triggers fire and NULLs are stored as NULL.
+/// </summary>
 public sealed class SqlServerBulkCopier : CL.Data.Bulk.BulkCopier
 {
     /// <inheritdoc />
     public override async Task<long?> CopyAsync(CL.Data.Bulk.BulkCopyRequest request, CancellationToken ct)
     {
-        var options = SqlBulkCopyOptions.CheckConstraints | (request.KeepIdentity ? SqlBulkCopyOptions.KeepIdentity : SqlBulkCopyOptions.Default);
+        // A bulk load skips constraints and triggers unless asked: rows past BulkThreshold must not behave differently.
+        var options = SqlBulkCopyOptions.CheckConstraints | SqlBulkCopyOptions.FireTriggers | SqlBulkCopyOptions.KeepNulls
+            | (request.KeepIdentity ? SqlBulkCopyOptions.KeepIdentity : SqlBulkCopyOptions.Default);
         using var bulk = new SqlBulkCopy((SqlConnection)request.Connection, options, (SqlTransaction?)request.Transaction)
         {
             DestinationTableName = request.QuotedTable,

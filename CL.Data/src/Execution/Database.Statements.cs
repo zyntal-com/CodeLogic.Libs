@@ -39,6 +39,12 @@ public sealed partial class Database
     /// <summary>A query over <typeparamref name="T"/>.</summary>
     public QueryBuilder<T> Query<T>() => new(this);
 
+    /// <summary>Creates a separate scope for identity resolution and deferred transactional writes.</summary>
+    public DataUnitOfWork CreateUnitOfWork() => new(this);
+
+    /// <summary>Starts a standard LINQ query translated through the CL.Data SQL pipeline.</summary>
+    public IQueryable<T> AsQueryable<T>() => new DataLinqQuery<T>(new DataLinqProvider<T>(this));
+
     /// <summary>
     /// Runs <paramref name="work"/> with a raw driver connection: the transaction's connection inside a transaction view,
     /// otherwise a pooled connection of the primary, closed afterwards. An escape hatch for driver features CL.Data does not
@@ -54,13 +60,15 @@ public sealed partial class Database
         {
             if (_transaction is { } tx)
             {
+                if (tx.Inactive is { } completed) return completed;
                 // User code may change the session or prepare statements: the transaction resets it (clearing the driver's
                 // prepared-statement cache too) before its connection returns to the pool.
                 if (Primary.TracksSessions) SessionTracker.MarkHandedToUser(tx.Handles.Connection);
-                return await work(tx.Handles.Connection, tx.Handles.Transaction, ct).ConfigureAwait(false);
+                tx.MarkWritten();   // the caller may write: reads stay on the primary after the commit
+                return Primary.ConfirmResult(tx.Handles.Connection, await work(tx.Handles.Connection, tx.Handles.Transaction, ct).ConfigureAwait(false));
             }
             owned = await Primary.DataSource.OpenConnectionAsync(ct).ConfigureAwait(false);
-            return await work(owned, null, ct).ConfigureAwait(false);
+            return Primary.ConfirmResult(owned, await work(owned, null, ct).ConfigureAwait(false));
         }
         catch (Exception ex)
         {
@@ -68,7 +76,11 @@ public sealed partial class Database
         }
         finally
         {
-            if (owned is not null) await Primary.ReturnAsync(owned, dirty: true, handedToUser: true).ConfigureAwait(false);
+            if (owned is not null)
+            {
+                NoteWrite();   // the caller may have written: reads stay on the primary for the sticky window
+                await Primary.ReturnAsync(owned, dirty: true, handedToUser: true).ConfigureAwait(false);
+            }
         }
     }
 
@@ -135,7 +147,14 @@ public sealed partial class Database
             }
 
             if (attempt >= maxAttempts || !IsRetryable(failure)) return failure;
-            await Task.Delay(TimeSpan.FromMilliseconds(Math.Max(1, Config.RetryBaseDelayMs) * attempt), Options.Time, ct).ConfigureAwait(false);
+            try
+            {
+                await Task.Delay(TimeSpan.FromMilliseconds(Math.Max(1, Config.RetryBaseDelayMs) * attempt), Options.Time, ct).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                return DataErrors.Cancelled();
+            }
         }
     }
 
@@ -214,9 +233,20 @@ public sealed partial class Database
         return result;
     }
 
-    /// <summary>Runs a pre-rendered SELECT and materializes its first row, or default when there is none (key lookups).</summary>
-    internal ValueTask<Result<T?>> QueryFirstSpecAsync<T>(CommandSpec spec, IEntityAccessor<T>? accessor, string? table,
+    /// <summary>Runs a SELECT and materializes its first row without allocating a result list.</summary>
+    internal ValueTask<Result<T?>> QueryFirstAsync<T>(SelectStatement statement, IEntityAccessor<T>? accessor, string? table,
         IReadOnlyList<string> tags, CancellationToken ct, CachePolicy? cache = null)
+    {
+        var rendered = Render(statement);
+        if (rendered.IsFailure) return new(rendered.Error!);
+        return QueryFirstSpecAsync(new CommandSpec(rendered.Value!.Text, rendered.Value.Parameters), accessor, table, tags, ct,
+            cache, statement, SelectsColumnsInOrder(statement, accessor?.Map));
+    }
+
+    /// <summary>Runs a pre-rendered SELECT and materializes its first row, or default when there is none.</summary>
+    internal ValueTask<Result<T?>> QueryFirstSpecAsync<T>(CommandSpec spec, IEntityAccessor<T>? accessor, string? table,
+        IReadOnlyList<string> tags, CancellationToken ct, CachePolicy? cache = null, SqlStatement? tablesFrom = null,
+        bool columnOrder = true)
     {
         var context = new CommandContext(this, spec, CommandKind.Query, ct)
         {
@@ -224,10 +254,10 @@ public sealed partial class Database
             Table = table,
             Tags = tags,
         };
-        // A key lookup's SQL selects every mapped column in order (KeyLookupPlan), unless an interceptor replaces it.
-        return ReadAsync(context, cache, null, table, (Accessor: accessor, Policy: NamingPolicy, Context: context),
+        // Trust the planned column order only while the SQL is unchanged; exclusions and replayed results match by name.
+        return ReadAsync(context, cache, tablesFrom, table, (Accessor: accessor, Policy: NamingPolicy, Context: columnOrder ? context : null),
             static (reader, state, token) => RowReader.ReadFirstAsync(reader, state.Accessor, state.Policy, token,
-                !state.Context.SqlRewritten),
+                state.Context is { SqlRewritten: false }),
             static row => row is null ? 0 : 1);
     }
 
@@ -301,7 +331,7 @@ public sealed partial class Database
     private async ValueTask<Result<TResult>> ReadAsync<TState, TResult>(CommandContext context, CachePolicy? cache, SqlStatement? tablesFrom,
         string? table, TState state, Func<DbDataReader, TState, CancellationToken, ValueTask<TResult>> read, Func<TResult, long>? rows)
     {
-        if (cache is null || Options.Cache is not { } store || _transaction is not null)
+        if (cache is null || Options.Cache is not { } store || _transaction is not null || Config.RequireSynchronousWriter || Config.VerifyReplicaRecovery)
         {
             return await RunAsync(context, (State: state, Read: read),
                 static async (cmd, s, token) =>
@@ -364,6 +394,11 @@ public sealed partial class Database
         var sb = _keyBuilder ?? new System.Text.StringBuilder(512);
         _keyBuilder = null;
         sb.Append(Name).Append('\u0001').Append((int)context.Kind).Append('\u0001').Append(context.Spec.Sql);
+        if (Replicas.Count > 0)
+        {
+            var preference = context.ReadFrom ?? ReadPreferenceOverride ?? Config.ReadPreference;
+            sb.Append('\u0001').Append((int)preference);
+        }
         var parameters = context.Spec.Parameters;
         for (var i = 0; i < parameters.Count; i++)
         {
@@ -404,6 +439,8 @@ public sealed partial class Database
             case string text: sb.Append("s:").Append(text.Length).Append(':').Append(text); break;
             case DateTimeOffset dto: sb.Append("o:").Append(System.Globalization.CultureInfo.InvariantCulture, $"{dto:O}"); break;
             case DateTime dt: sb.Append("d:").Append(System.Globalization.CultureInfo.InvariantCulture, $"{dt:O}"); break;
+            // The default text of a TimeOnly is hours and minutes: the ticks tell 10:00:00.1 from 10:00:00.2.
+            case TimeOnly time: sb.Append("t:").Append(time.Ticks); break;
             // Numbers, GUIDs and the like format straight into the builder.
             case ISpanFormattable f: sb.Append(value.GetType().Name).Append(':').Append(System.Globalization.CultureInfo.InvariantCulture, $"{f}"); break;
             case IFormattable f: sb.Append(value.GetType().Name).Append(':').Append(f.ToString(null, System.Globalization.CultureInfo.InvariantCulture)); break;
@@ -544,7 +581,11 @@ public sealed partial class Database
             var rendered = Render(command.Statement);
             if (rendered.IsFailure) return rendered.Error!;
 
-            var context = new CommandContext(this, new CommandSpec(rendered.Value!.Text, rendered.Value.Parameters), CommandKind.NonQuery, ct)
+            // Without RETURNING only the first identity of a multi-row INSERT is reported. Where the provider's identities
+            // need not be consecutive, the step between them is read in the same round trip.
+            var stepSql = command is { IdentityFromLastInsertId: not null, Rows: > 1 } ? Provider.IdentityStepSql : null;
+            var text = stepSql is null ? rendered.Value!.Text : rendered.Value!.Text + ";\n" + stepSql;
+            var context = new CommandContext(this, new CommandSpec(text, rendered.Value.Parameters), CommandKind.NonQuery, ct)
             {
                 Operation = command.Kind switch
                 {
@@ -559,7 +600,16 @@ public sealed partial class Database
                 Tags = command.Tags,
             };
 
-            var state = (Command: command, Entities: entities, Accessor: accessor, Provider);
+            var transaction = command.RequiresTransaction ? _transaction : null;
+            var savepoint = "";
+            if (transaction is not null)
+            {
+                savepoint = "cl_" + Guid.NewGuid().ToString("N")[..29];
+                var saved = await transaction.SavepointAsync(savepoint, ct).ConfigureAwait(false);
+                if (saved.IsFailure) return saved.Error!;
+            }
+
+            var state = (Command: command, Entities: entities, Accessor: accessor, Provider, ReadsStep: stepSql is not null);
             var result = await RunAsync(context, state, [System.Runtime.CompilerServices.AsyncMethodBuilder(typeof(System.Runtime.CompilerServices.PoolingAsyncValueTaskMethodBuilder<>))] static async ValueTask<int> (cmd, s, token) =>
                 {
                     var c = s.Command;
@@ -584,18 +634,43 @@ public sealed partial class Database
                         return row;
                     }
 
-                    var affected = await cmd.ExecuteNonQueryAsync(token).ConfigureAwait(false);
+                    int affected;
+                    var step = 1L;
+                    if (s.ReadsStep)
+                    {
+                        // INSERT; SELECT <step>: the INSERT has no rows of its own, the query's single row is the step.
+                        var reader = await cmd.ExecuteReaderAsync(token).ConfigureAwait(false);
+                        await using var readerLifetime = reader.ConfigureAwait(false);
+                        do
+                        {
+                            if (reader.FieldCount > 0 && await reader.ReadAsync(token).ConfigureAwait(false) && !reader.IsDBNull(0))
+                                step = Math.Max(1, Convert.ToInt64(reader.GetValue(0), System.Globalization.CultureInfo.InvariantCulture));
+                        }
+                        while (await reader.NextResultAsync(token).ConfigureAwait(false));
+                        affected = reader.RecordsAffected;
+                    }
+                    else
+                    {
+                        affected = await cmd.ExecuteNonQueryAsync(token).ConfigureAwait(false);
+                    }
                     if (c.IdentityFromLastInsertId is { } identity && s.Provider.ReadLastInsertId(cmd) is { } first)
                     {
-                        // A multi-row INSERT gets consecutive identities starting at the first one.
+                        // A multi-row INSERT gets identities one step apart, starting at the first one.
                         var start = Convert.ToInt64(first, System.Globalization.CultureInfo.InvariantCulture);
-                        for (var i = 0; i < c.Rows; i++) s.Accessor.SetValue(s.Entities[c.EntityIndex(i)], identity.Ordinal, start + i);
+                        for (var i = 0; i < c.Rows; i++) s.Accessor.SetValue(s.Entities[c.EntityIndex(i)], identity.Ordinal, start + i * step);
                     }
                     return affected;
                 },
                 static affected => affected,
                 command.RequiresTransaction ? IsolationLevel.Serializable : null).ConfigureAwait(false);
 
+            if (transaction is not null)
+            {
+                if (result.IsFailure)
+                    await transaction.RollbackToSavepointAsync(savepoint, CancellationToken.None).ConfigureAwait(false);
+                var released = await transaction.ReleaseSavepointAsync(savepoint, CancellationToken.None).ConfigureAwait(false);
+                if (result.IsSuccess && released.IsFailure) return released.Error!;
+            }
             if (result.IsFailure) return result.Error!;
             if (command.Check == RowCheck.Empty)
             {
@@ -725,6 +800,7 @@ public sealed partial class Database
         {
             if (_transaction is { } tx)
             {
+                if (tx.Inactive is { } completed) return completed;
                 command = tx.Handles.Connection.CreateCommand();
                 command.Transaction = tx.Handles.Transaction;
             }
@@ -783,7 +859,11 @@ public sealed partial class Database
                 var result = await Executor.ExecuteAsync(node, ctx.Spec, state, body, connection, transaction, ctx.CancellationToken, ctx).ConfigureAwait(false);
                 try
                 {
-                    if (result.IsSuccess) await transaction.CommitAsync(ctx.CancellationToken).ConfigureAwait(false);
+                    if (result.IsSuccess)
+                    {
+                        await transaction.CommitAsync(ctx.CancellationToken).ConfigureAwait(false);
+                        node.ConfirmResult(connection, true);
+                    }
                     else await transaction.RollbackAsync(CancellationToken.None).ConfigureAwait(false);
                 }
                 catch (Exception ex)

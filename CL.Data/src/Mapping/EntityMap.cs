@@ -184,6 +184,9 @@ public sealed class EntityMap
     /// <summary>Foreign keys.</summary>
     public IReadOnlyList<ForeignKeyMap> ForeignKeys { get; private set; } = [];
 
+    /// <summary>Table-level foreign keys with explicit target column names.</summary>
+    public IReadOnlyList<TableForeignKeyAttribute> TableForeignKeys { get; internal set; } = [];
+
     /// <summary>Provider hint attributes on the type.</summary>
     public IReadOnlyList<Attribute> TableHints { get; }
 

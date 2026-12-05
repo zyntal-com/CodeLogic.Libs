@@ -47,9 +47,9 @@ jobs:
           # the version's +sha and the release tag must all still describe the same commit.
           ref: ${{ github.sha }}
 
-      # SDK version comes from global.json (11.0 line; prerelease allowed until GA).
+      # SDK version comes from global.json (the released .NET 11 SDK, 11.0.100 or a later 11.0 feature band).
       - name: Setup .NET 11
-        uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
         with:
           global-json-file: global.json
 
@@ -61,13 +61,13 @@ jobs:
             'CL.Common', 'CL.GameNetQuery', 'CL.GitHelper', 'CL.Imaging', 'CL.Mail',
             'CL.Mqtt', 'CL.NetUtils',
             'CL.SocialConnect', 'CL.Storage', 'CL.SystemStats', 'CL.TwoFactorAuth',
-            'CL.Data', 'CL.Data.MySql', 'CL.Data.PostgreSql', 'CL.Data.SqlServer', 'CL.Data.Sqlite'
+            'CL.Data', 'CL.Data.MySql', 'CL.Data.PostgreSql', 'CL.Data.SqlServer', 'CL.Data.Sqlite', 'CL.Data.Design', 'CL.Data.Tools'
           )
 
           # Packages released together: a change to any member packs every member, so a provider
           # never points at a CodeLogic.Data version that was not published.
           $packageGroups = @(
-            ,@('CL.Data', 'CL.Data.MySql', 'CL.Data.PostgreSql', 'CL.Data.SqlServer', 'CL.Data.Sqlite')
+            ,@('CL.Data', 'CL.Data.MySql', 'CL.Data.PostgreSql', 'CL.Data.SqlServer', 'CL.Data.Sqlite', 'CL.Data.Design', 'CL.Data.Tools')
           )
 
           $buildAll = '${{ github.event.inputs.build_all }}' -eq 'true'

@@ -34,6 +34,8 @@ public abstract class QueryConformance(ProviderFixture fixture) : ConformanceSui
         Assert.Equal(["C3", "B2", "D4"], (await query.ToListAsync()).ValueOrThrow().Select(p => p.Sku));
         Assert.Equal(["B2", "D4"], (await query.Skip(1).Take(2).ToListAsync()).ValueOrThrow().Select(p => p.Sku));
         Assert.Equal("C3", (await query.FirstOrDefaultAsync()).ValueOrThrow()!.Sku);
+        Assert.Equal("B2", (await query.Skip(1).FirstOrDefaultAsync()).ValueOrThrow()!.Sku);
+        Assert.Null((await query.Skip(99).FirstOrDefaultAsync()).ValueOrThrow());
         Assert.Equal(3, (await query.ToListAsync()).ValueOrThrow().Count);       // builders are immutable: Take did not stick
     }
 
@@ -171,6 +173,28 @@ public abstract class QueryConformance(ProviderFixture fixture) : ConformanceSui
         var result = await Db.Query<Product>().Where(p => p.Name.GetHashCode() == 1).ToListAsync();
 #pragma warning restore CLD101
         Assert.Equal(DataErrors.TranslationFailedCode, result.Error!.Code);
+    }
+
+    [SkippableFact]
+    public async Task String_matching_against_another_column_treats_its_wildcards_literally()
+    {
+        RequireProvider();
+        // Name is searched for the text stored in Description; as in .NET, a stored %, _, [ or escape character is literal.
+        (await Db.Repository<Product>().InsertManyAsync([
+            new Product { Sku = "W1", Name = "100% wool", Description = "%" },
+            new Product { Sku = "W2", Name = "plain", Description = "%" },
+            new Product { Sku = "W3", Name = "a_c", Description = "a_c" },
+            new Product { Sku = "W4", Name = "abc", Description = "a_c" },
+            new Product { Sku = "W5", Name = "x[1]", Description = "[1]" },
+            new Product { Sku = "W6", Name = "x1", Description = "[1]" },
+            new Product { Sku = "W7", Name = @"back\slash!", Description = @"\slash!" },
+            new Product { Sku = "W8", Name = "backslash", Description = @"\slash!" },
+        ])).ValueOrThrow();
+        var q = Db.Query<Product>().Where(p => p.Sku.StartsWith("W") && p.Description != null);
+
+        Assert.Equal(["W1", "W3", "W5", "W7"], Sorted(await q.Where(p => p.Name.Contains(p.Description!)).ToListAsync()));
+        Assert.Equal(["W3"], Sorted(await q.Where(p => p.Name.StartsWith(p.Description!)).ToListAsync()));
+        Assert.Equal(["W3", "W5", "W7"], Sorted(await q.Where(p => p.Name.EndsWith(p.Description!)).ToListAsync()));
     }
 
     private static IEnumerable<string> Sorted(Result<List<Product>> rows) => rows.ValueOrThrow().Select(p => p.Sku).Order();

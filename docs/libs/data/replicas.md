@@ -1,5 +1,8 @@
 # Replicas & resilience
 
+For worked examples, see [writer failover and replica recovery](cluster-recovery.md).
+
+
 Every command passes through one pipeline:
 
 ```
@@ -26,7 +29,8 @@ Routing is added only when a connection has replicas. Telemetry wraps the whole 
 
 A replica takes the primary's credentials and port unless it sets its own. When the primary is configured with a
 `connectionString`, a replica that sets only a `host` starts from that connection string (database, credentials, TLS and
-driver settings) with its own host, port and credentials on top. On SQL Server, replicas are reached with
+driver settings) with its own host, port and credentials on top. A replica with a `connectionString` of its own uses that
+string and nothing of the primary's host, port or credentials. On SQL Server, replicas are reached with
 `ApplicationIntent=ReadOnly`, typically through an availability group listener.
 
 **Routing rules:**
@@ -34,7 +38,7 @@ driver settings) with its own host, port and credentials on top. On SQL Server, 
 - **CL.Data's own bookkeeping** always reads the primary: schema sync state, migration and seed history, the database cache bus and schema introspection.
 - **Raw SQL** follows its `SqlIntent` (see [Raw SQL](queries.md#raw-sql)): a statement that is not a plain read runs on the primary.
 - **Reads follow a preference:** `Primary`, `PreferReplica` or `ReplicaOnly`. Set it per connection (`readPreference`), per view (`db.ReadFrom(ReadPreference.Primary)`) or per query (`.ReadFrom(...)`).
-- **Reads-your-writes:** for `stickyAfterWriteMs` after a write through a database, its reads stay on the primary.
+- **Reads-your-writes:** for `stickyAfterWriteMs` after a write through a database, its reads stay on the primary. The window starts when the write becomes visible: at the statement outside a transaction, at the commit inside one, after a bulk copy, and after `WithConnectionAsync` on the primary.
 - **Choosing a replica:** a replica is picked at random by weight, among those whose circuit isn't open and whose last probed lag is within `maxReplicaLagMs`.
 - **No usable replica:** `PreferReplica` reads from the primary, and `ReplicaOnly` fails with `data.no_healthy_node`.
 - **Replica down mid-read:** a `PreferReplica` read whose replica turns out to be down (unreachable, or circuit open) runs again on the primary.
@@ -102,3 +106,21 @@ foreach (var node in await db.CheckHealthAsync())
 ## Testing against real replicas
 
 `tests/replicas/docker-compose.yml` starts a MySQL 8.4 GTID pair and a PostgreSQL 18 streaming pair. The live suite runs with `CL_DATA_REPLICAS=1`.
+
+## Catch-up after an outage
+
+Set `VerifyReplicaRecovery = true` to gate replica reads on a native replication checkpoint. Run periodic probes through the host scheduler, or call `await db.ProbeReplicasAsync()` on a standalone database. Each replica must demonstrate replay of a fixed position from the current writer and history. The target stays fixed while that replica catches up. A failed check or an expired sample removes it from eligible reads. Inspect `DataNode.Recovery` for the target, last check, result and reason. Set `RequireKnownReplicaLag = true` when lag must also be measurable. A verified checkpoint represents a point in time. Use primary reads for read-after-write consistency.
+
+Configure replication and retain enough native logs to cover expected outages, including writes from other applications. MySQL compares executed GTID sets, PostgreSQL compares WAL replay on the selected timeline and SQL Server compares AG redo against the captured commit LSN. A MySQL receiver reporting that its required GTIDs were purged exposes `source_history_missing` in the recovery reason. If required history is gone, reprovision the affected replica using the cluster manager's clone, base backup or AG seeding procedure. Keep its read gate enabled through recovery.
+
+## Verified writer selection
+
+Set `RequireSynchronousWriter = true`, `ExpectedClusterId` and `WriterConnectionStrings` alongside the primary connection string. Every candidate must connect to the same database with permission to query replication status. Before handing out a connection CL.Data verifies the actual session's server role, cluster identity and synchronous durability settings. If no candidate qualifies, opening a writer fails. Transactions stay on their original connection. PostgreSQL verified sessions must allow server warnings. If PostgreSQL reports that a transaction committed locally while its synchronous replication wait was cancelled, CL.Data returns an unavailable error. Use a durable application operation ID to reconcile an interrupted commit. The result cache is bypassed under verified writer or recovery routing.
+
+| Provider | Required cluster configuration | ExpectedClusterId |
+| --- | --- | --- |
+| MySQL | Single-primary InnoDB Cluster, ONLINE quorum, BEFORE_AND_AFTER consistency and durable binlog/InnoDB commits | Group Replication group UUID |
+| PostgreSQL | Externally fenced single writer, synchronous replication, fsync, synchronous commit and a synchronous standby | System identifier |
+| SQL Server | Cluster-managed synchronous Availability Group with a required synchronized secondary and delayed durability disabled | AG group database ID |
+
+The cluster manager owns election, fencing and member reinitialization. Test the fencing configuration under partition before deployment. The repository has three-member MySQL and Patroni failover fixtures. The two-node SQL Server fixture verifies native redo after suspension and rejection of a read-scale AG as a strict writer. Automatic SQL Server writer failover still needs deployment testing with a fenced cluster manager. See [Microsoft?s read-scale and HA configuration guidance](https://learn.microsoft.com/en-us/sql/linux/business-continuity/availability-groups/configure-read-scale).

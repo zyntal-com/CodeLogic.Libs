@@ -4,7 +4,7 @@ namespace CL.Data.MySql;
 
 /// <summary>
 /// MySQL 8 dialect: backtick identifiers, <c>CONCAT</c> (<c>||</c> means OR in MySQL), row-alias upserts
-/// (<c>INSERT ... AS excluded ON DUPLICATE KEY UPDATE</c>), native <c>DELETE ... LIMIT</c>, and <c>!</c> as the
+/// (an update and a conditional insert), native <c>DELETE ... LIMIT</c>, and <c>!</c> as the
 /// LIKE escape so <c>NO_BACKSLASH_ESCAPES</c> cannot change its meaning.
 /// </summary>
 public sealed class MySqlSqlDialect : SqlDialect
@@ -38,11 +38,19 @@ public sealed class MySqlSqlDialect : SqlDialect
         w.Append("CONCAT(").Expr(left).Append(", ").Expr(right).Append(')');
 
     /// <inheritdoc />
+    public override string IntegerDivideOperator => " DIV ";   // "/" is decimal division in MySQL, also between integers
+
+    /// <inheritdoc />
     public override void RenderFunction(SqlWriter w, FunctionExpr function)
     {
         var a = function.Arguments;
         switch (function.Function)
         {
+            // CAST rounds; .NET casts discard the fraction.
+            case SqlFunction.CastInteger or SqlFunction.CastBigInteger: w.Append("CAST(TRUNCATE(").Expr(a[0]).Append(", 0) AS SIGNED)"); break;
+            case SqlFunction.CastDouble: w.Append("CAST(").Expr(a[0]).Append(" AS DOUBLE)"); break;
+            // ROUND of a DOUBLE follows the C library (midpoints to even on most platforms); of a DECIMAL it is exact.
+            case SqlFunction.RoundDouble: w.Append("ROUND(CAST(").Expr(a[0]).Append(" AS DECIMAL(65, 30)), ").Expr(a[1]).Append(')'); break;
             case SqlFunction.Year: Call(w, "YEAR", a); break;
             case SqlFunction.Month: Call(w, "MONTH", a); break;
             case SqlFunction.Day: Call(w, "DAY", a); break;
@@ -52,7 +60,9 @@ public sealed class MySqlSqlDialect : SqlDialect
             case SqlFunction.DayOfWeek: w.Append("(DAYOFWEEK(").Expr(a[0]).Append(") - 1)"); break;
             case SqlFunction.Date: Call(w, "DATE", a); break;
             case SqlFunction.BucketUtc:
-                w.Append("FROM_UNIXTIME(FLOOR(UNIX_TIMESTAMP(").Expr(a[0]).Append(") / ").Expr(a[1]).Append(") * ").Expr(a[1]).Append(')');
+                // Plain date arithmetic: UNIX_TIMESTAMP and FROM_UNIXTIME would read the stored UTC value in the session time zone.
+                w.Append("TIMESTAMPADD(SECOND, FLOOR(TIMESTAMPDIFF(SECOND, '1970-01-01', ").Expr(a[0]).Append(") / ").Operand(a[1])
+                 .Append(") * ").Operand(a[1]).Append(", CAST('1970-01-01' AS DATETIME))");
                 break;
             case SqlFunction.UtcNow: w.Append("UTC_TIMESTAMP(6)"); break;
             case SqlFunction.JsonValue: w.Append("JSON_UNQUOTE(JSON_EXTRACT(").Expr(a[0]).Append(", ").Expr(a[1]).Append("))"); break;
@@ -63,6 +73,20 @@ public sealed class MySqlSqlDialect : SqlDialect
                 break;
             default: base.RenderFunction(w, function); break;
         }
+    }
+
+    /// <inheritdoc />
+    public override void RenderInsert(SqlWriter w, InsertStatement insert)
+    {
+        if (insert.Columns.Count != 0)
+        {
+            base.RenderInsert(w, insert);
+            return;
+        }
+        // MySQL uses an empty column list and one empty value tuple per row instead of DEFAULT VALUES.
+        w.Append("INSERT INTO ").Table(insert.Table, withAlias: false).Append(" ()");
+        RenderInsertValues(w, insert);
+        if (insert.Returning.Count > 0) RenderReturning(w, insert.Returning);
     }
 
     /// <inheritdoc />
@@ -88,34 +112,77 @@ public sealed class MySqlSqlDialect : SqlDialect
     public override void RenderExcluded(SqlWriter w, string column) => w.Identifier(ExcludedAlias).Append('.').Identifier(column);
 
     /// <inheritdoc />
+    public override bool UpsertRequiresTransaction => true;
+
+    /// <inheritdoc />
+    public override int UpsertParameterMultiplier => 2;
+
+    /// <inheritdoc />
+    public override bool UpsertRequiresMappedConflictKey => true;
+
+    /// <inheritdoc />
     public override void RenderUpsert(SqlWriter w, UpsertStatement upsert)
     {
         var insert = upsert.Insert;
-        w.Append("INSERT INTO ").Table(insert.Table, withAlias: false).Append(" (").Identifiers(insert.Columns).Append(')');
-        RenderInsertValues(w, insert);
-        w.Append(" AS ").Identifier(ExcludedAlias).Append(" ON DUPLICATE KEY UPDATE ");
-        // The row alias has the same column names as the table, so target columns are qualified.
-        var table = insert.Table.Name;
         if (upsert.IgnoreOnConflict || upsert.UpdateSet.Count == 0)
         {
             // A no-op assignment ignores only duplicate keys (INSERT IGNORE would also hide truncation and other errors).
+            w.Append("INSERT INTO ").Table(insert.Table, withAlias: false).Append(" (").Identifiers(insert.Columns).Append(')');
+            RenderInsertValues(w, insert);
+            w.Append(" ON DUPLICATE KEY UPDATE ");
+            var table = insert.Table.Name;
             var key = upsert.ConflictColumns.Count > 0 ? upsert.ConflictColumns[0] : insert.Columns[0];
             w.Identifier(table).Append('.').Identifier(key).Append(" = ").Identifier(table).Append('.').Identifier(key);
             return;
         }
-        w.List(upsert.UpdateSet, (writer, s) =>
+
+        // Match only the planned key. A collision on another unique index then fails the plain INSERT.
+        // Process rows in input order so repeated keys still apply each update or increment.
+        const string targetAlias = "cl_target";
+        var target = insert.Table with { Alias = targetAlias };
+        foreach (var row in insert.Rows)
         {
-            writer.Identifier(table).Append('.').Identifier(s.Column).Append(" = ");
-            if (upsert.GuardColumn is not { } guard)
+            w.Append("UPDATE ").Table(target).Append(" INNER JOIN ");
+            Source(w, insert.Columns, row);
+            w.Append(" ON ");
+            KeyMatch(w, targetAlias, upsert.ConflictColumns);
+            if (upsert.GuardColumn is { } guard)
             {
-                writer.Expr(QualifyColumns(s.Value, table));
-                return;
+                w.Append(" AND ");
+                KeyMatch(w, targetAlias, [guard]);
             }
-            // ON DUPLICATE KEY UPDATE has no WHERE: keep every column of a row owned by another tenant unchanged. The guard
-            // column itself is never assigned, so each comparison sees the original owner.
-            writer.Append("IF(").Identifier(table).Append('.').Identifier(guard).Append(" <=> ").Identifier(ExcludedAlias).Append('.').Identifier(guard)
-                .Append(", ").Expr(QualifyColumns(s.Value, table)).Append(", ").Identifier(table).Append('.').Identifier(s.Column).Append(')');
-        });
+            w.Append(" SET ");
+            w.List(upsert.UpdateSet, (writer, s) => writer.Identifier(targetAlias).Append('.').Identifier(s.Column)
+                .Append(" = ").Expr(QualifyColumns(s.Value, targetAlias)));
+            w.Append(";\nINSERT INTO ").Table(target, withAlias: false).Append(" (").Identifiers(insert.Columns).Append(") SELECT ");
+            w.List(insert.Columns, static (writer, c) => writer.Identifier(ExcludedAlias).Append('.').Identifier(c));
+            w.Append(" FROM ");
+            Source(w, insert.Columns, row);
+            w.Append(" WHERE NOT EXISTS (SELECT 1 FROM ").Table(target).Append(" WHERE ");
+            KeyMatch(w, targetAlias, upsert.ConflictColumns);
+            w.Append(" FOR UPDATE);\n");
+        }
+    }
+
+    private static void Source(SqlWriter w, IReadOnlyList<string> columns, IReadOnlyList<SqlExpr> row)
+    {
+        w.Append("(SELECT ");
+        for (var i = 0; i < columns.Count; i++)
+        {
+            if (i > 0) w.Append(", ");
+            w.Expr(row[i]).Append(" AS ").Identifier(columns[i]);
+        }
+        w.Append(") AS ").Identifier(ExcludedAlias);
+    }
+
+    private static void KeyMatch(SqlWriter w, string target, IReadOnlyList<string> keys)
+    {
+        for (var i = 0; i < keys.Count; i++)
+        {
+            if (i > 0) w.Append(" AND ");
+            var key = keys[i];
+            w.Identifier(target).Append('.').Identifier(key).Append(" = ").Identifier(ExcludedAlias).Append('.').Identifier(key);
+        }
     }
 
     /// <inheritdoc />

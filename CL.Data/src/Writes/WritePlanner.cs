@@ -92,7 +92,7 @@ public static class WritePlanner
             var columns = shape.Columns;
             var generated = shape.Generated;
             var useReturning = generated.Length > 0 && ctx.Capabilities.Returning;
-            var perStatement = RowsPerStatement(columns.Length, ctx, 1);
+            var perStatement = columns.Length == 0 ? 1 : RowsPerStatement(columns.Length, ctx, 1);
             // Generated values are matched to entities by row order; one row per statement when the provider's
             // RETURNING/OUTPUT does not keep insert order.
             if (useReturning && !ctx.Capabilities.ReturningPreservesOrder) perStatement = 1;
@@ -338,6 +338,14 @@ public static class WritePlanner
             if (resolved.Any(c => c is null))
                 return DataErrors.Validation($"Conflict properties of '{map.ClrType.Name}' must be mapped: {string.Join(", ", props)}.");
             conflict = resolved!;
+            if (!options.IgnoreOnConflict && ctx.Dialect.UpsertRequiresMappedConflictKey)
+            {
+                var selected = conflict.ToHashSet();
+                var unique = selected.SetEquals(map.Key.Columns) ||
+                    map.Indexes.Any(i => i.Unique && selected.SetEquals(i.Columns.Select(c => c.Column)));
+                if (selected.Count != conflict.Length || !unique || conflict.Any(c => !columns.Contains(c)))
+                    return DataErrors.Validation($"Conflict properties of '{map.ClrType.Name}' must match a mapped primary key or unique index and be included in the insert.");
+            }
         }
         else
         {
@@ -581,7 +589,7 @@ public static class WritePlanner
     private static int RowsPerStatement(int columns, WriteContext ctx, int multiplier)
     {
         var byParameters = ctx.Capabilities.ParameterLimit / Math.Max(1, columns * Math.Max(1, multiplier));
-        return Math.Max(1, Math.Min(ctx.MaxBatchSize, byParameters));
+        return Math.Max(1, Math.Min(ctx.Capabilities.MaxInsertRows, Math.Min(ctx.MaxBatchSize, byParameters)));
     }
 
     internal static bool IsDefault(object? value) => value switch

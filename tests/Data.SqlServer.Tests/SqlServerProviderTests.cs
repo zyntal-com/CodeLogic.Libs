@@ -3,6 +3,8 @@ using CL.Data;
 using CL.Data.Configuration;
 using CL.Data.Mapping;
 using CL.Data.Providers;
+using CL.Data.Sql;
+using CL.Data.Schema;
 using CL.Data.SqlServer;
 using CodeLogic.Core.Results;
 using Microsoft.Data.SqlClient;
@@ -57,6 +59,78 @@ public sealed class SqlServerProviderTests
         written.SslMode = DataSslMode.VerifyFull;                         // an explicit sslMode still applies
         cs = new SqlConnectionStringBuilder(Provider.BuildConnectionString(written, NodeEndpoint.Primary(written)).ValueOrThrow());
         Assert.False(cs.TrustServerCertificate);
+        Assert.Equal(SqlConnectionEncryptOption.Mandatory, cs.Encrypt);
+    }
+
+    [Theory]
+    [InlineData(DataSslMode.Require, true)]
+    [InlineData(DataSslMode.VerifyCA, false)]
+    [InlineData(DataSslMode.VerifyFull, false)]
+    public void Required_tls_modes_enforce_encryption(DataSslMode mode, bool trustCertificate)
+    {
+        var config = new DataConnectionConfig
+        {
+            Provider = "sqlserver", ConnectionString = "Server=sql1;Encrypt=False;TrustServerCertificate=True", SslMode = mode,
+        };
+        var cs = new SqlConnectionStringBuilder(Provider.BuildConnectionString(config, NodeEndpoint.Primary(config)).ValueOrThrow());
+        Assert.Equal(SqlConnectionEncryptOption.Mandatory, cs.Encrypt);
+        Assert.Equal(trustCertificate, cs.TrustServerCertificate);
+    }
+
+    [Fact]
+    public void Required_tls_preserves_strict_encryption()
+    {
+        var config = new DataConnectionConfig { ConnectionString = "Server=sql1;Encrypt=Strict", SslMode = DataSslMode.VerifyFull };
+        var cs = new SqlConnectionStringBuilder(Provider.BuildConnectionString(config, NodeEndpoint.Primary(config)).ValueOrThrow());
+        Assert.Equal(SqlConnectionEncryptOption.Strict, cs.Encrypt);
+        Assert.False(cs.TrustServerCertificate);
+    }
+
+    [Fact]
+    public void Identity_only_insert_uses_default_values()
+    {
+        var insert = new InsertStatement(new TableRef("identity_only"), [], [[]]) { Returning = ["Id"] };
+        var sql = SqlWriter.Render(insert, Provider.Dialect);
+        Assert.Equal("INSERT INTO [identity_only] OUTPUT INSERTED.[Id] DEFAULT VALUES", sql.Text);
+        Assert.Empty(sql.Parameters);
+        Assert.Throws<SqlRenderException>(() => SqlWriter.Render(insert with { Rows = [[], []] }, Provider.Dialect));
+    }
+
+    [Fact]
+    public void Ordered_delete_of_composite_keys_uses_updatable_cte()
+    {
+        var delete = new DeleteStatement(new TableRef("logs", "dbo"))
+        {
+            Limit = new ParameterExpr(SqlParameterValue.Of(2)), OrderBy = [new(new ColumnExpr("Id"))], KeyColumns = ["Id", "Tag"],
+        };
+        var sql = SqlWriter.Render(delete, Provider.Dialect);
+        Assert.Equal(";WITH [cl_delete] AS (SELECT TOP (@p0) * FROM [dbo].[logs] ORDER BY [Id]) DELETE FROM [cl_delete]", sql.Text);
+        Assert.Single(sql.Parameters);
+        var collision = SqlWriter.Render(delete with { Table = new TableRef("cl_delete") }, Provider.Dialect);
+        Assert.Contains("WITH [cl_delete_rows] AS", collision.Text);
+    }
+
+    [Theory]
+    [InlineData("ROW", "ROW")]
+    [InlineData("page", "PAGE")]
+    [InlineData(" none ", "NONE")]
+    public void Valid_compression_options_are_normalized(string specified, string expected)
+    {
+        var table = new TableSchema("t", "dbo", [new ColumnSchema("Id", "int", false)], [])
+        {
+            Options = new Dictionary<string, string> { [SqlServerTableOptions.DataCompression] = specified },
+        };
+        Assert.Contains($"DATA_COMPRESSION = {expected}", Provider.Ddl.Generate(new CreateTableChange(table))[0]);
+    }
+
+    [Fact]
+    public void Unknown_compression_options_are_rejected()
+    {
+        var table = new TableSchema("t", "dbo", [new ColumnSchema("Id", "int", false)], [])
+        {
+            Options = new Dictionary<string, string> { [SqlServerTableOptions.DataCompression] = "UNKNOWN" },
+        };
+        Assert.Throws<SqlRenderException>(() => Provider.Ddl.Generate(new CreateTableChange(table)));
     }
 
     [Table]

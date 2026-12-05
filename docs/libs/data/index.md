@@ -1,4 +1,4 @@
-# CL.Data
+# CodeLogic Data
 
 > One database framework for MySQL, PostgreSQL, SQL Server and SQLite: typed LINQ queries, repositories, upserts, joins,
 > grouping, paging, transactions, schema sync and migrations, unified caching, read replicas, resilience, OpenTelemetry
@@ -9,12 +9,27 @@
 | **Packages** | [`CodeLogic.Data`](https://www.nuget.org/packages/CodeLogic.Data) plus one provider: `CodeLogic.Data.MySql`, `CodeLogic.Data.PostgreSql`, `CodeLogic.Data.SqlServer`, `CodeLogic.Data.Sqlite` |
 | **Library class** | `CL.Data.Hosting.DataLibrary`, plus each provider's library (`CL.Data.MySql.MySqlDataLibrary`, ...) |
 | **Config files** | `config.data.json` (connections), `config.data.cache.json` (result cache) |
-| **Target** | .NET 11 / CodeLogic 5, Native AOT compatible |
+| **Target** | .NET 11 / CodeLogic 5, Native AOT compatible, with a Roslyn 5.12 source generator |
 | **Result model** | `Result` and `Result<T>` for every expected failure (`data.*` error codes); exceptions only for bugs |
 
 CL.Data replaces the 4.x libraries CL.MySQL2, CL.MSSQL, CL.PostgreSQL and CL.SQLite.
 
-**More pages:**
+## Start here
+
+Build an order application that creates a SQLite database, saves a graph in one transaction and queries it through LINQ. The walkthrough includes a runnable project and its expected output. [Build your first application](order-walkthrough.md)
+
+| If you need to? | Read |
+| --- | --- |
+| Map nested values, discriminators or joined and concrete tables | [Fluent mappings and inheritance](mapping-models.md) |
+| Load related rows or save a graph with generated keys | [Load and save related rows](graph-persistence.md) |
+| Compose filters, joins, projections and set operations | [Compose IQueryable expressions](standard-linq.md) |
+| Generate models from a database or migrations from snapshots | [Design-time tools](design-tools.md) |
+| Keep a recovered replica out of routing until it catches up | [Writer failover and replica recovery](cluster-recovery.md) |
+
+The ORM features and strict cluster policies are opt-in. The existing query builder, repositories and immediate writes are available alongside them. Add the provider package used by your application. Install `CodeLogic.Data.Tools` separately when you need the design-time commands.
+
+## Runtime reference
+
 - **[Providers](providers.md):** connection settings and what is specific to each database.
 - **[Queries & writes](queries.md):** repositories, LINQ queries, joins, grouping, paging, transactions, raw SQL, compiled queries, auditing, tenancy and bulk copy.
 - **[Caching](caching.md):** the result cache, the entity cache, warm queries and cross-node invalidation.
@@ -87,7 +102,7 @@ await using var db = Database.Create("main", MySqlDataProvider.Instance, new Dat
 | Pool & timeouts | `minPoolSize` (opened at start), `maxPoolSize`, `connectTimeoutSeconds`, `commandTimeoutSeconds` |
 | Schema | `syncMode` (`Developer`, `Production`, `Migration`), `schemaSyncLevel` override, `createDatabaseIfMissing`, `namingPolicy`, `backupDirectory` |
 | Performance | `maxBatchSize`, `bulkThreshold`, `prepareStatements` (PostgreSQL auto-prepare; on MySQL only `Prepare()` in your own `WithConnectionAsync` code), `cacheEnabled` (per-connection cache override) |
-| Diagnostics | `slowQueryThresholdMs`, `captureExplainOnSlowQuery`, `nPlusOneThreshold`, `publishQueryEvents` |
+| Diagnostics | `slowQueryThresholdMs`, `captureExplainOnSlowQuery`, `nPlusOneThreshold`, `publishQueryEvents`, `includeSensitiveErrorDetails` (off by default; trusted diagnostics only) |
 | Resilience | `retryCount`, `retryBaseDelayMs`, `circuitBreakerThreshold`, `circuitBreakSeconds` |
 | Replicas | `replicas[]`, `readPreference`, `stickyAfterWriteMs`, `maxReplicaLagMs`, `replicaProbeIntervalSeconds` |
 | Provider options | `mySql`, `postgreSql`, `sqlServer`, `sqlite` (see [Providers](providers.md)) |

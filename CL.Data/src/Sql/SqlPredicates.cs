@@ -15,7 +15,10 @@ public static class SqlPredicates
         UnaryExpr { Operator: SqlUnaryOperator.Not } => true,
         IsNullExpr or InListExpr or InSubqueryExpr or ExistsExpr or LikeExpr => true,
         LiteralExpr { Value: bool } => true,
-        FunctionExpr { Function: SqlFunction.JsonExists or SqlFunction.JsonContains or SqlFunction.FullTextMatch } => true,
+        FunctionExpr { Function: SqlFunction.JsonExists or SqlFunction.JsonContains or SqlFunction.FullTextMatch
+            or SqlFunction.ArrayContains or SqlFunction.ArrayContainsAll or SqlFunction.ArrayContainedBy or SqlFunction.ArrayOverlaps
+            or SqlFunction.RangeContains or SqlFunction.RangeContainedBy or SqlFunction.RangeOverlaps or SqlFunction.RangeAdjacent
+            or SqlFunction.RangeIsEmpty } => true,
         _ => false,
     };
 }

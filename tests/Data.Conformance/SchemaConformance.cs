@@ -143,8 +143,7 @@ public abstract class SchemaConformance(ProviderFixture fixture) : ConformanceSu
         var before = (await introspector.ReadTableAsync(Db, "sch_parent")).ValueOrThrow();
         var plan = SchemaDiff.Compare(desired, before, SchemaSyncLevel.Full);
         Assert.Empty(plan.Pending);
-        foreach (var change in plan.Apply)
-        foreach (var statement in provider.Ddl.Generate(change))
+        foreach (var statement in provider.Ddl.GenerateAll(plan.Apply, before))
             (await Db.ExecuteSqlAsync(SqlText.Raw(statement))).ValueOrThrow();
 
         AssertSame(desired with { Columns = desired.Columns.Select(c => c with { PreviousName = null }).ToArray() },

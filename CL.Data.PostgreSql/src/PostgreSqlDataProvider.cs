@@ -126,13 +126,19 @@ public sealed class PostgreSqlDataProvider : DataProvider
     public override Result<string> BuildConnectionString(DataConnectionConfig config, NodeEndpoint node)
     {
         NpgsqlConnectionStringBuilder builder;
+        DbConnectionStringBuilder? settings = null;
         try
         {
-            builder = new NpgsqlConnectionStringBuilder(node.ConnectionString ?? "");
+            settings = new DbConnectionStringBuilder { ConnectionString = node.ConnectionString ?? "" };
+            // Accept connection strings from Npgsql 10, including strings that explicitly disabled multiplexing.
+            settings.Remove("Multiplexing");
+            settings.Remove("Write Coalescing Buffer Threshold Bytes");
+            settings.Remove("WriteCoalescingBufferThresholdBytes");
+            builder = new NpgsqlConnectionStringBuilder(settings.ConnectionString);
         }
-        catch (ArgumentException ex)
+        catch (Exception ex) when (ex is ArgumentException or FormatException or OverflowException or InvalidCastException)
         {
-            return DataErrors.Validation("The PostgreSQL connection string is not valid.", ex.Message);
+            return DataErrors.InvalidConnectionString("PostgreSQL", settings?.ConnectionString ?? node.ConnectionString, ex, static () => new NpgsqlConnectionStringBuilder(), config.IncludeSensitiveErrorDetails);
         }
 
         var options = config.PostgreSql ?? new PostgreSqlOptions();
@@ -156,10 +162,10 @@ public sealed class PostgreSqlDataProvider : DataProvider
         builder.CommandTimeout = config.CommandTimeoutSeconds;
         builder.MaxAutoPrepare = config.PrepareStatements ? options.MaxAutoPrepare : 0;
         builder.AutoPrepareMinUsages = Math.Max(1, options.AutoPrepareMinUsages);
-        builder.Multiplexing = options.Multiplexing;
         // Npgsql's reset on close (DISCARD ALL or its equivalent) costs server work on every command; with WhenDirty CL.Data
         // resets only dirty sessions.
-        builder.NoResetOnClose = !options.Multiplexing && options.ConnectionReset != ConnectionResetMode.Always;
+        builder.NoResetOnClose = options.ConnectionReset != ConnectionResetMode.Always;
+        if (config.IncludeSensitiveErrorDetails) builder.IncludeErrorDetail = true;
 
         switch (config.SslMode)
         {
@@ -174,8 +180,52 @@ public sealed class PostgreSqlDataProvider : DataProvider
     }
 
     /// <inheritdoc />
-    public override DbDataSource CreateDataSource(DataConnectionConfig config, NodeEndpoint node, string connectionString) =>
-        NpgsqlDataSource.Create(connectionString);
+    public override DbDataSource CreateDataSource(DataConnectionConfig config, NodeEndpoint node, string connectionString)
+    {
+        var source = NpgsqlDataSource.Create(connectionString);
+        DataSources.Add(source, Registered);
+        return source;
+    }
+
+    // The data sources this provider created, so a connection's pool can be found again. NpgsqlConnection.ClearPool and
+    // ClearAllPools only know the pools Npgsql makes for connections created from a connection string; a data source's pool
+    // is cleared through the data source alone, and a connection does not say which one it came from. Entries go away with
+    // their data source.
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<NpgsqlDataSource, object> DataSources = new();
+    private static readonly object Registered = new();
+
+    /// <summary>
+    /// Clears the pool <paramref name="connection"/> came from: idle sessions close now, sessions in use (this one included)
+    /// close when they are returned. Data sources sharing the connection string are cleared together.
+    /// </summary>
+    internal static void ClearPoolOf(NpgsqlConnection connection)
+    {
+        // A data source's connections report the data source's connection string.
+        var connectionString = connection.ConnectionString;
+        foreach (var (source, _) in DataSources)
+        {
+            if (!string.Equals(source.ConnectionString, connectionString, StringComparison.Ordinal)) continue;
+            try { source.Clear(); }
+            catch (ObjectDisposedException) { /* its sessions are closed already */ }
+        }
+        NpgsqlConnection.ClearPool(connection);   // a connection made from a connection string
+    }
+
+    /// <summary>Clears the pools of every data source connected to <paramref name="database"/> on <paramref name="host"/>:<paramref name="port"/>.</summary>
+    internal static void ClearPoolsOf(string database, string? host, int port)
+    {
+        foreach (var (source, _) in DataSources)
+        {
+            try
+            {
+                var target = new NpgsqlConnectionStringBuilder(source.ConnectionString);
+                if (string.Equals(target.Database, database, StringComparison.Ordinal)
+                    && string.Equals(target.Host, host, StringComparison.OrdinalIgnoreCase) && target.Port == port)
+                    source.Clear();
+            }
+            catch (ObjectDisposedException) { /* its sessions are closed already */ }
+        }
+    }
 
     // Raw statements that leave no session state: one plain query, DML or DDL statement without advisory locks, set_config or
     // temporary objects (TEMP, TEMPORARY, or anything in the pg_temp schema). Anything else (SET, RESET, DISCARD, BEGIN/START, LOCK, LISTEN, PREPARE, DECLARE, DO, CALL, COPY,
@@ -189,8 +239,7 @@ public sealed class PostgreSqlDataProvider : DataProvider
 
     /// <inheritdoc />
     public override bool ResetsDirtySessions(DataConnectionConfig config) =>
-        config.Pooling && config.PostgreSql is not { Multiplexing: true }
-        && (config.PostgreSql?.ConnectionReset ?? ConnectionResetMode.WhenDirty) == ConnectionResetMode.WhenDirty;
+        config.Pooling && (config.PostgreSql?.ConnectionReset ?? ConnectionResetMode.WhenDirty) == ConnectionResetMode.WhenDirty;
 
     /// <inheritdoc />
     public override bool MayChangeSession(string sql) => SessionRules.MayChangeSession(sql);
@@ -213,10 +262,13 @@ public sealed class PostgreSqlDataProvider : DataProvider
     }
 
     /// <inheritdoc />
-    /// <remarks>Clears the connection's pool: idle sessions close, and sessions in use (this one) close when they are returned.</remarks>
+    /// <remarks>
+    /// Clears the pool of the data source the connection came from: idle sessions close, and sessions in use (this one) close
+    /// when they are returned.
+    /// </remarks>
     public override Task DiscardSessionAsync(DbConnection connection, DataConnectionConfig config, CancellationToken ct)
     {
-        NpgsqlConnection.ClearPool((NpgsqlConnection)connection);
+        ClearPoolOf((NpgsqlConnection)connection);
         return Task.CompletedTask;
     }
 
@@ -298,7 +350,7 @@ public sealed class PostgreSqlErrorClassifier : IErrorClassifier
     {
         if (exception is PostgresException pg)
         {
-            var details = $"PostgreSQL {pg.SqlState}: {pg.MessageText}" + (pg.ConstraintName is null ? "" : $" (constraint {pg.ConstraintName})");
+            var details = $"PostgreSQL SQLSTATE {pg.SqlState}." + (pg.ConstraintName is null ? "" : $" Constraint: {pg.ConstraintName}.");
             return pg.SqlState switch
             {
                 "23505" => new(DataErrors.DuplicateKey("A row with the same key already exists.", details), false),
@@ -320,11 +372,11 @@ public sealed class PostgreSqlErrorClassifier : IErrorClassifier
         if (exception is NpgsqlException npgsql)
         {
             return npgsql.InnerException is TimeoutException
-                ? new(DataErrors.Timeout("The PostgreSQL operation timed out.", npgsql.Message), true)
-                : new(DataErrors.Unavailable("The PostgreSQL server could not be reached.", npgsql.Message), npgsql.IsTransient);
+                ? new(DataErrors.Timeout("The PostgreSQL operation timed out.", DataErrors.DriverExceptionContext(npgsql)), true)
+                : new(DataErrors.Unavailable("The PostgreSQL server could not be reached.", DataErrors.DriverExceptionContext(npgsql)), npgsql.IsTransient);
         }
 
-        return new(DataErrors.FromException(exception), exception is TimeoutException);
+        return new(DataErrors.FromDriverException(exception), exception is TimeoutException);
     }
 }
 
@@ -369,19 +421,77 @@ public sealed class PostgreSqlDataLibrary : ILibrary
 
 /// <summary>
 /// PostgreSQL replica lag: 0 on a primary or when everything received is replayed, otherwise the age of the last replayed
-/// transaction (<c>pg_last_xact_replay_timestamp()</c>).
+/// transaction (<c>pg_last_xact_replay_timestamp()</c>; unknown while nothing was replayed since the standby started).
+/// A streaming standby whose WAL receiver is not running (<c>pg_stat_wal_receiver</c>) has lost its primary and is reported
+/// as <see cref="CL.Data.Routing.ReplicaProbe.Broken"/>: everything it received is replayed, however far the primary is ahead.
 /// </summary>
-public sealed class PostgreSqlReplicaProbe : CL.Data.Routing.ReplicaProbe
+/// <remarks>
+/// A standby that never streamed (<c>pg_last_wal_receive_lsn()</c> is NULL: WAL comes from an archive) has no WAL receiver
+/// by design and is measured by the age of its last replayed transaction. The receiver's <c>status</c> is only visible to
+/// members of <c>pg_read_all_stats</c>; other users see whether a receiver process exists, which is what is used then.
+/// </remarks>
+public sealed class PostgreSqlReplicaProbe : CL.Data.Routing.ReplicaProbe, CL.Data.Routing.IReplicaRecoveryProbe, CL.Data.Routing.ISynchronousWriterProbe
 {
+    /// <inheritdoc />
+    public void ObserveCommitWarnings(DbConnection connection)
+    {
+        ((NpgsqlConnection)connection).Notice += OnNotice;
+    }
+
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<DbConnection, object> Unconfirmed = new();
+
+    /// <summary>PostgreSQL sends a warning followed by command success when a synchronous commit wait is cancelled.</summary>
+    private static void OnNotice(object sender, NpgsqlNoticeEventArgs args)
+    {
+        if (args.Notice.Routine == "SyncRepWaitForLSN")
+            Unconfirmed.GetOrCreateValue((DbConnection)sender);
+    }
+
+    /// <inheritdoc />
+    public bool HasUnconfirmedCommit(DbConnection connection) => Unconfirmed.TryGetValue(connection, out _);
+
+    /// <inheritdoc />
+    public string SynchronousWriterSql => """
+        SELECT system_identifier::text, left(pg_walfile_name(pg_current_wal_insert_lsn()),8) FROM pg_control_system()
+        WHERE NOT pg_is_in_recovery() AND current_setting('transaction_read_only') = 'off'
+          AND current_setting('client_min_messages') <> 'error'
+          AND current_setting('fsync') = 'on' AND current_setting('synchronous_commit') IN ('on','remote_apply')
+          AND current_setting('synchronous_standby_names') <> ''
+          AND EXISTS (SELECT 1 FROM pg_stat_replication WHERE state = 'streaming' AND sync_state IN ('sync','quorum'))
+        """;
+
+    /// <inheritdoc />
+    public string WriterCheckpointSql => """
+        SELECT left(pg_walfile_name(pg_current_wal_insert_lsn()), 8),
+               system_identifier::text, pg_current_wal_insert_lsn()::text
+        FROM pg_control_system() WHERE NOT pg_is_in_recovery()
+        """;
+
+    /// <inheritdoc />
+    public string ReplicaAppliedSql => """
+        SELECT CASE WHEN pg_is_in_recovery() AND system_identifier::text = @p1
+           AND EXISTS (SELECT 1 FROM pg_stat_wal_receiver WHERE status = 'streaming'
+                       AND lpad(upper(to_hex(received_tli)), 8, '0') = @p0)
+           AND pg_last_wal_replay_lsn() >= CAST(@p2 AS pg_lsn)
+           THEN 1 ELSE 0 END FROM pg_control_system()
+        """;
+
     /// <inheritdoc />
     public override string Sql =>
         "SELECT CASE WHEN NOT pg_is_in_recovery() THEN 0 " +
-        "WHEN pg_last_wal_receive_lsn() = pg_last_wal_replay_lsn() THEN 0 " +
-        "ELSE COALESCE(EXTRACT(EPOCH FROM (now() - pg_last_xact_replay_timestamp())) * 1000, 0) END AS lag_ms";
+        "WHEN pg_last_wal_receive_lsn() <= pg_last_wal_replay_lsn() THEN 0 " +
+        "ELSE EXTRACT(EPOCH FROM (now() - pg_last_xact_replay_timestamp())) * 1000 END AS lag_ms, " +
+        "CASE WHEN pg_is_in_recovery() AND pg_last_wal_receive_lsn() IS NOT NULL AND NOT EXISTS " +
+        "(SELECT 1 FROM pg_stat_wal_receiver WHERE pid IS NOT NULL AND (status IS NULL OR status = 'streaming')) " +
+        "THEN 1 ELSE 0 END AS receiver_stopped";
 
     /// <inheritdoc />
-    public override ValueTask<long?> ReadLagMsAsync(System.Data.Common.DbDataReader reader, CancellationToken ct) =>
-        ValueTask.FromResult(Number(reader, "lag_ms") is { } ms ? (long?)(long)Math.Max(0, ms) : null);
+    public override ValueTask<long?> ReadLagMsAsync(System.Data.Common.DbDataReader reader, CancellationToken ct)
+    {
+        if (Number(reader, "receiver_stopped") is > 0) return ValueTask.FromResult<long?>(Broken);
+        // The replay timestamp is the primary's commit time: with clock skew the difference can be negative.
+        return ValueTask.FromResult(Number(reader, "lag_ms") is { } ms ? (long?)(long)Math.Max(0, ms) : null);
+    }
 }
 
 /// <summary>
@@ -394,6 +504,89 @@ public sealed class PostgreSqlBulkCopier : CL.Data.Bulk.BulkCopier
     public override async Task<long?> CopyAsync(CL.Data.Bulk.BulkCopyRequest request, CancellationToken ct)
     {
         var connection = (NpgsqlConnection)request.Connection;
+        var identities = request.KeepIdentity
+            ? request.Columns.Where((_, i) => request.Maps[i].Has(CL.Data.Mapping.ColumnRoles.Identity)).ToArray()
+            : [];
+        if (identities.Length == 0) return await ImportAsync(connection, request, ct).ConfigureAwait(false);
+
+        var owned = request.Transaction is null ? await connection.BeginTransactionAsync(ct).ConfigureAwait(false) : null;
+        var transaction = owned ?? (NpgsqlTransaction)request.Transaction!;
+        var savepoint = owned is null ? $"cl_bulk_{Guid.NewGuid():N}" : null;
+        if (savepoint is not null) await transaction.SaveAsync(savepoint, ct).ConfigureAwait(false);
+        try
+        {
+            // Keep ordinary inserts and other bulk imports from interleaving with the sequence restart.
+            var command = new NpgsqlCommand($"LOCK TABLE {request.QuotedTable} IN SHARE ROW EXCLUSIVE MODE", connection, transaction)
+            {
+                CommandTimeout = request.TimeoutSeconds,
+            };
+            await using var lifetime = command.ConfigureAwait(false);
+            await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+            var rows = await ImportAsync(connection, request, ct).ConfigureAwait(false);
+            foreach (var column in identities)
+                await AdvanceIdentityAsync(command, request, column, ct).ConfigureAwait(false);
+            if (owned is not null) await owned.CommitAsync(ct).ConfigureAwait(false);
+            else await transaction.ReleaseAsync(savepoint!, ct).ConfigureAwait(false);
+            return rows;
+        }
+        catch
+        {
+            if (savepoint is not null)
+            {
+                await transaction.RollbackAsync(savepoint, CancellationToken.None).ConfigureAwait(false);
+                await transaction.ReleaseAsync(savepoint, CancellationToken.None).ConfigureAwait(false);
+            }
+            throw;
+        }
+        finally
+        {
+            if (owned is not null) await owned.DisposeAsync().ConfigureAwait(false);
+        }
+    }
+
+    private static async Task AdvanceIdentityAsync(NpgsqlCommand command, CL.Data.Bulk.BulkCopyRequest request, string column, CancellationToken ct)
+    {
+        command.CommandText = "SELECT pg_get_serial_sequence($1, $2)";
+        command.Parameters.Clear();
+        command.Parameters.Add(new NpgsqlParameter<string> { TypedValue = request.QuotedTable });
+        command.Parameters.Add(new NpgsqlParameter<string> { TypedValue = column });
+        var sequence = await command.ExecuteScalarAsync(ct).ConfigureAwait(false) as string;
+        if (sequence is null) return;
+
+        var quotedColumn = request.Database.Provider.Dialect.QuoteIdentifier(column);
+        // PostgreSQL returns a qualified, quoted sequence identifier. Read its state even before nextval has been called.
+        command.CommandText = $"""
+            SELECT stat.last_value, stat.is_called, s.seqincrement, s.seqmin, s.seqmax, s.seqcache,
+                   (SELECT CASE WHEN s.seqincrement > 0 THEN MAX({quotedColumn}) ELSE MIN({quotedColumn}) END FROM {request.QuotedTable})
+            FROM {sequence} stat CROSS JOIN pg_sequence s
+            WHERE s.seqrelid = to_regclass($1)
+            """;
+        command.Parameters.Clear();
+        command.Parameters.Add(new NpgsqlParameter<string> { TypedValue = sequence });
+        decimal restart;
+        var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        await using (reader.ConfigureAwait(false))
+        {
+            if (!await reader.ReadAsync(ct).ConfigureAwait(false) || reader.IsDBNull(6)) return;
+            var last = (decimal)reader.GetInt64(0);
+            var called = reader.GetBoolean(1);
+            var increment = (decimal)reader.GetInt64(2);
+            var boundary = Convert.ToInt64(reader.GetValue(6), System.Globalization.CultureInfo.InvariantCulture);
+            restart = called ? last + increment : last;
+            var steps = decimal.Floor((boundary - restart) / increment) + 1;
+            if (steps > 0) restart += steps * increment;
+            else if (!called || reader.GetInt64(5) == 1) return;
+            if (restart < reader.GetInt64(3) || restart > reader.GetInt64(4))
+                throw new InvalidOperationException($"The identity sequence for '{column}' cannot advance past the copied values.");
+        }
+
+        command.Parameters.Clear();
+        command.CommandText = FormattableString.Invariant($"ALTER SEQUENCE {sequence} RESTART WITH {restart:0}");
+        await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+    }
+
+    private static async Task<long> ImportAsync(NpgsqlConnection connection, CL.Data.Bulk.BulkCopyRequest request, CancellationToken ct)
+    {
         var dialect = request.Database.Provider.Dialect;
         var types = await ColumnTypesAsync(connection, request.QuotedTable, ct).ConfigureAwait(false);
         var typeNames = new string?[request.Columns.Count];

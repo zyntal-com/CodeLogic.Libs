@@ -54,6 +54,50 @@ public sealed class SqliteSessionTests : IDisposable
     }
 
     [Fact]
+    public void Invalid_database_paths_are_configuration_errors()
+    {
+        var result = Database.Create("invalid-path", SqliteDataProvider.Instance, new DataConnectionConfig
+        {
+            Provider = "sqlite", Database = "invalid\0name.db",
+        });
+        Assert.Equal(CL.Data.Errors.DataErrors.ValidationCode, result.Error!.Code);
+    }
+
+    [Fact]
+    public void Driver_errors_keep_the_classification_and_numeric_code()
+    {
+        var classified = SqliteDataProvider.Instance.Errors.Classify(new SqliteException("driver detail", 19, 2067));
+        Assert.Equal(CL.Data.Errors.DataErrors.DuplicateKeyCode, classified.Error.Code);
+        Assert.Equal("SQLite error 2067.", classified.Error.Details);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Driver_messages_are_included_only_when_configured(bool includeSensitiveDetails)
+    {
+        await using var db = Database.Create("diagnostics", SqliteDataProvider.Instance, new DataConnectionConfig
+        {
+            Provider = "sqlite", Database = ":memory:", IncludeSensitiveErrorDetails = includeSensitiveDetails,
+        }).ValueOrThrow();
+        var result = await db.SqlScalarAsync<long>(SqlText.Raw("SELECT count(*) FROM missing_table"));
+        Assert.True(result.IsFailure);
+        Assert.Equal(includeSensitiveDetails, result.Error!.Details!.Contains("no such table", StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain("missing_table", result.Error.Message);
+    }
+
+    [Theory]
+    [InlineData("SELECT temp FROM weather", false)]
+    [InlineData("SELECT \"temp\" FROM weather", false)]
+    [InlineData("CREATE TABLE weather (temp INTEGER)", false)]
+    [InlineData("CREATE TABLE \"temp\" (value INTEGER)", false)]
+    [InlineData("CREATE TEMP TABLE scratch (value INTEGER)", true)]
+    [InlineData("CREATE TEMPORARY VIEW scratch AS SELECT 1", true)]
+    [InlineData("CREATE TABLE IF NOT EXISTS temp.scratch (value INTEGER)", true)]
+    public void Temp_identifiers_only_mark_actual_temporary_creation(string sql, bool dirty) =>
+        Assert.Equal(dirty, SqliteDataProvider.Instance.MayChangeSession(sql));
+
+    [Fact]
     public async Task Pragmas_hold_across_pooled_uses_without_being_applied_again()
     {
         await using var db = Open(new SqliteOptions { ForeignKeys = true, BusyTimeoutMs = 4321, Synchronous = SqliteSynchronous.Full });
@@ -123,6 +167,29 @@ public sealed class SqliteSessionTests : IDisposable
             Assert.Equal(2222, await Pragma(loose, "busy_timeout"));
             Assert.Equal(0, await Pragma(loose, "foreign_keys"));
         }
+    }
+
+    [Fact]
+    public async Task A_new_data_source_applies_its_journal_mode_on_a_previously_initialized_connection()
+    {
+        await using var wal = Open(new SqliteOptions { JournalMode = SqliteJournalMode.Wal });
+        Assert.Equal("wal", (await wal.SqlScalarAsync<string>(SqlText.Raw("SELECT * FROM pragma_journal_mode"))).ValueOrThrow());
+        await using var rollback = Open(new SqliteOptions { JournalMode = SqliteJournalMode.Delete });
+        Assert.Equal("delete", (await rollback.SqlScalarAsync<string>(SqlText.Raw("SELECT * FROM pragma_journal_mode"))).ValueOrThrow());
+    }
+
+    [Theory]
+    [InlineData("Data Source=:memory:")]
+    [InlineData("Data Source=cl-memory-session;Mode=Memory;Cache=Shared")]
+    public async Task Memory_connection_strings_keep_the_database_between_unpooled_opens(string connectionString)
+    {
+        await using var db = Database.Create("memory-session", SqliteDataProvider.Instance, new DataConnectionConfig
+        {
+            Provider = "sqlite", ConnectionString = connectionString, Pooling = false,
+        }).ValueOrThrow();
+        await Exec(db, "CREATE TABLE example (value INTEGER)");
+        await Exec(db, "INSERT INTO example VALUES (42)");
+        Assert.Equal(42, (await db.SqlScalarAsync<long>(SqlText.Raw("SELECT value FROM example"))).ValueOrThrow());
     }
 
     [Fact]

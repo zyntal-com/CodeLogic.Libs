@@ -13,8 +13,10 @@ public enum SqlBinaryOperator
     Subtract,
     /// <summary><c>*</c></summary>
     Multiply,
-    /// <summary><c>/</c></summary>
+    /// <summary><c>/</c> with a fractional result (the translator makes sure an operand is not an integer).</summary>
     Divide,
+    /// <summary>Division of two integers that discards the fraction (<c>/</c>; <c>DIV</c> on MySQL).</summary>
+    IntegerDivide,
     /// <summary><c>%</c></summary>
     Modulo,
     /// <summary>String concatenation (dialect renders <c>||</c>, <c>+</c> or <c>CONCAT</c>).</summary>
@@ -118,6 +120,48 @@ public enum SqlFunction
     JsonContains,
     /// <summary>Full-text match (column, search terms).</summary>
     FullTextMatch,
+    /// <summary>Native array contains an element (array, value).</summary>
+    ArrayContains,
+    /// <summary>Native array contains all elements (array, array).</summary>
+    ArrayContainsAll,
+    /// <summary>Native array is contained by another array.</summary>
+    ArrayContainedBy,
+    /// <summary>Native arrays overlap.</summary>
+    ArrayOverlaps,
+    /// <summary>Number of elements in a native array.</summary>
+    ArrayLength,
+    /// <summary>Native range contains a subtype value or range.</summary>
+    RangeContains,
+    /// <summary>Native range is contained by another range.</summary>
+    RangeContainedBy,
+    /// <summary>Native ranges overlap.</summary>
+    RangeOverlaps,
+    /// <summary>Native ranges are adjacent.</summary>
+    RangeAdjacent,
+    /// <summary>Native range is empty.</summary>
+    RangeIsEmpty,
+    /// <summary>Native range lower bound.</summary>
+    RangeLower,
+    /// <summary>Native range upper bound.</summary>
+    RangeUpper,
+    /// <summary>A number as a 32-bit integer, truncated toward zero like a C# <c>(int)</c> cast.</summary>
+    CastInteger,
+    /// <summary>A number as a 64-bit integer, truncated toward zero like a C# <c>(long)</c> cast.</summary>
+    CastBigInteger,
+    /// <summary>A number as a double, so that dividing it does not discard the fraction.</summary>
+    CastDouble,
+    /// <summary>A number as a decimal, so that dividing it does not discard the fraction.</summary>
+    CastDecimal,
+    /// <summary>
+    /// Round (value, digits) of a double or float. Dialects that round floats to even, or cannot round them to digits,
+    /// round the exact decimal value instead, so the result is the same everywhere: midpoints away from zero.
+    /// </summary>
+    RoundDouble,
+    /// <summary>
+    /// Marks a date/time value as a <see cref="System.DateTimeOffset"/> in UTC. Only dialects whose DateTimeOffset values
+    /// look different from their DateTime values render anything (SQLite appends <c>+00:00</c>).
+    /// </summary>
+    UtcOffset,
 }
 
 /// <summary>Join kinds.</summary>
@@ -215,7 +259,13 @@ public sealed record ExcludedExpr(string Column) : SqlExpr;
 public sealed record SubqueryExpr(SelectStatement Query) : SqlExpr;
 
 /// <summary>A table in a FROM, JOIN or DML target.</summary>
-public sealed record TableRef(string Name, string? Schema = null, string? Alias = null);
+public sealed record TableRef(string Name, string? Schema = null, string? Alias = null)
+{
+    /// <summary>Select statement rendered as a derived table at this source.</summary>
+    internal SelectStatement? Subquery { get; init; }
+    /// <summary>Set operator and right-hand query rendered inside the derived table.</summary>
+    internal (string Operator, SelectStatement Right)? SetOperation { get; init; }
+}
 
 /// <summary>A join.</summary>
 public sealed record SqlJoin(SqlJoinKind Kind, TableRef Table, SqlExpr? On);
