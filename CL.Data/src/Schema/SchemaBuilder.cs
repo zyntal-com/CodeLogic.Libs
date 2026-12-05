@@ -96,6 +96,25 @@ public static class SchemaBuilder
             });
         }
 
+        foreach (var fk in map.TableForeignKeys)
+        {
+            if (string.IsNullOrEmpty(fk.Name) || string.IsNullOrEmpty(fk.ReferencedTable) || fk.Properties.Count == 0 ||
+                fk.Properties.Count != fk.ReferencedColumns.Count || fk.ReferencedColumns.Any(string.IsNullOrEmpty))
+                return DataErrors.Validation($"Invalid table foreign key '{fk.Name}' on '{map.ClrType.Name}'.");
+            var source = new List<string>(fk.Properties.Count);
+            foreach (var property in fk.Properties)
+            {
+                if (map.FindProperty(property) is not { } col)
+                    return DataErrors.Validation($"Foreign key '{fk.Name}' references unmapped property '{property}'.");
+                source.Add(names.Of(col));
+            }
+            foreignKeys.Add(new(fk.Name, source, fk.ReferencedTable, fk.ReferencedColumns)
+            {
+                ReferencedSchema = provider.Capabilities.Schemas ? fk.ReferencedSchema ?? provider.GetDefaultSchema(config) : null,
+                OnDelete = fk.OnDelete, OnUpdate = fk.OnUpdate
+            });
+        }
+
         IReadOnlyDictionary<string, string> options;
         try { options = provider.TableOptions(map, config); }
         catch (CL.Data.Sql.SqlRenderException ex) { return DataErrors.Validation(ex.Message); }

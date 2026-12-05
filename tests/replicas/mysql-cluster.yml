@@ -1,0 +1,28 @@
+name: cl-data-innodb
+x-mysql: &mysql
+  image: mysql:8.4
+  restart: unless-stopped
+  environment:
+    MYSQL_ROOT_PASSWORD: cl_data_local_cluster
+    MYSQL_ROOT_HOST: "%"
+  healthcheck:
+    test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1"]
+    interval: 2s
+    timeout: 3s
+    retries: 90
+services:
+  member1:
+    <<: *mysql
+    hostname: member1
+    ports: ["127.0.0.1:33411:3306"]
+    command: --server-id=11 --report-host=member1 --gtid-mode=ON --enforce-gtid-consistency=ON
+  member2:
+    <<: *mysql
+    hostname: member2
+    ports: ["127.0.0.1:33412:3306"]
+    command: --server-id=12 --report-host=member2 --gtid-mode=ON --enforce-gtid-consistency=ON
+  member3:
+    <<: *mysql
+    hostname: member3
+    ports: ["127.0.0.1:33413:3306"]
+    command: --server-id=13 --report-host=member3 --gtid-mode=ON --enforce-gtid-consistency=ON

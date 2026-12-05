@@ -6,6 +6,7 @@ using CL.Data;
 using CL.Data.Configuration;
 using CL.Data.Execution;
 using CL.Data.Mapping;
+using CL.Data.Query;
 using CL.Data.Sqlite;
 
 var file = Path.Combine(Path.GetTempPath(), $"cl-data-aot-{Guid.NewGuid():N}.db");
@@ -52,6 +53,12 @@ try
 
     (await notes.DeleteAsync(first)).ValueOrThrow();
     Check((await db.Query<Note>().CountAsync()).ValueOrThrow() == 3, "delete");
+
+    var tracking = db.CreateUnitOfWork();
+    var tracked = tracking.Add(new Note { Title = "tracked", Priority = Priority.Low }).ValueOrThrow();
+    Check((await tracking.SaveChangesAsync()).ValueOrThrow() == 1 && tracked.Id > 0, "tracked insert through generated mapping");
+    var query = db.AsQueryable<Note>().Where(note => note.Id == tracked.Id).Select(note => note.Title);
+    Check((await query.ToDataListAsync()).ValueOrThrow().Single() == "tracked", "standard LINQ materialization");
 }
 catch (Exception ex)
 {

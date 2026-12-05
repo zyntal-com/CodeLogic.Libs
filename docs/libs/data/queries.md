@@ -1,5 +1,8 @@
 # Queries & writes
 
+For worked examples, see [fluent mapping](mapping-models.md), [graph persistence](graph-persistence.md) and [standard LINQ](standard-linq.md).
+
+
 Every example runs unchanged on MySQL, PostgreSQL, SQL Server and SQLite. All calls are async, take a
 `CancellationToken`, and return `Result`/`Result<T>`.
 
@@ -230,3 +233,41 @@ await db.Bulk<Product>().InsertAsync(StreamRowsAsync(), new BulkOptions { ChunkS
 - Values are stamped and converted exactly as an insert does, and a copy joins a transaction view.
 - It does not read back server-generated identities or run entity save hooks. Native bulk copy bypasses command interceptors; fallback INSERTs (including identity-only rows) run through the command pipeline. Ordinary repository inserts return their generated identities.
 - See [Providers](providers.md) for each database's native path.
+
+## Graph reads and writes
+
+Define a relationship once. Supply the parent key, the mapped child foreign key and an assignment callback. Include applies the root filter and paging first, then reads each level in batches within the driver's parameter limit. The materialization keeps a shared instance for each mapped type and primary key across the graph. Use a transaction view at a suitable isolation level when the reads must share a database snapshot.
+
+```csharp
+var lines = new CollectionRelationship<Order, Line, long>(
+    order => order.Id, line => line.OrderId,
+    (order, rows) => order.Lines = rows.ToList());
+var page = await db.Query<Order>().OrderBy(o => o.Id).Take(20)
+    .Include(lines).ToListAsync();
+```
+
+Use `ThenInclude` to follow a path, `ReferenceRelationship` for a unique target and `ManyToManyRelationship` for a mapped link table. Register a collection with `NavigationMapping.HasMany` to translate its `Any` predicate.
+
+A unit of work tracks rows explicitly. `LoadAsync` and `Attach` return the tracked instance for a key. `Add` schedules an insert and `Remove` schedules a delete. Use `AddGraph(root)` to insert an entirely new graph reachable through registered `HasMany` navigations. Declare other dependencies with `Relate` to propagate generated keys and order writes.
+
+```csharp
+var work = db.CreateUnitOfWork();
+work.Add(order).ValueOrThrow();
+work.Add(line).ValueOrThrow();
+work.Relate(order, line, lines).ThrowIfFailure();
+var changed = await work.SaveChangesAsync();
+```
+
+Use one unit of work per operation. A successful commit accepts snapshots. After an ambiguous commit, check the outcome using an application identifier before starting a fresh unit of work.
+
+## Explicit mappings and LINQ
+
+Register `EntityModelBuilder<T>` at startup before resolving the model. `Property` accepts a property expression, setter, column and roles. For a flattened value object, give each leaf a column name and a setter that reconstructs its value. `Discriminate` chooses a concrete factory from a mapped column. `EntityHierarchy<T>.Concrete` reads mapped concrete tables. `Joined` projects base and detail rows into a concrete result. Use the writable `Joined` overload to supply detached base/detail copies and the detail key setter. Hierarchy insert, update and delete dispatch by concrete type. Joined writes use a transaction and return the projected saved values, including generated keys.
+
+```csharp
+var result = await db.AsQueryable<Order>()
+    .Where(o => o.Total > minimum).OrderBy(o => o.Id)
+    .Take(20).Select(o => o.Id).ToDataListAsync();
+```
+
+The LINQ adapter supports entity filters, ordering, paging, terminal scalar and DTO projections, inner joins, correlated `Any`, and same-model `Union`, `Concat`, `Except` and `Intersect`. Translation depends on query shape and provider SQL support. Unsupported shapes return a translation error at async materialization. Use the existing query builder for aggregate terminals.

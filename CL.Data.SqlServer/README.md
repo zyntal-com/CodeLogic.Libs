@@ -30,3 +30,5 @@ Documentation: [Providers](../docs/libs/data/providers.md).
 For trusted troubleshooting, set `includeSensitiveErrorDetails: true` on the connection. Raw driver messages may contain confidential data; it is disabled by default.
 
 Invalid explicit `DataCompression` values fail validation; supported names are `NONE`, `ROW` and `PAGE` (case-insensitive). Collation-only ALTER COLUMN migrations are supported.
+
+See [verified writer selection and replica catch-up](../docs/libs/data/replicas.md) for cluster prerequisites, configuration and recovery.

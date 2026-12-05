@@ -24,14 +24,14 @@
     compiler, so they must not reference CodeLogic or compile in the shared version helper.
     Such projects set CLIsRoslynComponent=true.
   -->
-  <ItemGroup Condition="'$(CodeLogicFromNuGet)' == 'true' And '$(CLIsRoslynComponent)' != 'true'">
+  <ItemGroup Condition="'$(CodeLogicFromNuGet)' == 'true' And '$(CLIsRoslynComponent)' != 'true' And '$(CLFrameworkIndependent)' != 'true'">
     <ProjectReference Remove="@(ProjectReference)"
                       Condition="$([System.String]::new('%(ProjectReference.Identity)').Contains('CodeLogic.csproj'))" />
     <PackageReference Include="CodeLogic" Version="$(CodeLogicPackageVersion)" />
   </ItemGroup>
 
   <!-- Local development: build against the sibling CodeLogic source (see Directory.Build.props). -->
-  <ItemGroup Condition="'$(CodeLogicFromNuGet)' != 'true' And '$(CLIsRoslynComponent)' != 'true'">
+  <ItemGroup Condition="'$(CodeLogicFromNuGet)' != 'true' And '$(CLIsRoslynComponent)' != 'true' And '$(CLFrameworkIndependent)' != 'true'">
     <ProjectReference Include="$(_CodeLogicLocalPath)" />
   </ItemGroup>
 
@@ -52,7 +52,7 @@
     csproj <Version>). Keeps LibraryManifest.Version automatically in sync
     with the package version — no hand-edited string in *Library.cs to drift.
   -->
-  <ItemGroup Condition="'$(CLIsRoslynComponent)' != 'true'">
+  <ItemGroup Condition="'$(CLIsRoslynComponent)' != 'true' And '$(CLFrameworkIndependent)' != 'true'">
     <Compile Include="$(MSBuildThisFileDirectory)Shared/LogText.cs" Link="Shared/LogText.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Shared/AsyncCleanup.cs" Link="Shared/AsyncCleanup.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Shared/InternalLibraryVersion.cs"

@@ -39,6 +39,12 @@ public sealed partial class Database
     /// <summary>A query over <typeparamref name="T"/>.</summary>
     public QueryBuilder<T> Query<T>() => new(this);
 
+    /// <summary>Creates a separate scope for identity resolution and deferred transactional writes.</summary>
+    public DataUnitOfWork CreateUnitOfWork() => new(this);
+
+    /// <summary>Starts a standard LINQ query translated through the CL.Data SQL pipeline.</summary>
+    public IQueryable<T> AsQueryable<T>() => new DataLinqQuery<T>(new DataLinqProvider<T>(this));
+
     /// <summary>
     /// Runs <paramref name="work"/> with a raw driver connection: the transaction's connection inside a transaction view,
     /// otherwise a pooled connection of the primary, closed afterwards. An escape hatch for driver features CL.Data does not
@@ -59,10 +65,10 @@ public sealed partial class Database
                 // prepared-statement cache too) before its connection returns to the pool.
                 if (Primary.TracksSessions) SessionTracker.MarkHandedToUser(tx.Handles.Connection);
                 tx.MarkWritten();   // the caller may write: reads stay on the primary after the commit
-                return await work(tx.Handles.Connection, tx.Handles.Transaction, ct).ConfigureAwait(false);
+                return Primary.ConfirmResult(tx.Handles.Connection, await work(tx.Handles.Connection, tx.Handles.Transaction, ct).ConfigureAwait(false));
             }
             owned = await Primary.DataSource.OpenConnectionAsync(ct).ConfigureAwait(false);
-            return await work(owned, null, ct).ConfigureAwait(false);
+            return Primary.ConfirmResult(owned, await work(owned, null, ct).ConfigureAwait(false));
         }
         catch (Exception ex)
         {
@@ -325,7 +331,7 @@ public sealed partial class Database
     private async ValueTask<Result<TResult>> ReadAsync<TState, TResult>(CommandContext context, CachePolicy? cache, SqlStatement? tablesFrom,
         string? table, TState state, Func<DbDataReader, TState, CancellationToken, ValueTask<TResult>> read, Func<TResult, long>? rows)
     {
-        if (cache is null || Options.Cache is not { } store || _transaction is not null)
+        if (cache is null || Options.Cache is not { } store || _transaction is not null || Config.RequireSynchronousWriter || Config.VerifyReplicaRecovery)
         {
             return await RunAsync(context, (State: state, Read: read),
                 static async (cmd, s, token) =>
@@ -853,7 +859,11 @@ public sealed partial class Database
                 var result = await Executor.ExecuteAsync(node, ctx.Spec, state, body, connection, transaction, ctx.CancellationToken, ctx).ConfigureAwait(false);
                 try
                 {
-                    if (result.IsSuccess) await transaction.CommitAsync(ctx.CancellationToken).ConfigureAwait(false);
+                    if (result.IsSuccess)
+                    {
+                        await transaction.CommitAsync(ctx.CancellationToken).ConfigureAwait(false);
+                        node.ConfirmResult(connection, true);
+                    }
                     else await transaction.RollbackAsync(CancellationToken.None).ConfigureAwait(false);
                 }
                 catch (Exception ex)

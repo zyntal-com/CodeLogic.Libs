@@ -1,5 +1,8 @@
 # Schema & migrations
 
+For worked examples, see [scaffolding and offline migrations](design-tools.md).
+
+
 CL.Data keeps tables in line with entity classes (table sync), runs versioned migrations and seeds, and handles database
 and table administration, backups and retention. All of it works on all four providers.
 
@@ -161,3 +164,18 @@ For a `[TenantKey]` entity, a purge from a tenant view (`db.ForTenant(id).Retent
 **Important for SQLite:** automatic rebuilds preserve native CHECK clauses, generated columns, collations, triggers and advanced indexes from the live catalog. Native dependencies that cannot safely be rewritten require an explicit migration. Virtual FTS5 tables must also be created and managed through migrations. Use file snapshots for full native-object backup fidelity.
 
 Explicit migration `ApplyAsync` reads live catalog metadata only for providers requiring it. SQLite rebuild DDL requires that metadata; `TableSchema` copies preserve it, portable serialization does not.
+
+## Scaffolding and offline migrations
+
+Install the version of `CodeLogic.Data.Tools` matching your 5.x packages with `dotnet tool install --global CodeLogic.Data.Tools --version <version>`. The tool uses the .NET 11 SDK and restores its matching design package from the configured NuGet sources.
+
+```sh
+dotnet cl-data scaffold postgresql CL_DATA_PG_CS public Catalog.cs
+dotnet cl-data migrations baseline postgresql Models.dll initial.json
+dotnet cl-data migrations script postgresql Models.dll initial.json
+dotnet cl-data migrations add postgresql Models.dll initial.json 1.0.0/001 Migrations/First
+```
+
+Scaffold reads the connection string from the named environment variable. Use `-` for the default schema and `--force` to replace an existing source file. Review native column types, nullability, key order, indexes and relationships. Composite and cross-schema foreign keys use ordered table-level mappings. Unrepresentable store types produce an error naming the affected column.
+
+Capture the baseline before editing the model. Rebuild the model assembly before running script or add. Optionally append fully qualified entity names to select the model. The commands use default provider naming and schema options. Pass `--model MyApp.DesignModel` instead of entity names to select an `IDataDesignModel` with a public parameterless constructor. Its `Capture` method can register fluent maps and call `DataModelSnapshot.Capture` with their runtime config and mappings. Add creates a new directory containing the migration class, `review.sql` and the next snapshot. Review drops and narrowing changes before registering the class with the existing migration runner. Table renames, ambiguous column renames and operations requiring live catalog information need an explicit migration.

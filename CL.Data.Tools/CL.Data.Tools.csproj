@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <Nullable>enable</Nullable>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <PackAsTool>true</PackAsTool>
+    <ToolCommandName>dotnet-cl-data</ToolCommandName>
+    <PackageId>CodeLogic.Data.Tools</PackageId>
+    <CLFrameworkIndependent>true</CLFrameworkIndependent>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <Description>Design-time model snapshots, migrations and database scaffolding for CL.Data.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <None Update="README.md" Pack="true" PackagePath="/" />
+    <ProjectReference Include="../CL.Data.Design/CL.Data.Design.csproj" ReferenceOutputAssembly="false" PrivateAssets="all" />
+    <None Include="$(IntermediateOutputPath)cl-data-command.cs" Pack="true" PackagePath="tools/$(TargetFramework)/any/" />
+  </ItemGroup>
+  <Target Name="WriteDesignToolEntryPoint" BeforeTargets="Pack;GenerateNuspec">
+    <PropertyGroup>
+      <_DesignVersion>$(PackageVersion.Split('+')[0])</_DesignVersion>
+    </PropertyGroup>
+    <WriteLinesToFile File="$(IntermediateOutputPath)cl-data-command.cs" Overwrite="true"
+                      Lines="#:package CodeLogic.Data.Design@$(_DesignVersion)&#xA;#:property PublishAot=false&#xA;return await global::CL.Data.Design.DataDesignCommand.Main(args)%3B" />
+  </Target>
+</Project>

@@ -93,6 +93,7 @@ public sealed class QueryLambdaAnalyzer : DiagnosticAnalyzer
             }
         }
 
+        /// <summary>Checks mapped member access and recognizes supported scalar and fluent property paths.</summary>
         private void Property(IPropertyReferenceOperation reference)
         {
             var property = reference.Property;
@@ -111,6 +112,10 @@ public sealed class QueryLambdaAnalyzer : DiagnosticAnalyzer
                 (IsDate(ownerType) && DateParts.Contains(property.Name));
             if (!supported)
             {
+                var root = reference.Instance;
+                while (root is IPropertyReferenceOperation nested) root = nested.Instance;
+                if (root is IParameterReferenceOperation parameterRoot && parameterRoot.Type?.GetAttributes()
+                    .Any(a => a.AttributeClass?.ToDisplayString() == "CL.Data.FluentMappingAttribute") == true) return;
                 context.ReportDiagnostic(Diagnostic.Create(UnsupportedMember, reference.Syntax.GetLocation(), property.Name));
                 return;
             }

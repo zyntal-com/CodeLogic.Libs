@@ -177,6 +177,23 @@ public sealed class QueryBuilder<T>
 
     internal Database Database => _db;
 
+    /// <summary>Loads the declared relationship after applying this query's filters, ordering and paging.</summary>
+    /// <param name="relationship">Collection, reference or link-table descriptor used to load the first level.</param>
+    /// <returns>A deferred include query with a per-execution identity map shared by subsequent levels.</returns>
+    public IncludedQuery<T, TChild> Include<TChild>(EntityRelationship<T, TChild> relationship)
+    {
+        ArgumentNullException.ThrowIfNull(relationship);
+        return new IncludedQuery<T, T>(Database, async (identities, ct) =>
+        {
+            var roots = await ToListAsync(ct).ConfigureAwait(false);
+            if (roots.IsFailure) return roots.Error!;
+            var accessor = EntityAccessorRegistry.Get<T>();
+            if (accessor.IsFailure) return accessor.Error!;
+            var rows = roots.Value!.Select(row => identities.Resolve(row, accessor.Value!)).ToList();
+            return (rows, rows);
+        }).ThenInclude(relationship);
+    }
+
     /// <summary>True when Take or Skip limit this query's rows.</summary>
     internal bool HasPaging => _state.Take is not null || _state.Skip is > 0;
 

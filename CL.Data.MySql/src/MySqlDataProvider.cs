@@ -390,27 +390,64 @@ public sealed class MySqlDataLibrary : ILibrary
 /// MariaDB reports <c>Seconds_Behind_Master</c>. Stopped or connecting threads and NULL lag count as broken;
 /// with more than one returned channel, the largest lag wins.
 /// </summary>
-public sealed class MySqlReplicaProbe : CL.Data.Routing.ReplicaProbe
+public sealed class MySqlReplicaProbe : CL.Data.Routing.ReplicaProbe, CL.Data.Routing.IReplicaRecoveryProbe, CL.Data.Routing.ISynchronousWriterProbe
 {
+    /// <inheritdoc />
+    public string SynchronousWriterSql => """
+        SELECT @@global.group_replication_group_name, @@server_uuid WHERE @@global.group_replication_single_primary_mode = 1
+           AND @@session.group_replication_consistency = 'BEFORE_AND_AFTER'
+           AND @@global.innodb_flush_log_at_trx_commit = 1 AND @@global.sync_binlog = 1
+           AND @@global.read_only = 0 AND @@global.super_read_only = 0
+           AND EXISTS (SELECT 1 FROM performance_schema.replication_group_members
+                       WHERE member_id = @@server_uuid AND member_role = 'PRIMARY' AND member_state = 'ONLINE')
+           AND (SELECT COUNT(*) FROM performance_schema.replication_group_members WHERE member_state = 'ONLINE') >= 2
+        """;
+
+    /// <inheritdoc />
+    public string WriterCheckpointSql => """
+        SELECT @@server_uuid, COALESCE((SELECT VARIABLE_VALUE FROM performance_schema.global_variables
+                   WHERE VARIABLE_NAME='group_replication_group_name' AND VARIABLE_VALUE <> ''), 'GTID'), @@global.gtid_executed
+        WHERE @@global.gtid_mode = 'ON' AND @@global.read_only = 0 AND @@global.super_read_only = 0
+        """;
+
+    /// <inheritdoc />
+    public string ReplicaAppliedSql => """
+        SELECT @@global.super_read_only = 1 AND @@global.gtid_mode = 'ON'
+           AND ((@p1 = 'GTID' AND EXISTS (SELECT 1 FROM performance_schema.replication_connection_status
+                       WHERE SOURCE_UUID = @p0 AND SERVICE_STATE = 'ON'))
+             OR (EXISTS (SELECT 1 FROM performance_schema.global_variables WHERE VARIABLE_NAME='group_replication_group_name' AND VARIABLE_VALUE=@p1)
+                 AND EXISTS (SELECT 1 FROM performance_schema.replication_group_members WHERE MEMBER_ID=@@server_uuid AND MEMBER_ROLE='SECONDARY' AND MEMBER_STATE='ONLINE')
+                 AND EXISTS (SELECT 1 FROM performance_schema.replication_group_members WHERE MEMBER_ID=@p0 AND MEMBER_ROLE='PRIMARY' AND MEMBER_STATE='ONLINE')))
+           AND GTID_SUBSET(@p2, @@global.gtid_executed)
+        """;
+
     /// <inheritdoc />
     public override string Sql => "SHOW REPLICA STATUS";
 
     /// <inheritdoc />
-    public override async ValueTask<long?> ReadLagMsAsync(DbDataReader reader, CancellationToken ct)
+    public override async ValueTask<long?> ReadLagMsAsync(DbDataReader reader, CancellationToken ct) =>
+        (await ReadSampleAsync(reader, ct).ConfigureAwait(false)).LagMs;
+
+    /// <inheritdoc />
+    public override async ValueTask<CL.Data.Routing.ReplicaLagSample> ReadSampleAsync(DbDataReader reader, CancellationToken ct)
     {
         long maximum = 0;
         do
         {
             if (!Running(reader, "Replica_IO_Running", "Slave_IO_Running") ||
                 !Running(reader, "Replica_SQL_Running", "Slave_SQL_Running"))
-                return Broken;
+            {
+                var historyMissing = Number(reader, "Last_IO_Errno") == 1236 &&
+                    reader["Last_IO_Error"] is string error && error.Contains("purged", StringComparison.OrdinalIgnoreCase);
+                return new(Broken, historyMissing);
+            }
 
             var seconds = Number(reader, "Seconds_Behind_Source") ?? Number(reader, "Seconds_Behind_Master");
             if (seconds is not { } lag || !double.IsFinite(lag) || lag < 0 || lag >= Broken / 1000d)
-                return Broken;
+                return new(Broken);
             maximum = Math.Max(maximum, (long)(lag * 1000d));
         } while (await reader.ReadAsync(ct).ConfigureAwait(false));
-        return maximum;
+        return new(maximum);
     }
 
     // Status fields are normally present; some servers omit them, so still use their lag field if available.

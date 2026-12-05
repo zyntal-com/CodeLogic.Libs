@@ -41,3 +41,5 @@ Array membership uses `array_position` (one-dimensional arrays, including null e
 For trusted troubleshooting, set `includeSensitiveErrorDetails: true` on the connection. Raw driver messages may contain confidential data; it is disabled by default.
 
 `PostgresRange.Lower` / `Upper` infer the bound type from `NpgsqlRange<T>` and return nullable values.
+
+See [verified writer selection and replica catch-up](../docs/libs/data/replicas.md) for cluster prerequisites, configuration and recovery.

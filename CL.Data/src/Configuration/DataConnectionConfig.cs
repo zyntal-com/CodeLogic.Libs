@@ -227,6 +227,26 @@ public sealed class DataConnectionConfig
     [ConfigField(Label = "Max Replica Lag (ms)", Min = 0, Group = "Replicas", Order = 93)]
     public int MaxReplicaLagMs { get; set; } = 5000;
 
+    /// <summary>Route replica reads only when replication reports a known lag within the configured limit.</summary>
+    [ConfigField(Label = "Require Known Replica Lag", Group = "Replicas", Order = 95)]
+    public bool RequireKnownReplicaLag { get; set; }
+
+    /// <summary>Require native replication position and role checks before routing replica reads.</summary>
+    [ConfigField(Label = "Verify Replica Recovery", Group = "Replicas", Order = 96)]
+    public bool VerifyReplicaRecovery { get; set; }
+
+    /// <summary>Verify the role and synchronous durability of each writer connection. Requires a fenced native cluster.</summary>
+    [ConfigField(Label = "Require Synchronous Writer", Group = "Replicas", Order = 97)]
+    public bool RequireSynchronousWriter { get; set; }
+
+    /// <summary>Expected MySQL replication group UUID, PostgreSQL system identifier, or SQL Server availability group database UUID.</summary>
+    [ConfigField(Label = "Expected Cluster ID", Group = "Replicas", Order = 98)]
+    public string? ExpectedClusterId { get; set; }
+
+    /// <summary>Additional native cluster member connection strings to try when the first endpoint cannot verify writer authority.</summary>
+    [ConfigField(Label = "Writer Connection Strings", Secret = true, Group = "Replicas", Order = 99)]
+    public List<string> WriterConnectionStrings { get; set; } = [];
+
     /// <summary>Seconds between replica health and lag checks.</summary>
     [ConfigField(Label = "Replica Probe Interval (s)", Min = 1, Group = "Replicas", Order = 94, Collapsed = true)]
     public int ReplicaProbeIntervalSeconds { get; set; } = 10;

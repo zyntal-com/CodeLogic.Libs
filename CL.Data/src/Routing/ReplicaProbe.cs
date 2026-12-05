@@ -5,6 +5,9 @@ using CodeLogic.Core.Results;
 
 namespace CL.Data.Routing;
 
+/// <summary>Lag and any provider-confirmed reason native replay stopped.</summary>
+public readonly record struct ReplicaLagSample(long? LagMs, bool SourceHistoryMissing = false);
+
 /// <summary>
 /// Measures how far a replica is behind its primary. Each server provider supplies one (<c>DataProvider.ReplicaProbe</c>);
 /// SQLite has none.
@@ -19,6 +22,10 @@ public abstract class ReplicaProbe
     /// stopped, null when the server reports nothing (not set up as a replica; routing then treats it as usable).
     /// </summary>
     public abstract ValueTask<long?> ReadLagMsAsync(DbDataReader reader, CancellationToken ct);
+
+    /// <summary>Reads lag and optional diagnostics from the same probe result.</summary>
+    public virtual async ValueTask<ReplicaLagSample> ReadSampleAsync(DbDataReader reader, CancellationToken ct) =>
+        new(await ReadLagMsAsync(reader, ct).ConfigureAwait(false));
 
     /// <summary>Lag reported when replication is configured but not running; always above any lag limit.</summary>
     public const long Broken = long.MaxValue;
@@ -58,24 +65,34 @@ public static class ReplicaProbes
                 {
                     var reader = await cmd.ExecuteReaderAsync(token).ConfigureAwait(false);
                     await using var readerLifetime = reader.ConfigureAwait(false);
-                    return await reader.ReadAsync(token).ConfigureAwait(false) ? await p.ReadLagMsAsync(reader, token).ConfigureAwait(false) : null;
+                    return await reader.ReadAsync(token).ConfigureAwait(false) ? await p.ReadSampleAsync(reader, token).ConfigureAwait(false) : default;
                 }, null, null, ct).ConfigureAwait(false);
 
             if (lag.IsSuccess)
             {
-                node.LagMs = lag.Value;
+                node.LagMs = lag.Value.LagMs;
+                if (db.Config.VerifyReplicaRecovery && probe is IReplicaRecoveryProbe recovery)
+                {
+                    if (lag.Value.SourceHistoryMissing)
+                        node.InvalidateRecovery(db.Options.Time.GetUtcNow(), "source_history_missing");
+                    else if (lag.Value.LagMs == ReplicaProbe.Broken || (lag.Value.LagMs is null && db.Config.RequireKnownReplicaLag))
+                        node.InvalidateRecovery(db.Options.Time.GetUtcNow());
+                    else await ReplicaRecovery.VerifyAsync(db, node, recovery, ct).ConfigureAwait(false);
+                }
                 lease.Success();
                 probed++;
             }
             else if (lag.Error!.Code == DataErrors.UnavailableCode)
             {
                 node.LagMs = null;
+                if (db.Config.VerifyReplicaRecovery) node.InvalidateRecovery(db.Options.Time.GetUtcNow());
                 lease.Failure();
             }
             else
             {
                 // Reachable, but the probe itself failed (missing privilege, unsupported view): say nothing about the lag.
                 node.LagMs = null;
+                if (db.Config.VerifyReplicaRecovery) node.InvalidateRecovery(db.Options.Time.GetUtcNow());
                 lease.Ignore();
             }
         }
