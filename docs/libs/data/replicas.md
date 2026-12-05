@@ -115,7 +115,7 @@ Configure replication and retain enough native logs to cover expected outages, i
 
 ## Verified writer selection
 
-Set `RequireSynchronousWriter = true`, `ExpectedClusterId` and `WriterConnectionStrings` alongside the primary connection string. Every candidate must connect to the same database with permission to query replication status. Before handing out a connection CL.Data verifies the actual session's server role, cluster identity and synchronous durability settings. If no candidate qualifies, opening a writer fails. Transactions stay on their original connection. Use a durable application operation ID to reconcile an interrupted commit. The result cache is bypassed under verified writer or recovery routing.
+Set `RequireSynchronousWriter = true`, `ExpectedClusterId` and `WriterConnectionStrings` alongside the primary connection string. Every candidate must connect to the same database with permission to query replication status. Before handing out a connection CL.Data verifies the actual session's server role, cluster identity and synchronous durability settings. If no candidate qualifies, opening a writer fails. Transactions stay on their original connection. PostgreSQL verified sessions must allow server warnings. If PostgreSQL reports that a transaction committed locally while its synchronous replication wait was cancelled, CL.Data returns an unavailable error. Use a durable application operation ID to reconcile an interrupted commit. The result cache is bypassed under verified writer or recovery routing.
 
 | Provider | Required cluster configuration | ExpectedClusterId |
 | --- | --- | --- |

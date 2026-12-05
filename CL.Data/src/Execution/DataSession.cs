@@ -89,6 +89,7 @@ internal sealed class DataSession : IAsyncDisposable
         try
         {
             await tx.CommitAsync(ct).ConfigureAwait(false);
+            _db.Primary.ConfirmResult(_connection, true);
             return Result.Success();
         }
         catch (Exception ex)

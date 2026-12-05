@@ -433,9 +433,28 @@ public sealed class PostgreSqlDataLibrary : ILibrary
 public sealed class PostgreSqlReplicaProbe : CL.Data.Routing.ReplicaProbe, CL.Data.Routing.IReplicaRecoveryProbe, CL.Data.Routing.ISynchronousWriterProbe
 {
     /// <inheritdoc />
+    public void ObserveCommitWarnings(DbConnection connection)
+    {
+        ((NpgsqlConnection)connection).Notice += OnNotice;
+    }
+
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<DbConnection, object> Unconfirmed = new();
+
+    /// <summary>PostgreSQL sends a warning followed by command success when a synchronous commit wait is cancelled.</summary>
+    private static void OnNotice(object sender, NpgsqlNoticeEventArgs args)
+    {
+        if (args.Notice.Routine == "SyncRepWaitForLSN")
+            Unconfirmed.GetOrCreateValue((DbConnection)sender);
+    }
+
+    /// <inheritdoc />
+    public bool HasUnconfirmedCommit(DbConnection connection) => Unconfirmed.TryGetValue(connection, out _);
+
+    /// <inheritdoc />
     public string SynchronousWriterSql => """
         SELECT system_identifier::text, left(pg_walfile_name(pg_current_wal_insert_lsn()),8) FROM pg_control_system()
         WHERE NOT pg_is_in_recovery() AND current_setting('transaction_read_only') = 'off'
+          AND current_setting('client_min_messages') <> 'error'
           AND current_setting('fsync') = 'on' AND current_setting('synchronous_commit') IN ('on','remote_apply')
           AND current_setting('synchronous_standby_names') <> ''
           AND EXISTS (SELECT 1 FROM pg_stat_replication WHERE state = 'streaming' AND sync_state IN ('sync','quorum'))

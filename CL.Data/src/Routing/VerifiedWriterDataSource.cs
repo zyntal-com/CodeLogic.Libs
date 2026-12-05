@@ -7,14 +7,23 @@ public interface ISynchronousWriterProbe
 {
     /// <summary>A read-only statement returning the cluster and writer identities for a writable primary with synchronous durability enabled.</summary>
     string SynchronousWriterSql { get; }
+
+    /// <summary>Starts observing driver warnings about synchronous commits on a verified session.</summary>
+    void ObserveCommitWarnings(DbConnection connection) { }
+
+    /// <summary>True when the server reported that a local commit may have missed synchronous replication.</summary>
+    bool HasUnconfirmedCommit(DbConnection connection) => false;
 }
 
 /// <summary>Signals that a candidate session could not prove synchronous writer authority.</summary>
 internal sealed class UnverifiedWriterException() : Exception("The endpoint could not establish synchronous writer authority.");
 
 /// <summary>Opens writer connections from candidate pools and verifies authority on the leased session.</summary>
-internal sealed class VerifiedWriterDataSource(DbDataSource[] drivers, string sql, string expectedCluster, int timeout) : DbDataSource
+internal sealed class VerifiedWriterDataSource(DbDataSource[] drivers, ISynchronousWriterProbe probe, string expectedCluster, int timeout) : DbDataSource
 {
+    /// <summary>Checks the driver for a commit whose remote acknowledgement was interrupted.</summary>
+    internal bool HasUnconfirmedCommit(DbConnection connection) => probe.HasUnconfirmedCommit(connection);
+
     private int _lastWriter;
     private string? _identity;
     /// <summary>Callback that invalidates earlier recovery proofs after a change of writer identity.</summary>
@@ -55,13 +64,14 @@ internal sealed class VerifiedWriterDataSource(DbDataSource[] drivers, string sq
         {
             var command = connection.CreateCommand();
             await using var lifetime = command.ConfigureAwait(false);
-            command.CommandText = sql;
+            command.CommandText = probe.SynchronousWriterSql;
             command.CommandTimeout = timeout;
             var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
             await using var readLifetime = reader.ConfigureAwait(false);
             if (!await reader.ReadAsync(cancellationToken).ConfigureAwait(false) ||
                 !string.Equals(reader.GetString(0), expectedCluster, StringComparison.OrdinalIgnoreCase) || reader.IsDBNull(1))
                 throw new UnverifiedWriterException();
+            probe.ObserveCommitWarnings(connection);
             var identity = reader.GetString(1);
             var previous = Interlocked.Exchange(ref _identity, identity);
             if (previous is not null && previous != identity) WriterChanged?.Invoke();

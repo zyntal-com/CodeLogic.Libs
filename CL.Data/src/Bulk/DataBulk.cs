@@ -202,7 +202,7 @@ public sealed class DataBulk<T>
                 : (owned = await _db.Primary.DataSource.OpenConnectionAsync(ct).ConfigureAwait(false), (DbTransaction?)null);
             used = connection;
             var request = new BulkCopyRequest(_db, connection, transaction, table, columns, maps, chunk, options.KeepIdentity);
-            return await copier.CopyAsync(request, ct).ConfigureAwait(false);
+            return _db.Primary.ConfirmResult(connection, await copier.CopyAsync(request, ct).ConfigureAwait(false));
         }
         catch (Exception ex)
         {

@@ -19,6 +19,17 @@ public sealed class DataNode : IAsyncDisposable
         }
     }
 
+    /// <summary>Rejects a locally committed result when the verified writer lost synchronous acknowledgement.</summary>
+    internal T ConfirmResult<T>(DbConnection connection, T result)
+    {
+        if (DataSource is CL.Data.Routing.VerifiedWriterDataSource verified && verified.HasUnconfirmedCommit(connection))
+            throw new UnconfirmedCommitException();
+        return result;
+    }
+
+    /// <summary>The caller must reconcile this commit before retrying.</summary>
+    internal sealed class UnconfirmedCommitException() : Exception("The server committed locally but could not confirm synchronous replication. Reconcile the outcome before retrying.");
+
     private readonly KeyValuePair<string, object?>[]? _tags;
 
     // Set only when CL.Data resets dirty sessions itself (MySQL ConnectionReset = WhenDirty).

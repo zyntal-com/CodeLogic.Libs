@@ -65,10 +65,10 @@ public sealed partial class Database
                 // prepared-statement cache too) before its connection returns to the pool.
                 if (Primary.TracksSessions) SessionTracker.MarkHandedToUser(tx.Handles.Connection);
                 tx.MarkWritten();   // the caller may write: reads stay on the primary after the commit
-                return await work(tx.Handles.Connection, tx.Handles.Transaction, ct).ConfigureAwait(false);
+                return Primary.ConfirmResult(tx.Handles.Connection, await work(tx.Handles.Connection, tx.Handles.Transaction, ct).ConfigureAwait(false));
             }
             owned = await Primary.DataSource.OpenConnectionAsync(ct).ConfigureAwait(false);
-            return await work(owned, null, ct).ConfigureAwait(false);
+            return Primary.ConfirmResult(owned, await work(owned, null, ct).ConfigureAwait(false));
         }
         catch (Exception ex)
         {
@@ -859,7 +859,11 @@ public sealed partial class Database
                 var result = await Executor.ExecuteAsync(node, ctx.Spec, state, body, connection, transaction, ctx.CancellationToken, ctx).ConfigureAwait(false);
                 try
                 {
-                    if (result.IsSuccess) await transaction.CommitAsync(ctx.CancellationToken).ConfigureAwait(false);
+                    if (result.IsSuccess)
+                    {
+                        await transaction.CommitAsync(ctx.CancellationToken).ConfigureAwait(false);
+                        node.ConfirmResult(connection, true);
+                    }
                     else await transaction.RollbackAsync(CancellationToken.None).ConfigureAwait(false);
                 }
                 catch (Exception ex)

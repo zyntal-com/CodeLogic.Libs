@@ -2,6 +2,7 @@
 
 ## 5.0 ORM and cluster recovery
 
+- A verified writer now reports an uncertain outcome if PostgreSQL cancels the synchronous commit wait after committing locally.
 - Added native writer authority and replica checkpoint probes for opt-in cluster routing.
 
 ## 5.0 restore, transaction and paging fixes

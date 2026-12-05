@@ -564,7 +564,7 @@ public sealed partial class Database : IAsyncDisposable
                     if (cs.IsFailure) return cs.Error!;
                     candidates.Add(provider.CreateDataSource(config, writer, cs.Value!));
                 }
-                source = new CL.Data.Routing.VerifiedWriterDataSource(candidates.ToArray(), probe.SynchronousWriterSql, config.ExpectedClusterId!, config.CommandTimeoutSeconds);
+                source = new CL.Data.Routing.VerifiedWriterDataSource(candidates.ToArray(), probe, config.ExpectedClusterId!, config.CommandTimeoutSeconds);
                 candidates.Clear();
             }
             finally { foreach (var candidate in candidates) candidate.Dispose(); }
