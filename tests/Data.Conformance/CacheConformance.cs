@@ -48,6 +48,66 @@ public abstract class CacheConformance(ProviderFixture fixture) : ConformanceSui
         db.Query<Product>().WithCache().OrderBy(p => p.Sku).ToListAsync().AsTask().ContinueWith(t => t.Result.ValueOrThrow());
 
     [SkippableFact]
+    public async Task Shared_instances_are_opt_in_and_never_reach_other_callers()
+    {
+        RequireProvider();
+        var clock = new Clock();
+        var reads = new Reads();
+        var cache = new DataCache(new DataCacheConfig { EntityCache = true, EntityCacheShareInstances = true, DefaultTtlSeconds = 60 }, clock);
+        await using var db = Fixture.CreateDatabase(new DatabaseOptions { Cache = cache, Interceptors = [reads], Time = clock });
+        var rows = await SeedAsync(db);
+        var shared = CachePolicy.Default with { ShareInstances = true };
+
+        // Lists: the same elements, in a list of the caller's own.
+        Task<List<Product>> SharedAsync() =>
+            db.Query<Product>().WithCache(shared).OrderBy(p => p.Sku).ToListAsync().AsTask().ContinueWith(t => t.Result.ValueOrThrow());
+        await SharedAsync();                       // loads
+        var one = await SharedAsync();
+        var before = reads.Count;
+        var two = await SharedAsync();
+        Assert.Equal(before, reads.Count);
+        Assert.NotSame(one, two);
+        Assert.Equal(3, two.Count);
+        for (var i = 0; i < 3; i++) Assert.Same(one[i], two[i]);
+        one.Clear();
+        Assert.Equal(3, (await SharedAsync()).Count);
+
+        // The same query without the setting is another entry with fresh objects, also after shared ones exist.
+        await AllAsync(db);
+        var fresh = await AllAsync(db);
+        Assert.NotSame(two[0], fresh[0]);
+        Assert.NotSame(fresh[0], (await AllAsync(db))[0]);
+        two[0].Name = "changed in place";
+        Assert.Equal("n1", (await AllAsync(db))[0].Name);
+        Assert.Equal("changed in place", (await SharedAsync())[0].Name);   // what sharing means
+
+        // First row, and a query that finds nothing.
+        var sku = "C-2";
+        Task<Product?> OneAsync(string value) =>
+            db.Query<Product>().WithCache(shared).Where(p => p.Sku == value).FirstOrDefaultAsync().AsTask().ContinueWith(t => t.Result.ValueOrThrow());
+        await OneAsync(sku);
+        Assert.Same(await OneAsync(sku), await OneAsync(sku));
+        Assert.Null(await OneAsync("missing"));
+        Assert.Null(await OneAsync("missing"));
+
+        // The entity cache with EntityCacheShareInstances.
+        var repo = db.Repository<Product>();
+        (await repo.GetByIdAsync(rows[2].Id)).ValueOrThrow();
+        var a = (await repo.GetByIdAsync(rows[2].Id)).ValueOrThrow();
+        var b = (await repo.GetByIdAsync(rows[2].Id)).ValueOrThrow();
+        Assert.Same(a, b);
+
+        // A write drops shared results like any other.
+        rows[2].Name = "renamed";
+        (await repo.UpdateAsync(rows[2])).ValueOrThrow();
+        var c = (await repo.GetByIdAsync(rows[2].Id)).ValueOrThrow();
+        Assert.NotSame(a, c);
+        Assert.Equal("renamed", c!.Name);
+        Assert.Equal("renamed", (await SharedAsync())[2].Name);
+        Assert.Equal("n1", (await SharedAsync())[0].Name);   // reloaded from the database
+    }
+
+    [SkippableFact]
     public async Task Hits_skip_the_database_and_return_fresh_objects()
     {
         RequireProvider();
