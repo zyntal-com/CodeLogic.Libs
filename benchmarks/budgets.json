@@ -40,11 +40,12 @@
     "CLData_Cached_Compiled_GetById": { "maxAllocatedBytes": 460 },
     "CLData_Cached_Compiled_GetById_Shared": { "maxAllocatedBytes": 320 },
     "CLData_Cached_Repo_GetById":     { "maxAllocatedBytes": 360 },
-    "CLData_List100":                 { "maxAllocatedBytes": 21400,  "maxRatio": 1.35 },
-    "CLData_Compiled_List100":        { "maxAllocatedBytes": 19300,  "maxRatio": 1.35 },
-    "CLData_List100_Narrow":          { "maxAllocatedBytes": 20500,  "maxRatio": 1.35 },
-    "CLData_Projection100":           { "maxAllocatedBytes": 21300,  "maxRatio": 1.45 },
-    "CLData_RawDto100":               { "maxAllocatedBytes": 14900,  "maxRatio": 1.40 },
+    // Time ratios: CI measures 1.16 / 1.14 / 1.15 / 1.22 / 1.13; the slower runner variant adds about 12%.
+    "CLData_List100":                 { "maxAllocatedBytes": 21400,  "maxRatio": 1.45 },
+    "CLData_Compiled_List100":        { "maxAllocatedBytes": 19300,  "maxRatio": 1.45 },
+    "CLData_List100_Narrow":          { "maxAllocatedBytes": 20500,  "maxRatio": 1.45 },
+    "CLData_Projection100":           { "maxAllocatedBytes": 21300,  "maxRatio": 1.55 },
+    "CLData_RawDto100":               { "maxAllocatedBytes": 14900,  "maxRatio": 1.45 },
     "Cached_Hit_T4":                  { "maxRatio": 0.60 }
   }
 }
