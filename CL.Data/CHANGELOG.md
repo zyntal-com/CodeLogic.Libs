@@ -1,5 +1,12 @@
 # Changelog
 
+## 5.0 cache key and cursor fixes
+
+### Fixed
+
+- **Queries that differ only in cache policy no longer share a cached result.** The key covered the SQL and parameters but not the policy, so a result stored by a dashboard with `InvalidateOnWrite = false` (or a refresh period, a longer TTL or other tags) could be served to a default-policy caller after a write that should have dropped it. The policy's freshness settings are now part of the key; the default policy adds nothing, so its lookups cost the same.
+- **Cursor paging works on `byte[]` and `char` sort keys.** A binary key (for example a `rowversion`) was written into the cursor as the text `System.Byte[]`, so the next page compared the column with that string. Binary keys now travel as base64. A cursor produced by an earlier version for such a key returns `data.invalid_cursor` instead of being used as a string.
+
 ## 5.0 ORM and cluster recovery
 
 - Added a dedicated CodeLogic Data documentation section with a runnable SQLite order example, ORM and migration guides, and a native cluster recovery walkthrough.

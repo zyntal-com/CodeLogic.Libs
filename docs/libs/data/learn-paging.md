@@ -16,7 +16,8 @@
 Offset paging reads and discards every skipped row, so page 1,000 is slow. A cursor page continues after the last row
 it returned (`WHERE Id > @last`), which is just as fast on page 1,000 as on page 1, and rows inserted meanwhile don't
 shift the pages. CL.Data completes your `OrderBy` with the primary key, so rows with equal sort values are never skipped or repeated
-(only property sorts are allowed). An invalid cursor returns `data.invalid_cursor`.
+(only property sorts are allowed). Sort keys can be numbers, text, dates and times, GUIDs, enums, `bool`, `char` and
+`byte[]` (for example a SQL Server `rowversion`). An invalid cursor returns `data.invalid_cursor`.
 
 ## Stream rows
 
