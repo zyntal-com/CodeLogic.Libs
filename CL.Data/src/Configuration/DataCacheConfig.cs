@@ -40,6 +40,14 @@ public sealed class DataCacheConfig : ConfigModelBase
     [ConfigField(Label = "Entity Cache", Order = 5)]
     public bool EntityCache { get; set; }
 
+    /// <summary>
+    /// Entity-cache hits return the same instance to every caller instead of a fresh copy
+    /// (<see cref="CL.Data.Caching.CachePolicy.ShareInstances"/>). Only for applications that never change an entity they
+    /// loaded by key without writing it back at once: a changed shared instance is seen by every later caller.
+    /// </summary>
+    [ConfigField(Label = "Entity Cache: Share Instances", Order = 11, Collapsed = true)]
+    public bool EntityCacheShareInstances { get; set; }
+
     /// <summary>TTL for the entity cache.</summary>
     [ConfigField(Label = "Entity Cache TTL (s)", Min = 1, Order = 6)]
     public int EntityCacheTtlSeconds { get; set; } = 300;

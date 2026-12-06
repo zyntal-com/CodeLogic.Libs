@@ -83,10 +83,12 @@ internal ref struct CacheKeyWriter
     public void WritePolicy(CachePolicy policy)
     {
         // IdleRefreshes only matters with a refresh, so a policy without these settings is the default one.
-        if (policy.InvalidateOnWrite && policy.Ttl is null && !policy.Sliding && policy.Refresh is null && policy.Tags.Count == 0)
+        if (policy.InvalidateOnWrite && policy.Ttl is null && !policy.Sliding && policy.Refresh is null && policy.Tags.Count == 0
+            && !policy.ShareInstances)
             return;
         Write(Tag.Policy);
-        Write((byte)((policy.InvalidateOnWrite ? 1 : 0) | (policy.Sliding ? 2 : 0) | (policy.Ttl is null ? 0 : 4) | (policy.Refresh is null ? 0 : 8)));
+        Write((byte)((policy.InvalidateOnWrite ? 1 : 0) | (policy.Sliding ? 2 : 0) | (policy.Ttl is null ? 0 : 4) | (policy.Refresh is null ? 0 : 8)
+            | (policy.ShareInstances ? 16 : 0)));
         WriteInt64(policy.Ttl?.Ticks ?? 0);
         WriteInt64(policy.Refresh?.Ticks ?? 0);
         WriteInt32(policy.Refresh is null ? 0 : policy.IdleRefreshes);

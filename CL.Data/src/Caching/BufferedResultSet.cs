@@ -117,6 +117,15 @@ internal sealed class BufferedResultSet
 
     private volatile OrdinalMemo? _ordinals;
 
+    // The rows as entities, kept for policies that allow callers to share instances (CachePolicy.ShareInstances).
+    private object? _shared;
+
+    /// <summary>The shared entities of this result, or null when none were built yet (or they are of another type).</summary>
+    internal T[]? Shared<T>() => Volatile.Read(ref _shared) as T[];
+
+    /// <summary>Keeps <paramref name="items"/> as the shared entities unless another caller was first; returns the ones kept.</summary>
+    internal T[] Share<T>(T[] items) => Interlocked.CompareExchange(ref _shared, items, null) is { } first ? first as T[] ?? items : items;
+
     private sealed class Reader(BufferedResultSet first) : DbDataReader
     {
         private static readonly BufferedResultSet None = new([], [], [], 0);

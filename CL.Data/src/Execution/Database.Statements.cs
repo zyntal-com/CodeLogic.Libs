@@ -218,6 +218,8 @@ public sealed partial class Database
     {
         if (!isWrite && Cached(spec, CommandKind.Query, cache, table) is { } hit)
         {
+            if (cache!.ShareInstances && accessor is not null)
+                return new List<T>(hit.Shared<T>() ?? SharedRows(hit, accessor));   // a list of the caller's own, shared elements
             var replay = hit.RentReader();
             try
             {
@@ -273,6 +275,18 @@ public sealed partial class Database
     {
         if (Cached(spec, CommandKind.Query, cache, table) is { } hit)
         {
+            if (cache!.ShareInstances && accessor is not null)
+            {
+                try
+                {
+                    var shared = hit.Shared<T>() ?? SharedRows(hit, accessor);
+                    return new(Result<T?>.Success(shared.Length == 0 ? default : shared[0]));
+                }
+                catch (Exception ex)
+                {
+                    return ValueTask.FromException<Result<T?>>(ex);
+                }
+            }
             var replay = hit.RentReader();
             try
             {
@@ -437,6 +451,23 @@ public sealed partial class Database
     /// before any command context is built. A miss is not counted here; the caller goes on to <see cref="ReadAsync{TState, TResult}"/>,
     /// which looks again, counts and loads.
     /// </summary>
+    /// <summary>Builds the entities of a cached result once, for every caller that may share them (<see cref="CachePolicy.ShareInstances"/>).</summary>
+    private T[] SharedRows<T>(BufferedResultSet hit, IEntityAccessor<T> accessor)
+    {
+        var replay = hit.RentReader();
+        try
+        {
+            var rows = new T[hit.Rows.Length];
+            var ordinals = RowReader.Ordinals(replay, accessor.Map, NamingPolicy);
+            for (var i = 0; i < rows.Length && replay.Read(); i++) rows[i] = accessor.Materialize(replay, ordinals);
+            return hit.Share(rows);
+        }
+        finally
+        {
+            BufferedResultSet.Return(replay);
+        }
+    }
+
     private BufferedResultSet? Cached(in CommandSpec spec, CommandKind kind, CachePolicy? cache, string? table)
     {
         if (cache is null || cache.Refresh is not null || !cache.InvalidateOnWrite || ReadCache is not { } store)
