@@ -103,6 +103,8 @@ public sealed class CompiledQuery<T, TArgs>
     private sealed record Variant(CompiledRoots? Roots, string Sql, ParameterSource[] Parameters, IEntityAccessor<T> Accessor, string Table, string[] Tags)
     {
         public CL.Data.Caching.CachePolicy? Cache { get; init; }
+        /// <summary>The SQL's hash for the result-cache key, computed once for the shape.</summary>
+        public CL.Data.Caching.SqlKey Key { get; } = CL.Data.Caching.SqlKey.Of(Sql);
         public SelectStatement? CacheStatement { get; init; }
         public CL.Data.Routing.ReadPreference? ReadFrom { get; init; }
 
@@ -146,7 +148,7 @@ public sealed class CompiledQuery<T, TArgs>
         }
         else
         {
-            spec = new CommandSpec(variant.Sql, variant.Parameters.Select(p => p.Fixed!).ToArray());   // planned for this call only
+            spec = new CommandSpec(variant.Sql, variant.Parameters.Select(p => p.Fixed!).ToArray()) { Key = variant.Key };   // planned for this call only
         }
         return variant;
     }
@@ -159,7 +161,7 @@ public sealed class CompiledQuery<T, TArgs>
             var source = variant.Parameters[i];
             parameters[i] = source.Fixed ?? source.Binder!(values[source.Root]);
         }
-        return new CommandSpec(variant.Sql, parameters);
+        return new CommandSpec(variant.Sql, parameters) { Key = variant.Key };
     }
 
     private Result<Variant> Build(Database db, CompiledTerminal terminal, TArgs args)

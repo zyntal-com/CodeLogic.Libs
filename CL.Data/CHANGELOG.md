@@ -10,6 +10,7 @@
   - **`cl.data.cache.hits` and `cl.data.cache.misses` are observable counters** (same names, units and meaning). They are read from the caches when a listener collects, instead of being incremented on every hit.
   - Eviction order, sliding expiration steps and the clock follow CL.Common's cache (see its changelog): a full cache drops results that were not read recently, not exactly the least recently used one.
   - `DataCache.Statistics` counts cache lookups only; the refresh loop's own look at an entry is no longer counted as a hit there.
+- **Cache keys are built without text.** The key of a cached read was a string of the SQL and every parameter, built and hashed on each call. It is now written as bytes on the stack, and compiled queries and key lookups carry the hash of their SQL. Keys tell apart everything they did before (value types, array elements, policies, databases).
 
 ### Fixed
 

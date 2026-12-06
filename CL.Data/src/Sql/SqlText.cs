@@ -15,6 +15,9 @@ public abstract class SqlParameterValue
     /// <summary>Creates the driver parameter through the provider's type mapper.</summary>
     public abstract DbParameter Create(ITypeMapper types, string name);
 
+    /// <summary>Writes the value into a result-cache key (typed values without boxing).</summary>
+    internal virtual void WriteKey(ref CL.Data.Caching.CacheKeyWriter writer) => writer.WriteObject(BoxedValue, 0);
+
     /// <summary>A typed parameter value.</summary>
     public static SqlParameterValue Of<T>(T value) => new Typed<T>(value);
 
@@ -35,6 +38,7 @@ public abstract class SqlParameterValue
     {
         public override object? BoxedValue => value;
         public override DbParameter Create(ITypeMapper types, string name) => types.CreateParameter(name, value, column);
+        internal override void WriteKey(ref CL.Data.Caching.CacheKeyWriter writer) => writer.WriteValue(value);
     }
 
     /// <summary>
@@ -69,6 +73,7 @@ public abstract class SqlParameterValue
             value is not null && ValueConverters.TryGet(typeof(T), out var converter)
                 ? types.CreateParameter(name, converter.ToStoreObject(value), null)
                 : types.CreateParameter(name, value, null);
+        internal override void WriteKey(ref CL.Data.Caching.CacheKeyWriter writer) => writer.WriteValue(value);
     }
 }
 
