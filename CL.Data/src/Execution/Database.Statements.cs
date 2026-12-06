@@ -397,88 +397,35 @@ public sealed partial class Database
     /// </summary>
     private UInt128 CacheKey(CommandContext context, CachePolicy policy)
     {
-        // One builder per thread is reused (the key is built synchronously), and its characters are hashed in place.
-        var sb = _keyBuilder ?? new System.Text.StringBuilder(512);
-        _keyBuilder = null;
-        sb.Append(Name).Append('\u0001').Append((int)context.Kind).Append('\u0001').Append(context.Spec.Sql);
-        if (Replicas.Count > 0)
+        // Written as bytes on the stack and hashed once: no text is built. The SQL goes in as its own hash, which compiled
+        // queries and key lookups carry with the text; a command whose text is another string (an interceptor rewrote it)
+        // gets the hash of the text it actually has.
+        var writer = new CL.Data.Caching.CacheKeyWriter(stackalloc byte[512]);
+        try
         {
-            var preference = context.ReadFrom ?? ReadPreferenceOverride ?? Config.ReadPreference;
-            sb.Append('\u0001').Append((int)preference);
+            var spec = context.Spec;
+            writer.WriteUInt128((_nameKey ??= CL.Data.Caching.SqlKey.Of(Name)).Hash);
+            writer.WriteInt32((int)context.Kind);
+            writer.WriteUInt128(spec.Key is { } known && ReferenceEquals(known.Sql, spec.Sql) ? known.Hash : CL.Data.Caching.SqlKey.HashOf(spec.Sql));
+            if (Replicas.Count > 0)
+                writer.WriteReadPreference((int)(context.ReadFrom ?? ReadPreferenceOverride ?? Config.ReadPreference));
+            var parameters = spec.Parameters;
+            for (var i = 0; i < parameters.Count; i++)
+            {
+                writer.BeginParameter();
+                parameters[i].WriteKey(ref writer);
+            }
+            writer.WritePolicy(policy);
+            return writer.Hash();
         }
-        var parameters = context.Spec.Parameters;
-        for (var i = 0; i < parameters.Count; i++)
+        finally
         {
-            sb.Append('\u0001');
-            AppendKeyValue(sb, parameters[i].BoxedValue, 0);
-        }
-        AppendPolicy(sb, policy);
-
-        ReadOnlyMemory<char> only = default;
-        var chunks = 0;
-        foreach (var chunk in sb.GetChunks())
-        {
-            only = chunk;
-            chunks++;
-        }
-        var key = chunks == 1
-            ? CL.Common.Hashing.FastHash.XxHash128(only.Span)
-            : CL.Common.Hashing.FastHash.XxHash128(sb.ToString().AsSpan());   // grown past its first chunk: one chunk again after Clear
-        if (sb.Capacity <= 32 * 1024)
-        {
-            sb.Clear();
-            _keyBuilder = sb;
-        }
-        return key;
-    }
-
-    [ThreadStatic] private static System.Text.StringBuilder? _keyBuilder;
-
-    /// <summary>Adds the freshness settings of a non-default <paramref name="policy"/> to a cache key; nothing for the default.</summary>
-    internal static void AppendPolicy(System.Text.StringBuilder sb, CachePolicy policy)
-    {
-        // IdleRefreshes only matters with a refresh, so a policy without these settings is the default one.
-        if (policy.InvalidateOnWrite && policy.Ttl is null && !policy.Sliding && policy.Refresh is null && policy.Tags.Count == 0)
-            return;
-        sb.Append('\u0004').Append(policy.InvalidateOnWrite ? 'w' : 'k').Append(policy.Sliding ? 's' : 'a')
-            .Append(policy.Ttl?.Ticks ?? -1).Append(':').Append(policy.Refresh?.Ticks ?? -1);
-        if (policy.Refresh is not null) sb.Append(':').Append(policy.IdleRefreshes);
-        if (policy.Tags.Count == 0) return;
-        string[] tags = [.. policy.Tags];
-        Array.Sort(tags, StringComparer.Ordinal);   // the same tags in another order are the same policy
-        foreach (var tag in tags) sb.Append(':').Append(tag.Length).Append(':').Append(tag);
-    }
-
-    /// <summary>
-    /// Writes <paramref name="value"/> into a cache key. Arrays and other sequences (PostgreSQL <c>= ANY(@p)</c>, table-valued
-    /// parameters) are written element by element, so two calls with different elements never share a cached result.
-    /// </summary>
-    internal static void AppendKeyValue(System.Text.StringBuilder sb, object? value, int depth)
-    {
-        switch (value)
-        {
-            case null or DBNull: sb.Append('\u0002'); break;
-            case byte[] bytes: sb.Append("b:").Append(Convert.ToBase64String(bytes)); break;
-            case string text: sb.Append("s:").Append(text.Length).Append(':').Append(text); break;
-            case DateTimeOffset dto: sb.Append("o:").Append(System.Globalization.CultureInfo.InvariantCulture, $"{dto:O}"); break;
-            case DateTime dt: sb.Append("d:").Append(System.Globalization.CultureInfo.InvariantCulture, $"{dt:O}"); break;
-            // The default text of a TimeOnly is hours and minutes: the ticks tell 10:00:00.1 from 10:00:00.2.
-            case TimeOnly time: sb.Append("t:").Append(time.Ticks); break;
-            // Numbers, GUIDs and the like format straight into the builder.
-            case ISpanFormattable f: sb.Append(value.GetType().Name).Append(':').Append(System.Globalization.CultureInfo.InvariantCulture, $"{f}"); break;
-            case IFormattable f: sb.Append(value.GetType().Name).Append(':').Append(f.ToString(null, System.Globalization.CultureInfo.InvariantCulture)); break;
-            case System.Collections.IEnumerable items when depth < 4:
-                sb.Append(value.GetType().Name).Append('[');
-                foreach (var item in items)
-                {
-                    AppendKeyValue(sb, item, depth + 1);
-                    sb.Append('\u0003');
-                }
-                sb.Append(']');
-                break;
-            default: sb.Append(value.GetType().FullName).Append(':').Append(value); break;
+            writer.Dispose();
         }
     }
+
+    /// <summary>Hash of <see cref="Name"/> (the first part of every cache key of this database).</summary>
+    private CL.Data.Caching.SqlKey? _nameKey;
 
     /// <summary>
     /// Tags of a cached result: one per table read, plus the connection-wide tag. A key lookup that reads only its own table

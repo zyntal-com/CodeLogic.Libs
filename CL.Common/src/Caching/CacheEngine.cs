@@ -356,7 +356,7 @@ internal sealed class CacheEngine<TKey, TValue> : IDisposable where TKey : notnu
         return load;
     }
 
-    /// <summary>Forgets a load registered with <see cref="BeginLoad"/> (whether or not its value was stored).</summary>
+    /// <summary>Forgets a load registered with <see cref="BeginLoad()"/> (whether or not its value was stored).</summary>
     public void EndLoad(CacheLoad load)
     {
         ArgumentNullException.ThrowIfNull(load);
