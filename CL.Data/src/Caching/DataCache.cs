@@ -37,6 +37,23 @@ public sealed record CachePolicy
     /// </summary>
     public bool InvalidateOnWrite { get; init; } = true;
 
+    /// <summary>
+    /// When true, hits may return the same entity instances to every caller instead of building fresh copies from the
+    /// cached rows: the fastest kind of hit, for data that is only read. Off by default.
+    /// <para>
+    /// Shared entities must be treated as read-only: a change one caller makes is seen by every other caller until the
+    /// entry is dropped, and it is not written to the database. Do not pass them to <c>UpdateAsync</c> with a snapshot,
+    /// attach them to a unit of work, or change their properties. A list result is a new list on every call (adding to
+    /// or sorting it affects nobody else); its elements are the shared instances.
+    /// </para>
+    /// <para>
+    /// Results with and without this setting are separate cache entries, so a caller that did not ask for shared
+    /// instances never receives one. It is a permission, not a guarantee: the call that loads the result, and hits under
+    /// a <see cref="Refresh"/> or <see cref="InvalidateOnWrite"/>-off policy, return fresh copies.
+    /// </para>
+    /// </summary>
+    public bool ShareInstances { get; init; }
+
     /// <summary>A policy with the cache's default lifetime.</summary>
     public static CachePolicy Default { get; } = new();
 
@@ -404,7 +421,9 @@ public sealed class DataCache : IDisposable
         {
             var ttl = TimeSpan.FromSeconds(Config.EntityCacheTtlSeconds);
             var policy = _entityPolicy;
-            if (policy is null || policy.Ttl != ttl) _entityPolicy = policy = CachePolicy.For(ttl);
+            var share = Config.EntityCacheShareInstances;
+            if (policy is null || policy.Ttl != ttl || policy.ShareInstances != share)
+                _entityPolicy = policy = new CachePolicy { Ttl = ttl, ShareInstances = share };
             return policy;
         }
     }

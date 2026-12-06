@@ -170,6 +170,7 @@ public class SqliteCacheBenchmarks
         _floor[_id] = (await CLData_Cached_Linq_GetById())!;
         await CLData_Cached_Compiled_GetById();
         await CLData_Cached_Repo_GetById();
+        await CLData_Cached_Compiled_GetById_Shared();
     }
 
     [GlobalCleanup]
@@ -188,6 +189,13 @@ public class SqliteCacheBenchmarks
 
     [Benchmark, BenchmarkCategory("SqliteCachedHit")]
     public async Task<BenchItem?> CLData_Cached_Compiled_GetById() => (await CachedById.FirstOrDefaultAsync(_db, _id)).Value;
+
+    /// <summary>The same hit with <see cref="CachePolicy.ShareInstances"/>: every caller gets the one cached instance.</summary>
+    [Benchmark, BenchmarkCategory("SqliteCachedHit")]
+    public async Task<BenchItem?> CLData_Cached_Compiled_GetById_Shared() => (await SharedById.FirstOrDefaultAsync(_db, _id)).Value;
+
+    private static readonly CompiledQuery<BenchItem, long> SharedById =
+        CompiledQuery.For<BenchItem, long>((q, id) => q.Where(i => i.Id == id).WithCache(new CachePolicy { Ttl = TimeSpan.FromHours(1), ShareInstances = true }));
 
     [Benchmark, BenchmarkCategory("SqliteCachedHit")]
     public async Task<BenchItem?> CLData_Cached_Repo_GetById() => (await _db.Repository<BenchItem>().GetByIdAsync(_id)).Value;
