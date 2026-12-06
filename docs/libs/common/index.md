@@ -135,7 +135,7 @@ Every helper class, grouped by area, with the page that documents it in depth.
 | `Resilience.RetryPolicy` | instance | `Result`-based retry with constant/linear/exponential/decorrelated-jitter backoff. |
 | `Resilience.CircuitBreaker` | instance | Consecutive-failure or failure-ratio breaker with half-open trials, `Isolate`/`Reset`. |
 | `Scheduling.JobScheduler` | instance | Interval, cron and one-shot background jobs; overlap control, timeouts, concurrency limit. |
-| `Caching.MemoryCache<TKey>` / `MemoryCache` (`ICache<TKey>` / `ICache`) | instance | Expiration, tags, size/entry limits with priority-aware LRU, stampede-protected `GetOrCreateAsync`. |
+| `Caching.MemoryCache<TKey>` / `MemoryCache` (`ICache<TKey>` / `ICache`) | instance | Expiration, tags, size/entry limits with priority-aware eviction, lock-free lookups, stampede-protected `GetOrCreateAsync`. |
 | `Hashing.FastHash` / `FastHasher` | static / struct | Non-cryptographic XXH3 / XXH128, incremental hashing. |
 | `Threading.AsyncKeyedLock<TKey>` | instance | Async mutual exclusion per key, pooled per-key state. |
 | `FileHandling.FileSystem` | static | Async read/write/copy/move/delete, directory create, listing, size, existence. |

@@ -123,6 +123,8 @@ a default built only from literals, parentheses, casts and known functions (`CUR
 Tables with user-defined types or computed defaults need a native dump instead. Restore only backups you trust: rows are
 inserted as they are.
 
+Logical backup and restore refuse tables with PostgreSQL row security or partial indexes, MySQL prefix indexes, and SQL Server index predicates outside the supported unique non-null filter. Use a native backup for these tables. Older manifests can omit such metadata. Restore checks live targets before replacement. Backup also validates column defaults and types before exporting rows, including backups made by schema sync.
+
 A logical backup reads the tables one after another, not in one snapshot: stop writes while it runs (or use the SQLite
 snapshot) when tables must be consistent with each other. Restore checks that every rows file holds exactly the rows the
 manifest lists, each with one value per column, so a file that was cut short is refused instead of restored with rows

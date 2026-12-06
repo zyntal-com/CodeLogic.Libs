@@ -54,6 +54,8 @@ Multi-row writes respect both the provider parameter limit and its maximum INSER
 
 For trusted troubleshooting, set `IncludeSensitiveErrorDetails = true` (JSON `includeSensitiveErrorDetails`). The default preserves structured diagnostics without raw driver text; enabling it may expose confidential values in error details.
 
+Command interceptors that enforce access policies run on every read. Result caching requires cache-compatible interceptors and no application middleware. To include SQL text in diagnostics, enable `IncludeSensitiveQueryDiagnostics` for the connection. Plan capture also requires `CaptureExplainOnSlowQuery` and runs at most once concurrently per node.
+
 ## Graphs, tracking and design tools
 
 Use `db.AsQueryable<T>()` for composable server queries and `ToDataListAsync()` to materialize a result. Use `db.CreateUnitOfWork()` when several related writes need one transaction. Explicit relationship mappings support batched collection, reference and many-to-many reads.

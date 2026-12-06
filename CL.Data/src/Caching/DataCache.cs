@@ -37,6 +37,23 @@ public sealed record CachePolicy
     /// </summary>
     public bool InvalidateOnWrite { get; init; } = true;
 
+    /// <summary>
+    /// When true, hits may return the same entity instances to every caller instead of building fresh copies from the
+    /// cached rows: the fastest kind of hit, for data that is only read. Off by default.
+    /// <para>
+    /// Shared entities must be treated as read-only: a change one caller makes is seen by every other caller until the
+    /// entry is dropped, and it is not written to the database. Do not pass them to <c>UpdateAsync</c> with a snapshot,
+    /// attach them to a unit of work, or change their properties. A list result is a new list on every call (adding to
+    /// or sorting it affects nobody else); its elements are the shared instances.
+    /// </para>
+    /// <para>
+    /// Results with and without this setting are separate cache entries, so a caller that did not ask for shared
+    /// instances never receives one. It is a permission, not a guarantee: the call that loads the result, and hits under
+    /// a <see cref="Refresh"/> or <see cref="InvalidateOnWrite"/>-off policy, return fresh copies.
+    /// </para>
+    /// </summary>
+    public bool ShareInstances { get; init; }
+
     /// <summary>A policy with the cache's default lifetime.</summary>
     public static CachePolicy Default { get; } = new();
 
@@ -52,16 +69,17 @@ public sealed record CachePolicy
 /// </summary>
 public sealed class DataCache : IDisposable
 {
-    private readonly MemoryCache<UInt128> _store;
-    // Loads in flight, by key and by the generation they started in: a reader that arrives after a write must not join a
-    // load that read the database before that write.
-    private readonly ConcurrentDictionary<(UInt128 Key, long Generation), Lazy<Task<Result<object>>>> _loading = new();
+    // Hits take no lock. A result read before a write can never become visible after that write's invalidation has
+    // finished: every load registers with the store before it reads the database, and the store refuses its result when
+    // one of the result's tags was dropped in the meantime (CacheLoad). Writes to other tables do not affect it.
+    private readonly CacheEngine<UInt128, object> _store;
+    // Loads in flight, one per key. A reader that arrives after a write must not join a load that may have read the
+    // database before that write: it starts its own, which replaces the older one here.
+    private readonly ConcurrentDictionary<UInt128, Flight> _loading = new();
     private readonly ConcurrentDictionary<UInt128, WarmEntry> _warm = new();
-    private long _generation;
-    // Held while a write drops entries and while a load publishes its result, so a result read before a write can never
-    // become visible after that write's invalidation has finished.
+    // Held while a write drops entries and marks the warm results it touched, and while an explicit refresh puts its
+    // reloaded results back, so such a refresh never passes a result from before a write for fresh.
     private readonly Lock _publication = new();
-    private long _hits;
     private long _misses;
     private long _refreshes;
     private IDisposable? _refreshJob;
@@ -75,6 +93,8 @@ public sealed class DataCache : IDisposable
         public CachePolicy Policy { get; } = policy;
         public Func<CancellationToken, ValueTask<Result<(object Value, long Size, IReadOnlyList<string> Tags)>>> Load { get; } = load;
         public long LastHit;
+        /// <summary>The last-hit stamp is rewritten at most once per this long (hits must not all write one shared field).</summary>
+        public long TouchStep = policy.Refresh is { } period ? period.Ticks / 16 : long.MaxValue;
         public long NextRefresh;
         public int Running;
         /// <summary>Set when a write touched the result's tables (shielded entries): reload at the next loop tick.</summary>
@@ -86,16 +106,36 @@ public sealed class DataCache : IDisposable
         public bool Shielded => !Policy.InvalidateOnWrite;
     }
 
+    /// <summary>One load of a key, shared by the callers that miss while it runs.</summary>
+    private sealed class Flight
+    {
+        public Lazy<Task<Result<object>>> Task = null!;
+        /// <summary>The load's registration with the store, set when it starts (before it reads the database).</summary>
+        public volatile CacheLoad? Load;
+        /// <summary>
+        /// Set when the load is over, before its registration ends: from then on writes are no longer noted on it, so it
+        /// cannot tell a later caller whether its result is still current.
+        /// </summary>
+        public volatile bool Closed;
+        /// <summary>
+        /// False once a write happened that this load may have missed, or the load is over: a caller arriving then must
+        /// load its own. (A load that has not started yet reads the database after the caller arrived.)
+        /// </summary>
+        public bool Joinable => !Closed && Load is not { SawRemoval: true };
+    }
+
     /// <summary>Creates a cache with <paramref name="config"/> limits (defaults when null).</summary>
     public DataCache(DataCacheConfig? config = null, TimeProvider? time = null)
     {
         Config = config ?? new DataCacheConfig();
         Time = time ?? TimeProvider.System;
-        _store = new MemoryCache<UInt128>(new MemoryCacheOptions
+        _store = new CacheEngine<UInt128, object>(new MemoryCacheOptions
         {
-            SizeLimit = Config.MaxMemoryMb * 1024L * 1024L,
-            MaxEntries = Config.MaxEntries,
+            // 0 means "no limit" in the configuration; the store expresses that as null.
+            SizeLimit = Config.MaxMemoryMb > 0 ? Config.MaxMemoryMb * 1024L * 1024L : null,
+            MaxEntries = Config.MaxEntries > 0 ? Config.MaxEntries : null,
         }, Time);
+        Register(this);
     }
 
     /// <summary>Limits and defaults.</summary>
@@ -105,7 +145,7 @@ public sealed class DataCache : IDisposable
     public TimeProvider Time { get; }
 
     /// <summary>Results served from the cache.</summary>
-    public long Hits => Interlocked.Read(ref _hits);
+    public long Hits => _store.Hits;
 
     /// <summary>Results read from the database.</summary>
     public long Misses => Interlocked.Read(ref _misses);
@@ -163,9 +203,8 @@ public sealed class DataCache : IDisposable
         if (tags.Count == 0) return;
         lock (_publication)
         {
-            Interlocked.Increment(ref _generation);   // loads that started before this write must not store their result
-            foreach (var tag in tags) _store.RemoveByTag(tag);
-            foreach (var tag in WholeTableEntityTags(tags)) _store.RemoveByTag(tag);
+            // One step for the store: loads that started before this write cannot store a result carrying these tags.
+            _store.RemoveByTags(WithWholeTableTags(tags));
             // Inside the lock: an explicit refresh that publishes after this point must see the write.
             MarkWritten(tags);
         }
@@ -182,6 +221,14 @@ public sealed class DataCache : IDisposable
             try { handler(tags); }
             catch { /* the subscriber's own failure */ }
         }
+    }
+
+    private static IReadOnlyList<string> WithWholeTableTags(IReadOnlyList<string> tags)
+    {
+        List<string>? all = null;
+        foreach (var tag in WholeTableEntityTags(tags))
+            (all ??= [.. tags]).Add(tag);
+        return all ?? tags;
     }
 
     /// <summary>
@@ -271,9 +318,7 @@ public sealed class DataCache : IDisposable
         var reloaded = 0;
         lock (_publication)
         {
-            Interlocked.Increment(ref _generation);
-            foreach (var tag in tags) _store.RemoveByTag(tag);
-            foreach (var tag in WholeTableEntityTags(tags)) _store.RemoveByTag(tag);   // as Invalidate does: key lookups too
+            _store.RemoveByTags(WithWholeTableTags(tags));   // as Invalidate does: key lookups too
             var now = Now();
             foreach (var (key, warm, writes, value, size, resultTags) in fresh)
             {
@@ -303,10 +348,7 @@ public sealed class DataCache : IDisposable
     public void Clear()
     {
         lock (_publication)
-        {
-            Interlocked.Increment(ref _generation);
-            _store.Clear();
-        }
+            _store.Clear();   // also refuses the results of the loads in flight
     }
 
     /// <summary>
@@ -315,15 +357,61 @@ public sealed class DataCache : IDisposable
     /// </summary>
     internal bool TryGetPlain(UInt128 key, out object? value)
     {
-        if (_store.TryGet<object>(key, out var cached) && cached is not null)
+        if (_store.TryGet(key, out var cached))
         {
-            Interlocked.Increment(ref _hits);
-            CL.Data.Telemetry.DataTelemetry.CacheHits.Add(1);
             value = cached;
             return true;
         }
         value = null;
         return false;
+    }
+
+    /// <summary>
+    /// <see cref="TryGetPlain"/> that counts only a hit: for a first look whose miss is followed by the full path, which
+    /// looks again and counts the miss.
+    /// </summary>
+    internal bool TryProbe(UInt128 key, out object? value)
+    {
+        if (_store.TryRead(key, out var cached))
+        {
+            _store.CountHit();
+            value = cached;
+            return true;
+        }
+        value = null;
+        return false;
+    }
+
+    /// <summary>
+    /// The hit path of a warm or shielded policy: once the query is tracked, a hit needs no loader either. After false, call
+    /// <see cref="GetOrLoadAsync"/>; <paramref name="lookedUp"/> then says whether the store was already asked.
+    /// </summary>
+    internal bool TryGetTracked(UInt128 key, out object? value, out bool lookedUp)
+    {
+        if (!_warm.TryGetValue(key, out var warm))
+        {
+            value = null;
+            lookedUp = false;   // not tracked yet: GetOrLoadAsync registers it
+            return false;
+        }
+        Touch(warm);
+        lookedUp = true;
+        if (_store.TryGet(key, out var cached))
+        {
+            value = cached;
+            return true;
+        }
+        value = null;
+        return false;
+    }
+
+    /// <summary>Notes a use of a warm query (what <see cref="CachePolicy.IdleRefreshes"/> counts from), in steps of 1/16 of its refresh period.</summary>
+    private void Touch(WarmEntry warm)
+    {
+        if (warm.TouchStep == long.MaxValue) return;   // no refresh period: nothing reads the stamp
+        var now = Now();
+        if (now - Volatile.Read(ref warm.LastHit) >= warm.TouchStep)
+            Interlocked.Exchange(ref warm.LastHit, now);
     }
 
     /// <summary>The policy of entity-cache entries (<see cref="DataCacheConfig.EntityCacheTtlSeconds"/>), built once per setting.</summary>
@@ -333,7 +421,9 @@ public sealed class DataCache : IDisposable
         {
             var ttl = TimeSpan.FromSeconds(Config.EntityCacheTtlSeconds);
             var policy = _entityPolicy;
-            if (policy is null || policy.Ttl != ttl) _entityPolicy = policy = CachePolicy.For(ttl);
+            var share = Config.EntityCacheShareInstances;
+            if (policy is null || policy.Ttl != ttl || policy.ShareInstances != share)
+                _entityPolicy = policy = new CachePolicy { Ttl = ttl, ShareInstances = share };
             return policy;
         }
     }
@@ -358,10 +448,8 @@ public sealed class DataCache : IDisposable
             Interlocked.Exchange(ref warm.LastHit, Now());
         }
 
-        if (!lookedUp && _store.TryGet<object>(key, out var cached) && cached is not null)
+        if (!lookedUp && _store.TryGet(key, out var cached))
         {
-            Interlocked.Increment(ref _hits);
-            CL.Data.Telemetry.DataTelemetry.CacheHits.Add(1);
             hit?.Invoke(true);
             return Result<object>.Success(cached);
         }
@@ -369,16 +457,28 @@ public sealed class DataCache : IDisposable
         hit?.Invoke(false);
         while (true)
         {
-            var generation = Interlocked.Read(ref _generation);
-            var flight = (key, generation);
-            var own = new Lazy<Task<Result<object>>>(() => LoadAsync(key, generation, policy, () => load(ct)));
-            var loader = _loading.GetOrAdd(flight, own);
+            Flight flight;
+            var own = false;
+            if (_loading.TryGetValue(key, out var running) && running.Joinable)
+            {
+                flight = running;
+            }
+            else
+            {
+                var started = flight = new Flight();
+                started.Task = new Lazy<Task<Result<object>>>(() => LoadAsync(key, started, policy, () => load(ct)));
+                // Replaces exactly the load it saw, or adds the first one; when another caller got there first, look again.
+                if (running is null ? !_loading.TryAdd(key, started) : !_loading.TryUpdate(key, started, running))
+                    continue;
+                own = true;
+            }
+
             Result<object> result;
             try
             {
                 // The shared load runs with the token of the caller that started it. A caller only observes its own
                 // cancellation: it stops waiting when its own token is cancelled, whatever the load does.
-                result = await loader.Value.WaitAsync(ct).ConfigureAwait(false);
+                result = await flight.Task.Value.WaitAsync(ct).ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
@@ -386,44 +486,67 @@ public sealed class DataCache : IDisposable
             }
             finally
             {
-                // A waiter that gave up leaves a load that is still running in place for the others.
-                if (ReferenceEquals(loader, own) || loader.Value.IsCompleted)
-                    _loading.TryRemove(new KeyValuePair<(UInt128, long), Lazy<Task<Result<object>>>>(flight, loader));
+                // A waiter that gave up leaves a load that is still running in place for the others. Only this very load
+                // is removed: a newer one registered under the key since stays.
+                if (own || flight.Task.Value.IsCompleted)
+                    _loading.TryRemove(new KeyValuePair<UInt128, Flight>(key, flight));
             }
 
             // Another caller's load, cancelled by that caller's token: this caller was not cancelled, so it loads again
             // (as the owner of a new load, or joining one that is not cancelled).
-            if (result.IsFailure && !ReferenceEquals(loader, own) && !ct.IsCancellationRequested
+            if (result.IsFailure && !own && !ct.IsCancellationRequested
                 && result.Error!.Code == CL.Data.Errors.DataErrors.CancelledCode)
                 continue;
             return result;
         }
     }
 
-    private async Task<Result<object>> LoadAsync(UInt128 key, long generation, CachePolicy policy,
+    private async Task<Result<object>> LoadAsync(UInt128 key, Flight flight, CachePolicy policy,
         Func<ValueTask<Result<(object Value, long Size, IReadOnlyList<string> Tags)>>> load)
     {
-        Interlocked.Increment(ref _misses);
-        CL.Data.Telemetry.DataTelemetry.CacheMisses.Add(1);
-        var loaded = await load().ConfigureAwait(false);
-        if (loaded.IsFailure) return loaded.Error!;
-
-        var (value, size, tags) = loaded.Value;
-        // A shielded result is stored even when a write raced the load: the write marked it for a reload anyway.
-        lock (_publication)
+        var token = _store.BeginLoad();   // before the database (or the store) is read
+        flight.Load = token;
+        try
         {
-            if (!policy.InvalidateOnWrite || Interlocked.Read(ref _generation) == generation) Store(key, policy, tags, value, size);
+            // The caller missed the store and then found no load to join. A load that finished between those two looks
+            // has stored its result by now (it stores before it stops being joinable), so look once more before reading
+            // the database: concurrent misses of one key read it once. The look is covered by this load's token like a
+            // read of the database: if anything was dropped since, what was seen may be from before a write, and callers
+            // that arrived after that write may already be waiting on this load, so it reads the database instead.
+            if (_store.TryRead(key, out var stored) && !token.SawRemoval) return Result<object>.Success(stored);
+
+            Interlocked.Increment(ref _misses);
+            var loaded = await load().ConfigureAwait(false);
+            if (loaded.IsFailure) return loaded.Error!;
+
+            var (value, size, tags) = loaded.Value;
+            Store(key, policy, tags, value, size, token);
+            // A shielded result is stored even when a write to its tables raced the load; it is then due for a reload.
+            if (!policy.InvalidateOnWrite && _warm.TryGetValue(key, out var warm) && _store.SawRemovalOf(token, tags))
+            {
+                Interlocked.Exchange(ref warm.Dirty, 1);
+                Interlocked.Exchange(ref warm.NextRefresh, Now());
+            }
+            return Result<object>.Success(value);
         }
-        return Result<object>.Success(value);
+        finally
+        {
+            flight.Closed = true;
+            _store.EndLoad(token);
+        }
     }
 
-    private void Store(UInt128 key, CachePolicy policy, IReadOnlyList<string> tags, object value, long size)
+    /// <summary>
+    /// Stores a result. With <paramref name="token"/> (the load that read it) the store refuses it when one of the tags it
+    /// is stored under was dropped since that load began; false then, and when the result is larger than the cache.
+    /// </summary>
+    private bool Store(UInt128 key, CachePolicy policy, IReadOnlyList<string> tags, object value, long size, CacheLoad? token = null)
     {
         var ttl = policy.Ttl ?? TimeSpan.FromSeconds(Config.DefaultTtlSeconds);
         if (policy.Refresh is { } refresh && refresh * 2 > ttl) ttl = refresh * 2;   // a warm entry outlives its refresh period
         IReadOnlyList<string> allTags = [.. tags, .. policy.Tags];
         if (_warm.TryGetValue(key, out var warm)) warm.Tags = allTags;
-        _store.Set(key, value, new CacheEntryOptions
+        var options = new CacheEntryOptions
         {
             AbsoluteExpiration = policy.Sliding ? null : ttl,
             SlidingExpiration = policy.Sliding ? ttl : null,
@@ -431,7 +554,8 @@ public sealed class DataCache : IDisposable
             // them for a reload instead of dropping them.
             Tags = policy.InvalidateOnWrite ? allTags : policy.Tags,
             Size = Math.Max(1, size),
-        });
+        };
+        return token is null ? _store.Set(key, value, options) : _store.TrySet(key, value, options, token);
     }
 
     // Warm-query timing follows GetUtcNow (like entry expiry), so test clocks that move only the wall clock work.
@@ -457,7 +581,7 @@ public sealed class DataCache : IDisposable
                     continue;
                 }
             }
-            else if (!_store.TryGet<object>(key, out _))
+            else if (!_store.TryPeek(key, out _))   // a look that neither counts as a hit nor keeps the entry alive
             {
                 // Shielded without a refresh period: tracked only while its result is cached.
                 _warm.TryRemove(key, out _);
@@ -469,23 +593,14 @@ public sealed class DataCache : IDisposable
             }
 
             if (now < Interlocked.Read(ref warm.NextRefresh) || Interlocked.Exchange(ref warm.Running, 1) == 1) continue;
+            var token = _store.BeginLoad();
             try
             {
-                var generation = Interlocked.Read(ref _generation);
                 Interlocked.Exchange(ref warm.Dirty, 0);   // a write during the load marks it again
                 var loaded = await warm.Load(ct).ConfigureAwait(false);
-                var stored = false;
-                if (loaded.IsSuccess)
-                {
-                    lock (_publication)
-                    {
-                        if (warm.Shielded || Interlocked.Read(ref _generation) == generation)
-                        {
-                            Store(key, warm.Policy, loaded.Value.Tags, loaded.Value.Value, loaded.Value.Size);
-                            stored = true;
-                        }
-                    }
-                }
+                // Refused when a tag the result is stored under was dropped while it was read (a shielded result is
+                // stored under the policy's own tags only, so writes to its tables do not stop it).
+                var stored = loaded.IsSuccess && Store(key, warm.Policy, loaded.Value.Tags, loaded.Value.Value, loaded.Value.Size, token);
                 if (stored)
                 {
                     Interlocked.Increment(ref _refreshes);
@@ -497,6 +612,7 @@ public sealed class DataCache : IDisposable
             }
             finally
             {
+                _store.EndLoad(token);
                 Interlocked.Exchange(ref warm.Running, 0);
             }
         }
@@ -521,5 +637,58 @@ public sealed class DataCache : IDisposable
     {
         _refreshJob?.Dispose();
         _store.Dispose();
+    }
+
+    // ── Totals for the cl.data.cache.hits / misses instruments ──────────────
+    // Observed, not added per hit: a hit writes nothing every thread shares. A cache is only weakly registered; what it
+    // had counted when last observed stays in the total after it is collected.
+
+    private sealed class Observed(DataCache cache)
+    {
+        public readonly WeakReference<DataCache> Cache = new(cache);
+        public long Hits, Misses;
+    }
+
+    private static readonly Lock RegistrySync = new();
+    private static readonly List<Observed> Registry = [];
+    private static long _retiredHits, _retiredMisses;
+    private static int _registeredSincePrune;
+
+    private static void Register(DataCache cache)
+    {
+        lock (RegistrySync)
+        {
+            if (++_registeredSincePrune >= 64) Observe();   // nothing may be listening: forget collected caches here too
+            Registry.Add(new Observed(cache));
+        }
+    }
+
+    /// <summary>Hits and misses of every cache of the process so far.</summary>
+    internal static (long Hits, long Misses) Totals()
+    {
+        lock (RegistrySync)
+            return Observe();
+    }
+
+    private static (long Hits, long Misses) Observe()
+    {
+        _registeredSincePrune = 0;
+        long hits = 0, misses = 0;
+        for (var i = Registry.Count - 1; i >= 0; i--)
+        {
+            var observed = Registry[i];
+            if (observed.Cache.TryGetTarget(out var cache))
+            {
+                hits += observed.Hits = cache.Hits;
+                misses += observed.Misses = cache.Misses;
+            }
+            else
+            {
+                _retiredHits += observed.Hits;
+                _retiredMisses += observed.Misses;
+                Registry.RemoveAt(i);
+            }
+        }
+        return (hits + _retiredHits, misses + _retiredMisses);
     }
 }

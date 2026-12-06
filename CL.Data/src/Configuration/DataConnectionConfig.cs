@@ -175,7 +175,11 @@ public sealed class DataConnectionConfig
     [ConfigField(Label = "Slow Query Threshold (ms)", Min = 0, Group = "Diagnostics", Order = 70)]
     public int SlowQueryThresholdMs { get; set; } = 1000;
 
-    /// <summary>Capture the execution plan of slow queries.</summary>
+    /// <summary>Include SQL and captured plans in diagnostic events, logs and traces. These can contain confidential values.</summary>
+    [ConfigField(Label = "Include Sensitive Query Diagnostics", Group = "Diagnostics", Order = 76)]
+    public bool IncludeSensitiveQueryDiagnostics { get; set; }
+
+    /// <summary>Capture the execution plan of slow queries when sensitive query diagnostics are enabled.</summary>
     [ConfigField(Label = "Capture EXPLAIN On Slow Query", Group = "Diagnostics", Order = 71)]
     public bool CaptureExplainOnSlowQuery { get; set; }
 

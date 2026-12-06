@@ -13,7 +13,7 @@ namespace CL.Data.Telemetry;
 /// <list type="bullet">
 /// <item>Spans: one client span per logical command (retries included), named <c>{operation} {table}</c>, with
 /// <c>db.system.name</c>, <c>db.namespace</c>, <c>db.operation.name</c>, <c>db.collection.name</c>, <c>db.query.text</c>
-/// (parameterized SQL, never values), <c>server.address</c>, <c>db.response.returned_rows</c>, <c>error.type</c>.</item>
+/// (only when sensitive query diagnostics are enabled), <c>server.address</c>, <c>db.response.returned_rows</c>, <c>error.type</c>.</item>
 /// <item><c>db.client.operation.duration</c> (s), <c>cl.data.rows</c>, <c>cl.data.retries</c>, <c>cl.data.cache.hits</c>,
 /// <c>cl.data.cache.misses</c>, <c>cl.data.circuit.opened</c>, and the observable <c>cl.data.replica.lag</c> (ms).</item>
 /// </list>
@@ -38,8 +38,11 @@ public static class DataTelemetry
 
     internal static readonly Counter<long> Rows = Meter.CreateCounter<long>("cl.data.rows", "{row}", "Rows read or affected.");
     internal static readonly Counter<long> Retries = Meter.CreateCounter<long>("cl.data.retries", "{retry}", "Commands retried after a transient failure.");
-    internal static readonly Counter<long> CacheHits = Meter.CreateCounter<long>("cl.data.cache.hits", "{hit}", "Reads answered from the result cache.");
-    internal static readonly Counter<long> CacheMisses = Meter.CreateCounter<long>("cl.data.cache.misses", "{miss}", "Cached reads that went to the database.");
+    // Observed from the caches' own counters, so a cache hit does not also update an instrument.
+    internal static readonly ObservableCounter<long> CacheHits = Meter.CreateObservableCounter("cl.data.cache.hits",
+        static () => CL.Data.Caching.DataCache.Totals().Hits, "{hit}", "Reads answered from the result cache.");
+    internal static readonly ObservableCounter<long> CacheMisses = Meter.CreateObservableCounter("cl.data.cache.misses",
+        static () => CL.Data.Caching.DataCache.Totals().Misses, "{miss}", "Cached reads that went to the database.");
     internal static readonly Counter<long> CircuitOpened = Meter.CreateCounter<long>("cl.data.circuit.opened", "{event}", "Node circuits that opened.");
     internal static readonly Counter<long> SessionResets = Meter.CreateCounter<long>("cl.data.session.resets", "{reset}", "Pooled connections reset by CL.Data before returning to the pool (session state may have changed).");
     internal static readonly Counter<long> SessionResetFailures = Meter.CreateCounter<long>("cl.data.session.reset_failures", "{failure}", "Session resets that failed; the idle sessions of that pool were discarded.");
@@ -140,7 +143,7 @@ public static class DataTelemetry
             activity.SetTag("db.namespace", db.Name);
             activity.SetTag("db.operation.name", context.Operation);
             if (context.Table is not null) activity.SetTag("db.collection.name", context.Table);
-            activity.SetTag("db.query.text", context.Spec.Sql);
+            if (db.Config.IncludeSensitiveQueryDiagnostics) activity.SetTag("db.query.text", context.Spec.Sql);
         }
         context.Items[ActivityKey] = activity;
     }

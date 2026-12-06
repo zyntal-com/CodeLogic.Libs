@@ -30,6 +30,9 @@ public sealed record EntitySaveContext(CL.Data.Execution.Database Database, Save
 /// </summary>
 public interface IDataInterceptor
 {
+    /// <summary>Opt in only for observers that can be skipped on cache hits and never alter query results or access decisions.</summary>
+    bool AllowsCachedReads => false;
+
     /// <summary>
     /// Called before entities are written, before their SQL is planned: changes made to the entities are saved. Return an
     /// error to cancel the save (the error becomes its result). Set-based updates and deletes have no entities and do not

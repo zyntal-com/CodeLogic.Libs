@@ -117,16 +117,18 @@ internal sealed class QueryDiagnostics(Database db)
         var elapsed = context.Elapsed;
         // Only a single plain read is explained: an explainer prefixes the text (EXPLAIN ...), so a batch or a statement with
         // side effects would run again on the background connection.
-        if (!db.Config.CaptureExplainOnSlowQuery || context.IsWrite || db.Provider.Explainer is null || context.InTransaction
-            || !CL.Data.Sql.SqlClassifier.IsPlainRead(spec.Sql, db.Provider.Dialect.Lexicon))
+        if (!db.Config.IncludeSensitiveQueryDiagnostics || !db.Config.CaptureExplainOnSlowQuery || context.IsWrite || db.Provider.Explainer is null || context.InTransaction
+            || !CL.Data.Sql.SqlClassifier.IsPlainRead(spec.Sql, db.Provider.Dialect.Lexicon) || !node.TryStartExplain())
         {
-            db.Publish(new SlowQueryEvent(db.Name, db.Provider.Name, node.Name, db.Options.Time.GetUtcNow(), spec.Sql, elapsed, null));
+            db.Publish(new SlowQueryEvent(db.Name, db.Provider.Name, node.Name, db.Options.Time.GetUtcNow(), DiagnosticText(spec.Sql), elapsed, null));
             return;
         }
         // The plan is captured on its own connection in the background: the caller never waits for it.
         _ = Task.Run(async () =>
         {
-            var plan = await ExplainAsync(node, spec).ConfigureAwait(false);
+            string? plan;
+            try { plan = await ExplainAsync(node, spec).ConfigureAwait(false); }
+            finally { node.EndExplain(); }
             db.Publish(new SlowQueryEvent(db.Name, db.Provider.Name, node.Name, db.Options.Time.GetUtcNow(), spec.Sql, elapsed, plan));
         });
     }
@@ -147,6 +149,9 @@ internal sealed class QueryDiagnostics(Database db)
         }
     }
 
+    private string DiagnosticText(string sql) => db.Config.IncludeSensitiveQueryDiagnostics ? sql
+        : $"query-{CL.Common.Hashing.FastHash.XxHash128(sql.AsSpan()):x32}";
+
     private void Repeated(CommandContext context, DataNode node, int threshold)
     {
         var now = db.Options.Time.GetUtcNow().UtcTicks;
@@ -164,6 +169,6 @@ internal sealed class QueryDiagnostics(Database db)
         }
         if (count == threshold)   // once per window
             db.Publish(new NPlusOneDetectedEvent(db.Name, db.Provider.Name, node.Name, db.Options.Time.GetUtcNow(),
-                context.Spec.Sql, count, TimeSpan.FromSeconds(1)));
+                DiagnosticText(context.Spec.Sql), count, TimeSpan.FromSeconds(1)));
     }
 }

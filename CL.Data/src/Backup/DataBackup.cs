@@ -80,16 +80,22 @@ public sealed class DataBackup
             var read = await introspector.ReadTableAsync(_db, table, schema, ct).ConfigureAwait(false);
             if (read.IsFailure) return read.Error!;
             if (read.Value is null) return DataErrors.NotFound($"Table '{table}' does not exist.");
+            var check = await introspector.CheckLogicalBackupAsync(_db, read.Value.Name, read.Value.Schema, ct).ConfigureAwait(false);
+            if (check.IsFailure) return check.Error!;
             definitions.Add(read.Value);
         }
 
+        var entries = DependencyOrder(definitions).Select((definition, index) =>
+            new BackupTable(definition.Name, definition.Schema, $"{index + 1:D3}-{SafeFileName(definition.Name)}.jsonl", 0, definition)).ToArray();
+        var manifest = new BackupManifest(FormatVersion, _db.Provider.Name, _db.Options.Time.GetUtcNow(), entries);
+        if (BackupValidator.Check(manifest, directory) is { } problem) return problem;
+
         Directory.CreateDirectory(directory);
-        List<BackupTable> entries = [];
-        var index = 0;
-        foreach (var definition in DependencyOrder(definitions))
+        for (var index = 0; index < entries.Length; index++)
         {
-            var file = $"{++index:D3}-{SafeFileName(definition.Name)}.jsonl";
-            var written = await WriteRowsAsync(definition, Path.Combine(directory, file), ct).ConfigureAwait(false);
+            var entry = entries[index];
+            var definition = entry.Definition;
+            var written = await WriteRowsAsync(definition, Path.Combine(directory, entry.File), ct).ConfigureAwait(false);
             if (written.IsFailure) return written.Error!;
             // Read after the rows, so the mark is never below a backed-up value.
             long? highWater = null;
@@ -99,10 +105,9 @@ public sealed class DataBackup
                 if (mark.IsFailure) return mark.Error!;
                 highWater = mark.Value;
             }
-            entries.Add(new BackupTable(definition.Name, definition.Schema, file, written.Value, definition) { IdentityHighWater = highWater });
+            entries[index] = entry with { Rows = written.Value, IdentityHighWater = highWater };
         }
 
-        var manifest = new BackupManifest(FormatVersion, _db.Provider.Name, _db.Options.Time.GetUtcNow(), entries);
         var stream = File.Create(Path.Combine(directory, ManifestFile));
         await using (stream.ConfigureAwait(false))
         {
@@ -194,6 +199,12 @@ public sealed class DataBackup
     {
         var provider = _db.Provider;
         var dialect = provider.Dialect;
+        if (provider.Introspector is { } catalog)
+            foreach (var table in tables)
+            {
+                var check = await catalog.CheckLogicalBackupAsync(db, table.Entry.Table, table.Entry.Schema, ct).ConfigureAwait(false);
+                if (check.IsFailure) return check.Error!;
+            }
         // The tables come back in their backed-up shape: the next sync must compare them with the models again. Forgetting
         // first is the safe order where the restore cannot be rolled back.
         foreach (var table in tables)

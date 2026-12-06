@@ -62,7 +62,9 @@ public static class QuickProfile
     public static async Task<int> RunAsync(string? filter)
     {
         await RunAsync(new SqliteBenchmarks(), filter);
-        await RunAsync(new MySqlBenchmarks(), filter);
+        await RunAsync(new SqliteReadBenchmarks(), filter);
+        await RunAsync(new SqliteCacheBenchmarks(), filter);
+        if (Environment.GetEnvironmentVariable("CL_DATA_MYSQL_CS") is { Length: > 0 }) await RunAsync(new MySqlBenchmarks(), filter);
         if (Environment.GetEnvironmentVariable("CL_DATA_PG_CS") is { Length: > 0 }) await RunAsync(new PostgreSqlBenchmarks(), filter);
         return 0;
     }
@@ -76,20 +78,33 @@ public static class QuickProfile
             Console.WriteLine($"{type.Name,-34} {"B/op",10} {"us/op",10} {"calls",8}");
             foreach (var method in type.GetMethods(BindingFlags.Public | BindingFlags.Instance))
             {
-                if (method.GetCustomAttribute<BenchmarkAttribute>() is null || method.Name.StartsWith("Dapper_", StringComparison.Ordinal)) continue;
+                if (method.GetCustomAttribute<BenchmarkAttribute>() is null) continue;
+                // Dapper only where it is the yardstick of the suite (the SQLite read comparisons).
+                if (method.Name.StartsWith("Dapper_", StringComparison.Ordinal) && suite is not SqliteReadBenchmarks) continue;
                 if (filter is not null && !method.Name.Contains(filter, StringComparison.OrdinalIgnoreCase)) continue;
                 var call = (Func<Task>)Delegate.CreateDelegate(typeof(Func<Task>), suite, method);
 
-                // Warm up (JIT tiers, plan caches, the pool), then measure for about a second.
+                // Warm up (JIT tiers, plan caches, the pool) until the call rate stops improving: tiered compilation
+                // promotes a long call path in stages, and the first benchmark of a process can take over a second.
                 var warm = Stopwatch.StartNew();
                 var warmCalls = 0;
-                while (warmCalls < 20 || (warm.ElapsedMilliseconds < 700 && warmCalls < 20_000))
+                double previousRate = 0, rate = 0;
+                while (warm.ElapsedMilliseconds < 4000)
                 {
-                    await call();
-                    warmCalls++;
+                    var slice = Stopwatch.StartNew();
+                    var sliceCalls = 0;
+                    while (sliceCalls < 20 || (slice.ElapsedMilliseconds < 250 && sliceCalls < 400_000))
+                    {
+                        await call();
+                        sliceCalls++;
+                    }
+                    warmCalls += sliceCalls;
+                    previousRate = rate;
+                    rate = sliceCalls / slice.Elapsed.TotalSeconds;
+                    if (warm.ElapsedMilliseconds >= 700 && rate < previousRate * 1.05) break;
                 }
 
-                var calls = Math.Clamp((int)(warmCalls * 1500L / Math.Max(1, warm.ElapsedMilliseconds)), 20, 200_000);
+                var calls = Math.Clamp((int)(rate * 1.5), 20, 1_000_000);
                 GC.Collect();
                 var before = GC.GetTotalAllocatedBytes(precise: true);
                 var timer = Stopwatch.StartNew();

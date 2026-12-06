@@ -43,3 +43,5 @@ For trusted troubleshooting, set `includeSensitiveErrorDetails: true` on the con
 `PostgresRange.Lower` / `Upper` infer the bound type from `NpgsqlRange<T>` and return nullable values.
 
 See [verified writer selection and replica catch-up](../docs/libs/data/replicas.md) for cluster prerequisites, configuration and recovery.
+
+Logical backup and restore detect row security policies and partial indexes before replacing a table.

@@ -38,7 +38,7 @@ public static partial class SchemaDiff
 
         var table = desired.Name;
         var schema = desired.Schema;
-        HashSet<string> matched = [with(StringComparer.OrdinalIgnoreCase)];
+        HashSet<string> matched = [with(StringComparer.Ordinal)];
 
         // Columns: renames, additions, type and nullability changes.
         foreach (var column in desired.Columns)

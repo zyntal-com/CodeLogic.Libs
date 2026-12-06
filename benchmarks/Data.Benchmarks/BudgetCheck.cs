@@ -46,13 +46,16 @@ public static class BudgetCheck
             .AddDiagnoser(MemoryDiagnoser.Default)
             .AddJob(Job.Default.WithToolchain(InProcessEmitToolchain.Instance).WithWarmupCount(2).WithIterationCount(6).WithLaunchCount(1))
             .AddLogicalGroupRules(BenchmarkLogicalGroupRule.ByCategory);
-        var summary = BenchmarkRunner.Run<MySqlBenchmarks>(config);
-        return Check(summary, budgets);
+        // MySQL is the round-trip suite; the SQLite suites have no network and measure CL.Data's own work.
+        Type[] suites = [typeof(MySqlBenchmarks), typeof(SqliteReadBenchmarks), typeof(SqliteCacheBenchmarks), typeof(CacheScalingBenchmarks)];
+        List<BenchmarkReport> reports = [];
+        foreach (var suite in suites)
+            reports.AddRange(BenchmarkRunner.Run(suite, config).Reports.Where(r => r.ResultStatistics is not null));
+        return Check(reports, budgets);
     }
 
-    private static int Check(Summary summary, BudgetFile budgets)
+    private static int Check(List<BenchmarkReport> reports, BudgetFile budgets)
     {
-        var reports = summary.Reports.Where(r => r.ResultStatistics is not null).ToList();
         var failures = 0;
         Console.WriteLine();
         Console.WriteLine($"{"Benchmark",-28} {"Allocated",12} {"Budget",12} {"Ratio",7} {"Max",6}  Result");

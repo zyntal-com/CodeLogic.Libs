@@ -64,18 +64,94 @@ internal sealed class BufferedResultSet
     /// <summary>A reader over the buffered rows.</summary>
     public DbDataReader CreateReader() => new Reader(this);
 
+    /// <summary>
+    /// A reader over the buffered rows for use on this thread only, until <see cref="Return"/>: one reader per thread is
+    /// reused, so a hit that is materialized synchronously allocates none.
+    /// </summary>
+    public DbDataReader RentReader()
+    {
+        var reader = _spare;
+        if (reader is null) return new Reader(this);
+        _spare = null;
+        reader.Reset(this);
+        return reader;
+    }
+
+    /// <summary>Gives a reader from <see cref="RentReader"/> back. It must not be used afterwards.</summary>
+    public static void Return(DbDataReader reader)
+    {
+        if (reader is not Reader replay) return;
+        replay.Reset(null);   // holds no result while idle
+        _spare = replay;
+    }
+
+    [ThreadStatic] private static Reader? _spare;
+
     /// <summary>True when <paramref name="reader"/> replays a buffered result (its column names cost nothing to read).</summary>
     public static bool IsReplay(DbDataReader reader) => reader is Reader;
 
-    private sealed class Reader(BufferedResultSet set) : DbDataReader
+    /// <summary>
+    /// The reader ordinal of each column of <paramref name="map"/> when <paramref name="reader"/> replays a buffered result,
+    /// matched by name once per result (not on every hit) with <paramref name="match"/>. False for any other reader.
+    /// </summary>
+    public static bool TryGetOrdinals(DbDataReader reader, CL.Data.Mapping.EntityMap map, CL.Data.Mapping.NamingPolicy policy,
+        Func<DbDataReader, CL.Data.Mapping.EntityMap, CL.Data.Mapping.NamingPolicy, int[]> match, out int[] ordinals)
     {
-        private int _row = -1;
+        if (reader is not Reader replay)
+        {
+            ordinals = [];
+            return false;
+        }
 
-        private object? Stored(int ordinal) => set.Rows[_row][ordinal];
+        // One slot: a cached result is read as one type under one naming policy, apart from oddities (two entities over
+        // the same raw SQL), which simply match again.
+        var set = replay.Set;
+        var memo = set._ordinals;
+        if (memo is null || !ReferenceEquals(memo.Map, map) || memo.Policy != policy)
+            set._ordinals = memo = new OrdinalMemo(map, policy, match(reader, map, policy));
+        ordinals = memo.Ordinals;
+        return true;
+    }
+
+    private sealed record OrdinalMemo(CL.Data.Mapping.EntityMap Map, CL.Data.Mapping.NamingPolicy Policy, int[] Ordinals);
+
+    private volatile OrdinalMemo? _ordinals;
+
+    // The rows as entities, kept for policies that allow callers to share instances (CachePolicy.ShareInstances).
+    private object? _shared;
+
+    /// <summary>The shared entities of this result, or null when none were built yet (or they are of another type).</summary>
+    internal T[]? Shared<T>() => Volatile.Read(ref _shared) as T[];
+
+    /// <summary>Keeps <paramref name="items"/> as the shared entities unless another caller was first; returns the ones kept.</summary>
+    internal T[] Share<T>(T[] items) => Interlocked.CompareExchange(ref _shared, items, null) is { } first ? first as T[] ?? items : items;
+
+    private sealed class Reader(BufferedResultSet first) : DbDataReader
+    {
+        private static readonly BufferedResultSet None = new([], [], [], 0);
+
+        private BufferedResultSet set = first;
+        private int _row = -1;
+        private object?[] _current = [];
+
+        public BufferedResultSet Set => set;
+
+        public void Reset(BufferedResultSet? next)
+        {
+            set = next ?? None;
+            _row = -1;
+            _current = [];
+        }
+
+        private object? Stored(int ordinal) => _current[ordinal];
 
         // The rows are shared by every replay: an array (BLOB, PostgreSQL array) is handed out as a copy, so a caller that
         // changes the bytes of its entity does not change what the next cached read returns.
-        private object? Value(int ordinal) => Stored(ordinal) is Array array ? array.Clone() : Stored(ordinal);
+        private object? Value(int ordinal)
+        {
+            var stored = _current[ordinal];
+            return stored is Array array ? array.Clone() : stored;
+        }
 
         public override int FieldCount => set.Names.Length;
         public override bool HasRows => set.Rows.Length > 0;
@@ -85,7 +161,17 @@ internal sealed class BufferedResultSet
         public override object this[int ordinal] => GetValue(ordinal);
         public override object this[string name] => GetValue(GetOrdinal(name));
 
-        public override bool Read() => ++_row < set.Rows.Length;
+        public override bool Read()
+        {
+            var rows = set.Rows;
+            if (++_row < rows.Length)
+            {
+                _current = rows[_row];
+                return true;
+            }
+            _current = [];
+            return false;
+        }
         public override bool NextResult() => false;
         public override string GetName(int ordinal) => set.Names[ordinal];
         [return: System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(
@@ -113,19 +199,24 @@ internal sealed class BufferedResultSet
             return n;
         }
 
-        public override T GetFieldValue<T>(int ordinal) => Value(ordinal) is T typed ? typed : (T)Convert.ChangeType(Value(ordinal)!, typeof(T), CultureInfo.InvariantCulture);
-        public override bool GetBoolean(int ordinal) => Convert.ToBoolean(Value(ordinal), CultureInfo.InvariantCulture);
+        public override T GetFieldValue<T>(int ordinal)
+        {
+            // A value type is never an array, so it needs no copy (the JIT drops the other branch per T).
+            if (typeof(T).IsValueType && _current[ordinal] is T value) return value;
+            return Value(ordinal) is T typed ? typed : (T)Convert.ChangeType(Value(ordinal)!, typeof(T), CultureInfo.InvariantCulture);
+        }
+        public override bool GetBoolean(int ordinal) => _current[ordinal] is bool value ? value : Convert.ToBoolean(Value(ordinal), CultureInfo.InvariantCulture);
         public override byte GetByte(int ordinal) => Convert.ToByte(Value(ordinal), CultureInfo.InvariantCulture);
         public override char GetChar(int ordinal) => Convert.ToChar(Value(ordinal), CultureInfo.InvariantCulture);
-        public override DateTime GetDateTime(int ordinal) => Convert.ToDateTime(Value(ordinal), CultureInfo.InvariantCulture);
-        public override decimal GetDecimal(int ordinal) => Convert.ToDecimal(Value(ordinal), CultureInfo.InvariantCulture);
-        public override double GetDouble(int ordinal) => Convert.ToDouble(Value(ordinal), CultureInfo.InvariantCulture);
+        public override DateTime GetDateTime(int ordinal) => _current[ordinal] is DateTime value ? value : Convert.ToDateTime(Value(ordinal), CultureInfo.InvariantCulture);
+        public override decimal GetDecimal(int ordinal) => _current[ordinal] is decimal value ? value : Convert.ToDecimal(Value(ordinal), CultureInfo.InvariantCulture);
+        public override double GetDouble(int ordinal) => _current[ordinal] is double value ? value : Convert.ToDouble(Value(ordinal), CultureInfo.InvariantCulture);
         public override float GetFloat(int ordinal) => Convert.ToSingle(Value(ordinal), CultureInfo.InvariantCulture);
         public override Guid GetGuid(int ordinal) => Value(ordinal) is Guid g ? g : Guid.Parse(Convert.ToString(Value(ordinal), CultureInfo.InvariantCulture)!);
         public override short GetInt16(int ordinal) => Convert.ToInt16(Value(ordinal), CultureInfo.InvariantCulture);
-        public override int GetInt32(int ordinal) => Convert.ToInt32(Value(ordinal), CultureInfo.InvariantCulture);
-        public override long GetInt64(int ordinal) => Convert.ToInt64(Value(ordinal), CultureInfo.InvariantCulture);
-        public override string GetString(int ordinal) => Convert.ToString(Value(ordinal), CultureInfo.InvariantCulture)!;
+        public override int GetInt32(int ordinal) => _current[ordinal] is int value ? value : Convert.ToInt32(Value(ordinal), CultureInfo.InvariantCulture);
+        public override long GetInt64(int ordinal) => _current[ordinal] is long value ? value : Convert.ToInt64(Value(ordinal), CultureInfo.InvariantCulture);
+        public override string GetString(int ordinal) => _current[ordinal] as string ?? Convert.ToString(Value(ordinal), CultureInfo.InvariantCulture)!;
 
         public override long GetBytes(int ordinal, long dataOffset, byte[]? buffer, int bufferOffset, int length)
         {

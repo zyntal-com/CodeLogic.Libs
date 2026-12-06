@@ -21,6 +21,8 @@ Set an environment variable to a connection string with catalog read access. Pas
 dotnet cl-data scaffold postgresql CL_DATA_PG_CS public Catalog.cs
 ```
 
+For quoted column names that differ only by case, scaffolding sets `TableAttribute.CaseSensitiveColumnNames` and preserves the exact spelling of the column, key and index references.
+
 Use a schema name such as `public` or `dbo`, or `-` for the provider default. The command produces one file with partial classes and explicit column metadata. The scaffold preserves catalog names through mapping attributes, including when a name needs escaping or a suffix in C#. Inspect the key order, nullability, native types, indexes and reference actions, then compile the output in the application. Put handwritten behavior in separate partial declarations. To regenerate deliberately, pass `--force`; otherwise an existing file is protected.
 
 For an unsupported native type the command names the column it cannot represent. Decide how the application should convert that type before adding a manual mapping. A generated foreign-key attribute describes a schema constraint. Configure navigation loading with a relationship descriptor.

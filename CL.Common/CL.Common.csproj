@@ -15,7 +15,13 @@
   <ItemGroup>
     <PackageReference Include="K4os.Compression.LZ4.Streams" Version="1.3.8" />
     <PackageReference Include="System.IO.Hashing" Version="11.0.0" />
-  </ItemGroup>  <ItemGroup>
+  </ItemGroup>
+  <ItemGroup>
+    <!-- CL.Data builds its result cache on the cache engine (Caching/CacheEngine.cs); see the note there on compatibility. -->
+    <InternalsVisibleTo Include="CL.Data" />
+    <InternalsVisibleTo Include="Common.Tests" />
+  </ItemGroup>
+  <ItemGroup>
     <None Include="README.md" Pack="true" PackagePath="/" />
   </ItemGroup>
 </Project>

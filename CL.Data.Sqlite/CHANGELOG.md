@@ -1,5 +1,9 @@
 # Changelog
 
+## 5.0 audit fixes
+
+- Database administration preserves same-named disk files when the configured database uses named memory storage.
+
 ## 5.0 follow-up fixes
 
 ### Fixed

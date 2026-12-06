@@ -24,12 +24,14 @@ internal sealed class KeyLookupPlan
     private static readonly ConcurrentDictionary<PlanKey, KeyLookupPlan?> Plans = new();
 
     private readonly string _sql;
+    private readonly CL.Data.Caching.SqlKey _key;        // the SQL's hash for the result-cache key
     private readonly int[] _slots;                       // per parameter: key column index, TenantSlot or ConstantSlot
     private readonly SqlParameterValue?[] _constants;    // the value of each ConstantSlot (the LIMIT)
 
     private KeyLookupPlan(string sql, int[] slots, SqlParameterValue?[] constants)
     {
         _sql = sql;
+        _key = CL.Data.Caching.SqlKey.Of(sql);
         _slots = slots;
         _constants = constants;
     }
@@ -66,7 +68,7 @@ internal sealed class KeyLookupPlan
                 var column => SqlParameterValue.ForColumn(key[column], map.Key.Columns[column]),
             };
         }
-        return new CommandSpec(_sql, parameters);
+        return new CommandSpec(_sql, parameters) { Key = _key };
     }
 
     /// <summary>

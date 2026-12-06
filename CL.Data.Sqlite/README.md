@@ -24,3 +24,5 @@ In-memory databases configured as `database: ":memory:"` or `ConnectionString = 
 For trusted troubleshooting, set `includeSensitiveErrorDetails: true` on the connection. Raw driver messages may contain confidential data; it is disabled by default.
 
 Rebuild DDL requires live catalog metadata; use an introspected `TableSchema` (including copies made with `with`) or a migration/schema sync. Ordinary columns named `temp` or `temporary` do not retire pools; actual temporary-object creation and other state-changing operations do. The driver provides pool-wide clearing, not individual native-session eviction.
+
+Database administration preserves same-named disk files when the configured database uses named memory storage.
