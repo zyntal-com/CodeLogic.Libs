@@ -126,4 +126,4 @@ Console.WriteLine($"{cache.Hits} hits, {cache.Misses} misses, {cache.WarmQueries
 
 **Events and metrics:**
 - With `publishEvents`, every cached read publishes `CacheHitEvent` or `CacheMissEvent`.
-- The meters `cl.data.cache.hits` and `cl.data.cache.misses` always count (see [Telemetry](telemetry.md)).
+- The meters `cl.data.cache.hits` and `cl.data.cache.misses` always count (see [Telemetry](telemetry.md)). They are observable counters: read from the caches when a listener collects, so a hit costs nothing extra.
