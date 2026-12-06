@@ -40,7 +40,6 @@ try
         if (await ReadAsync() != "second")
             throw new InvalidOperationException("A write did not drop the cached result.");
 
-        cache.Invalidate(["compatibility-cache|*"]);
         cache.Clear();
         if (cache.Statistics.Count != 0)
             throw new InvalidOperationException("Clearing the cache left entries behind.");

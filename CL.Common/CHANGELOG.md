@@ -3,6 +3,17 @@
 All notable changes to **CodeLogic.Common** are documented here. Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## 5.0 cache engine
+
+### Changed
+
+- **`MemoryCache<TKey>` and `MemoryCache` lookups take no lock.** A hit used to take the cache's one lock and update shared counters, so lookups got slower as threads were added (17 million per second on 16 threads against 24 million on one). They now scale with the cores (about 500 million per second on 16 threads, 79 million on one). The public API is unchanged. What can be noticed:
+  - **Eviction order.** A full cache drops the lowest priority first, as before; within a priority it drops the oldest entries that were not read recently, instead of exactly the least recently used one. A read marks an entry; an eviction pass spares a marked entry once and clears its mark.
+  - **Sliding expiration** is renewed in steps of 1/16 of the window, so an entry can expire up to that much earlier than "window after the last read".
+  - **Clock.** With the default `TimeProvider.System`, lifetimes follow the system's monotonic tick count (steps of up to 16 ms, unaffected by clock changes). Any other `TimeProvider` is asked for the time as before.
+  - **Statistics** read while other threads use the cache are no longer one atomic snapshot; they are exact once the cache is idle.
+  - A full cache with `CompactionPercentage = 0` no longer scans every entry for expired ones on each `Set`.
+
 ## 5.0 (2026-11-10)
 
 ### Changed

@@ -27,7 +27,7 @@ if ($LASTEXITCODE) { exit $LASTEXITCODE }
 Copy-Item -LiteralPath (Join-Path $released $consumer) -Destination (Join-Path $current $consumer)
 dotnet (Join-Path $current $consumer)
 if ($LASTEXITCODE) { exit $LASTEXITCODE }
-foreach ($lib in 'Data','Data.MySql','Data.PostgreSql','Data.Sqlite','Data.SqlServer') {
+foreach ($lib in 'Common','Data','Data.MySql','Data.PostgreSql','Data.Sqlite','Data.SqlServer') {
     & (Join-Path $apiTool 'apicompat') -l (Join-Path $released "CL.$lib.dll") -r (Join-Path $current "CL.$lib.dll") --enable-rule-cannot-change-parameter-name
     if ($LASTEXITCODE) { exit $LASTEXITCODE }
 }

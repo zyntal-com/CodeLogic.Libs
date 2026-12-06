@@ -496,9 +496,14 @@ plans.Set(FastHash.XxHash128(sql.AsSpan()), plan);
 | `RemoveExpired()` | Sweep now (the periodic timer calls it). |
 | `GetStatistics()` | Counters snapshot. |
 
-**Eviction:** when a limit is exceeded, expired entries go first, then the lowest priority, least recently used
-entries (approximate LRU) until the cache is `CompactionPercentage` below the limit. `NeverRemove` entries are only
+**Eviction:** when a limit is exceeded, expired entries go first, then the lowest priority; within a priority the
+oldest entries that were not read recently (a read marks an entry, and an eviction pass spares a marked entry once and
+clears its mark), until the cache is `CompactionPercentage` below the limit. `NeverRemove` entries are only
 removed by expiry or explicitly. Expired entries are removed when read and by the periodic sweep.
+
+**Concurrency and timing:** lookups take no lock and scale across threads; changes are serialized. A sliding lifetime
+is renewed in steps of 1/16 of its window. With the default `TimeProvider.System`, lifetimes follow the monotonic tick
+count (steps of up to 16 ms); another `TimeProvider` is asked directly. Statistics are exact once the cache is idle.
 
 ## Hashing — FastHash
 
