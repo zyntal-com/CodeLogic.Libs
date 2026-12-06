@@ -44,6 +44,22 @@ public abstract class FilterConformance(ProviderFixture fixture) : ConformanceSu
     }
 
     [SkippableFact]
+    public async Task An_ignored_filter_is_not_translated()
+    {
+        RequireProvider();
+        await SeedAsync();
+        // A filter that cannot be translated fails every query it applies to, and only those.
+        await using var db = Fixture.CreateDatabase(new DatabaseOptions
+        {
+            Filters = [DataFilter.For<Product>(p => p.Sku.GetHashCode() > 0, "untranslatable")],
+        });
+
+        Assert.True((await db.Query<Product>().CountAsync()).IsFailure);
+        Assert.Equal(3L, (await db.Query<Product>().IgnoreFilters("untranslatable").CountAsync()).ValueOrThrow());
+        Assert.Equal(3, (await db.Query<Product>().IgnoreFilters().ToListAsync()).ValueOrThrow().Count);
+    }
+
+    [SkippableFact]
     public async Task Set_based_writes_only_touch_visible_rows()
     {
         RequireProvider();

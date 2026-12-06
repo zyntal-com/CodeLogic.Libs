@@ -1,5 +1,12 @@
 # Changelog
 
+## 5.0 cache and read-path performance
+
+### Fixed
+
+- **`DataCacheConfig.MaxEntries = 0` and `MaxMemoryMb = 0` mean "no limit", as documented.** Creating a `DataCache` with either set to 0 threw `ArgumentOutOfRangeException`.
+- **`IgnoreFilters` also skips translating the ignored filters.** A query translated every standing filter before dropping the ignored ones, so a filter that cannot be translated for an entity failed queries that had excluded it. Queries without `IgnoreFilters` no longer translate their filters twice.
+
 ## 5.0 audit fixes
 
 - Cached reads honor command policies. Slow-query diagnostics hide SQL and plans by default and limit background captures to one per node. Logical backups validate definitions before export. Quoted case-sensitive column names and unsigned enum cursor keys round-trip.

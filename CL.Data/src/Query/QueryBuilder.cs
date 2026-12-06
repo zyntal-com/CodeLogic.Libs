@@ -727,9 +727,13 @@ public sealed class QueryBuilder<T>
 
         var where = BuildWhere(map, alias);
         if (where.IsFailure) return where.Error!;
-        var select = ReadPlanner.Select(_db, map, null, includeDeleted: true, alias);
-        if (select.IsFailure) return select.Error!;
-        var statement = select.Value! with { Where = where.Value };
+        // BuildWhere already holds the standing filters this query asked for; build the statement directly instead of
+        // through ReadPlanner.Select, which would translate every filter again (the ignored ones too) only to be replaced.
+        var statement = new SelectStatement(_db.TableOf(map, names, alias))
+        {
+            Projection = names.Projection(alias),
+            Where = where.Value,
+        };
 
         if (_state.Excluded.Count > 0 && !projectKeyOnly)
         {
