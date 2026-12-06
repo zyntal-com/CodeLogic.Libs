@@ -216,6 +216,29 @@ public sealed partial class Database
     internal async ValueTask<Result<List<T>>> QuerySpecAsync<T>(CommandSpec spec, bool isWrite, IEntityAccessor<T>? accessor, string? table,
         IReadOnlyList<string> tags, CancellationToken ct, CachePolicy? cache = null, SqlStatement? tablesFrom = null, bool columnOrder = false)
     {
+        if (!isWrite && Cached(spec, CommandKind.Query, cache, table) is { } hit)
+        {
+            var replay = hit.RentReader();
+            try
+            {
+                var rows = new List<T>(hit.Rows.Length);
+                if (accessor is null)
+                {
+                    while (replay.Read()) rows.Add(ValueReader<T>.Read(replay, 0));
+                }
+                else
+                {
+                    var ordinals = RowReader.Ordinals(replay, accessor.Map, NamingPolicy);
+                    while (replay.Read()) rows.Add(accessor.Materialize(replay, ordinals));
+                }
+                return rows;
+            }
+            finally
+            {
+                BufferedResultSet.Return(replay);
+            }
+        }
+
         var context = new CommandContext(this, spec, CommandKind.Query, ct)
         {
             Operation = isWrite ? "update" : "select",
@@ -248,6 +271,26 @@ public sealed partial class Database
         IReadOnlyList<string> tags, CancellationToken ct, CachePolicy? cache = null, SqlStatement? tablesFrom = null,
         bool columnOrder = true)
     {
+        if (Cached(spec, CommandKind.Query, cache, table) is { } hit)
+        {
+            var replay = hit.RentReader();
+            try
+            {
+                var row = !replay.Read() ? default
+                    : accessor is null ? ValueReader<T>.Read(replay, 0)
+                    : accessor.Materialize(replay, RowReader.Ordinals(replay, accessor.Map, NamingPolicy));
+                return new(Result<T?>.Success(row));
+            }
+            catch (Exception ex)
+            {
+                return ValueTask.FromException<Result<T?>>(ex);   // as the awaited path reports it
+            }
+            finally
+            {
+                BufferedResultSet.Return(replay);
+            }
+        }
+
         var context = new CommandContext(this, spec, CommandKind.Query, ct)
         {
             Operation = "select",
@@ -297,6 +340,19 @@ public sealed partial class Database
     internal async ValueTask<Result<T?>> ScalarSpecAsync<T>(CommandSpec spec, string? table, IReadOnlyList<string> tags, CancellationToken ct,
         CachePolicy? cache = null, SqlStatement? tablesFrom = null)
     {
+        if (Cached(spec, CommandKind.Scalar, cache, table) is { } hit)
+        {
+            var replay = hit.RentReader();
+            try
+            {
+                return replay.Read() && !replay.IsDBNull(0) ? ValueReader<T>.Read(replay, 0) : default;
+            }
+            finally
+            {
+                BufferedResultSet.Return(replay);
+            }
+        }
+
         var context = new CommandContext(this, spec, CommandKind.Scalar, ct)
         {
             Operation = "select",
@@ -331,9 +387,7 @@ public sealed partial class Database
     private async ValueTask<Result<TResult>> ReadAsync<TState, TResult>(CommandContext context, CachePolicy? cache, SqlStatement? tablesFrom,
         string? table, TState state, Func<DbDataReader, TState, CancellationToken, ValueTask<TResult>> read, Func<TResult, long>? rows)
     {
-        if (cache is null || Options.Cache is not { } store || _transaction is not null
-            || (Options.Interceptors.Count > 0 && Options.Interceptors.Any(static hook => !hook.AllowsCachedReads))
-            || Options.Middleware.Count > 0 || Config.RequireSynchronousWriter || Config.VerifyReplicaRecovery)
+        if (cache is null || ReadCache is not { } store)
         {
             return await RunAsync(context, (State: state, Read: read),
                 static async (cmd, s, token) =>
@@ -346,7 +400,7 @@ public sealed partial class Database
 
         // A hit needs neither the loader nor its closure (which is why the miss path is a method of its own): look the
         // result up first. A warm or shielded query is looked up this way once it is tracked.
-        var key = CacheKey(context, cache);
+        var key = CacheKey(context.Spec, context.Kind, context.ReadFrom, cache);
         var plain = cache.Refresh is null && cache.InvalidateOnWrite;
         var lookedUp = plain;
         object? cached;
@@ -365,6 +419,33 @@ public sealed partial class Database
         var replay = ((BufferedResultSet)cached!).CreateReader();
         await using var replayLifetime = replay.ConfigureAwait(false);
         return Result<TResult>.Success(await read(replay, state, context.CancellationToken).ConfigureAwait(false));
+    }
+
+    /// <summary>
+    /// The result cache when reads of this database (view) may use it: not inside a transaction, and not with interceptors or
+    /// middleware that must see every command.
+    /// </summary>
+    private DataCache? ReadCache =>
+        Options.Cache is not { } store || _transaction is not null
+        || (Options.Interceptors.Count > 0 && Options.Interceptors.Any(static hook => !hook.AllowsCachedReads))
+        || Options.Middleware.Count > 0 || Config.RequireSynchronousWriter || Config.VerifyReplicaRecovery
+            ? null
+            : store;
+
+    /// <summary>
+    /// The cached result of a command under an ordinary policy, or null. This is all a hit costs: the key and one lookup,
+    /// before any command context is built. A miss is not counted here; the caller goes on to <see cref="ReadAsync{TState, TResult}"/>,
+    /// which looks again, counts and loads.
+    /// </summary>
+    private BufferedResultSet? Cached(in CommandSpec spec, CommandKind kind, CachePolicy? cache, string? table)
+    {
+        if (cache is null || cache.Refresh is not null || !cache.InvalidateOnWrite || ReadCache is not { } store)
+            return null;
+        if (!store.TryProbe(CacheKey(spec, kind, null, cache), out var cached))
+            return null;
+        if (store.Config.PublishEvents)
+            Publish(new CL.Data.Events.CacheHitEvent(Name, Provider.Name, Options.Time.GetUtcNow(), table));
+        return (BufferedResultSet)cached!;
     }
 
     /// <summary>The buffered result of <paramref name="context"/> from the cache, loading (and storing) it on a miss.</summary>
@@ -395,7 +476,7 @@ public sealed partial class Database
     /// differ only in policy must not share an entry: one stored under <c>InvalidateOnWrite = false</c> (or with a refresh, a
     /// longer TTL or other tags) survives writes that a default-policy caller expects to drop it.
     /// </summary>
-    private UInt128 CacheKey(CommandContext context, CachePolicy policy)
+    private UInt128 CacheKey(in CommandSpec spec, CommandKind kind, CL.Data.Routing.ReadPreference? readFrom, CachePolicy policy)
     {
         // Written as bytes on the stack and hashed once: no text is built. The SQL goes in as its own hash, which compiled
         // queries and key lookups carry with the text; a command whose text is another string (an interceptor rewrote it)
@@ -403,12 +484,11 @@ public sealed partial class Database
         var writer = new CL.Data.Caching.CacheKeyWriter(stackalloc byte[512]);
         try
         {
-            var spec = context.Spec;
             writer.WriteUInt128((_nameKey ??= CL.Data.Caching.SqlKey.Of(Name)).Hash);
-            writer.WriteInt32((int)context.Kind);
+            writer.WriteInt32((int)kind);
             writer.WriteUInt128(spec.Key is { } known && ReferenceEquals(known.Sql, spec.Sql) ? known.Hash : CL.Data.Caching.SqlKey.HashOf(spec.Sql));
             if (Replicas.Count > 0)
-                writer.WriteReadPreference((int)(context.ReadFrom ?? ReadPreferenceOverride ?? Config.ReadPreference));
+                writer.WriteReadPreference((int)(readFrom ?? ReadPreferenceOverride ?? Config.ReadPreference));
             var parameters = spec.Parameters;
             for (var i = 0; i < parameters.Count; i++)
             {

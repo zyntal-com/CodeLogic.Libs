@@ -350,6 +350,22 @@ public sealed class DataCache : IDisposable
     }
 
     /// <summary>
+    /// <see cref="TryGetPlain"/> that counts only a hit: for a first look whose miss is followed by the full path, which
+    /// looks again and counts the miss.
+    /// </summary>
+    internal bool TryProbe(UInt128 key, out object? value)
+    {
+        if (_store.TryRead(key, out var cached))
+        {
+            _store.CountHit();
+            value = cached;
+            return true;
+        }
+        value = null;
+        return false;
+    }
+
+    /// <summary>
     /// The hit path of a warm or shielded policy: once the query is tracked, a hit needs no loader either. After false, call
     /// <see cref="GetOrLoadAsync"/>; <paramref name="lookedUp"/> then says whether the store was already asked.
     /// </summary>
