@@ -344,19 +344,20 @@ public sealed partial class Database
                 }, rows).ConfigureAwait(false);
         }
 
-        // A hit on an ordinary policy needs neither the loader nor its closure (which is why the miss path is a method of
-        // its own): look the result up first.
+        // A hit needs neither the loader nor its closure (which is why the miss path is a method of its own): look the
+        // result up first. A warm or shielded query is looked up this way once it is tracked.
         var key = CacheKey(context, cache);
         var plain = cache.Refresh is null && cache.InvalidateOnWrite;
+        var lookedUp = plain;
         object? cached;
-        if (plain && store.TryGetPlain(key, out cached))
+        if (plain ? store.TryGetPlain(key, out cached) : store.TryGetTracked(key, out cached, out lookedUp))
         {
             if (store.Config.PublishEvents)
                 Publish(new CL.Data.Events.CacheHitEvent(Name, Provider.Name, Options.Time.GetUtcNow(), context.Table));
         }
         else
         {
-            var loaded = await LoadCachedAsync(store, key, context, cache, tablesFrom, table, lookedUp: plain).ConfigureAwait(false);
+            var loaded = await LoadCachedAsync(store, key, context, cache, tablesFrom, table, lookedUp).ConfigureAwait(false);
             if (loaded.IsFailure) return loaded.Error!;
             cached = loaded.Value;
         }

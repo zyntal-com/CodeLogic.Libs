@@ -3,24 +3,60 @@ using System.Collections.Concurrent;
 namespace CL.Common.Caching;
 
 /// <summary>
-/// A registration for a value that is being produced outside the cache (a database read, say). It is flagged when one of
-/// its tags is removed, or the cache is cleared, after <see cref="CacheEngine{TKey, TValue}.BeginLoad"/>; a value stored
-/// with <see cref="CacheEngine{TKey, TValue}.TrySet"/> is then refused, so a value read before an invalidation can never
-/// become visible after it.
+/// A registration for a value that is being produced outside the cache (a database read, say), so that a value read
+/// before an invalidation can never become visible after it: <see cref="CacheEngine{TKey, TValue}.TrySet"/> refuses the
+/// value when a tag it depends on was removed, or the cache was cleared, after the load began.
+/// <list type="bullet">
+/// <item>Begun with tags: the load depends on exactly those tags.</item>
+/// <item>Begun without: the tags are not known until the value is (they come with it). The load then records every tag
+/// removed while it runs, and the value is refused when it carries one of them.</item>
+/// </list>
 /// </summary>
 internal sealed class CacheLoad
 {
+    private const int MaxRecorded = 4096;
+
+    private readonly HashSet<string>? _removed;
     private volatile bool _invalidated;
+    private volatile bool _sawRemoval;
 
-    internal CacheLoad(string[] tags) => Tags = tags;
+    internal CacheLoad(string[]? tags)
+    {
+        Tags = tags ?? [];
+        if (tags is null) _removed = new HashSet<string>(StringComparer.Ordinal);
+    }
 
-    /// <summary>The tags whose removal invalidates this load.</summary>
+    /// <summary>The tags whose removal invalidates this load (empty for a recording load).</summary>
     internal string[] Tags { get; }
 
-    /// <summary>True once one of <see cref="Tags"/> was removed or the cache was cleared.</summary>
+    /// <summary>True for a load begun without tags.</summary>
+    internal bool Recording => _removed is not null;
+
+    /// <summary>True once the value can no longer be stored whatever its tags (a tag of the load removed, or the cache cleared).</summary>
     public bool IsInvalidated => _invalidated;
 
-    internal void Invalidate() => _invalidated = true;
+    /// <summary>
+    /// True once any removal that might concern this load happened. For a recording load that is any tag removal at all:
+    /// a caller that arrives afterwards cannot know whether the value being loaded predates it, and must load its own.
+    /// </summary>
+    public bool SawRemoval => _sawRemoval;
+
+    internal void Invalidate()
+    {
+        _sawRemoval = true;
+        _invalidated = true;
+    }
+
+    /// <summary>Notes a removed tag (cache lock held). A load that outlives very many removals gives up on telling them apart.</summary>
+    internal void Record(string tag)
+    {
+        _sawRemoval = true;
+        if (_removed!.Count >= MaxRecorded) _invalidated = true;
+        else _removed.Add(tag);
+    }
+
+    /// <summary>Whether <paramref name="tag"/> was removed since the load began (cache lock held).</summary>
+    internal bool Removed(string tag) => _invalidated || (_removed is not null && _removed.Contains(tag));
 }
 
 /// <summary>
@@ -50,6 +86,7 @@ internal sealed class CacheEngine<TKey, TValue> : IDisposable where TKey : notnu
     private readonly Dictionary<string, HashSet<Entry>> _tags = new(StringComparer.Ordinal);
     private readonly Dictionary<string, List<CacheLoad>> _loads = new(StringComparer.Ordinal);
     private readonly HashSet<CacheLoad> _allLoads = [];
+    private readonly List<CacheLoad> _recordingLoads = [];
     private readonly EvictionQueue[] _queues = [new(), new(), new()];
     private readonly MemoryCacheOptions _options;
     private readonly TimeProvider _time;
@@ -206,8 +243,8 @@ internal sealed class CacheEngine<TKey, TValue> : IDisposable where TKey : notnu
     public bool Set(TKey key, TValue value, CacheEntryOptions? options = null) => Store(key, value, options, null);
 
     /// <summary>
-    /// Stores a value produced by <paramref name="load"/>, unless one of the load's tags was removed (or the cache cleared)
-    /// since <see cref="BeginLoad"/>: then nothing changes and the result is false.
+    /// Stores a value produced by <paramref name="load"/>, unless a tag it depends on was removed (or the cache cleared)
+    /// since the load began: then nothing changes and the result is false. See <see cref="CacheLoad"/>.
     /// </summary>
     public bool TrySet(TKey key, TValue value, CacheEntryOptions? options, CacheLoad load)
     {
@@ -234,7 +271,7 @@ internal sealed class CacheEngine<TKey, TValue> : IDisposable where TKey : notnu
 
         lock (_sync)
         {
-            if (load is { IsInvalidated: true })
+            if (load is not null && (load.IsInvalidated || (load.Recording && entry.Tags is { } carried && AnyRemoved(load, carried))))
                 return false;
 
             if (_options.SizeLimit is { } limit && size > limit)
@@ -263,6 +300,44 @@ internal sealed class CacheEngine<TKey, TValue> : IDisposable where TKey : notnu
         }
     }
 
+    /// <summary>
+    /// Registers a value that is about to be produced and whose tags are only known with it; see <see cref="CacheLoad"/>.
+    /// End it with <see cref="EndLoad"/>.
+    /// </summary>
+    public CacheLoad BeginLoad()
+    {
+        var load = new CacheLoad(null);
+        lock (_sync)
+        {
+            _allLoads.Add(load);
+            _recordingLoads.Add(load);
+        }
+        return load;
+    }
+
+    /// <summary>Whether any of <paramref name="tags"/> was removed (or the cache cleared) since <paramref name="load"/> began.</summary>
+    public bool SawRemovalOf(CacheLoad load, IReadOnlyList<string> tags)
+    {
+        ArgumentNullException.ThrowIfNull(load);
+        ArgumentNullException.ThrowIfNull(tags);
+        if (!load.SawRemoval) return false;
+        lock (_sync)
+        {
+            if (load.IsInvalidated) return true;
+            if (!load.Recording) return false;
+            for (var i = 0; i < tags.Count; i++)
+                if (load.Removed(tags[i])) return true;
+            return false;
+        }
+    }
+
+    private static bool AnyRemoved(CacheLoad load, string[] tags)
+    {
+        foreach (var tag in tags)
+            if (load.Removed(tag)) return true;
+        return false;
+    }
+
     /// <summary>Registers a value that is about to be produced; see <see cref="CacheLoad"/>. End it with <see cref="EndLoad"/>.</summary>
     public CacheLoad BeginLoad(IReadOnlyList<string> tags)
     {
@@ -288,6 +363,7 @@ internal sealed class CacheEngine<TKey, TValue> : IDisposable where TKey : notnu
         lock (_sync)
         {
             if (!_allLoads.Remove(load)) return;
+            if (load.Recording) _recordingLoads.Remove(load);
             foreach (var tag in load.Tags)
             {
                 if (_loads.TryGetValue(tag, out var list) && list.Remove(load) && list.Count == 0)
@@ -433,6 +509,7 @@ internal sealed class CacheEngine<TKey, TValue> : IDisposable where TKey : notnu
         {
             foreach (var load in loads) load.Invalidate();
         }
+        foreach (var load in _recordingLoads) load.Record(tag);
         if (!_tags.TryGetValue(tag, out var entries))
             return 0;
 
