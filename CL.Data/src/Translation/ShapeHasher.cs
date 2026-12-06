@@ -25,6 +25,8 @@ internal sealed class ShapeHasher
     private readonly List<ParameterExpression> _parameters = [];
     private readonly List<ConstantExpression> _slots = [];
     private TranslationScope _scope = null!;
+    private CL.Data.Mapping.EntityMap? _entity;       // statement mode: the table every part's first parameter stands for
+    private ParameterExpression? _entityParameter;
     private bool _ok;
 
     /// <summary>The closure constants found, in walk order (valid until the next <see cref="Compute"/> on this thread).</summary>
@@ -48,6 +50,46 @@ internal sealed class ShapeHasher
         Write((int)scope.Policy);
         Walk(body);
         _scope = null!;
+        return _ok ? CL.Common.Hashing.FastHash.XxHash128(_buffer.AsSpan(0, _length)) : null;
+    }
+
+    // ── A whole statement: several lambdas over one unaliased entity, plus the caller's own facts ──
+
+    /// <summary>Starts the key of a statement. Add its facts and lambdas, then <see cref="Finish"/>.</summary>
+    public void Begin(CL.Data.Mapping.EntityMap entity)
+    {
+        _length = 0;
+        _parameters.Clear();
+        _slots.Clear();
+        _scope = null!;
+        _entity = entity;
+        _ok = true;
+    }
+
+    /// <summary>Adds a fact the statement's SQL depends on.</summary>
+    public void Add(int value) => Write(value);
+
+    /// <summary>Adds a type the statement's SQL depends on.</summary>
+    public void Add(Type type) => Write(type);
+
+    /// <summary>Adds a name the statement's SQL depends on.</summary>
+    public void Add(string? text) => WriteString(text);
+
+    /// <summary>Adds a lambda whose first parameter is the statement's entity. Its closure constants join <see cref="Slots"/>.</summary>
+    public void Add(LambdaExpression lambda)
+    {
+        if (!_ok) return;
+        _parameters.Clear();
+        _entityParameter = lambda.Parameters.Count > 0 ? lambda.Parameters[0] : null;
+        Write(lambda.Parameters.Count);
+        Walk(lambda.Body);
+        _entityParameter = null;
+    }
+
+    /// <summary>The key of everything added since <see cref="Begin"/>, or null when a lambda cannot be keyed.</summary>
+    public UInt128? Finish()
+    {
+        _entity = null;
         return _ok ? CL.Common.Hashing.FastHash.XxHash128(_buffer.AsSpan(0, _length)) : null;
     }
 
@@ -183,7 +225,21 @@ internal sealed class ShapeHasher
         _parameters.Add(parameter);
         Write(-_parameters.Count);
         Write(parameter.Type);
-        if (_scope.TableOf(parameter) is { } table)
+        if (_entity is not null)
+        {
+            // Statement mode: the lambda's own first parameter is the entity (no alias); any other is a nested lambda's.
+            if (ReferenceEquals(parameter, _entityParameter))
+            {
+                Write(1);
+                Write(_entity.ClrType);
+                WriteString(null);
+            }
+            else
+            {
+                Write(0);
+            }
+        }
+        else if (_scope.TableOf(parameter) is { } table)
         {
             Write(1);
             Write(table.Map.ClrType);
