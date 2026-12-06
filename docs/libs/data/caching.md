@@ -70,6 +70,8 @@ var categories = await db.Query<Category>().WithCache(policy).ToListAsync();
 db.Options.Cache!.Invalidate(["catalog"]);   // drop everything tagged "catalog"
 ```
 
+**One entry per policy:** the same query cached under different policies (TTL, sliding, refresh, tags, `InvalidateOnWrite`) gets separate entries, so a dashboard's stale-on-purpose result is never served to a caller that expects invalidation on write. Use one shared `CachePolicy` instance (or equal settings) where callers should share an entry.
+
 **Warm queries:** a warm query never makes a caller wait for the database. `DataLibrary` runs the refresh loop. Without the runtime, call `cache.StartRefreshing(scheduler)`, or call `RefreshDueAsync()` from your own scheduler.
 
 **Stale-while-refresh (`InvalidateOnWrite = false`):** for dashboards and leaderboards over tables that are written all

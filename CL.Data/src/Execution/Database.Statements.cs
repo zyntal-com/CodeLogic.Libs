@@ -344,7 +344,7 @@ public sealed partial class Database
 
         // A hit on an ordinary policy needs neither the loader nor its closure (which is why the miss path is a method of
         // its own): look the result up first.
-        var key = CacheKey(context);
+        var key = CacheKey(context, cache);
         var plain = cache.Refresh is null && cache.InvalidateOnWrite;
         object? cached;
         if (plain && store.TryGetPlain(key, out cached))
@@ -387,8 +387,12 @@ public sealed partial class Database
             : new CL.Data.Events.CacheMissEvent(Name, Provider.Name, Options.Time.GetUtcNow(), context.Table)) : null, lookedUp);
     }
 
-    /// <summary>The cache key of a command: connection, kind, SQL and parameter values.</summary>
-    private UInt128 CacheKey(CommandContext context)
+    /// <summary>
+    /// The cache key of a command: connection, kind, SQL, parameter values and the policy's freshness settings. Queries that
+    /// differ only in policy must not share an entry: one stored under <c>InvalidateOnWrite = false</c> (or with a refresh, a
+    /// longer TTL or other tags) survives writes that a default-policy caller expects to drop it.
+    /// </summary>
+    private UInt128 CacheKey(CommandContext context, CachePolicy policy)
     {
         // One builder per thread is reused (the key is built synchronously), and its characters are hashed in place.
         var sb = _keyBuilder ?? new System.Text.StringBuilder(512);
@@ -405,6 +409,7 @@ public sealed partial class Database
             sb.Append('\u0001');
             AppendKeyValue(sb, parameters[i].BoxedValue, 0);
         }
+        AppendPolicy(sb, policy);
 
         ReadOnlyMemory<char> only = default;
         var chunks = 0;
@@ -425,6 +430,21 @@ public sealed partial class Database
     }
 
     [ThreadStatic] private static System.Text.StringBuilder? _keyBuilder;
+
+    /// <summary>Adds the freshness settings of a non-default <paramref name="policy"/> to a cache key; nothing for the default.</summary>
+    internal static void AppendPolicy(System.Text.StringBuilder sb, CachePolicy policy)
+    {
+        // IdleRefreshes only matters with a refresh, so a policy without these settings is the default one.
+        if (policy.InvalidateOnWrite && policy.Ttl is null && !policy.Sliding && policy.Refresh is null && policy.Tags.Count == 0)
+            return;
+        sb.Append('\u0004').Append(policy.InvalidateOnWrite ? 'w' : 'k').Append(policy.Sliding ? 's' : 'a')
+            .Append(policy.Ttl?.Ticks ?? -1).Append(':').Append(policy.Refresh?.Ticks ?? -1);
+        if (policy.Refresh is not null) sb.Append(':').Append(policy.IdleRefreshes);
+        if (policy.Tags.Count == 0) return;
+        string[] tags = [.. policy.Tags];
+        Array.Sort(tags, StringComparer.Ordinal);   // the same tags in another order are the same policy
+        foreach (var tag in tags) sb.Append(':').Append(tag.Length).Append(':').Append(tag);
+    }
 
     /// <summary>
     /// Writes <paramref name="value"/> into a cache key. Arrays and other sequences (PostgreSQL <c>= ANY(@p)</c>, table-valued

@@ -266,4 +266,27 @@ public sealed class QueryFixesTranslationTests
         var decoded = CursorToken.Decode(CursorToken.Encode("f", values), "f", types).ValueOrThrow();
         Assert.Equal(values, decoded);
     }
+
+    [Fact]
+    public void Cursor_tokens_round_trip_binary_and_char_keys()
+    {
+        byte[] rowVersion = [0, 0, 0, 0, 0, 0, 0x07, 0xD1];
+        object?[] values = [rowVersion, 'Ø', "plain"];
+        Type[] types = [typeof(byte[]), typeof(char), typeof(string)];
+
+        var decoded = CursorToken.Decode(CursorToken.Encode("f", values), "f", types).ValueOrThrow();
+
+        Assert.Equal(rowVersion, Assert.IsType<byte[]>(decoded[0]));   // not the text "System.Byte[]"
+        Assert.Equal('Ø', decoded[1]);
+        Assert.Equal("plain", decoded[2]);
+    }
+
+    [Fact]
+    public void A_text_cursor_value_for_a_binary_key_is_rejected_not_used_as_a_string()
+    {
+        // The token shape earlier versions produced for a byte[] key.
+        var old = CursorToken.Encode("f", ["System.Byte[]"]);
+
+        Assert.True(CursorToken.Decode(old, "f", [typeof(byte[])]).IsFailure);
+    }
 }
