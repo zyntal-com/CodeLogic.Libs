@@ -4,6 +4,11 @@ using Xunit;
 
 namespace Common.Tests;
 
+/// <summary>Runs apart from every other test class: the stress tests here keep many threads busy, which starves timing-based tests.</summary>
+[CollectionDefinition("cache-engine", DisableParallelization = true)]
+public sealed class CacheEngineCollection;
+
+[Collection("cache-engine")]
 public sealed class CacheEngineTests
 {
     private static readonly MemoryCacheOptions NoSweep = new() { ExpirationScanInterval = TimeSpan.Zero };
