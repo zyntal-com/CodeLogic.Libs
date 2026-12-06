@@ -2,7 +2,8 @@
   // Performance budgets checked by `dotnet run -c Release --project benchmarks/Data.Benchmarks -- --check-budgets benchmarks/budgets.json`
   // (CI job data-perf). maxAllocatedBytes: per operation, ~12% above the measurements (2026-10-31; single-row operations
   // lowered 2026-11-08 twice: no MySQL reset on open, then the lean execution round; 2026-11-10: rows read by position,
-  // cheaper cache hits and writes).
+  // cheaper cache hits and writes; 2026-12-06: cache and read-path rewrite, cached and 100-row budgets lowered from
+  // local numbers plus the usual CI margin).
   // The limits are set from the CI runner's numbers (Linux), about 10% above them: the same benchmark allocates 0.6-1 KB
   // more per operation there than on the Windows machine the baseline tables come from.
   // maxRatio: mean time relative to the category baseline in the same run (Dapper or raw ADO.NET, both without the driver's
@@ -18,10 +19,10 @@
     "CLData_Compiled_GetById":   { "maxAllocatedBytes": 9000,   "maxRatio": 1.25 },
     "CLData_GetById_Tx":         { "maxAllocatedBytes": 12100,   "maxRatio": 1.25 },
     "CLData_Compiled_GetById_Tx":{ "maxAllocatedBytes": 12150,   "maxRatio": 1.25 },
-    "CLData_Cached_GetById":     { "maxAllocatedBytes": 720,    "maxRatio": 0.05 },
-    "CLData_Filter100":          { "maxAllocatedBytes": 41000,   "maxRatio": 1.40 },
-    "CLData_Compiled_Filter100": { "maxAllocatedBytes": 36700,   "maxRatio": 1.35 },
-    "CLData_Cached_Filter100":   { "maxAllocatedBytes": 15500,   "maxRatio": 0.10 },
+    "CLData_Cached_GetById":     { "maxAllocatedBytes": 400,    "maxRatio": 0.05 },
+    "CLData_Filter100":          { "maxAllocatedBytes": 31000,   "maxRatio": 1.40 },
+    "CLData_Compiled_Filter100": { "maxAllocatedBytes": 28500,   "maxRatio": 1.35 },
+    "CLData_Cached_Filter100":   { "maxAllocatedBytes": 12800,   "maxRatio": 0.10 },
     "CLData_Insert":             { "maxAllocatedBytes": 9800,   "maxRatio": 1.25 },
     "CLData_InsertMany100":      { "maxAllocatedBytes": 253000,  "maxRatio": 0.10 },
     "CLData_Bulk5000":           { "maxAllocatedBytes": 6200000, "maxRatio": 0.80 },
@@ -31,17 +32,19 @@
     "CLData_Compiled_Count":     { "maxAllocatedBytes": 7550,    "maxRatio": 1.25 },
 
     // SQLite suites (CacheScenarios.cs, 2026-12-06): no network, so these show CL.Data's own work. Set about 12% above the
-    // measurements taken before the cache and read-path rewrite; each step of that work lowers the ones it improves.
+    // measurements after the cache and read-path rewrite (lock-free hits, binary keys, statement plans, unboxed row reads,
+    // compiled projections); the numbers from before it are in baseline/sqlite-before-cache-rewrite-20261206.md.
     // Ratios are to Dapper in the same run (multi-row reads) and to the one-thread run (scaling: 0.25 would be perfect
     // scaling at 4 threads).
-    "CLData_Cached_Linq_GetById":     { "maxAllocatedBytes": 3250 },
-    "CLData_Cached_Compiled_GetById": { "maxAllocatedBytes": 770 },
-    "CLData_Cached_Repo_GetById":     { "maxAllocatedBytes": 810 },
-    "CLData_List100":                 { "maxAllocatedBytes": 23200,  "maxRatio": 1.60 },
-    "CLData_Compiled_List100":        { "maxAllocatedBytes": 19300,  "maxRatio": 1.55 },
-    "CLData_List100_Narrow":          { "maxAllocatedBytes": 33000,  "maxRatio": 1.90 },
-    "CLData_Projection100":           { "maxAllocatedBytes": 29300,  "maxRatio": 1.75 },
-    "CLData_RawDto100":               { "maxAllocatedBytes": 14900,  "maxRatio": 1.55 },
-    "Cached_Hit_T4":                  { "maxRatio": 0.70 }
+    "CLData_Cached_Linq_GetById":     { "maxAllocatedBytes": 1770 },
+    "CLData_Cached_Compiled_GetById": { "maxAllocatedBytes": 460 },
+    "CLData_Cached_Compiled_GetById_Shared": { "maxAllocatedBytes": 320 },
+    "CLData_Cached_Repo_GetById":     { "maxAllocatedBytes": 360 },
+    "CLData_List100":                 { "maxAllocatedBytes": 21400,  "maxRatio": 1.35 },
+    "CLData_Compiled_List100":        { "maxAllocatedBytes": 19300,  "maxRatio": 1.35 },
+    "CLData_List100_Narrow":          { "maxAllocatedBytes": 20500,  "maxRatio": 1.35 },
+    "CLData_Projection100":           { "maxAllocatedBytes": 21300,  "maxRatio": 1.45 },
+    "CLData_RawDto100":               { "maxAllocatedBytes": 14900,  "maxRatio": 1.40 },
+    "Cached_Hit_T4":                  { "maxRatio": 0.60 }
   }
 }
