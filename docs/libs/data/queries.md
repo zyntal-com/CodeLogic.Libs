@@ -3,7 +3,7 @@
 For worked examples, see [fluent mapping](mapping-models.md), [graph persistence](graph-persistence.md) and [standard LINQ](standard-linq.md).
 
 
-Every example runs unchanged on MySQL, PostgreSQL, SQL Server and SQLite. All calls are async, take a
+Unless noted, every example runs unchanged on MySQL, PostgreSQL, SQL Server and SQLite. All calls are async, take a
 `CancellationToken`, and return `Result`/`Result<T>`.
 
 ## Repositories
@@ -70,7 +70,7 @@ var max = await db.Query<Product>().Where(p => p.Price > min).MaxAsync(p => p.Pr
 - **Supported:** comparisons, arithmetic, `Contains` (strings and collections, including C# 14 span calls), `StartsWith`/`EndsWith`, null checks, `Math`, CASE expressions and the `SqlFn` functions (JSON, full-text and more).
 - **Unsupported calls fail:** anything else is a build warning (CLD101–CLD103) and returns `data.translation_failed`. CL.Data never evaluates part of a query on the client.
 
-**Other filters:** `WhereIn`/`WhereNotIn` (sub-queries or lists), `WhereExists`/`WhereNotExists`, `Exclude(p => p.Body)` (skip large columns), `IncludeDeleted()` and `IgnoreFilters()`.
+**Other filters:** `WhereIn`/`WhereNotIn` (sub-queries; for a list use `list.Contains(p.Column)`), `WhereExists`/`WhereNotExists`, `Exclude(p => p.Body)` (skip large columns), `IncludeDeleted()` and `IgnoreFilters()`.
 
 ## Projections, joins, grouping
 
@@ -111,7 +111,7 @@ Streams bypass the result cache but otherwise run like any read: interceptors, t
 await db.Query<Product>().Where(p => p.Stock == 0).UpdateAsync(p => new Product { Status = ProductStatus.SoldOut });
 await db.Query<Session>().Where(s => s.ExpiresAt < now).DeleteAsync();
 
-// Claim work from a queue: lock, update and return in one statement where the database allows it.
+// Claim work from a queue: SELECT ... FOR UPDATE SKIP LOCKED, then UPDATE, in one transaction (its own if none is active).
 var job = await db.Query<Job>().Where(j => j.State == JobState.Pending).OrderBy(j => j.Id).Take(1)
     .ForUpdate(LockWait.SkipLocked)
     .UpdateAndGetAsync(j => new Job { State = JobState.Running });
@@ -142,7 +142,7 @@ var orders = batch.Count(db.Query<Order>());
 Console.WriteLine($"{products.Value.Count} products, {orders.Value} orders");
 ```
 
-A batch runs every query on its own connection: build the queries from the same database (and transaction) as the batch, or `ExecuteAsync` returns `data.validation`. Results are readable only after the whole batch succeeded.
+A batch sends every query over one connection in one round trip: build the queries from the same database (and transaction) as the batch, or `ExecuteAsync` returns `data.validation`. Results are readable only after the whole batch succeeded.
 
 **Transaction rules:**
 - **Inside a transaction:** reads skip the cache, nothing is retried, and everything runs on the primary.
@@ -158,7 +158,7 @@ var names = await db.SqlQueryAsync<string>($"SELECT Name FROM products WHERE Pri
 var total = await db.SqlScalarAsync<decimal>($"SELECT SUM(Price) FROM products");
 await db.ExecuteSqlAsync($"UPDATE products SET Stock = 0 WHERE Sku = {sku}");     // drops the connection's cached results
 var rows = await db.SqlReadAsync($"SELECT Id, Name FROM products", r => (r.GetInt64(0), r.GetString(1)));
-var ids = await db.SqlQueryAsync<long>($"INSERT INTO tags (Name) VALUES ({name}) RETURNING Id", SqlIntent.Write);
+var ids = await db.SqlQueryAsync<long>($"INSERT INTO tags (Name) VALUES ({name}) RETURNING Id", SqlIntent.Write);   // RETURNING: PostgreSQL and SQLite (OUTPUT on SQL Server)
 
 // Escape hatch: the raw driver connection (the transaction's, inside a transaction view).
 var version = await db.WithConnectionAsync((connection, transaction, ct) => ValueTask.FromResult(connection.ServerVersion));
@@ -218,7 +218,7 @@ compiling, since their SQL is built once per entity.
   - The tenant comes from `DatabaseOptions.TenantAccessor`, or from a view: `db.ForTenant(tenantId)`.
   - A missing tenant returns `data.tenant_missing`, for reads and for every write: insert, upsert, bulk copy, update, delete and counters. A tenant value set on the entity is not enough; write for a specific tenant through `db.ForTenant(id)`.
   - Keys are shared across tenants unless the tenant column is part of the primary key or unique index. Then a row of another tenant with the same key still makes `InsertIgnoreAsync` report `Duplicate`, a plain insert fail with `data.duplicate_key` and an upsert fail with `data.conflict`: callers can learn that a key is taken. Put the tenant column into the key or unique index when keys come from users.
-- **Global filters:** `DatabaseOptions.Filters` holds standing conditions, for example `DataFilter.For<Product>(p => p.Active)`. Opt out per query with `IgnoreFilters()`. Soft delete is one of these filters.
+- **Global filters:** `DatabaseOptions.Filters` holds standing conditions, for example `DataFilter.For<Product>(p => p.Active)`. Opt out per query with `IgnoreFilters()`. Soft delete is separate: include deleted rows with `IncludeDeleted()`. The tenant filter always applies.
 - **Interceptors:** `IDataInterceptor` runs around every command (`OnExecutingAsync`, `OnExecutedAsync`) and around every entity save (`OnSavingAsync`, `OnSavedAsync`). With interceptors or middleware configured, a large `InsertManyAsync` stays batched through the pipeline instead of switching to the native bulk path; `db.Bulk<T>()` itself never runs the command hooks.
 
 ## Bulk copy

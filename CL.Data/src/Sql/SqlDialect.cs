@@ -304,7 +304,7 @@ public abstract class SqlDialect
     /// Qualifies bare column references in <paramref name="expression"/> with <paramref name="table"/>, for upserts whose
     /// incoming-row alias has the same column names as the target (MySQL row alias, SQL Server VALUES source).
     /// </summary>
-    protected static SqlExpr QualifyColumns(SqlExpr expression, string table) => expression switch
+    protected internal static SqlExpr QualifyColumns(SqlExpr expression, string table) => expression switch
     {
         ColumnExpr { Table: null } column => column with { Table = table },
         BinaryExpr b => b with { Left = QualifyColumns(b.Left, table), Right = QualifyColumns(b.Right, table) },

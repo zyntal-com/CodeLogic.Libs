@@ -169,11 +169,15 @@ public sealed class DataUnitOfWork
     /// <summary>Persists pending entries in dependency order inside one transaction. Snapshots advance after commit.</summary>
     /// <param name="ct">Token used to cancel database work.</param>
     /// <returns>The number of entries written, including zero when there is no pending work.</returns>
-    /// <remarks>Snapshots advance only after commit. If the commit outcome is unknown, reconcile it before creating another scope.</remarks>
+    /// <remarks>
+    /// Snapshots advance only after commit. If the commit outcome is unknown, reconcile it before creating another scope.
+    /// A scope created on a transaction view joins that transaction: the writes run under a savepoint, a failed save rolls
+    /// back to it, and snapshots advance when the save succeeds. The caller still commits; if the caller's transaction rolls
+    /// back afterwards, discard the scope.
+    /// </remarks>
     public async ValueTask<Result<int>> SaveChangesAsync(CancellationToken ct = default)
     {
         if (_requiresReconciliation) return Reconcile();
-        if (!Equals(_tenant, _db.CurrentTenant)) return DataErrors.Validation("The tenant changed during this tracking scope.");
         var planned = PlanWrites();
         if (planned.IsFailure) return planned.Error!;
         var pending = planned.Value!;
@@ -181,11 +185,29 @@ public sealed class DataUnitOfWork
         foreach (var entry in pending)
             if (entry.KeyChanged)
                 return DataErrors.Validation("The key of a tracked entity cannot be changed.");
-        var started = await _db.BeginTransactionAsync(ct: ct).ConfigureAwait(false);
-        if (started.IsFailure) return started.Error!;
-        var tx = started.Value!;
-        await using var lifetime = tx.ConfigureAwait(false);
+
+        var joined = _db.Transaction;
+        DataTransaction tx;
+        Database target;
+        string? savepoint = null;
+        if (joined is null)
+        {
+            var started = await _db.BeginTransactionAsync(ct: ct).ConfigureAwait(false);
+            if (started.IsFailure) return started.Error!;
+            tx = started.Value!;
+            target = tx.Db;
+        }
+        else
+        {
+            tx = joined;
+            target = _db;
+            savepoint = $"cl_uow_{Interlocked.Increment(ref s_savepoints)}";
+            var marked = await tx.SavepointAsync(savepoint, ct).ConfigureAwait(false);
+            if (marked.IsFailure) return marked.Error!;
+        }
+
         var restore = new Stack<Action>();
+        var saved = false;
         try
         {
             foreach (var entry in pending)
@@ -194,12 +216,21 @@ public sealed class DataUnitOfWork
                 if (entry.State != EntryState.Removed)
                     foreach (var link in _links.Where(l => l.Dependent == entry && l.NeedsFixup()))
                         restore.Push(link.Fixup());
-                var written = await entry.WriteAsync(tx.Db, ct).ConfigureAwait(false);
+                var written = await entry.WriteAsync(target, ct).ConfigureAwait(false);
                 if (written.IsFailure) return written.Error!;
             }
-            _requiresReconciliation = true;
-            var committed = await tx.CommitAsync(ct).ConfigureAwait(false);
-            if (committed.IsFailure) return committed.Error!;
+            if (savepoint is null)
+            {
+                _requiresReconciliation = true;
+                var committed = await tx.CommitAsync(ct).ConfigureAwait(false);
+                if (committed.IsFailure) return committed.Error!;
+            }
+            else
+            {
+                var released = await tx.ReleaseSavepointAsync(savepoint, ct).ConfigureAwait(false);
+                if (released.IsFailure) return released.Error!;
+            }
+            saved = true;
             foreach (var entry in pending)
             {
                 if (entry.State == EntryState.Removed) Forget(entry);
@@ -215,10 +246,15 @@ public sealed class DataUnitOfWork
         }
         finally
         {
+            if (savepoint is not null && !saved)
+                await tx.RollbackToSavepointAsync(savepoint, CancellationToken.None).ConfigureAwait(false);
             if (!_requiresReconciliation)
                 while (restore.TryPop(out var undo)) undo();
+            if (joined is null) await tx.DisposeAsync().ConfigureAwait(false);   // rolls back unless committed
         }
     }
+
+    private static long s_savepoints;
 
     /// <summary>Orders pending writes by foreign-key dependency and reports cycles or dangling tracked dependents.</summary>
     private Result<List<Entry>> PlanWrites()

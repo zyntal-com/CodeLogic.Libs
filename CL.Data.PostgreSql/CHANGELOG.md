@@ -2,7 +2,7 @@
 
 ## 5.0 ORM and cluster recovery
 
-- A verified writer now reports an uncertain outcome if PostgreSQL cancels the synchronous commit wait after committing locally.
+- A verified writer now reports `data.commit_unconfirmed` if PostgreSQL cancels the synchronous commit wait after committing locally. The report is cleared once returned, so later commands on the same session run normally, and a wrapped connection no longer throws `InvalidCastException`.
 - Added native writer authority and replica checkpoint probes for opt-in cluster routing.
 
 ## 5.0 restore, transaction and paging fixes

@@ -56,6 +56,12 @@ jobs:
       - name: Run the SQLite documentation walkthrough
         run: dotnet run --project samples/Data.OrderGuide -c Release -p:CodeLogicFromNuGet=true
 
+      - name: Run the SQLite quick tour from the CL.Data overview
+        run: dotnet run --project samples/Data.QuickTour -c Release -p:CodeLogicFromNuGet=true
+
+      - name: Run the CL.Data learning-path tutorial
+        run: dotnet run --project samples/Data.Tutorial -c Release -p:CodeLogicFromNuGet=true
+
       - name: Verify SQLite reflection mapping
         env:
           CL_DATA_FORCE_REFLECTION: '1'

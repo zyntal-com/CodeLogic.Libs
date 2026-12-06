@@ -63,12 +63,14 @@ internal sealed class ResilienceMiddleware(RetryPolicy? retry, TimeProvider time
         }
     }
 
+    // Rejected credentials are a configuration problem, not a sick node: neither retried nor counted by the breaker.
     private static bool IsNodeFailure(CommandContext context, Error error) =>
-        context.FailedOpening || error.Code == DataErrors.UnavailableCode;
+        error.Code != DataErrors.AccessDeniedCode && (context.FailedOpening || error.Code == DataErrors.UnavailableCode);
 
     private static bool IsRetryable(CommandContext context, Error error)
     {
         if (!context.FailedTransient && !context.FailedOpening) return false;
+        if (error.Code == DataErrors.AccessDeniedCode) return false;
         if (!context.IsWrite) return true;
         return context.FailedOpening || error.Code is DataErrors.DeadlockCode or DataErrors.LockTimeoutCode;
     }

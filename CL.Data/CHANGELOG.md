@@ -7,6 +7,17 @@
 - Added table-level mappings for ordered composite and cross-schema foreign keys.
 - Added provider-specific model snapshots for offline migration scripts.
 - Added opt-in native writer verification and checkpoint-gated replica routing.
+- Rewrote the CL.Data docs as a learning path (basics to operations) with runnable samples, and added a features page with an EF Core / Dapper comparison and limitations.
+
+### Fixed
+
+- **A commit the server could not confirm has its own code, `data.commit_unconfirmed` (kind Conflict).** It was `data.unavailable`, the code for "server down, nothing ran", so a caller retrying unavailable errors could apply the write twice, and the failure counted toward the primary's circuit breaker. It is neither retried nor counted now. Reconcile the outcome before retrying.
+- **A unit of work created on a transaction view can save.** `SaveChangesAsync` always began its own transaction, which failed inside an existing one. It now joins the caller's transaction under a savepoint: a failed save rolls back to the savepoint only, and the caller still commits.
+- **A LINQ `Join` keeps the order of its sources.** `AsQueryable` dropped the left side's `OrderBy` when joining. Rows now come in the outer sequence's order, then the inner one's, as in LINQ to Objects.
+- **A left-joined row can be compared with `null`.** `Where((c, o) => o == null)` failed with `data.translation_failed`; it now tests the joined table's first key column, so `o == null` keeps the rows without a match and `o != null` those with one.
+- A captured `Func` used as a navigation `Any` predicate returns `data.translation_failed` instead of throwing `InvalidCastException`.
+- **A verified writer that cannot be opened reports why.** Every candidate's failure was discarded behind a generic "could not establish writer authority". When no candidate connected, the driver's own error is returned now (for example `data.access_denied`), otherwise `data.unavailable` lists each candidate's outcome in `Details`.
+- An open that fails with `data.access_denied` is no longer retried and no longer counts toward the circuit breaker.
 
 ## 5.0 restore, transaction and paging fixes
 
