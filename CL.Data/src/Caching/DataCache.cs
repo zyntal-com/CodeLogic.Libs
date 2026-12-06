@@ -93,8 +93,9 @@ public sealed class DataCache : IDisposable
         Time = time ?? TimeProvider.System;
         _store = new MemoryCache<UInt128>(new MemoryCacheOptions
         {
-            SizeLimit = Config.MaxMemoryMb * 1024L * 1024L,
-            MaxEntries = Config.MaxEntries,
+            // 0 means "no limit" in the configuration; the store expresses that as null.
+            SizeLimit = Config.MaxMemoryMb > 0 ? Config.MaxMemoryMb * 1024L * 1024L : null,
+            MaxEntries = Config.MaxEntries > 0 ? Config.MaxEntries : null,
         }, Time);
     }
 
