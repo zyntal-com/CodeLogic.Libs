@@ -250,6 +250,16 @@ internal sealed partial class ExpressionTranslator(TranslationScope scope)
 
     private ColumnMap? ContextColumn(Expression expression) => ColumnOf(expression)?.Column;
 
+    /// <summary>The first key column of the row bound to <paramref name="expression"/> when it is a table parameter, or null.</summary>
+    private ColumnExpr? RowKey(Expression expression)
+    {
+        while (expression is UnaryExpression { NodeType: ExpressionType.Convert or ExpressionType.TypeAs } convert)
+            expression = convert.Operand;
+        if (expression is not ParameterExpression parameter || scope.TableOf(parameter) is not { } table) return null;
+        if (table.Map.Key.IsEmpty) throw Unsupported($"'{table.Map.ClrType.Name}' has no key to test against null.");
+        return new ColumnExpr(table.Map.GetNames(scope.Policy).Of(table.Map.Key.Columns[0]), table.Alias);
+    }
+
     // ── Operators ───────────────────────────────────────────────────────────
 
     private SqlExpr Binary(BinaryExpression binary)
@@ -310,8 +320,10 @@ internal sealed partial class ExpressionTranslator(TranslationScope scope)
     private SqlExpr Equality(Expression left, Expression right, bool negated)
     {
         // Comparing with null (a literal, or a captured value that is null now) is IS [NOT] NULL.
-        if (IsNullValue(right)) return new IsNullExpr(Value(left), negated);
-        if (IsNullValue(left)) return new IsNullExpr(Value(right), negated);
+        // A whole row compared with null (the optional side of a LEFT JOIN) tests its first key column: a matched row
+        // always has one, so "o == null" means "no row matched".
+        if (IsNullValue(right)) return new IsNullExpr(RowKey(left) ?? Value(left), negated);
+        if (IsNullValue(left)) return new IsNullExpr(RowKey(right) ?? Value(right), negated);
 
         var ctx = ContextColumn(left) ?? ContextColumn(right);
         var l = Value(left, ctx);

@@ -12,9 +12,9 @@
 
 [!code-csharp[Left join](../../../samples/Data.Tutorial/Joins.cs#left-join)]
 
-Without `Select`, a join returns tuples; the left-joined entity is `null` where nothing matched. To test for "no
-match" inside a lambda, compare the key cast to a nullable type (`(long?)o.Id == null`). Comparing the entity itself
-with `null` doesn't translate. For "rows without a match", `WhereNotExists` (below) usually reads better.
+Without `Select`, a join returns tuples; the left-joined entity is `null` where nothing matched. Inside a lambda,
+`o == null` means "no row matched" (CL.Data tests the joined table's key column) and `o != null` means a row matched.
+For "rows without a match", `WhereNotExists` (below) is an alternative that needs no join.
 
 ## Three or more tables
 

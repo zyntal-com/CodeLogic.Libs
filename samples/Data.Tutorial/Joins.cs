@@ -21,7 +21,7 @@ static class JoinsLesson
         #region left-join
         var customersAndOrders = (await db.Query<Customer>()
             .LeftJoin<Order>((c, o) => c.Id == o.CustomerId)                        // LEFT JOIN: customers without orders stay
-            .Where((c, o) => (long?)o.Id == null)                                        // ... and keep only those
+            .Where((c, o) => o == null)                                                  // ... and keep only those (key IS NULL)
             .Select((c, o) => c.Name)
             .ToListAsync()).ValueOrThrow();                                          // Casey
 

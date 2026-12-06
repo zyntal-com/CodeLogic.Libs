@@ -246,6 +246,20 @@ public abstract class JoinConformance(ProviderFixture fixture) : ConformanceSuit
         Assert.Null(rows[1].Item2);
         Assert.Null(rows[2].Item2);
         Assert.Equal(3L, (await Db.Query<Product>().LeftJoin<ProductTag>((p, t) => t.ProductId == p.Id && t.Tag == "big").CountAsync()).ValueOrThrow());
+
+        // Comparing the optional row with null tests its key: rows without (or with) a match.
+        var unmatched = (await Db.Query<Product>()
+            .LeftJoin<ProductTag>((p, t) => t.ProductId == p.Id && t.Tag == "big")
+            .Where((p, t) => t == null)
+            .OrderBy((p, t) => p.Sku)
+            .Select((p, t) => p.Sku)
+            .ToListAsync()).ValueOrThrow();
+        Assert.Equal(2, unmatched.Count);
+        var matched = (await Db.Query<Product>()
+            .LeftJoin<ProductTag>((p, t) => t.ProductId == p.Id && t.Tag == "big")
+            .Where((p, t) => t != null)
+            .CountAsync()).ValueOrThrow();
+        Assert.Equal(1L, matched);
     }
 
     [SkippableFact]

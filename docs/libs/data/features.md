@@ -102,7 +102,7 @@ What CL.Data does not do, or does differently, so you can plan around it:
 | **Platform** | Needs .NET 11, C# 15 and CodeLogic 5. | Stay on the 4.x database libraries on .NET 10. |
 | **Translation** | No client-side evaluation. A method CL.Data cannot translate fails with `data.translation_failed` (and a CLD101–CLD103 build warning). | Use `SqlFn`, compute the value before the query, or write raw SQL. |
 | **Paging** | `Take`/`Skip` before `Join`, `GroupBy` or an aggregate returns `data.validation`. | Page the final query, or use a sub-query (`WhereIn`). |
-| **Joins** | Up to five tables per query. A left-joined entity can't be compared with `null`. | Test its key instead: `(long?)o.Id == null`, or use `WhereNotExists`. |
+| **Joins** | Up to five tables per query. | Split larger reports, or use raw SQL. |
 | **Related data** | No lazy loading, and no automatic change tracking. Navigations are loaded with explicit relationships. | Use `Include` with relationship objects and a unit of work ([guide](graph-persistence.md)). |
 | **IQueryable adapter** | `Join` must be the last operator; a navigation `Any` must be the whole `Where`; aggregate terminals are not supported. | Use `db.Query<T>()` for those shapes ([guide](standard-linq.md)). |
 | **Bulk copy** | Doesn't read back generated keys or run entity save hooks. MySQL's native path needs `mySql.allowLoadLocalInfile` and the server's `local_infile`; otherwise CL.Data falls back to batched inserts. | Use `InsertManyAsync` when you need the keys. |
