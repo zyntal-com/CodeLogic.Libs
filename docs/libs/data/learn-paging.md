@@ -1,0 +1,58 @@
+# Paging, batches & compiled queries
+
+**Learning path:** Intermediate 2 of 4 · Previous: [Joins, grouping & functions](learn-joins.md) · Next: [Auditing, tenancy & filters](learn-behaviours.md)
+
+## Page numbers
+
+[!code-csharp[Paged list](../../../samples/Data.Tutorial/Paging.cs#paged)]
+
+`ToPagedListAsync` reads one extra row to fill `HasMore`, so a "next page" link costs no `COUNT(*)`. Ask for
+`withTotal: true` only when the UI shows a page count.
+
+## Cursor paging
+
+[!code-csharp[Cursor paging](../../../samples/Data.Tutorial/Paging.cs#cursor)]
+
+Offset paging reads and discards every skipped row, so page 1,000 is slow. A cursor page continues after the last row
+it returned (`WHERE Id > @last`), which is just as fast on page 1,000 as on page 1, and rows inserted meanwhile don't
+shift the pages. CL.Data completes your `OrderBy` with the primary key, so rows with equal sort values are never skipped or repeated
+(only property sorts are allowed). An invalid cursor returns `data.invalid_cursor`.
+
+## Stream rows
+
+[!code-csharp[Stream](../../../samples/Data.Tutorial/Paging.cs#stream)]
+
+Streaming holds one connection open until the loop ends and keeps only the current row in memory, which suits exports
+and background jobs. It skips the result cache; routing, telemetry and interceptors still apply.
+
+## Several queries in one round trip
+
+[!code-csharp[Batch](../../../samples/Data.Tutorial/Paging.cs#batch)]
+
+A dashboard that needs five small results pays one network round trip instead of five. Read `.Value` only after
+`ExecuteAsync` succeeded.
+
+## Compiled queries
+
+A query on a hot path can be compiled once and then called with arguments:
+
+[!code-csharp[Define compiled queries](../../../samples/Data.Tutorial/Paging.cs#compiled-define)]
+
+[!code-csharp[Call them](../../../samples/Data.Tutorial/Paging.cs#compiled-use)]
+
+Even an ordinary query never translates the same shape twice, thanks to the plan cache. A compiled query also skips
+building the expression tree and hashing its shape, so it allocates about as little as Dapper. `ToListAsync`,
+`FirstOrDefaultAsync`, `CountAsync` and `AnyAsync` are available. Key lookups (`GetByIdAsync`) are already this fast.
+
+## Cache results
+
+[!code-csharp[Cache](../../../samples/Data.Tutorial/Paging.cs#cache)]
+
+**How the cache behaves:**
+- **Invalidation:** a write through CL.Data drops the cached results of the tables it touched, and with a cache bus also on other nodes.
+- **Policy:** `CachePolicy` adds sliding expiry, tags and background refresh ("warm" queries).
+- **Configuration:** with the CodeLogic runtime, the cache is set up from `config.data.cache.json`.
+
+[Caching](caching.md) covers the entity cache, cache tags and cross-node invalidation.
+
+**Next:** [Auditing, tenancy & filters](learn-behaviours.md)

@@ -40,7 +40,7 @@ a cached one 0.7 µs and 0.6 KB, an insert 7.9 KB and an update 7.7 KB. `benchma
 - **Fewer round trips:**
   - `db.Batch()` sends several queries at once.
   - Inserts and upserts go out as multi-row statements sized to the provider's parameter limit.
-  - Bulk copy runs above `bulkThreshold`.
+  - Bulk copy runs at or above `bulkThreshold` rows, unless interceptors or middleware are configured.
   - Changed-column updates send nothing when nothing changed.
 - **No reset round trip on MySQL:** MySqlConnector's reset on every pooled open is skipped. CL.Data resets a connection only
   when it may carry session state (`mySql.connectionReset: "WhenDirty"`, the default; see [Providers](providers.md#mysql)),
@@ -50,7 +50,7 @@ a cached one 0.7 µs and 0.6 KB, an insert 7.9 KB and an update 7.7 KB. `benchma
 - **SQLite pragmas once per connection:** the connection PRAGMAs are applied when a pooled native connection is new or may have been changed, not on every open (see [Providers](providers.md#sqlite)).
 - **Per-row cache eviction:** an update by key keeps the entity cache of every other row (see [Caching](caching.md)).
 - **Cheap cache hits:** a hit builds its key in a reused buffer and needs no loader, so a cached key lookup allocates about 0.6 KB.
-- **Warm pools:** `minPoolSize` connections are opened at start.
+- **Warm pools:** under `DataLibrary`, `minPoolSize` connections (at most 32 per node) are opened at start.
 - **No `COUNT` you didn't ask for:** `ToPagedListAsync(withTotal: false)` is the default, and keyset paging (`ToCursorPageAsync`) never counts.
 - **The result cache:** microsecond hits, with exact invalidation (see [Caching](caching.md)).
 

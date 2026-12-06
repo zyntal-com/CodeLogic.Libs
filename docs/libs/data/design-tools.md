@@ -62,7 +62,7 @@ var applied = await runner.MigrateAsync();
 if (applied.IsFailure) Console.Error.WriteLine(applied.Error!.Code);
 ```
 
-The generated migration checks the target provider. Review narrowing conversions and drops before application. Table renames, ambiguous simultaneous column additions/removals, and transformations requiring live catalog information need an explicit migration. For a known column rename, specify `PreviousName`. Supply a handwritten rollback or data backfill where the change requires one. Keep the generated successor snapshot as the next baseline after accepting the migration.
+The generated migration checks the target provider. Review narrowing conversions and drops before application. Table renames, ambiguous simultaneous column additions/removals, and transformations requiring live catalog information need an explicit migration. A removed or renamed table, or a change to a key, identity, default, comment or collation, makes `script` and `add` fail with `data.unsupported`. `baseline` refuses to overwrite an existing snapshot file. For a known column rename, specify `PreviousName`. Supply a handwritten rollback or data backfill where the change requires one. Keep the generated successor snapshot as the next baseline after accepting the migration.
 
 ## Match a custom runtime model
 

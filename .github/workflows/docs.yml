@@ -7,6 +7,8 @@ on:
     paths:
       - 'docs/**'
       - 'samples/Data.OrderGuide/**'
+      - 'samples/Data.QuickTour/**'
+      - 'samples/Data.Tutorial/**'
       - 'CL.Common/**'
       - 'CL.GitHelper/**'
       - 'CL.Imaging/**'

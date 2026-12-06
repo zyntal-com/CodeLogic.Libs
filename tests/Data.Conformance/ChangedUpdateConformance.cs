@@ -58,6 +58,41 @@ public abstract class ChangedUpdateConformance(ProviderFixture fixture) : Confor
         Assert.Equal(2L, (await Db.Query<Product>().CountAsync()).ValueOrThrow());
     }
 
+    /// <summary>Checks that a scope on a transaction view joins it under a savepoint instead of failing to begin its own.</summary>
+    [SkippableFact]
+    public async Task Tracking_scope_joins_the_callers_transaction()
+    {
+        RequireProvider();
+        var tx = (await Db.BeginTransactionAsync()).ValueOrThrow();
+        await using (tx)
+        {
+            var unit = tx.Db.CreateUnitOfWork();
+            var kept = unit.Add(new Product { Sku = "TX-1", Name = "kept" }).ValueOrThrow();
+            Assert.Equal(1, (await unit.SaveChangesAsync()).ValueOrThrow());
+            Assert.True(kept.Id > 0);
+
+            // A failed save rolls back to its savepoint only: the earlier save and the transaction survive.
+            var failing = tx.Db.CreateUnitOfWork();
+            var duplicate = failing.Add(new Product { Sku = "TX-1", Name = "duplicate" }).ValueOrThrow();
+            Assert.True((await failing.SaveChangesAsync()).IsFailure);
+            Assert.Equal(0L, duplicate.Id);
+            Assert.Equal(1L, (await tx.Query<Product>().CountAsync()).ValueOrThrow());
+
+            (await tx.CommitAsync()).ThrowIfFailure();
+        }
+        Assert.Equal("TX-1", Assert.Single((await Db.Query<Product>().ToListAsync()).ValueOrThrow()).Sku);
+
+        // Rolling back the caller's transaction discards what the scope saved.
+        var discarded = (await Db.BeginTransactionAsync()).ValueOrThrow();
+        await using (discarded)
+        {
+            var unit = discarded.Db.CreateUnitOfWork();
+            unit.Add(new Product { Sku = "TX-2", Name = "discarded" }).ValueOrThrow();
+            Assert.Equal(1, (await unit.SaveChangesAsync()).ValueOrThrow());
+        }
+        Assert.Equal(1L, (await Db.Query<Product>().CountAsync()).ValueOrThrow());
+    }
+
     /// <summary>Checks insert key propagation and child-before-parent delete ordering.</summary>
     [SkippableFact]
     public async Task Related_entries_propagate_generated_keys_and_delete_children_first()

@@ -14,7 +14,7 @@ connection settings, provider options, storage choices and the few provider-only
 | Native bulk copy | `MySqlBulkCopy` (needs local infile) | `COPY ... (FORMAT BINARY)` | `SqlBulkCopy` | prepared inserts in one transaction |
 | Slow-query plan | `EXPLAIN FORMAT=TREE` | `EXPLAIN` | `SET SHOWPLAN_TEXT` | `EXPLAIN QUERY PLAN` |
 | Replica lag probe | `SHOW REPLICA STATUS` | replay LSN / timestamp | `sys.dm_hadr_database_replica_states` | none (no replicas) |
-| Schema lock | `GET_LOCK` | `pg_advisory_lock` | `sp_getapplock` | none (run sync and migrations from one process) |
+| Schema lock | `GET_LOCK` | `pg_try_advisory_lock` | `sp_getapplock` | none (run sync and migrations from one process) |
 | Parameter limit | 65,535 | 65,535 | 2,098 | 32,766 |
 
 A statement over its provider's parameter limit fails with `data.parameter_limit` before anything is sent. Batched inserts
@@ -50,8 +50,8 @@ Pooled connection reset defaults to `WhenDirty` for performance. Choose `Always`
     constraint violation does not count).
 
   The reset (`COM_RESET_CONNECTION`) drops user variables, session settings, temporary tables, locks, prepared statements
-  and open transactions at once, so nothing lingers while the connection idles. CL.Data then restores the character set
-  and the database. When `prepareStatements` is enabled and caller code borrows a connection, CL.Data clears the owning
+  and open transactions at once, so nothing lingers while the connection idles. CL.Data then sends `SET NAMES utf8mb4`
+  (whatever `mySql.characterSet` says) and restores the database. When `prepareStatements` is enabled and caller code borrows a connection, CL.Data clears the owning
   pool on return to retire sessions with cached prepared handles. `connectionReset: "Always"` keeps the driver's reset on every open (the behaviour of the first 5.0 previews), and
   `"Never"` turns resets off completely; only use it when nothing ever changes session state. The option overrides a
   `ConnectionReset` key in `connectionString`. The `cl.data.session.resets` metric counts CL.Data's resets.
