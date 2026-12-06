@@ -30,6 +30,12 @@ public static class DataErrors
     public const string ConstraintViolationCode = "data.constraint_violation";
     /// <summary>A generic write conflict. Kind: Conflict.</summary>
     public const string ConflictCode = "data.conflict";
+    /// <summary>
+    /// The server committed locally but could not confirm synchronous replication (a verified writer): the write may or
+    /// may not survive a failover. Reconcile it, for example with an application operation id, before retrying; never
+    /// retry it blindly. Kind: Conflict.
+    /// </summary>
+    public const string CommitUnconfirmedCode = "data.commit_unconfirmed";
     /// <summary>An optimistic-concurrency check failed (the row changed or was deleted). Kind: Conflict.</summary>
     public const string ConcurrencyCode = "data.concurrency";
     /// <summary>The server chose this transaction as a deadlock victim. Kind: Conflict.</summary>
@@ -97,6 +103,10 @@ public static class DataErrors
     public const string BulkFailedCode = "data.bulk_failed";
 
     // ── Factories ───────────────────────────────────────────────────────────
+
+    /// <summary>Creates a <see cref="CommitUnconfirmedCode"/> error.</summary>
+    public static Error CommitUnconfirmed(string? details = null) =>
+        Error.Conflict(CommitUnconfirmedCode, "The server committed locally but could not confirm synchronous replication. Reconcile the outcome before retrying.", details);
 
     /// <summary>Creates a <see cref="NotFoundCode"/> error.</summary>
     public static Error NotFound(string message, string? details = null) => Error.NotFound(NotFoundCode, message, details);

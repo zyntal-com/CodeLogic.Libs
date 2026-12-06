@@ -48,7 +48,7 @@ Every CL.Data call returns `Result` or `Result<T>`. Switch on it to handle the c
 
 | Kind | Codes | Typical cause |
 |---|---|---|
-| `ConflictError` | `data.duplicate_key`, `data.concurrency`, `data.deadlock`, `data.conflict`, `data.foreign_key_violation`, `data.constraint_violation` | A unique index, a stale `[ConcurrencyToken]`, a foreign key |
+| `ConflictError` | `data.duplicate_key`, `data.concurrency`, `data.deadlock`, `data.conflict`, `data.commit_unconfirmed`, `data.foreign_key_violation`, `data.constraint_violation` | A unique index, a stale `[ConcurrencyToken]`, a foreign key |
 | `ValidationError` | `data.validation`, `data.translation_failed`, `data.parameter_limit`, `data.tenant_missing` | A query or value CL.Data refuses before sending anything |
 | `TimeoutError` | `data.timeout`, `data.lock_timeout` | `commandTimeoutSeconds` passed, or a row lock wasn't granted in time |
 | `UnavailableError` | `data.unavailable`, `data.cancelled`, `data.circuit_open`, `data.no_healthy_node`, `data.lock_not_acquired` | Server down, circuit open, `CancellationToken` cancelled, lock held elsewhere |

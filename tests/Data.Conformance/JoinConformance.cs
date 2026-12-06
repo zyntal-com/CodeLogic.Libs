@@ -164,6 +164,29 @@ public abstract class JoinConformance(ProviderFixture fixture) : ConformanceSuit
         Assert.Equal(CL.Data.Errors.DataErrors.TranslationFailedCode, (await first.Reverse().ToDataListAsync()).Error!.Code);
     }
 
+    /// <summary>Checks that a LINQ join keeps the outer order, then the inner order, as LINQ to Objects does.</summary>
+    [SkippableFact]
+    public async Task Queryable_join_keeps_both_sides_ordering()
+    {
+        RequireProvider();
+        await SeedAsync();
+        var rows = await Db.AsQueryable<Product>().OrderByDescending(p => p.Sku)
+            .Join(Db.AsQueryable<ProductTag>().OrderBy(t => t.Tag), p => p.Id, t => t.ProductId, (p, t) => new { p.Sku, t.Tag })
+            .ToDataListAsync();
+        Assert.Equal(["B:red", "A:big", "A:red"], rows.ValueOrThrow().Select(r => $"{r.Sku}:{r.Tag}"));
+    }
+
+    /// <summary>Checks that a captured delegate in a navigation predicate is a translation error, not an exception.</summary>
+    [SkippableFact]
+    public async Task Navigation_predicate_from_a_delegate_variable_is_a_translation_error()
+    {
+        RequireProvider();
+        _ = ProductTags.Value;
+        Func<ProductTag, bool> big = t => t.Tag == "big";
+        var result = await Db.AsQueryable<Product>().Where(p => p.Tags.Any(big)).ToDataListAsync();
+        Assert.Equal(CL.Data.Errors.DataErrors.TranslationFailedCode, result.Error!.Code);
+    }
+
     /// <summary>Checks that root paging precedes collection loading and all matching children are assigned.</summary>
     [SkippableFact]
     public async Task Include_pages_parents_before_loading_their_collections()

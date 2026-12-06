@@ -11,12 +11,24 @@ public interface ISynchronousWriterProbe
     /// <summary>Starts observing driver warnings about synchronous commits on a verified session.</summary>
     void ObserveCommitWarnings(DbConnection connection) { }
 
-    /// <summary>True when the server reported that a local commit may have missed synchronous replication.</summary>
+    /// <summary>
+    /// True when the server reported that a local commit may have missed synchronous replication since the last call.
+    /// Reading the flag clears it, so one interrupted commit fails once and later commands on the session run normally.
+    /// </summary>
     bool HasUnconfirmedCommit(DbConnection connection) => false;
 }
 
-/// <summary>Signals that a candidate session could not prove synchronous writer authority.</summary>
-internal sealed class UnverifiedWriterException() : Exception("The endpoint could not establish synchronous writer authority.");
+/// <summary>
+/// Signals that no candidate session could prove synchronous writer authority. <see cref="Failures"/> holds each
+/// candidate's failure (a driver exception, a timeout, or a rejection by the writer check), in the order tried.
+/// </summary>
+internal sealed class UnverifiedWriterException(IReadOnlyList<Exception>? failures = null)
+    : Exception("The endpoint could not establish synchronous writer authority.",
+        failures is { Count: > 0 } ? new AggregateException(failures) : null)
+{
+    /// <summary>Each candidate's failure, in the order the candidates were tried; empty for a single rejection.</summary>
+    public IReadOnlyList<Exception> Failures { get; } = failures ?? [];
+}
 
 /// <summary>Opens writer connections from candidate pools and verifies authority on the leased session.</summary>
 internal sealed class VerifiedWriterDataSource(DbDataSource[] drivers, ISynchronousWriterProbe probe, string expectedCluster, int timeout) : DbDataSource
@@ -40,6 +52,7 @@ internal sealed class VerifiedWriterDataSource(DbDataSource[] drivers, ISynchron
     protected override async ValueTask<DbConnection> OpenDbConnectionAsync(CancellationToken cancellationToken = default)
     {
         var first = Volatile.Read(ref _lastWriter);
+        var failures = new List<Exception>(drivers.Length);
         for (var attempt = 0; attempt < drivers.Length; attempt++)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -50,10 +63,13 @@ internal sealed class VerifiedWriterDataSource(DbDataSource[] drivers, ISynchron
                 Volatile.Write(ref _lastWriter, index);
                 return connection;
             }
-            catch (Exception ex) when (ex is DbException or TimeoutException or UnverifiedWriterException) { }
+            catch (Exception ex) when (ex is DbException or TimeoutException or UnverifiedWriterException)
+            {
+                failures.Add(ex);   // keep the cause: a wrong password must not read as "no writer authority"
+            }
         }
         cancellationToken.ThrowIfCancellationRequested();
-        throw new UnverifiedWriterException();
+        throw new UnverifiedWriterException(failures);
     }
 
     /// <summary>Verifies cluster identity and synchronous writer status and disposes a rejected connection.</summary>

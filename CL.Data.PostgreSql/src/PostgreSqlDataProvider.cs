@@ -435,7 +435,7 @@ public sealed class PostgreSqlReplicaProbe : CL.Data.Routing.ReplicaProbe, CL.Da
     /// <inheritdoc />
     public void ObserveCommitWarnings(DbConnection connection)
     {
-        ((NpgsqlConnection)connection).Notice += OnNotice;
+        if (connection is NpgsqlConnection npgsql) npgsql.Notice += OnNotice;
     }
 
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<DbConnection, object> Unconfirmed = new();
@@ -448,7 +448,7 @@ public sealed class PostgreSqlReplicaProbe : CL.Data.Routing.ReplicaProbe, CL.Da
     }
 
     /// <inheritdoc />
-    public bool HasUnconfirmedCommit(DbConnection connection) => Unconfirmed.TryGetValue(connection, out _);
+    public bool HasUnconfirmedCommit(DbConnection connection) => Unconfirmed.Remove(connection);
 
     /// <inheritdoc />
     public string SynchronousWriterSql => """

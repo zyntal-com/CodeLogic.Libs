@@ -32,7 +32,7 @@ var pageLines = await firstTen.Join(db.AsQueryable<OrderLine>(),
     .ToDataListAsync(ct);
 ```
 
-The adapter wraps a paged source as a derived table before joining or applying a later filter. Specify a deterministic order, preferably ending with a unique key, whenever the identity of the page matters. `Join` (with its result selector) must be the final operator: filter, order and page each side before joining. A join produces a flat projection. To return parents with assigned child collections, use [Include](graph-persistence.md).
+The adapter wraps a paged source as a derived table before joining or applying a later filter. Specify a deterministic order, preferably ending with a unique key, whenever the identity of the page matters. `Join` (with its result selector) must be the final operator: filter, order and page each side before joining. The joined rows keep the outer side's order, then the inner side's, as in LINQ to Objects. A join produces a flat projection. To return parents with assigned child collections, use [Include](graph-persistence.md).
 
 ## Test membership without materializing children
 

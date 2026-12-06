@@ -120,10 +120,13 @@ internal sealed class DataLinqProvider<TRoot>(Database database) : IDataLinqProv
             if (lambda.Body is MethodCallExpression any && any.Method.Name == nameof(Queryable.Any) &&
                 (any.Method.DeclaringType == typeof(Queryable) || any.Method.DeclaringType == typeof(Enumerable)))
             {
+                // A navigation predicate must be written inline: a captured Func is a compiled delegate, not an expression.
+                LambdaExpression? predicate = null;
+                if (any.Arguments.Count == 2 && (predicate = any.Arguments[1] as LambdaExpression ?? Lambda(any.Arguments[1])) is null) return Unsupported(any);
                 var exists = any.Method.DeclaringType == typeof(Enumerable) &&
                     any.Arguments[0] is MemberExpression navigation && navigation.Expression == lambda.Parameters[0] &&
                     NavigationMapping.Collections.TryGetValue((typeof(TRoot), navigation.Member.Name), out var mapping)
-                    ? mapping(database, map, any.Arguments.Count == 2 ? (LambdaExpression)any.Arguments[1] : null, lambda.Parameters[0])
+                    ? mapping(database, map, predicate, lambda.Parameters[0])
                     : CorrelatedAny(any, lambda.Parameters[0], map);
                 if (exists.IsFailure) return exists.Error!;
                 return (new SelectStatement(Source(select, "outer_row")) { Where = exists.Value, OrderBy = select.OrderBy }, map, table);
@@ -215,11 +218,17 @@ internal sealed class DataLinqProvider<TRoot>(Database database) : IDataLinqProv
         if (b.IsFailure) return b.Error!;
         var select = new SelectStatement(Source(left.Value.Select, "l"))
         {
-            Joins = [new(SqlJoinKind.Inner, Source(right.Value.Select, "r"), new BinaryExpr(SqlBinaryOperator.Equal, a.Value!, b.Value!))]
+            Joins = [new(SqlJoinKind.Inner, Source(right.Value.Select, "r"), new BinaryExpr(SqlBinaryOperator.Equal, a.Value!, b.Value!))],
+            // Like LINQ to Objects: the outer sequence's order first, then the inner one's within equal outer rows.
+            OrderBy = [.. Qualify(left.Value.Select.OrderBy, "l"), .. Qualify(right.Value.Select.OrderBy, "r")],
         };
         scope.Bind(selector.Parameters[0], left.Value.Map, "l").Bind(selector.Parameters[1], right.Value.Map, "r");
         return await ProjectAsync<T>(selector, scope, select, left.Value.Table, [left.Value.Table, right.Value.Table], ct).ConfigureAwait(false);
     }
+
+    /// <summary>Re-targets a side's sort keys at its derived-table alias in the joined select.</summary>
+    private static IEnumerable<OrderItem> Qualify(IReadOnlyList<OrderItem> order, string alias) =>
+        order.Select(o => o with { Expression = SqlDialect.QualifyColumns(o.Expression, alias) });
 
     /// <summary>Wraps a select as a derived table, retaining inner ordering when paging requires it.</summary>
     private static TableRef Source(SelectStatement query, string alias) => new(query.From.Name, Alias: alias)

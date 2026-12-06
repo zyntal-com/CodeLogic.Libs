@@ -50,7 +50,7 @@ An attached entity's current values become its baseline. Attach it before making
 
 ## Handle failures at save time
 
-A scope belongs to one caller and tenant. An empty save completes with zero writes. Before opening the transaction, CL.Data checks dependency cycles, invalid changes to tracked keys and remaining dependents of deleted principals. During the transaction it preserves repository concurrency checks and tracks changes to generated keys and audit values.
+A scope belongs to one caller and tenant. A scope created on a transaction view (`tx.Db.CreateUnitOfWork()`) joins that transaction: its save runs under a savepoint, a failed save rolls back to the savepoint, and the caller still commits. Discard the scope if the caller's transaction rolls back. An empty save completes with zero writes. Before opening the transaction, CL.Data checks dependency cycles, invalid changes to tracked keys and remaining dependents of deleted principals. During the transaction it preserves repository concurrency checks and tracks changes to generated keys and audit values.
 
 If a write fails before commit, the transaction rolls back and the scope restores generated values and foreign-key fixups. Correct the conflicting input before retrying. If the **commit outcome is unknown**, use a fresh database view to reconcile the application's operation identifier or business key. Start a fresh tracking scope after reconciliation. Replaying a possibly committed insert can duplicate an operation.
 
