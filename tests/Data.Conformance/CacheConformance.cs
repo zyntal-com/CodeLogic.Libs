@@ -17,7 +17,9 @@ public abstract class CacheConformance(ProviderFixture fixture) : ConformanceSui
         var (db, reads, _) = Cached();
         await using var lifetime = db;
         await SeedAsync(db);
-        var invalid = await db.Query<Product>().WithCache(new CachePolicy { HashAlgorithm = (CacheHashAlgorithm)999 }).CountAsync();
+        var unsupported = CacheHashAlgorithms.IsSupported(CacheHashAlgorithm.MeowHash128)
+            ? (CacheHashAlgorithm)999 : CacheHashAlgorithm.MeowHash128;
+        var invalid = await db.Query<Product>().WithCache(new CachePolicy { HashAlgorithm = unsupported }).CountAsync();
         Assert.Equal(CL.Data.Errors.DataErrors.CacheHashUnsupportedCode, invalid.Error!.Code);
         foreach (var algorithm in Enum.GetValues<CacheHashAlgorithm>().Where(CacheHashAlgorithms.IsSupported))
         {
