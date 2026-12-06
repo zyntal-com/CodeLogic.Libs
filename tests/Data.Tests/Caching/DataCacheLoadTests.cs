@@ -196,4 +196,22 @@ public sealed class DataCacheLoadTests
             DataCache.Totals();   // observed while alive
         }
     }
+
+    /// <summary>
+    /// A caller that missed the store, and then finds no load to join because that load just finished, takes the stored
+    /// result: it does not read the database a second time.
+    /// </summary>
+    [Fact]
+    public async Task A_miss_that_arrives_after_the_load_finished_does_not_load_again()
+    {
+        using var cache = new DataCache();
+        var gate = new Gate(Orders);
+        gate.Release.SetResult();
+        Assert.Equal(0L, (long)(await cache.GetOrLoadAsync(1, Policy, gate.Load, CancellationToken.None)).ValueOrThrow());
+
+        // lookedUp: the caller's own (earlier) look at the store was a miss.
+        Assert.Equal(0L, (long)(await cache.GetOrLoadAsync(1, Policy, Fail, CancellationToken.None, lookedUp: true)).ValueOrThrow());
+        Assert.Equal(1, gate.Loads);
+        Assert.Equal(1L, cache.Misses);
+    }
 }
