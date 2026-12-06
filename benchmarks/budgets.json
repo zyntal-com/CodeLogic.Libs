@@ -37,12 +37,13 @@
     "CLData_Cached_Linq_GetById":     { "maxAllocatedBytes": 3250 },
     "CLData_Cached_Compiled_GetById": { "maxAllocatedBytes": 770 },
     "CLData_Cached_Repo_GetById":     { "maxAllocatedBytes": 810 },
-    // 1.75: the CI runner (Linux) measures 1.62 where the Windows machine measures 1.38.
-    "CLData_List100":                 { "maxAllocatedBytes": 23200,  "maxRatio": 1.75 },
-    "CLData_Compiled_List100":        { "maxAllocatedBytes": 19300,  "maxRatio": 1.55 },
-    "CLData_List100_Narrow":          { "maxAllocatedBytes": 33000,  "maxRatio": 1.90 },
-    "CLData_Projection100":           { "maxAllocatedBytes": 29300,  "maxRatio": 1.75 },
-    "CLData_RawDto100":               { "maxAllocatedBytes": 14900,  "maxRatio": 1.55 },
+    // Time ratios from the CI runners, not the Windows machine: the same code measures 1.47 / 1.37 / 1.70 / 1.46 / 1.31 on
+    // most runners and 1.66 / 1.51 / 1.91 / 1.70 / 1.37 on the slower ones (2026-12-06).
+    "CLData_List100":                 { "maxAllocatedBytes": 23200,  "maxRatio": 1.90 },
+    "CLData_Compiled_List100":        { "maxAllocatedBytes": 19300,  "maxRatio": 1.75 },
+    "CLData_List100_Narrow":          { "maxAllocatedBytes": 33000,  "maxRatio": 2.15 },
+    "CLData_Projection100":           { "maxAllocatedBytes": 29300,  "maxRatio": 1.95 },
+    "CLData_RawDto100":               { "maxAllocatedBytes": 14900,  "maxRatio": 1.60 },
     "Cached_Hit_T4":                  { "maxRatio": 0.70 }
   }
 }
