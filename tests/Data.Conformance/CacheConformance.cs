@@ -18,6 +18,7 @@ public abstract class CacheConformance(ProviderFixture fixture) : ConformanceSui
 
     private sealed class Reads : IDataInterceptor
     {
+        public bool AllowsCachedReads => true;
         private int _count;
         public int Count => Volatile.Read(ref _count);
 

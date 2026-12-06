@@ -42,6 +42,48 @@ public sealed class PipelineTests
         }
     }
 
+    [Fact]
+    public async Task Named_memory_admin_preserves_a_file_with_the_same_name()
+    {
+        var file = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllText(file, "sentinel");
+            var config = new DataConnectionConfig { Provider = "sqlite", ConnectionString = $"Data Source={file};Mode=Memory" };
+            await using var db = Database.Create("memory-admin", SqliteDataProvider.Instance, config).ValueOrThrow();
+            (await db.Admin.DropDatabaseAsync(file)).ThrowIfFailure();
+            Assert.Equal("sentinel", File.ReadAllText(file));
+            File.Delete(file);
+            Assert.False((await db.Admin.EnsureDatabaseAsync()).ValueOrThrow());
+            Assert.False(File.Exists(file));
+        }
+        finally { File.Delete(file); }
+    }
+
+    private sealed class ReadPolicy : IDataInterceptor
+    {
+        public bool Deny { get; set; }
+        public ValueTask<Error?> OnExecutingAsync(CommandContext context) =>
+            ValueTask.FromResult<Error?>(Deny && !context.IsWrite ? DataErrors.AccessDenied("Read denied") : null);
+    }
+
+    [Fact]
+    public async Task Cached_queries_and_key_lookups_recheck_access()
+    {
+        var policy = new ReadPolicy();
+        using var cache = new CL.Data.Caching.DataCache(new DataCacheConfig { EntityCache = true });
+        await using var db = Create(new DatabaseOptions { Interceptors = [policy], Cache = cache });
+        (await db.Schema.SyncAsync<Data.Conformance.Product>()).ValueOrThrow();
+        var repo = db.Repository<Data.Conformance.Product>();
+        var row = (await repo.InsertAsync(new Data.Conformance.Product { Sku = "P", Name = "policy" })).ValueOrThrow();
+        var query = db.Query<Data.Conformance.Product>().WithCache();
+        Assert.Equal(1, (await query.CountAsync()).ValueOrThrow());
+        Assert.NotNull((await repo.GetByIdAsync(row.Id)).ValueOrThrow());
+        policy.Deny = true;
+        Assert.Equal(DataErrors.AccessDeniedCode, (await query.CountAsync()).Error?.Code);
+        Assert.Equal(DataErrors.AccessDeniedCode, (await repo.GetByIdAsync(row.Id)).Error?.Code);
+    }
+
     private sealed class Blocking : IDataInterceptor
     {
         public ValueTask<Error?> OnExecutingAsync(CommandContext context) =>

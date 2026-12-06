@@ -133,9 +133,22 @@ public sealed record TableSchema(string Name, string? Schema, IReadOnlyList<Colu
     /// <summary>Table comment.</summary>
     public string? Comment { get; init; }
 
-    /// <summary>The column named <paramref name="name"/> (case-insensitive), or null.</summary>
-    public ColumnSchema? Column(string name) =>
-        Columns.FirstOrDefault(c => string.Equals(c.Name, name, StringComparison.OrdinalIgnoreCase));
+    /// <summary>The exact catalog column, or a unique case-insensitive match.</summary>
+    public ColumnSchema? Column(string name)
+    {
+        ColumnSchema? match = null;
+        var count = 0;
+        foreach (var column in Columns)
+        {
+            if (column.Name == name) return column;
+            if (string.Equals(column.Name, name, StringComparison.OrdinalIgnoreCase))
+            {
+                match = column;
+                count++;
+            }
+        }
+        return count == 1 ? match : null;
+    }
 }
 
 /// <summary>A schema change. The hierarchy is closed: DDL generators handle every case.</summary>

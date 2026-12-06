@@ -20,12 +20,12 @@ public sealed class SqliteDatabaseAdmin : DatabaseAdmin
 
     /// <inheritdoc />
     public override ValueTask<Result<bool>> ExistsAsync(DataProvider provider, DataConnectionConfig config, string database, CancellationToken ct) =>
-        ValueTask.FromResult<Result<bool>>(IsMemory(database) || File.Exists(database));
+        ValueTask.FromResult<Result<bool>>(IsMemory(config, database) || File.Exists(database));
 
     /// <inheritdoc />
     public override async ValueTask<Result> CreateAsync(DataProvider provider, DataConnectionConfig config, string database, CancellationToken ct)
     {
-        if (IsMemory(database) || File.Exists(database)) return Result.Success();
+        if (IsMemory(config, database) || File.Exists(database)) return Result.Success();
         try
         {
             if (Path.GetDirectoryName(Path.GetFullPath(database)) is { Length: > 0 } directory) Directory.CreateDirectory(directory);
@@ -44,7 +44,7 @@ public sealed class SqliteDatabaseAdmin : DatabaseAdmin
     /// <inheritdoc />
     public override ValueTask<Result> DropAsync(DataProvider provider, DataConnectionConfig config, string database, CancellationToken ct)
     {
-        if (IsMemory(database)) return ValueTask.FromResult(Result.Success());
+        if (IsMemory(config, database)) return ValueTask.FromResult(Result.Success());
         try
         {
             SqliteConnection.ClearAllPools();
@@ -58,5 +58,11 @@ public sealed class SqliteDatabaseAdmin : DatabaseAdmin
         }
     }
 
-    private static bool IsMemory(string database) => database.Equals(":memory:", StringComparison.OrdinalIgnoreCase);
+    private static bool IsMemory(DataConnectionConfig config, string database)
+    {
+        if (SqliteDataProvider.IsMemory(database)) return true;
+        if (!string.IsNullOrWhiteSpace(config.Database)) return false;
+        var builder = new SqliteConnectionStringBuilder(config.ConnectionString ?? "");
+        return builder.Mode == SqliteOpenMode.Memory && builder.DataSource == database;
+    }
 }

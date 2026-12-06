@@ -1,5 +1,9 @@
 # Changelog
 
+## 5.0 audit fixes
+
+- Logical backup and restore detect row security policies and partial indexes before replacing a table.
+
 ## 5.0 ORM and cluster recovery
 
 - A verified writer now reports `data.commit_unconfirmed` if PostgreSQL cancels the synchronous commit wait after committing locally. The report is cleared once returned, so later commands on the same session run normally, and a wrapped connection no longer throws `InvalidCastException`.

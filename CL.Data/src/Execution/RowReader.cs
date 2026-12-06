@@ -87,6 +87,7 @@ internal static class RowReader
 
     private static ColumnMap? FindByProperty(EntityMap map, string name)
     {
+        if (map.CaseSensitiveColumnNames) return map.FindProperty(name);
         foreach (var column in map.Columns)
             if (string.Equals(column.PropertyName, name, StringComparison.OrdinalIgnoreCase)) return column;
         return null;

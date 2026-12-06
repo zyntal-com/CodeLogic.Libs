@@ -32,3 +32,5 @@ For trusted troubleshooting, set `includeSensitiveErrorDetails: true` on the con
 Invalid explicit `DataCompression` values fail validation; supported names are `NONE`, `ROW` and `PAGE` (case-insensitive). Collation-only ALTER COLUMN migrations are supported.
 
 See [verified writer selection and replica catch-up](../docs/libs/data/replicas.md) for cluster prerequisites, configuration and recovery.
+
+Logical backup and restore reject filtered indexes whose predicate cannot be represented.

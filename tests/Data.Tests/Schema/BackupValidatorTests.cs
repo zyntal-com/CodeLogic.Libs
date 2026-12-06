@@ -76,6 +76,14 @@ public sealed class BackupValidatorTests
         ]);
 
     [Fact]
+    public void Legacy_mysql_text_keys_without_prefix_lengths_are_rejected()
+    {
+        var table = new TableSchema("t", null, [new("id", "longtext", false)], ["id"]);
+        Assert.NotNull(BackupValidator.CheckDefinition("mysql", table));
+        Assert.Null(BackupValidator.CheckDefinition("postgresql", table));
+    }
+
+    [Fact]
     public void Rows_files_must_stay_in_the_backup_directory()
     {
         var root = Path.Combine(Path.GetTempPath(), "cl-backup-check");
