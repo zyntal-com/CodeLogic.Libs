@@ -38,6 +38,47 @@ public sealed class CacheEngineTests
     }
 
     [Fact]
+    public void A_load_begun_without_tags_is_refused_only_for_tags_removed_while_it_ran()
+    {
+        using var cache = new CacheEngine<int, string>(NoSweep);
+        cache.RemoveByTag("before");   // not seen: the load had not begun
+        var load = cache.BeginLoad();
+        Assert.False(load.SawRemoval);
+
+        cache.RemoveByTags(["orders", "orders:7"]);
+        Assert.True(load.SawRemoval);
+        Assert.False(load.IsInvalidated);
+        Assert.True(cache.SawRemovalOf(load, ["customers", "orders:7"]));
+        Assert.False(cache.SawRemovalOf(load, ["customers", "before"]));
+
+        Assert.False(cache.TrySet(1, "orders", Tagged("customers", "orders"), load));
+        Assert.True(cache.TrySet(2, "customers", Tagged("customers", "before"), load));
+        Assert.True(cache.TrySet(3, "untagged", null, load));
+
+        cache.Clear();
+        Assert.True(load.IsInvalidated);
+        Assert.False(cache.TrySet(3, "untagged", null, load));
+        cache.EndLoad(load);
+
+        // Ended: later removals are not recorded any more.
+        var ended = cache.BeginLoad();
+        cache.EndLoad(ended);
+        cache.RemoveByTag("orders");
+        Assert.False(ended.SawRemoval);
+    }
+
+    [Fact]
+    public void A_load_that_outlives_very_many_removals_is_refused()
+    {
+        using var cache = new CacheEngine<int, string>(NoSweep);
+        var load = cache.BeginLoad();
+        for (var i = 0; i < 5000; i++) cache.RemoveByTag("t" + i);
+        Assert.True(load.IsInvalidated);
+        Assert.False(cache.TrySet(1, "v", Tagged("unrelated"), load));
+        cache.EndLoad(load);
+    }
+
+    [Fact]
     public void A_refused_value_leaves_the_current_entry_alone()
     {
         using var cache = new CacheEngine<int, string>(NoSweep);

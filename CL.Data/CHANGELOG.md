@@ -2,6 +2,15 @@
 
 ## 5.0 cache and read-path performance
 
+### Changed
+
+- **Cache hits take no lock and scale across threads.** The result cache runs on CL.Common's new cache engine: a hit no longer takes the cache's lock or updates shared counters. Compiled-query hits on 16 threads: 16 million per second (4 million before). No public API changed. What can be noticed:
+  - **A write only keeps out the results it affects.** A result that was being read while a write committed is not stored, so it can never be served after that write. This used to apply to every result being read at that moment, whatever its tables; now only to results that read a table (or carry a tag) the write touched. Under steady writes to other tables, results are cached at the first read instead of after several.
+  - **Warm and shielded results are served like ordinary ones** once they are tracked (`Refresh`, `InvalidateOnWrite = false`): a hit builds no loader. The time of the last use that `IdleRefreshes` counts from is kept in steps of 1/16 of the refresh period.
+  - **`cl.data.cache.hits` and `cl.data.cache.misses` are observable counters** (same names, units and meaning). They are read from the caches when a listener collects, instead of being incremented on every hit.
+  - Eviction order, sliding expiration steps and the clock follow CL.Common's cache (see its changelog): a full cache drops results that were not read recently, not exactly the least recently used one.
+  - `DataCache.Statistics` counts cache lookups only; the refresh loop's own look at an entry is no longer counted as a hit there.
+
 ### Fixed
 
 - **`DataCacheConfig.MaxEntries = 0` and `MaxMemoryMb = 0` mean "no limit", as documented.** Creating a `DataCache` with either set to 0 threw `ArgumentOutOfRangeException`.
