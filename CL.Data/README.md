@@ -69,3 +69,9 @@ digest for one query. XXH128 is the default. XXH3-64 verifies matching keys agai
 bytes. SHA-256 retains its full digest. Experimental MeowHash128 uses the default seed of MeowHash
 0.5/calico and requires x64 AES-NI and SSSE3. Check `CacheHashAlgorithms.IsSupported(algorithm)`
 before selecting it. An unavailable algorithm returns `data.cache_hash_unsupported`.
+
+For a frequently repeated compiled query, set `KeyStrategy = CacheKeyStrategy.CompiledArguments`
+on its policy. Each eligible plan keeps a process-local identity. A hit combines that identity
+with the evaluated scalar arguments and skips creating SQL parameter objects. Collection arguments
+and policies with custom tags use the command key. The cache still observes transaction bypass,
+write invalidation, read routing, expiry and the selected instance-sharing behavior.

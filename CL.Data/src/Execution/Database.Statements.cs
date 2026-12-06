@@ -551,6 +551,14 @@ public sealed partial class Database
         var writer = new CL.Data.Caching.CacheKeyWriter(stackalloc byte[512]);
         try
         {
+            if (spec.Parameters is CompiledCacheParameters prepared && spec.Key is { } planned &&
+                ReferenceEquals(planned.Sql, spec.Sql) && policy.Tags.Count == 0)
+            {
+                prepared.WriteKey(ref writer);
+                if (Replicas.Count > 0)
+                    writer.WriteReadPreference((int)(readFrom ?? ReadPreferenceOverride ?? Config.ReadPreference));
+                return writer.Finish(policy.HashAlgorithm, out rented) with { Strategy = CacheKeyStrategy.CompiledArguments };
+            }
             writer.WriteUInt128((_nameKey ??= CL.Data.Caching.SqlKey.Of(Name)).Hash);
             writer.WriteInt32((int)kind);
             writer.WriteUInt128(spec.Key is { } known && ReferenceEquals(known.Sql, spec.Sql) ? known.Hash : CL.Data.Caching.SqlKey.HashOf(spec.Sql));

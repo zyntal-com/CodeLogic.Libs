@@ -34,6 +34,27 @@ public sealed class DataCacheLoadTests
         throw new InvalidOperationException("The result should have come from the cache.");
 
     [Fact]
+    public async Task Colliding_verified_keys_load_concurrently_and_refresh_independently()
+    {
+        using var cache = new DataCache();
+        var key = new ResultCacheKey(7, Algorithm: CacheHashAlgorithm.XxHash3_64, Verification: new byte[] { 1 });
+        var other = key with { Verification = new byte[] { 2 } };
+        var policy = Policy with { InvalidateOnWrite = false };
+        var a = new Gate(Orders) { Version = 1 };
+        var b = new Gate(Customers) { Version = 2 };
+        var first = cache.GetOrLoadAsync(key, policy, a.Load, default).AsTask();
+        var second = cache.GetOrLoadAsync(other, policy, b.Load, default).AsTask();
+        try { await Task.WhenAll(a.Reading.Task, b.Reading.Task).WaitAsync(TimeSpan.FromSeconds(5)); }
+        finally { a.Release.TrySetResult(); b.Release.TrySetResult(); }
+        Assert.Equal(1L, (long)(await first).ValueOrThrow());
+        Assert.Equal(2L, (long)(await second).ValueOrThrow());
+        a.Version = 3;
+        Assert.Equal(1, await cache.RefreshAsync([Orders]));
+        Assert.Equal(3L, (long)(await cache.GetOrLoadAsync(key, policy, Fail, default)).ValueOrThrow());
+        Assert.Equal(2L, (long)(await cache.GetOrLoadAsync(other, policy, Fail, default)).ValueOrThrow());
+    }
+
+    [Fact]
     public async Task A_write_to_another_table_does_not_keep_a_result_out_of_the_cache()
     {
         using var cache = new DataCache();

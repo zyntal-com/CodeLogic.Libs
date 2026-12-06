@@ -8,6 +8,9 @@ namespace CL.Data.Caching;
 /// <summary>How long a cached query result lives.</summary>
 public sealed record CachePolicy
 {
+    /// <summary>Use a prepared identity and scalar arguments for eligible compiled query variants.</summary>
+    public CacheKeyStrategy KeyStrategy { get; init; }
+
     /// <summary>Final digest of the encoded result key. Defaults to XXH128.</summary>
     public CacheHashAlgorithm HashAlgorithm { get; init; }
 

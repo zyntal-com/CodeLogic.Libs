@@ -2,6 +2,7 @@
 
 ## 5.0 cache and read-path performance
 
+- Compiled queries can opt into scalar argument keys to defer SQL parameter binding until a miss.
 - Query cache policies can select XXH128, verified XXH3-64, SHA-256 or experimental MeowHash128.
 
 ### Changed

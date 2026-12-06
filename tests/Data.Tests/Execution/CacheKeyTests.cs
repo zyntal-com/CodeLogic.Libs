@@ -27,6 +27,15 @@ public sealed class CacheKeyTests
     }
 
     [Fact]
+    public void Empty_input_matches_portable_digest_vectors()
+    {
+        Assert.Equal("99aa06d3014798d86001c324468d497f", ResultCacheKey.Create(CacheHashAlgorithm.XxHash128, []).Digest.ToString("x32"));
+        Assert.Equal("2d06800538d394c2", ResultCacheKey.Create(CacheHashAlgorithm.XxHash3_64, []).Digest.ToString("x16"));
+        var sha = ResultCacheKey.Create(CacheHashAlgorithm.Sha256, []);
+        Assert.Equal("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855", $"{sha.Digest:x32}{sha.Upper:x32}");
+    }
+
+    [Fact]
     public void Colliding_short_digests_have_independent_entries()
     {
         var a = new ResultCacheKey(7, Algorithm: CacheHashAlgorithm.XxHash3_64, Verification: new byte[] { 1 });

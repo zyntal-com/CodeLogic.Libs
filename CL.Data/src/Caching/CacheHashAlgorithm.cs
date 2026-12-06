@@ -4,6 +4,15 @@ using CL.Common.Hashing;
 
 namespace CL.Data.Caching;
 
+/// <summary>Source of result-cache key bytes.</summary>
+public enum CacheKeyStrategy
+{
+    /// <summary>Rendered SQL and bound parameter values.</summary>
+    Command,
+    /// <summary>Process-local plan identity and evaluated scalar arguments for eligible compiled queries.</summary>
+    CompiledArguments
+}
+
 /// <summary>Final digest of the binary query-result cache key.</summary>
 public enum CacheHashAlgorithm
 {
@@ -30,14 +39,14 @@ public static class CacheHashAlgorithms
 }
 
 internal readonly record struct ResultCacheKey(UInt128 Digest, UInt128 Upper = default,
-    CacheHashAlgorithm Algorithm = default, ReadOnlyMemory<byte> Verification = default)
+    CacheHashAlgorithm Algorithm = default, ReadOnlyMemory<byte> Verification = default, CacheKeyStrategy Strategy = default)
 {
     internal int VerificationLength => Verification.Length;
     public static implicit operator ResultCacheKey(UInt128 digest) => new(digest);
     public static implicit operator ResultCacheKey(int digest) => new((UInt128)digest);
 
     public bool Equals(ResultCacheKey other) => Digest == other.Digest && Upper == other.Upper &&
-        Algorithm == other.Algorithm && Verification.Span.SequenceEqual(other.Verification.Span);
+        Algorithm == other.Algorithm && Strategy == other.Strategy && Verification.Span.SequenceEqual(other.Verification.Span);
 
     public override int GetHashCode() => Digest.GetHashCode();
 
