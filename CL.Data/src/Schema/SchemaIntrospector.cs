@@ -14,6 +14,10 @@ public abstract class SchemaIntrospector
     /// <summary>The table, or null when it does not exist. <paramref name="schema"/> null means the connection's default.</summary>
     public abstract ValueTask<Result<TableSchema?>> ReadTableAsync(Database db, string table, string? schema = null, CancellationToken ct = default);
 
+    /// <summary>Checks live features that a logical backup cannot preserve before export or replacement of a table.</summary>
+    public virtual ValueTask<Result> CheckLogicalBackupAsync(Database db, string table, string? schema, CancellationToken ct) =>
+        ValueTask.FromResult(Result.Success());
+
     /// <summary>The names of the tables in <paramref name="schema"/> (null: the connection's default), sorted.</summary>
     public abstract ValueTask<Result<IReadOnlyList<string>>> ListTablesAsync(Database db, string? schema = null, CancellationToken ct = default);
 

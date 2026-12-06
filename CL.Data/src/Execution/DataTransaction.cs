@@ -85,6 +85,7 @@ public sealed class DataTransaction : IAsyncDisposable
         {
             await _transaction.CommitAsync(ct).ConfigureAwait(false);
             _completed = true;
+            _owner.Primary.ConfirmResult(_connection, true);
         }
         catch (Exception ex)
         {

@@ -35,6 +35,8 @@ public interface IHasStock
 [Table(Name = ConformanceTables.Products)]
 public sealed class Product : IHasStock
 {
+    /// <summary>Explicitly loaded product tags.</summary>
+    [Ignore] public IReadOnlyList<ProductTag> Tags { get; set; } = [];
     /// <summary>Identity.</summary>
     [Column(Primary = true, AutoIncrement = true)] public long Id { get; set; }
     /// <summary>Unique SKU.</summary>

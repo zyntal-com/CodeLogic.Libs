@@ -19,6 +19,21 @@ public sealed class DataNode : IAsyncDisposable
         }
     }
 
+    /// <summary>Rejects a locally committed result when the verified writer lost synchronous acknowledgement.</summary>
+    internal T ConfirmResult<T>(DbConnection connection, T result)
+    {
+        if (DataSource is CL.Data.Routing.VerifiedWriterDataSource verified && verified.HasUnconfirmedCommit(connection))
+            throw new UnconfirmedCommitException();
+        return result;
+    }
+
+    /// <summary>The caller must reconcile this commit before retrying.</summary>
+    internal sealed class UnconfirmedCommitException() : Exception("The server committed locally but could not confirm synchronous replication. Reconcile the outcome before retrying.");
+
+    private int _explaining;
+    internal bool TryStartExplain() => Interlocked.CompareExchange(ref _explaining, 1, 0) == 0;
+    internal void EndExplain() => Volatile.Write(ref _explaining, 0);
+
     private readonly KeyValuePair<string, object?>[]? _tags;
 
     // Set only when CL.Data resets dirty sessions itself (MySQL ConnectionReset = WhenDirty).
@@ -50,7 +65,27 @@ public sealed class DataNode : IAsyncDisposable
     /// Replication lag in milliseconds (replicas); null when unknown. Set by the replica probe; hosts with their own
     /// monitoring may set it too. Routing skips replicas lagging more than <c>MaxReplicaLagMs</c>.
     /// </summary>
-    public long? LagMs { get; set; }
+    public long? LagMs
+    {
+        get { lock (_lagLock) return _lagMs; }
+        set { lock (_lagLock) _lagMs = value; }
+    }
+
+    private readonly Lock _lagLock = new();
+    private long? _lagMs;
+
+    private CL.Data.Routing.ReplicaRecoveryStatus? _recovery;
+
+    /// <summary>Latest fixed-position catch-up check when replica recovery verification is enabled.</summary>
+    public CL.Data.Routing.ReplicaRecoveryStatus? Recovery => Volatile.Read(ref _recovery);
+
+    /// <summary>Publishes a probe result only if the previous recovery sample still owns the slot.</summary>
+    internal void SetRecovery(CL.Data.Routing.ReplicaRecoveryStatus? previous, CL.Data.Routing.ReplicaRecoveryStatus status) =>
+        Interlocked.CompareExchange(ref _recovery, status, previous);
+
+    /// <summary>Immediately removes the replica's checkpoint proof and records the reason.</summary>
+    internal void InvalidateRecovery(DateTimeOffset now, string reason = "replica_unavailable") =>
+        Interlocked.Exchange(ref _recovery, new(null, false, now, reason));
 
     /// <summary>True unless the node's circuit is open.</summary>
     public bool IsHealthy => Breaker is null || Breaker.State != CL.Common.Resilience.CircuitState.Open;

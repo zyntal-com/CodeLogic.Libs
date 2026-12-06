@@ -39,6 +39,12 @@ public sealed partial class Database
     /// <summary>A query over <typeparamref name="T"/>.</summary>
     public QueryBuilder<T> Query<T>() => new(this);
 
+    /// <summary>Creates a separate scope for identity resolution and deferred transactional writes.</summary>
+    public DataUnitOfWork CreateUnitOfWork() => new(this);
+
+    /// <summary>Starts a standard LINQ query translated through the CL.Data SQL pipeline.</summary>
+    public IQueryable<T> AsQueryable<T>() => new DataLinqQuery<T>(new DataLinqProvider<T>(this));
+
     /// <summary>
     /// Runs <paramref name="work"/> with a raw driver connection: the transaction's connection inside a transaction view,
     /// otherwise a pooled connection of the primary, closed afterwards. An escape hatch for driver features CL.Data does not
@@ -59,10 +65,10 @@ public sealed partial class Database
                 // prepared-statement cache too) before its connection returns to the pool.
                 if (Primary.TracksSessions) SessionTracker.MarkHandedToUser(tx.Handles.Connection);
                 tx.MarkWritten();   // the caller may write: reads stay on the primary after the commit
-                return await work(tx.Handles.Connection, tx.Handles.Transaction, ct).ConfigureAwait(false);
+                return Primary.ConfirmResult(tx.Handles.Connection, await work(tx.Handles.Connection, tx.Handles.Transaction, ct).ConfigureAwait(false));
             }
             owned = await Primary.DataSource.OpenConnectionAsync(ct).ConfigureAwait(false);
-            return await work(owned, null, ct).ConfigureAwait(false);
+            return Primary.ConfirmResult(owned, await work(owned, null, ct).ConfigureAwait(false));
         }
         catch (Exception ex)
         {
@@ -325,7 +331,9 @@ public sealed partial class Database
     private async ValueTask<Result<TResult>> ReadAsync<TState, TResult>(CommandContext context, CachePolicy? cache, SqlStatement? tablesFrom,
         string? table, TState state, Func<DbDataReader, TState, CancellationToken, ValueTask<TResult>> read, Func<TResult, long>? rows)
     {
-        if (cache is null || Options.Cache is not { } store || _transaction is not null)
+        if (cache is null || Options.Cache is not { } store || _transaction is not null
+            || (Options.Interceptors.Count > 0 && Options.Interceptors.Any(static hook => !hook.AllowsCachedReads))
+            || Options.Middleware.Count > 0 || Config.RequireSynchronousWriter || Config.VerifyReplicaRecovery)
         {
             return await RunAsync(context, (State: state, Read: read),
                 static async (cmd, s, token) =>
@@ -338,7 +346,7 @@ public sealed partial class Database
 
         // A hit on an ordinary policy needs neither the loader nor its closure (which is why the miss path is a method of
         // its own): look the result up first.
-        var key = CacheKey(context);
+        var key = CacheKey(context, cache);
         var plain = cache.Refresh is null && cache.InvalidateOnWrite;
         object? cached;
         if (plain && store.TryGetPlain(key, out cached))
@@ -381,8 +389,12 @@ public sealed partial class Database
             : new CL.Data.Events.CacheMissEvent(Name, Provider.Name, Options.Time.GetUtcNow(), context.Table)) : null, lookedUp);
     }
 
-    /// <summary>The cache key of a command: connection, kind, SQL and parameter values.</summary>
-    private UInt128 CacheKey(CommandContext context)
+    /// <summary>
+    /// The cache key of a command: connection, kind, SQL, parameter values and the policy's freshness settings. Queries that
+    /// differ only in policy must not share an entry: one stored under <c>InvalidateOnWrite = false</c> (or with a refresh, a
+    /// longer TTL or other tags) survives writes that a default-policy caller expects to drop it.
+    /// </summary>
+    private UInt128 CacheKey(CommandContext context, CachePolicy policy)
     {
         // One builder per thread is reused (the key is built synchronously), and its characters are hashed in place.
         var sb = _keyBuilder ?? new System.Text.StringBuilder(512);
@@ -399,6 +411,7 @@ public sealed partial class Database
             sb.Append('\u0001');
             AppendKeyValue(sb, parameters[i].BoxedValue, 0);
         }
+        AppendPolicy(sb, policy);
 
         ReadOnlyMemory<char> only = default;
         var chunks = 0;
@@ -419,6 +432,21 @@ public sealed partial class Database
     }
 
     [ThreadStatic] private static System.Text.StringBuilder? _keyBuilder;
+
+    /// <summary>Adds the freshness settings of a non-default <paramref name="policy"/> to a cache key; nothing for the default.</summary>
+    internal static void AppendPolicy(System.Text.StringBuilder sb, CachePolicy policy)
+    {
+        // IdleRefreshes only matters with a refresh, so a policy without these settings is the default one.
+        if (policy.InvalidateOnWrite && policy.Ttl is null && !policy.Sliding && policy.Refresh is null && policy.Tags.Count == 0)
+            return;
+        sb.Append('\u0004').Append(policy.InvalidateOnWrite ? 'w' : 'k').Append(policy.Sliding ? 's' : 'a')
+            .Append(policy.Ttl?.Ticks ?? -1).Append(':').Append(policy.Refresh?.Ticks ?? -1);
+        if (policy.Refresh is not null) sb.Append(':').Append(policy.IdleRefreshes);
+        if (policy.Tags.Count == 0) return;
+        string[] tags = [.. policy.Tags];
+        Array.Sort(tags, StringComparer.Ordinal);   // the same tags in another order are the same policy
+        foreach (var tag in tags) sb.Append(':').Append(tag.Length).Append(':').Append(tag);
+    }
 
     /// <summary>
     /// Writes <paramref name="value"/> into a cache key. Arrays and other sequences (PostgreSQL <c>= ANY(@p)</c>, table-valued
@@ -853,7 +881,11 @@ public sealed partial class Database
                 var result = await Executor.ExecuteAsync(node, ctx.Spec, state, body, connection, transaction, ctx.CancellationToken, ctx).ConfigureAwait(false);
                 try
                 {
-                    if (result.IsSuccess) await transaction.CommitAsync(ctx.CancellationToken).ConfigureAwait(false);
+                    if (result.IsSuccess)
+                    {
+                        await transaction.CommitAsync(ctx.CancellationToken).ConfigureAwait(false);
+                        node.ConfirmResult(connection, true);
+                    }
                     else await transaction.RollbackAsync(CancellationToken.None).ConfigureAwait(false);
                 }
                 catch (Exception ex)

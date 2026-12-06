@@ -13,7 +13,7 @@ namespace CL.Data.Telemetry;
 /// <list type="bullet">
 /// <item>Spans: one client span per logical command (retries included), named <c>{operation} {table}</c>, with
 /// <c>db.system.name</c>, <c>db.namespace</c>, <c>db.operation.name</c>, <c>db.collection.name</c>, <c>db.query.text</c>
-/// (parameterized SQL, never values), <c>server.address</c>, <c>db.response.returned_rows</c>, <c>error.type</c>.</item>
+/// (only when sensitive query diagnostics are enabled), <c>server.address</c>, <c>db.response.returned_rows</c>, <c>error.type</c>.</item>
 /// <item><c>db.client.operation.duration</c> (s), <c>cl.data.rows</c>, <c>cl.data.retries</c>, <c>cl.data.cache.hits</c>,
 /// <c>cl.data.cache.misses</c>, <c>cl.data.circuit.opened</c>, and the observable <c>cl.data.replica.lag</c> (ms).</item>
 /// </list>
@@ -140,7 +140,7 @@ public static class DataTelemetry
             activity.SetTag("db.namespace", db.Name);
             activity.SetTag("db.operation.name", context.Operation);
             if (context.Table is not null) activity.SetTag("db.collection.name", context.Table);
-            activity.SetTag("db.query.text", context.Spec.Sql);
+            if (db.Config.IncludeSensitiveQueryDiagnostics) activity.SetTag("db.query.text", context.Spec.Sql);
         }
         context.Items[ActivityKey] = activity;
     }

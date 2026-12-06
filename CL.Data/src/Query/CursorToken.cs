@@ -63,9 +63,13 @@ internal static class CursorToken
         // Text that holds the separator travels encoded, so it cannot be taken for the end of the value.
         string s => s.Contains(Separator) ? "e" + Base64Url.EncodeToString(Encoding.UTF8.GetBytes(s)) : "s" + s,
         bool b => b ? "b1" : "b0",
+        // Binary keys (rowversion, hashes) travel as base64; the default case would send "System.Byte[]".
+        byte[] bytes => "x" + Base64Url.EncodeToString(bytes),
+        char c => "c" + ((int)c).ToString(CultureInfo.InvariantCulture),
         Guid g => "g" + g.ToString("N"),
         DateTimeOffset dto => "t" + dto.UtcTicks.ToString(CultureInfo.InvariantCulture),
         DateTime dt => "t" + (dt.Kind == DateTimeKind.Local ? dt.ToUniversalTime() : dt).Ticks.ToString(CultureInfo.InvariantCulture),
+        Enum e when Enum.GetUnderlyingType(e.GetType()) == typeof(ulong) => "u" + Convert.ToUInt64(e, CultureInfo.InvariantCulture).ToString(CultureInfo.InvariantCulture),
         Enum e => "i" + Convert.ToInt64(e, CultureInfo.InvariantCulture).ToString(CultureInfo.InvariantCulture),
         // Convert.ChangeType cannot read these back from text.
         DateOnly d => "d" + d.DayNumber.ToString(CultureInfo.InvariantCulture),
@@ -84,7 +88,10 @@ internal static class CursorToken
             object? value = part[0] switch
             {
                 'n' => null,
-                's' => body,
+                's' when type == typeof(string) || type == typeof(object) => body,
+                's' => Convert.ChangeType(body, type, CultureInfo.InvariantCulture),   // a value the encoder had no case for
+                'x' when type == typeof(byte[]) => Base64Url.DecodeFromChars(body),
+                'c' when type == typeof(char) => (char)int.Parse(body, CultureInfo.InvariantCulture),
                 'e' => Encoding.UTF8.GetString(Base64Url.DecodeFromChars(body)),
                 'b' => body == "1",
                 'g' => Guid.ParseExact(body, "N"),
@@ -93,6 +100,7 @@ internal static class CursorToken
                 'd' => DateOnly.FromDayNumber(int.Parse(body, CultureInfo.InvariantCulture)),
                 'o' => new TimeOnly(long.Parse(body, CultureInfo.InvariantCulture)),
                 'p' => new TimeSpan(long.Parse(body, CultureInfo.InvariantCulture)),
+                'u' when type.IsEnum && Enum.GetUnderlyingType(type) == typeof(ulong) => Enum.ToObject(type, ulong.Parse(body, CultureInfo.InvariantCulture)),
                 'i' when type.IsEnum => Enum.ToObject(type, long.Parse(body, CultureInfo.InvariantCulture)),
                 'i' or 'v' => Convert.ChangeType(body, type, CultureInfo.InvariantCulture),
                 _ => throw new FormatException(),

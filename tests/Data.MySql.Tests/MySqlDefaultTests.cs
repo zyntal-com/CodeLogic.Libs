@@ -117,10 +117,9 @@ public sealed class MySqlDefaultTests(MySqlFixture fixture)
         var directory = TempDirectory();
         try
         {
-            (await db.Backup.BackupAsync(directory, ["my_refused"])).ValueOrThrow();
-            // Backslash escapes depend on the server's SQL mode, so the manifest check does not accept them.
-            var restored = await db.Backup.RestoreAsync(directory);
-            Assert.Equal(DataErrors.ValidationCode, restored.Error!.Code);
+            var backup = await db.Backup.BackupAsync(directory, ["my_refused"]);
+            Assert.Equal(DataErrors.ValidationCode, backup.Error!.Code);
+            Assert.False(Directory.Exists(directory));
             Assert.Equal(@"a\b", (await db.SqlScalarAsync<string>(SqlText.Raw("SELECT path FROM my_refused WHERE id = 1"))).ValueOrThrow());
         }
         finally

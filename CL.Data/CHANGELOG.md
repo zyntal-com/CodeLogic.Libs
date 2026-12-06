@@ -1,5 +1,35 @@
 # Changelog
 
+## 5.0 audit fixes
+
+- Cached reads honor command policies. Slow-query diagnostics hide SQL and plans by default and limit background captures to one per node. Logical backups validate definitions before export. Quoted case-sensitive column names and unsigned enum cursor keys round-trip.
+
+## 5.0 cache key and cursor fixes
+
+### Fixed
+
+- **Queries that differ only in cache policy no longer share a cached result.** The key covered the SQL and parameters but not the policy, so a result stored by a dashboard with `InvalidateOnWrite = false` (or a refresh period, a longer TTL or other tags) could be served to a default-policy caller after a write that should have dropped it. The policy's freshness settings are now part of the key; the default policy adds nothing, so its lookups cost the same.
+- **Cursor paging works on `byte[]` and `char` sort keys.** A binary key (for example a `rowversion`) was written into the cursor as the text `System.Byte[]`, so the next page compared the column with that string. Binary keys now travel as base64. A cursor produced by an earlier version for such a key returns `data.invalid_cursor` instead of being used as a string.
+
+## 5.0 ORM and cluster recovery
+
+- Added a dedicated CodeLogic Data documentation section with a runnable SQLite order example, ORM and migration guides, and a native cluster recovery walkthrough.
+- Added opt-in fluent mappings, hierarchy reads, batched graph loading, unit-of-work saves and LINQ queries.
+- Added table-level mappings for ordered composite and cross-schema foreign keys.
+- Added provider-specific model snapshots for offline migration scripts.
+- Added opt-in native writer verification and checkpoint-gated replica routing.
+- Rewrote the CL.Data docs as a learning path (basics to operations) with runnable samples, and added a features page with an EF Core / Dapper comparison and limitations.
+
+### Fixed
+
+- **A commit the server could not confirm has its own code, `data.commit_unconfirmed` (kind Conflict).** It was `data.unavailable`, the code for "server down, nothing ran", so a caller retrying unavailable errors could apply the write twice, and the failure counted toward the primary's circuit breaker. It is neither retried nor counted now. Reconcile the outcome before retrying.
+- **A unit of work created on a transaction view can save.** `SaveChangesAsync` always began its own transaction, which failed inside an existing one. It now joins the caller's transaction under a savepoint: a failed save rolls back to the savepoint only, and the caller still commits.
+- **A LINQ `Join` keeps the order of its sources.** `AsQueryable` dropped the left side's `OrderBy` when joining. Rows now come in the outer sequence's order, then the inner one's, as in LINQ to Objects.
+- **A left-joined row can be compared with `null`.** `Where((c, o) => o == null)` failed with `data.translation_failed`; it now tests the joined table's first key column, so `o == null` keeps the rows without a match and `o != null` those with one.
+- A captured `Func` used as a navigation `Any` predicate returns `data.translation_failed` instead of throwing `InvalidCastException`.
+- **A verified writer that cannot be opened reports why.** Every candidate's failure was discarded behind a generic "could not establish writer authority". When no candidate connected, the driver's own error is returned now (for example `data.access_denied`), otherwise `data.unavailable` lists each candidate's outcome in `Details`.
+- An open that fails with `data.access_denied` is no longer retried and no longer counts toward the circuit breaker.
+
 ## 5.0 restore, transaction and paging fixes
 
 ### Fixed

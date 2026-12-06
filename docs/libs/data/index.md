@@ -14,14 +14,119 @@
 
 CL.Data replaces the 4.x libraries CL.MySQL2, CL.MSSQL, CL.PostgreSQL and CL.SQLite.
 
-**More pages:**
-- **[Providers](providers.md):** connection settings and what is specific to each database.
-- **[Queries & writes](queries.md):** repositories, LINQ queries, joins, grouping, paging, transactions, raw SQL, compiled queries, auditing, tenancy and bulk copy.
-- **[Caching](caching.md):** the result cache, the entity cache, warm queries and cross-node invalidation.
-- **[Replicas & resilience](replicas.md):** read routing, lag probes, retries and circuit breakers.
-- **[Schema & migrations](schema-migrations.md):** table sync, migrations, seeding, admin, backup and retention.
-- **[Telemetry](telemetry.md):** OpenTelemetry spans and metrics, slow-query plans, N+1 detection, events and health.
-- **[Performance](performance.md):** measured numbers, compiled queries, the source generator, Native AOT and budgets.
+**What it can do, which databases it supports, how it compares with EF Core and Dapper, and its limitations:**
+[Features & comparison](features.md).
+
+## Learning path
+
+Start with the quick tour below, then work through the pages in order. Every example on the learning pages comes from
+`samples/Data.Tutorial`, which CI runs, so the code compiles and returns what the comments say.
+
+| Level | Pages |
+|---|---|
+| **Getting started** | [Quick tour](#quick-tour) · [Your first application](order-walkthrough.md) · [Providers & configuration](providers.md) |
+| **Basics** | [Entities & tables](learn-entities.md) · [Simple queries](learn-queries.md) · [Insert, update & delete](learn-writes.md) · [Transactions & errors](learn-transactions.md) |
+| **Intermediate** | [Joins, grouping & functions](learn-joins.md) · [Paging, batches & compiled queries](learn-paging.md) · [Auditing, tenancy & filters](learn-behaviours.md) · [Raw SQL & bulk copy](learn-raw-sql.md) |
+| **Advanced** | [Caching](caching.md) · [Schema & migrations](schema-migrations.md) · [Design-time tools](design-tools.md) · [Related rows & graphs](graph-persistence.md) · [Mappings & inheritance](mapping-models.md) · [IQueryable / LINQ](standard-linq.md) |
+| **Operations** | [Replicas & resilience](replicas.md) · [Failover & replica recovery](cluster-recovery.md) · [Telemetry](telemetry.md) · [Performance](performance.md) |
+| **Reference** | [Queries & writes](queries.md): every query and write API on one page |
+
+## Quick tour
+
+A complete program: create a SQLite database, then insert, query, update and delete rows, run a transaction and some raw
+SQL. The same code runs on MySQL, PostgreSQL and SQL Server; only the provider and the connection settings change. It is
+the runnable sample `samples/Data.QuickTour` (`dotnet run -c Release --project samples/Data.QuickTour`).
+
+```csharp
+using CL.Data;
+using CL.Data.Configuration;
+using CL.Data.Execution;
+using CL.Data.Sqlite;
+using CodeLogic.Core.Results;
+
+[Table(Name = "quick_products")]
+public sealed partial class Product
+{
+    [Column(Primary = true, AutoIncrement = true)] public long Id { get; set; }
+    [Column(Size = 32, Unique = true)] public string Sku { get; set; } = "";
+    [Column(Size = 100)] public string Name { get; set; } = "";
+    [Column(Precision = 10, Scale = 2)] public decimal Price { get; set; }
+    public int Stock { get; set; }
+}
+```
+
+**1. Open a database and create the table.** `SyncAsync` creates the table, or adds what is missing, from the entity:
+
+```csharp
+await using var db = Database.Create("shop", SqliteDataProvider.Instance,
+    new DataConnectionConfig { Provider = "sqlite", Database = "shop.db" }).ValueOrThrow();
+(await db.Schema.SyncAsync<Product>()).ValueOrThrow();
+```
+
+**2. Insert rows.** The generated key is filled in on the entity:
+
+```csharp
+var products = db.Repository<Product>();
+var pen = (await products.InsertAsync(new Product { Sku = "PEN", Name = "Pen", Price = 1.50m, Stock = 100 })).ValueOrThrow();
+(await products.InsertManyAsync([
+    new Product { Sku = "BOOK", Name = "Book", Price = 12.00m, Stock = 10 },
+    new Product { Sku = "LAMP", Name = "Lamp", Price = 30.00m, Stock = 0 },
+])).ValueOrThrow();
+```
+
+**3. Read and query.** Lambdas are translated to SQL, and captured values become parameters:
+
+```csharp
+var byId = (await products.GetByIdAsync(pen.Id)).ValueOrThrow();          // null when there is no such row
+
+var maxPrice = 20m;
+var cheap = (await db.Query<Product>()
+    .Where(p => p.Price < maxPrice && p.Stock > 0)
+    .OrderBy(p => p.Price)
+    .ToListAsync()).ValueOrThrow();                                           // PEN, BOOK
+
+var inStock = (await db.Query<Product>().Where(p => p.Stock > 0).CountAsync()).ValueOrThrow();       // 2
+var names = (await db.Query<Product>().OrderBy(p => p.Name).Select(p => p.Name).ToListAsync()).ValueOrThrow();
+var pens = (await products.FindAsync(p => p.Sku.StartsWith("PEN"))).ValueOrThrow();
+```
+
+**4. Update and delete**, one entity at a time or set-based:
+
+```csharp
+pen.Price = 1.75m;
+(await products.UpdateAsync(pen)).ValueOrThrow();
+var removed = (await db.Query<Product>().Where(p => p.Stock == 0).DeleteAsync()).ValueOrThrow();   // 1 row
+(await products.DeleteAsync(pen)).ValueOrThrow();                           // a soft delete when the entity has [SoftDelete]
+```
+
+**5. A transaction.** Everything in the block commits together; a failure, or an exception, rolls it back. A deadlock
+retries the whole block:
+
+```csharp
+(await db.InTransactionAsync(async (tx, ct) =>
+{
+    var repo = tx.Repository<Product>();
+    var book = (await repo.FindAsync(p => p.Sku == "BOOK", ct)).ValueOrThrow().Single();
+    book.Stock -= 1;
+    if (await repo.UpdateAsync(book, ct) is Error e) return e;                // returning an error rolls back
+    return await repo.InsertAsync(new Product { Sku = "MUG", Name = "Mug", Price = 8.00m, Stock = 5 }, ct) switch
+    {
+        Error error => error,
+        _ => Result.Success(),
+    };
+})).ThrowIfFailure();
+```
+
+**6. Raw SQL** when you need it. Interpolated values are parameters here too:
+
+```csharp
+var minStock = 5;
+var total = (await db.SqlScalarAsync<long>($"SELECT COUNT(*) FROM quick_products WHERE Stock >= {minStock}")).ValueOrThrow();
+await db.ExecuteSqlAsync($"UPDATE quick_products SET Stock = 0 WHERE Sku = {"MUG"}");
+```
+
+`ValueOrThrow()` keeps the tour short. In application code, check the result instead (see [Everyday use](#everyday-use)
+below). More query shapes (joins, grouping, paging, upserts, bulk copy) are in [Queries & writes](queries.md).
 
 ## Install and start
 
@@ -147,7 +252,7 @@ ValueConverters.Register(new CustomerIdConverter());     // at startup
 - `CustomerId` and `CustomerId?` share one registration, both for lookup and for `Unregister`.
 - Register converters at startup. A converter changed later doesn't rebuild entity maps, schema plans or compiled queries that already exist.
 
-**Analyzers:** mapping mistakes are build warnings, CLD001–CLD011 (for example no key, an unsupported type, or a composite key without `KeyOrder`). Lambdas CL.Data can't translate are CLD101–CLD103.
+**Analyzers:** CLD001 (the entity falls back to reflection) is a warning; the other mapping mistakes, CLD002–CLD011 (for example no key, an unsupported type, or a composite key without `KeyOrder`), are build errors. Lambdas CL.Data can't translate are warnings CLD101–CLD103.
 
 ## Everyday use
 

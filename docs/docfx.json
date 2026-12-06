@@ -10,6 +10,7 @@
             "CL.Mail/CL.Mail.csproj",
             "CL.Mqtt/CL.Mqtt.csproj",
             "CL.Data/CL.Data.csproj",
+            "CL.Data.Design/CL.Data.Design.csproj",
             "CL.Data.MySql/CL.Data.MySql.csproj",
             "CL.Data.PostgreSql/CL.Data.PostgreSql.csproj",
             "CL.Data.SqlServer/CL.Data.SqlServer.csproj",

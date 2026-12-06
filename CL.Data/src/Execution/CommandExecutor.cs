@@ -51,7 +51,7 @@ internal sealed class CommandExecutor(DataProvider provider, int defaultTimeoutS
             await using var commandLifetime = command.ConfigureAwait(false);
             command.Transaction = transaction;
             Prepare(command, spec);
-            return Result<TResult>.Success(await body(command, state, ct).ConfigureAwait(false));
+            return Result<TResult>.Success(node.ConfirmResult(connection, await body(command, state, ct).ConfigureAwait(false)));
         }
         catch (Exception ex)
         {
@@ -91,6 +91,8 @@ internal sealed class CommandExecutor(DataProvider provider, int defaultTimeoutS
     /// <summary>Maps an exception to a CL.Data error (cancellation by <paramref name="ct"/> → <c>data.cancelled</c>).</summary>
     public Error Map(Exception exception, CancellationToken ct)
     {
+        if (exception is DataNode.UnconfirmedCommitException) return DataErrors.CommitUnconfirmed();
+        if (exception is CL.Data.Routing.UnverifiedWriterException unverified) return MapUnverified(unverified, ct);
         if (exception is OperationCanceledException && ct.IsCancellationRequested) return DataErrors.Cancelled();
         try
         {
@@ -103,9 +105,26 @@ internal sealed class CommandExecutor(DataProvider provider, int defaultTimeoutS
         }
     }
 
+    /// <summary>
+    /// Maps a failed writer verification. When every candidate failed in the driver (unreachable, wrong credentials), the
+    /// driver's own classified error is returned, so <c>data.access_denied</c> stays recognisable. When at least one
+    /// candidate connected but was rejected, the result is <c>data.unavailable</c> with each candidate's outcome in Details.
+    /// </summary>
+    private Error MapUnverified(CL.Data.Routing.UnverifiedWriterException exception, CancellationToken ct)
+    {
+        var failures = exception.Failures;
+        if (failures.Count > 0 && failures.All(f => f is not CL.Data.Routing.UnverifiedWriterException))
+            return Map(failures[^1], ct);
+        var outcomes = failures.Select((f, i) => $"candidate {i + 1}: " + (f is CL.Data.Routing.UnverifiedWriterException
+            ? "not a synchronous writer of the expected cluster"
+            : Map(f, ct).Code));
+        return Error.Unavailable(DataErrors.UnavailableCode, exception.Message, failures.Count > 0 ? string.Join("; ", outcomes) : null);
+    }
+
     /// <summary>True when the provider classifies <paramref name="exception"/> as transient.</summary>
     public bool IsTransient(Exception exception)
     {
+        if (exception is DataNode.UnconfirmedCommitException) return false;
         try { return Provider.Errors.Classify(exception).IsTransient; }
         catch { return false; }
     }

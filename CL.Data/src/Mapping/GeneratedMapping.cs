@@ -103,7 +103,9 @@ public static class GeneratedMapping
                 case MySqlTableAttribute or PostgresTableAttribute or SqlServerTableAttribute or SqliteTableAttribute: hints.Add(attribute); break;
             }
         }
-        return EntityMap.Create(type, table, columns, composites, hints);
+        var map = EntityMap.Create(type, table, columns, composites, hints);
+        map.TableForeignKeys = typeAttributes.OfType<TableForeignKeyAttribute>().ToArray();
+        return map;
     }
 
     /// <summary>Reads column <paramref name="ordinal"/> as <typeparamref name="T"/>, through the column's converter when it has one.</summary>

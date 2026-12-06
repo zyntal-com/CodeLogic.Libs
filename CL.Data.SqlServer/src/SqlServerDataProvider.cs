@@ -360,8 +360,39 @@ public sealed class SqlServerDataLibrary : ILibrary
 /// Log the primary has not sent yet is invisible to a secondary; a secondary that is disconnected or suspended is reported
 /// as <see cref="CL.Data.Routing.ReplicaProbe.Broken"/>.
 /// </remarks>
-public sealed class SqlServerReplicaProbe : CL.Data.Routing.ReplicaProbe
+public sealed class SqlServerReplicaProbe : CL.Data.Routing.ReplicaProbe, CL.Data.Routing.IReplicaRecoveryProbe, CL.Data.Routing.ISynchronousWriterProbe
 {
+    /// <inheritdoc />
+    public string SynchronousWriterSql => """
+        SELECT CONVERT(varchar(36),self.group_database_id), CONVERT(varchar(36),self.replica_id) FROM sys.dm_hadr_database_replica_states self
+        WHERE self.is_local = 1 AND self.database_id = DB_ID() AND sys.fn_hadr_is_primary_replica(DB_NAME()) = 1
+          AND EXISTS (SELECT 1 FROM sys.dm_hadr_database_replica_states d
+            JOIN sys.availability_groups g ON g.group_id = d.group_id
+            JOIN sys.availability_replicas r ON r.replica_id = d.replica_id
+            WHERE d.group_database_id = self.group_database_id AND d.is_local = 0 AND d.is_suspended = 0
+              AND g.cluster_type IN (0,2) AND g.required_synchronized_secondaries_to_commit >= 1
+              AND d.synchronization_state = 2 AND r.availability_mode = 1)
+          AND (SELECT delayed_durability FROM sys.databases WHERE database_id = DB_ID()) = 0
+        """;
+
+    /// <inheritdoc />
+    public string WriterCheckpointSql => """
+        SELECT CONVERT(varchar(36),replica_id), CONVERT(varchar(36),group_database_id), CONVERT(varchar(32),last_commit_lsn)
+        FROM sys.dm_hadr_database_replica_states
+        WHERE is_local = 1 AND database_id = DB_ID() AND is_primary_replica = 1
+        """;
+
+    /// <inheritdoc />
+    public string ReplicaAppliedSql => """
+        SELECT CASE WHEN EXISTS (
+          SELECT 1 FROM sys.dm_hadr_database_replica_states d
+          JOIN sys.dm_hadr_availability_group_states g ON g.group_id = d.group_id
+          JOIN sys.availability_replicas w ON w.group_id = g.group_id AND w.replica_server_name = g.primary_replica
+          WHERE d.is_local = 1 AND d.database_id = DB_ID() AND d.is_primary_replica = 0 AND d.is_suspended = 0
+            AND w.replica_id = CONVERT(uniqueidentifier,@p0) AND d.group_database_id = CONVERT(uniqueidentifier,@p1)
+            AND d.last_redone_lsn >= CONVERT(numeric(25,0),@p2)) THEN 1 ELSE 0 END
+        """;
+
     /// <inheritdoc />
     public override string Sql =>
         "SELECT secondary_lag_seconds, synchronization_state_desc, is_suspended, is_primary_replica, redo_queue_size, redo_rate " +

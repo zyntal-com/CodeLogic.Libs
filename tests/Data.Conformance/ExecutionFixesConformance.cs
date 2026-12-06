@@ -40,6 +40,7 @@ public abstract class ExecutionFixesConformance(ProviderFixture fixture) : Confo
     /// <summary>Holds the first read (once armed) until released or until that read's own token is cancelled.</summary>
     private sealed class HeldRead : IDataInterceptor
     {
+        public bool AllowsCachedReads => true;
         private int _held;
         public bool Armed { get; set; }
         public TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);

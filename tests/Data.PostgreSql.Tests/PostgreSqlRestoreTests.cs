@@ -85,10 +85,9 @@ public sealed class PostgreSqlRestoreTests(PostgreSqlFixture fixture)
         var directory = TempDirectory();
         try
         {
-            (await db.Backup.BackupAsync(directory, ["pg_generated"])).ValueOrThrow();
-            // The generation expression names a column: it cannot be recreated from a manifest, and the value cannot be inserted.
-            var restored = await db.Backup.RestoreAsync(directory);
-            Assert.Equal(DataErrors.ValidationCode, restored.Error!.Code);
+            var backup = await db.Backup.BackupAsync(directory, ["pg_generated"]);
+            Assert.Equal(DataErrors.ValidationCode, backup.Error!.Code);
+            Assert.False(Directory.Exists(directory));
             Assert.Equal(42L, (await db.SqlScalarAsync<long>(SqlText.Raw("SELECT doubled FROM pg_generated WHERE id = 1"))).ValueOrThrow());
         }
         finally

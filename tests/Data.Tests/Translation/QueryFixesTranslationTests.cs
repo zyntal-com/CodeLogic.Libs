@@ -258,6 +258,15 @@ public sealed class QueryFixesTranslationTests
 
     // ── Finding 2: cursor tokens ────────────────────────────────────────────
 
+    private enum UnsignedKey : ulong { Last = ulong.MaxValue }
+
+    [Fact]
+    public void Cursor_tokens_preserve_the_full_unsigned_enum_range()
+    {
+        var token = CursorToken.Encode("f", [UnsignedKey.Last]);
+        Assert.Equal(UnsignedKey.Last, CursorToken.Decode(token, "f", [typeof(UnsignedKey)]).ValueOrThrow()[0]);
+    }
+
     [Fact]
     public void Cursor_tokens_round_trip_dates_times_and_spans()
     {
@@ -265,5 +274,28 @@ public sealed class QueryFixesTranslationTests
         Type[] types = [typeof(DateOnly), typeof(TimeOnly), typeof(TimeSpan), typeof(decimal), typeof(long), typeof(DateOnly?), typeof(string)];
         var decoded = CursorToken.Decode(CursorToken.Encode("f", values), "f", types).ValueOrThrow();
         Assert.Equal(values, decoded);
+    }
+
+    [Fact]
+    public void Cursor_tokens_round_trip_binary_and_char_keys()
+    {
+        byte[] rowVersion = [0, 0, 0, 0, 0, 0, 0x07, 0xD1];
+        object?[] values = [rowVersion, 'Ø', "plain"];
+        Type[] types = [typeof(byte[]), typeof(char), typeof(string)];
+
+        var decoded = CursorToken.Decode(CursorToken.Encode("f", values), "f", types).ValueOrThrow();
+
+        Assert.Equal(rowVersion, Assert.IsType<byte[]>(decoded[0]));   // not the text "System.Byte[]"
+        Assert.Equal('Ø', decoded[1]);
+        Assert.Equal("plain", decoded[2]);
+    }
+
+    [Fact]
+    public void A_text_cursor_value_for_a_binary_key_is_rejected_not_used_as_a_string()
+    {
+        // The token shape earlier versions produced for a byte[] key.
+        var old = CursorToken.Encode("f", ["System.Byte[]"]);
+
+        Assert.True(CursorToken.Decode(old, "f", [typeof(byte[])]).IsFailure);
     }
 }

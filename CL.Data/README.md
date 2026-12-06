@@ -1,5 +1,8 @@
 # CodeLogic.Data
 
+Read the [CodeLogic Data guide](../docs/libs/data/index.md) or start with the [runnable SQLite order walkthrough](../docs/libs/data/order-walkthrough.md).
+
+
 One database framework for MySQL, PostgreSQL, SQL Server and SQLite. It's the CodeLogic 5 replacement for CL.MySQL2,
 CL.MSSQL, CL.PostgreSQL and CL.SQLite: one core package plus one small package per database, with the same API and the
 same behaviour everywhere.
@@ -50,3 +53,11 @@ Multi-row writes respect both the provider parameter limit and its maximum INSER
 **Important:** MySQL and PostgreSQL retain the optimized `WhenDirty` reset default; `Always` is available for stricter isolation. MySQL and SQLite unique covering indexes retain the declared unique key. Existing same-name index definitions require an Additive or Full sync to replace.
 
 For trusted troubleshooting, set `IncludeSensitiveErrorDetails = true` (JSON `includeSensitiveErrorDetails`). The default preserves structured diagnostics without raw driver text; enabling it may expose confidential values in error details.
+
+Command interceptors that enforce access policies run on every read. Result caching requires cache-compatible interceptors and no application middleware. To include SQL text in diagnostics, enable `IncludeSensitiveQueryDiagnostics` for the connection. Plan capture also requires `CaptureExplainOnSlowQuery` and runs at most once concurrently per node.
+
+## Graphs, tracking and design tools
+
+Use `db.AsQueryable<T>()` for composable server queries and `ToDataListAsync()` to materialize a result. Use `db.CreateUnitOfWork()` when several related writes need one transaction. Explicit relationship mappings support batched collection, reference and many-to-many reads.
+
+See the [query guide](../docs/libs/data/queries.md), [design-time commands](../docs/libs/data/design-tools.md) and [native cluster configuration](../docs/libs/data/replicas.md).

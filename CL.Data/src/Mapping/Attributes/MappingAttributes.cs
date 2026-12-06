@@ -18,6 +18,9 @@ namespace CL.Data;
 [AttributeUsage(AttributeTargets.Class, Inherited = false)]
 public sealed class TableAttribute : Attribute
 {
+    /// <summary>Match column names by exact case for tables with distinct quoted identifiers.</summary>
+    public bool CaseSensitiveColumnNames { get; set; }
+
     /// <summary>Table name; null derives it from the class name and the connection's naming policy.</summary>
     public string? Name { get; set; }
 
@@ -34,6 +37,10 @@ public sealed class TableAttribute : Attribute
 /// </summary>
 [AttributeUsage(AttributeTargets.Class | AttributeTargets.Struct, Inherited = false)]
 public sealed class DataRowAttribute : Attribute;
+
+/// <summary>Marks an entity whose mapped property paths are configured at startup using EntityModelBuilder.</summary>
+[AttributeUsage(AttributeTargets.Class)]
+public sealed class FluentMappingAttribute : Attribute;
 
 /// <summary>Column settings for a property. Properties without it are still mapped, with inferred settings.</summary>
 [AttributeUsage(AttributeTargets.Property)]
@@ -137,6 +144,27 @@ public sealed class ForeignKeyAttribute<TEntity>(string referencedProperty) : Fo
 {
     /// <inheritdoc />
     public override Type? ReferencedEntity => typeof(TEntity);
+}
+
+/// <summary>A table-level foreign key, including composite and cross-schema references.
+/// Source properties and target database column names are listed in matching order.</summary>
+[AttributeUsage(AttributeTargets.Class, AllowMultiple = true)]
+public sealed class TableForeignKeyAttribute(string name, string[] properties, string referencedTable, string[] referencedColumns) : Attribute
+{
+    /// <summary>Database constraint name.</summary>
+    public string Name { get; } = name;
+    /// <summary>Mapped source property names.</summary>
+    public IReadOnlyList<string> Properties { get; } = properties;
+    /// <summary>Referenced database table.</summary>
+    public string ReferencedTable { get; } = referencedTable;
+    /// <summary>Referenced database column names.</summary>
+    public IReadOnlyList<string> ReferencedColumns { get; } = referencedColumns;
+    /// <summary>Referenced database schema. Defaults to the connection's default schema.</summary>
+    public string? ReferencedSchema { get; set; }
+    /// <summary>Referential action when the target row is deleted.</summary>
+    public ForeignKeyAction OnDelete { get; set; } = ForeignKeyAction.Restrict;
+    /// <summary>Referential action when the target key changes.</summary>
+    public ForeignKeyAction OnUpdate { get; set; } = ForeignKeyAction.Restrict;
 }
 
 /// <summary>An index on this column. Repeat it with the same <see cref="Name"/> on several properties for a multi-column index ordered by <see cref="Order"/>.</summary>

@@ -18,6 +18,7 @@ public abstract class CacheConformance(ProviderFixture fixture) : ConformanceSui
 
     private sealed class Reads : IDataInterceptor
     {
+        public bool AllowsCachedReads => true;
         private int _count;
         public int Count => Volatile.Read(ref _count);
 
@@ -342,6 +343,24 @@ public abstract class CacheConformance(ProviderFixture fixture) : ConformanceSui
         before = reads.Count;
         Assert.Equal(4L, await Count());
         Assert.Equal(before + 1, reads.Count);
+    }
+
+    [SkippableFact]
+    public async Task A_shielded_dashboard_entry_is_never_served_to_a_default_policy_caller()
+    {
+        RequireProvider();
+        var (db, _, _) = Cached();
+        await using var __ = db;
+        await SeedAsync(db);
+        var dashboard = new CachePolicy { Ttl = TimeSpan.FromMinutes(5), InvalidateOnWrite = false };
+        Task<long> Count(CachePolicy policy) => db.Query<Product>().WithCache(policy).CountAsync().AsTask().ContinueWith(t => t.Result.ValueOrThrow());
+
+        Assert.Equal(3L, await Count(dashboard));                            // stored without write invalidation
+        (await db.Repository<Product>().InsertAsync(new Product { Sku = "D-1", Name = "d", Price = 1, Stock = 1 })).ValueOrThrow();
+
+        // Same SQL, different freshness: the default caller must see the write, not the dashboard's stale count.
+        Assert.Equal(4L, await Count(CachePolicy.Default));
+        Assert.Equal(3L, await Count(dashboard));                            // the dashboard keeps its own entry, stale on purpose
     }
 
     [SkippableFact]

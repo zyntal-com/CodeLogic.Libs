@@ -1,5 +1,13 @@
 # Changelog
 
+## 5.0 audit fixes
+
+- Logical backup and restore detect prefix indexes before replacing a table. Backups with unsupported defaults fail before export.
+
+## 5.0 ORM and cluster recovery
+
+- Added native writer authority and replica checkpoint probes for opt-in cluster routing.
+
 ## 5.0 follow-up fixes
 
 ### Fixed

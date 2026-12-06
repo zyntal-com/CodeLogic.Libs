@@ -26,6 +26,7 @@ public abstract class TelemetryConformance(ProviderFixture fixture) : Conformanc
             Sqlite = Db.Config.Sqlite,
             SlowQueryThresholdMs = 1,
             CaptureExplainOnSlowQuery = true,
+            IncludeSensitiveQueryDiagnostics = true,
         };
         await using var db = Database.Create("telemetry", Fixture.Provider, config, new DatabaseOptions { Events = events.Enqueue }).ValueOrThrow();
 

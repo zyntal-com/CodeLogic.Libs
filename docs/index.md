@@ -8,7 +8,7 @@ _layout: landing
   <p class="lead">
     Twelve .NET 11 libraries for the
     <a href="https://github.com/zyntal-com/CodeLogic">CodeLogic 5</a> framework,
-    published as sixteen packages (CL.Data has four provider packages).
+    with four database providers and a separate CL.Data design-time tool.
     Databases, email, storage, security, monitoring, and more — each a self-contained
     <code>ILibrary</code> that manages its own configuration, lifecycle, and health checks.
   </p>
@@ -33,7 +33,7 @@ await CodeLogic.StartAsync();
 var mail = Libraries.Get<CL.Mail.MailLibrary>();
 ```
 
-[Get started →](getting-started.md) &nbsp;·&nbsp; [Browse all libraries →](libs/index.md)
+[Get started →](getting-started.md) &nbsp;·&nbsp; [CL.Data guide →](libs/data/index.md) &nbsp;·&nbsp; [Browse all libraries →](libs/index.md)
 
 <div class="cl-group">Databases</div>
 <div class="lib-grid">

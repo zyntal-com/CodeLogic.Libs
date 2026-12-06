@@ -27,3 +27,7 @@ With `WhenDirty` and `prepareStatements` enabled, handing a connection to caller
 Documentation: [Providers](../docs/libs/data/providers.md).
 
 For trusted troubleshooting, set `includeSensitiveErrorDetails: true` on the connection. Raw driver messages may contain confidential data; it is disabled by default.
+
+See [verified writer selection and replica catch-up](../docs/libs/data/replicas.md) for cluster prerequisites, configuration and recovery.
+
+Logical backup and restore detect prefix indexes before replacing a table. Backups with unsupported defaults fail before export.

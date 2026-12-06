@@ -79,7 +79,7 @@ public sealed class TelemetryTests : IAsyncLifetime
         Assert.Equal(ActivityKind.Client, ok.Kind);
         Assert.Equal("sqlite", ok.GetTagItem("db.system.name"));
         Assert.Equal("raw", ok.GetTagItem("db.operation.name"));
-        Assert.DoesNotContain(secret, (string)ok.GetTagItem("db.query.text")!);
+        Assert.Null(ok.GetTagItem("db.query.text"));
         Assert.Equal("primary", ok.GetTagItem("cl.data.node"));
 
         var failed = spans.First(s => s.Status == ActivityStatusCode.Error);
@@ -120,9 +120,20 @@ public sealed class TelemetryTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Slow_reads_publish_their_plan()
+    public async Task Slow_events_hide_raw_literals_and_plans_by_default()
     {
         var db = Create(c => { c.SlowQueryThresholdMs = 1; c.CaptureExplainOnSlowQuery = true; });
+        var slow = SqlText.Raw("WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<300000) SELECT 'private-marker' FROM n ORDER BY i DESC LIMIT 1");
+        Assert.Equal("private-marker", (await db.SqlScalarAsync<string>(slow)).ValueOrThrow());
+        var e = Assert.Single(_events.OfType<SlowQueryEvent>());
+        Assert.StartsWith("query-", e.Sql);
+        Assert.Null(e.Plan);
+    }
+
+    [Fact]
+    public async Task Slow_reads_publish_their_plan()
+    {
+        var db = Create(c => { c.SlowQueryThresholdMs = 1; c.CaptureExplainOnSlowQuery = true; c.IncludeSensitiveQueryDiagnostics = true; });
         var slow = SqlText.Raw("WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 300000) SELECT COUNT(*) FROM n");
         Assert.Equal(300000L, (await db.SqlScalarAsync<long>(slow)).ValueOrThrow());
 
@@ -141,7 +152,7 @@ public sealed class TelemetryTests : IAsyncLifetime
         var reported = _events.OfType<NPlusOneDetectedEvent>().ToList();
         Assert.Single(reported);
         Assert.Equal(5, reported[0].Count);
-        Assert.Contains("WHERE id =", reported[0].QueryShape);
+        Assert.StartsWith("query-", reported[0].QueryShape);
     }
 
     [Fact]

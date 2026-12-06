@@ -50,6 +50,7 @@ public sealed partial class Database : IAsyncDisposable
     private readonly CommandPipeline _pipeline;
     private readonly DataTransaction? _transaction;
 
+    /// <summary>Builds the root command pipeline and invalidates recovery proofs when the verified writer changes.</summary>
     private Database(string name, DataProvider provider, DataConnectionConfig config, DatabaseOptions options,
         DataNode primary, IReadOnlyList<DataNode> replicas)
     {
@@ -60,6 +61,12 @@ public sealed partial class Database : IAsyncDisposable
         Primary = primary;
         Replicas = replicas;
         Root = this;
+        if (primary.DataSource is CL.Data.Routing.VerifiedWriterDataSource guarded)
+            guarded.WriterChanged = () =>
+            {
+                foreach (var replica in replicas) replica.InvalidateRecovery(options.Time.GetUtcNow());
+                InvalidateCache(["*"]);
+            };
         DefaultSchema = provider.GetDefaultSchema(config);
         _executor = new CommandExecutor(provider, config.CommandTimeoutSeconds, config.IncludeSensitiveErrorDetails);
         List<ICommandMiddleware> middleware = [];
@@ -315,6 +322,15 @@ public sealed partial class Database : IAsyncDisposable
         if (provider.SpiVersion != DataPackage.SpiVersion)
             return DataErrors.ProviderIncompatible(provider.Name, provider.SpiVersion, DataPackage.SpiVersion);
 
+        if (config.VerifyReplicaRecovery && provider.ReplicaProbe is not CL.Data.Routing.IReplicaRecoveryProbe)
+            return DataErrors.Unsupported($"Provider '{provider.Name}' has no native recovery checkpoint probe.");
+        if (config.RequireSynchronousWriter && provider.ReplicaProbe is not CL.Data.Routing.ISynchronousWriterProbe)
+            return DataErrors.Unsupported($"Provider '{provider.Name}' has no synchronous writer probe.");
+        if (config.WriterConnectionStrings.Count > 0 && !config.RequireSynchronousWriter)
+            return DataErrors.Validation("Additional writer candidates require synchronous writer verification.");
+        if (config.RequireSynchronousWriter && (string.IsNullOrWhiteSpace(config.ExpectedClusterId) || string.IsNullOrWhiteSpace(config.Database)))
+            return DataErrors.Validation("Synchronous writer verification requires the expected cluster ID and database name.");
+
         List<ConfigFieldError> problems = [];
         config.Validate(name, problems);
         provider.Validate(config, name, problems);
@@ -529,11 +545,30 @@ public sealed partial class Database : IAsyncDisposable
         return result;
     }
 
+    /// <summary>Builds the endpoint pool and wraps writer candidates with native session verification when configured.</summary>
     private static Result<DataNode> CreateNode(string database, DataProvider provider, DataConnectionConfig config, NodeEndpoint endpoint)
     {
         var connectionString = provider.BuildConnectionString(config, endpoint);
         if (connectionString.IsFailure) return connectionString.Error!;
         DbDataSource source = provider.CreateDataSource(config, endpoint, connectionString.Value!);
+        if (endpoint.IsPrimary && config.RequireSynchronousWriter && provider.ReplicaProbe is CL.Data.Routing.ISynchronousWriterProbe probe)
+        {
+            List<DbDataSource> candidates = [source];
+            try
+            {
+                foreach (var candidate in config.WriterConnectionStrings)
+                {
+                    if (string.IsNullOrWhiteSpace(candidate)) return DataErrors.Validation("Empty writer candidate connection string.");
+                    var writer = endpoint with { ConnectionString = candidate, Host = null, Port = null, Username = null, Password = null };
+                    var cs = provider.BuildConnectionString(config, writer);
+                    if (cs.IsFailure) return cs.Error!;
+                    candidates.Add(provider.CreateDataSource(config, writer, cs.Value!));
+                }
+                source = new CL.Data.Routing.VerifiedWriterDataSource(candidates.ToArray(), probe, config.ExpectedClusterId!, config.CommandTimeoutSeconds);
+                candidates.Clear();
+            }
+            finally { foreach (var candidate in candidates) candidate.Dispose(); }
+        }
         return new DataNode(endpoint, source, provider, config, database);
     }
 

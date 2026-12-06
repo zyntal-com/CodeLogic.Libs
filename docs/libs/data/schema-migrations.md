@@ -1,5 +1,8 @@
 # Schema & migrations
 
+For worked examples, see [scaffolding and offline migrations](design-tools.md).
+
+
 CL.Data keeps tables in line with entity classes (table sync), runs versioned migrations and seeds, and handles database
 and table administration, backups and retention. All of it works on all four providers.
 
@@ -120,6 +123,8 @@ a default built only from literals, parentheses, casts and known functions (`CUR
 Tables with user-defined types or computed defaults need a native dump instead. Restore only backups you trust: rows are
 inserted as they are.
 
+Logical backup and restore refuse tables with PostgreSQL row security or partial indexes, MySQL prefix indexes, and SQL Server index predicates outside the supported unique non-null filter. Use a native backup for these tables. Older manifests can omit such metadata. Restore checks live targets before replacement. Backup also validates column defaults and types before exporting rows, including backups made by schema sync.
+
 A logical backup reads the tables one after another, not in one snapshot: stop writes while it runs (or use the SQLite
 snapshot) when tables must be consistent with each other. Restore checks that every rows file holds exactly the rows the
 manifest lists, each with one value per column, so a file that was cut short is refused instead of restored with rows
@@ -145,7 +150,7 @@ var purged = (await db.Retention.PurgeAsync<AuditLog>()).ValueOrThrow();
 var job = db.Retention.Schedule(scheduler, [map], TimeSpan.FromHours(1));   // on a DataScheduler
 ```
 
-Each purge publishes `RetentionPurgedEvent`.
+A purge that deletes rows publishes `RetentionPurgedEvent`.
 
 For a `[TenantKey]` entity, a purge from a tenant view (`db.ForTenant(id).Retention`) deletes only that tenant's expired rows. Without a tenant, the purge is the system-wide job and applies the retention policy to every tenant's rows.
 
@@ -161,3 +166,18 @@ For a `[TenantKey]` entity, a purge from a tenant view (`db.ForTenant(id).Retent
 **Important for SQLite:** automatic rebuilds preserve native CHECK clauses, generated columns, collations, triggers and advanced indexes from the live catalog. Native dependencies that cannot safely be rewritten require an explicit migration. Virtual FTS5 tables must also be created and managed through migrations. Use file snapshots for full native-object backup fidelity.
 
 Explicit migration `ApplyAsync` reads live catalog metadata only for providers requiring it. SQLite rebuild DDL requires that metadata; `TableSchema` copies preserve it, portable serialization does not.
+
+## Scaffolding and offline migrations
+
+Install the version of `CodeLogic.Data.Tools` matching your 5.x packages with `dotnet tool install --global CodeLogic.Data.Tools --version <version>`. The tool uses the .NET 11 SDK and restores its matching design package from the configured NuGet sources.
+
+```sh
+dotnet cl-data scaffold postgresql CL_DATA_PG_CS public Catalog.cs
+dotnet cl-data migrations baseline postgresql Models.dll initial.json
+dotnet cl-data migrations script postgresql Models.dll initial.json
+dotnet cl-data migrations add postgresql Models.dll initial.json 1.0.0/001 Migrations/First
+```
+
+Scaffold reads the connection string from the named environment variable. Use `-` for the default schema and `--force` to replace an existing source file. Review native column types, nullability, key order, indexes and relationships. Composite and cross-schema foreign keys use ordered table-level mappings. Unrepresentable store types produce an error naming the affected column.
+
+Capture the baseline before editing the model. Rebuild the model assembly before running script or add. Optionally append fully qualified entity names to select the model. The commands use default provider naming and schema options. Pass `--model MyApp.DesignModel` instead of entity names to select an `IDataDesignModel` with a public parameterless constructor. Its `Capture` method can register fluent maps and call `DataModelSnapshot.Capture` with their runtime config and mappings. Add creates a new directory containing the migration class, `review.sql` and the next snapshot. Review drops and narrowing changes before registering the class with the existing migration runner. Table renames, ambiguous column renames and operations requiring live catalog information need an explicit migration.

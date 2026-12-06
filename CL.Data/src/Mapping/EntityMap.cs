@@ -56,7 +56,7 @@ public sealed class EntityNames
     /// <summary>Column names, indexed like <see cref="EntityMap.Columns"/>.</summary>
     public IReadOnlyList<string> Columns { get; }
 
-    /// <summary>Columns by database name (case-insensitive).</summary>
+    /// <summary>Columns by database name using the table's configured case sensitivity.</summary>
     public FrozenDictionary<string, ColumnMap> ByColumn { get; }
 
     /// <summary>Database name of <paramref name="column"/>.</summary>
@@ -101,6 +101,7 @@ public sealed record CompositeIndexDefinition(string Name, IReadOnlyList<string>
 public sealed class EntityMap
 {
     private readonly FrozenDictionary<string, ColumnMap> _byProperty;
+    internal bool CaseSensitiveColumnNames { get; init; }
     private readonly EntityNames?[] _names = new EntityNames?[3];   // one per NamingPolicy
 
     private EntityMap(Type clrType, string? tableName, string? schema, string? comment, bool isTable,
@@ -184,6 +185,9 @@ public sealed class EntityMap
     /// <summary>Foreign keys.</summary>
     public IReadOnlyList<ForeignKeyMap> ForeignKeys { get; private set; } = [];
 
+    /// <summary>Table-level foreign keys with explicit target column names.</summary>
+    public IReadOnlyList<TableForeignKeyAttribute> TableForeignKeys { get; internal set; } = [];
+
     /// <summary>Provider hint attributes on the type.</summary>
     public IReadOnlyList<Attribute> TableHints { get; }
 
@@ -233,7 +237,7 @@ public sealed class EntityMap
             var names = new string[Columns.Count];
             for (var i = 0; i < names.Length; i++)
                 names[i] = Columns[i].ExplicitName ?? NameConverter.Convert(Columns[i].PropertyName, policy);
-            var byColumn = Columns.ToFrozenDictionary(c => names[c.Ordinal], StringComparer.OrdinalIgnoreCase);
+            var byColumn = Columns.ToFrozenDictionary(c => names[c.Ordinal], CaseSensitiveColumnNames ? StringComparer.Ordinal : StringComparer.OrdinalIgnoreCase);
             return new EntityNames(table, names, byColumn);
         }
     }
@@ -266,7 +270,7 @@ public sealed class EntityMap
         foreach (var group in cols.GroupBy(c => c.PropertyName, StringComparer.Ordinal).Where(g => g.Count() > 1))
             problems.Add($"Property '{group.Key}' is mapped twice.");
         foreach (var group in cols.Where(c => c.ExplicitName is not null)
-                     .GroupBy(c => c.ExplicitName!, StringComparer.OrdinalIgnoreCase).Where(g => g.Count() > 1))
+                     .GroupBy(c => c.ExplicitName!, table?.CaseSensitiveColumnNames == true ? StringComparer.Ordinal : StringComparer.OrdinalIgnoreCase).Where(g => g.Count() > 1))
             problems.Add($"Column name '{group.Key}' is used by {string.Join(", ", group.Select(c => c.PropertyName))}.");
         foreach (var name in cols.Select(c => c.ExplicitName).Append(table?.Name).OfType<string>())
             if (!IsSafeIdentifier(name))
@@ -356,6 +360,7 @@ public sealed class EntityMap
         return new EntityMap(clrType, table?.Name, table?.Schema, table?.Comment, table is not null, cols,
             tableHints?.ToArray() ?? [])
         {
+            CaseSensitiveColumnNames = table?.CaseSensitiveColumnNames == true,
             Indexes = indexes,
             ForeignKeys = foreignKeys,
         };
@@ -367,7 +372,7 @@ public sealed class EntityMap
             foreach (var n in names)
             {
                 var match = cols.FirstOrDefault(c => c.PropertyName == n)
-                            ?? cols.FirstOrDefault(c => string.Equals(c.ExplicitName, n, StringComparison.OrdinalIgnoreCase));
+                            ?? cols.FirstOrDefault(c => string.Equals(c.ExplicitName, n, table?.CaseSensitiveColumnNames == true ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase));
                 if (match is null) problems.Add($"'{n}' in {where} is not a mapped property.");
                 else resolved.Add(match);
             }

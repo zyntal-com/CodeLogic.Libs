@@ -115,9 +115,11 @@ public sealed class EntityMappingAnalyzer : DiagnosticAnalyzer
 
         // Names: explicit column names unique (case-insensitive) and safe.
         var named = columns.Select(c => (Column: c, Name: c.Named("ColumnAttribute", "Name") as string)).Where(x => !string.IsNullOrEmpty(x.Name)).ToList();
-        foreach (var group in named.GroupBy(x => x.Name!, StringComparer.OrdinalIgnoreCase).Where(g => g.Count() > 1))
+        var table = type.GetAttributes().FirstOrDefault(a => a.AttributeClass?.ToDisplayString() == DataGenerator.TableAttribute);
+        var exact = table?.NamedArguments.FirstOrDefault(n => n.Key == "CaseSensitiveColumnNames").Value.Value is true;
+        foreach (var group in named.GroupBy(x => x.Name!, exact ? StringComparer.Ordinal : StringComparer.OrdinalIgnoreCase).Where(g => g.Count() > 1))
             context.ReportDiagnostic(Diagnostic.Create(BadName, typeLocation, $"Column name '{group.Key}' is used by {string.Join(", ", group.Select(x => x.Column.Name))}"));
-        var tableName = type.GetAttributes().FirstOrDefault(a => a.AttributeClass?.ToDisplayString() == DataGenerator.TableAttribute)?
+        var tableName = table?
             .NamedArguments.FirstOrDefault(n => n.Key == "Name").Value.Value as string;
         foreach (var name in named.Select(x => x.Name!).Append(tableName).Where(n => n is not null))
             if (!IsSafeIdentifier(name!))

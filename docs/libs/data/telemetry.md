@@ -19,7 +19,7 @@ builder.Services.AddOpenTelemetry()
 | `db.system.name` | `mysql`, `postgresql`, `microsoft.sql_server`, `sqlite` |
 | `db.namespace` | connection name |
 | `db.operation.name` / `db.collection.name` | `select`, `insert`, `update`, `delete`, `upsert`, `batch`, `raw` / main table |
-| `db.query.text` | the parameterized SQL (placeholders only, never values) |
+| `db.query.text` | SQL text when `includeSensitiveQueryDiagnostics` is enabled |
 | `server.address`, `server.port`, `cl.data.node` | the node that served the command (primary or replica name) |
 | `db.response.returned_rows` | rows read or affected |
 | `cl.data.attempts` | attempts, when the command was retried |
@@ -44,8 +44,9 @@ Connection-pool metrics come from the drivers' own meters: MySqlConnector, Npgsq
 
 | Setting | Event | What happens |
 |---|---|---|
-| `slowQueryThresholdMs` (default 1000) | `SlowQueryEvent` | Commands slower than the threshold are reported with their SQL and duration. |
-| `captureExplainOnSlowQuery` | `SlowQueryEvent.Plan` | For slow reads outside transactions, the plan is captured on a separate connection in the background, without running the statement. Only a single plain read is explained: batches and raw statements that are not plain `SELECT`s get no plan, since putting `EXPLAIN` in front would run the rest again. The caller never waits for it. |
+| `slowQueryThresholdMs` (default 1000) | `SlowQueryEvent` | Commands slower than the threshold are reported with their query fingerprint and duration. |
+| `includeSensitiveQueryDiagnostics` (default false) | Slow-query and N+1 events, warning logs and spans | Include SQL text. Raw SQL and captured plans may contain confidential values. |
+| `captureExplainOnSlowQuery` | `SlowQueryEvent.Plan` | Requires sensitive query diagnostics. A node captures one plan at a time. For slow reads outside transactions, the plan is captured on a separate connection in the background, without running the statement. Only a single plain read is explained: batches and raw statements that are not plain `SELECT`s get no plan, since putting `EXPLAIN` in front would run the rest again. The caller never waits for it. |
 | `nPlusOneThreshold` (default 0, off) | `NPlusOneDetectedEvent` | The same parameterized query running this many times within a second is reported once per window. |
 | `publishQueryEvents` | `QueryExecutedEvent` | Every command is reported, with operation, table, duration, rows and success. This is frequent, so it's off by default. |
 | `publishEvents` (`config.data.cache.json`) | `CacheHitEvent` / `CacheMissEvent` | Every cached read is reported. |
