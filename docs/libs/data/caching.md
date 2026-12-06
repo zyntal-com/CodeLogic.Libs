@@ -134,3 +134,11 @@ Console.WriteLine($"{cache.Hits} hits, {cache.Misses} misses, {cache.WarmQueries
 **Events and metrics:**
 - With `publishEvents`, every cached read publishes `CacheHitEvent` or `CacheMissEvent`.
 - The meters `cl.data.cache.hits` and `cl.data.cache.misses` always count (see [Telemetry](telemetry.md)). They are observable counters: read from the caches when a listener collects, so a hit costs nothing extra.
+
+### Selecting a cache digest
+
+Use `WithCache(new CachePolicy { HashAlgorithm = CacheHashAlgorithm.Sha256 })` to select the final
+digest for one query. XXH128 is the default. XXH3-64 verifies matching keys against their encoded
+bytes. SHA-256 retains its full digest. Experimental MeowHash128 uses the default seed of MeowHash
+0.5/calico and requires x64 AES-NI and SSSE3. Check `CacheHashAlgorithms.IsSupported(algorithm)`
+before selecting it. An unavailable algorithm returns `data.cache_hash_unsupported`.

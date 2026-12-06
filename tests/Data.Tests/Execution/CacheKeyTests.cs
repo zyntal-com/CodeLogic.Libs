@@ -4,6 +4,38 @@ namespace Data.Tests.Execution;
 
 public sealed class CacheKeyTests
 {
+    // Produced by the upstream C header with input bytes 0,1,... modulo 256.
+    [Theory]
+    [InlineData(0, "75a7b5550383265e657ca02a5859c045")]
+    [InlineData(1, "26f503b96fcf93372372af649bda8a65")]
+    [InlineData(15, "843b204e926c521bb32fe5e221ade261")]
+    [InlineData(16, "b694d10e9d4a1f457e2f558a645ada98")]
+    [InlineData(17, "c581d1919b3732ce7bf762074f5c72c9")]
+    [InlineData(31, "7c6c6c5365cf276cfcf72e2f029ab469")]
+    [InlineData(32, "b472f3a480026bcb38d7ecb8082ef05f")]
+    [InlineData(33, "ee68370457f5feb797a422d5ea7b9458")]
+    [InlineData(255, "1aed57183659fb4dcfb013d86b28f8ca")]
+    [InlineData(256, "c8d5a459085ba8b7d3604660411fe318")]
+    [InlineData(257, "4cfd80c22d5615010189c2e3a24d5fdd")]
+    [InlineData(4096, "e37997f60c197718c2492b2e62283cbc")]
+    public void Meow_matches_reference_on_unaligned_input(int length, string digest)
+    {
+        if (!MeowHash.IsSupported) return;
+        byte[] source = new byte[length + 1];
+        for (int i = 0; i < length; i++) source[i + 1] = (byte)i;
+        Assert.Equal(digest, MeowHash.Hash(source.AsSpan(1)).ToString("x32"));
+    }
+
+    [Fact]
+    public void Colliding_short_digests_have_independent_entries()
+    {
+        var a = new ResultCacheKey(7, Algorithm: CacheHashAlgorithm.XxHash3_64, Verification: new byte[] { 1 });
+        var b = a with { Verification = new byte[] { 2 } };
+        var entries = new Dictionary<ResultCacheKey, int> { [a] = 1, [b] = 2 };
+        Assert.Equal(1, entries[a with { Verification = new byte[] { 1 } }]);
+        Assert.Equal(2, entries[b]);
+    }
+
     private static UInt128 Key(object? value) => CacheKeyWriter.Of(value);
 
     [Fact]

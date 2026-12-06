@@ -2,6 +2,8 @@
 
 ## 5.0 cache and read-path performance
 
+- Query cache policies can select XXH128, verified XXH3-64, SHA-256 or experimental MeowHash128.
+
 ### Changed
 
 - **Cache hits take no lock and scale across threads.** The result cache runs on CL.Common's new cache engine: a hit no longer takes the cache's lock or updates shared counters. Compiled-query hits on 16 threads: 16 million per second (4 million before). No public API changed. What can be noticed:
