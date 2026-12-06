@@ -7,23 +7,18 @@ namespace CL.Common.Caching;
 /// <list type="bullet">
 /// <item>Expiration: absolute and/or sliding; expired entries are removed when read and by a periodic sweep.</item>
 /// <item>Capacity: <see cref="MemoryCacheOptions.SizeLimit"/> and <see cref="MemoryCacheOptions.MaxEntries"/>; when
-/// exceeded, entries are evicted lowest <see cref="CachePriority"/> first and least recently used within a
-/// priority (approximate LRU), down to <see cref="MemoryCacheOptions.CompactionPercentage"/> below the limit.</item>
+/// exceeded, entries are evicted lowest <see cref="CachePriority"/> first and, within a priority, oldest first among
+/// those not read recently, down to <see cref="MemoryCacheOptions.CompactionPercentage"/> below the limit.</item>
 /// <item>Tags: kept in a reverse index, so <see cref="RemoveByTag"/> touches only the tagged entries.</item>
 /// <item>Stampede protection: <see cref="GetOrCreateAsync{T}"/> runs one factory per key at a time.</item>
 /// </list>
-/// Keys are never boxed (value-type keys such as <see cref="UInt128"/> hashes are stored as is). Time comes from the
+/// Lookups take no lock and scale across threads; changes are serialized. Keys are never boxed (value-type keys such as <see cref="UInt128"/> hashes are stored as is). Time comes from the
 /// <see cref="TimeProvider"/>, so expiration is testable with a fake clock.
 /// </summary>
 /// <typeparam name="TKey">The key type.</typeparam>
 public class MemoryCache<TKey> : ICache<TKey>, IDisposable where TKey : notnull
 {
-    private readonly Dictionary<string, HashSet<TKey>> _tags = new(StringComparer.Ordinal);
     private readonly AsyncKeyedLock<TKey> _locks;
-    private readonly MemoryCacheOptions _options;
-    private readonly TimeProvider _time;
-    private readonly ScanState? _scan;
-    private long _hits, _misses, _evictions, _size, _clock;
 
     /// <summary>Creates a cache.</summary>
     /// <param name="options">Limits and sweep interval; null uses the defaults (unbounded, 1-minute sweep).</param>
@@ -39,47 +34,15 @@ public class MemoryCache<TKey> : ICache<TKey>, IDisposable where TKey : notnull
     /// <param name="comparer">Key comparer; null uses the default equality comparer.</param>
     public MemoryCache(MemoryCacheOptions? options, TimeProvider? timeProvider, IEqualityComparer<TKey>? comparer)
     {
-        _options = options ?? new MemoryCacheOptions();
-        if (_options.SizeLimit is <= 0)
-            throw new ArgumentOutOfRangeException(nameof(options), "SizeLimit must be positive.");
-        if (_options.MaxEntries is <= 0)
-            throw new ArgumentOutOfRangeException(nameof(options), "MaxEntries must be positive.");
-        if (_options.CompactionPercentage is < 0 or >= 1 || double.IsNaN(_options.CompactionPercentage))
-            throw new ArgumentOutOfRangeException(nameof(options), "CompactionPercentage must be at least 0 and below 1.");
-        if (_options.ExpirationScanInterval < TimeSpan.Zero && _options.ExpirationScanInterval != Timeout.InfiniteTimeSpan)
-            throw new ArgumentOutOfRangeException(nameof(options), "ExpirationScanInterval must not be negative.");
-
-        _time = timeProvider ?? TimeProvider.System;
-        Entries = new Dictionary<TKey, Entry>(comparer);
+        Engine = new CacheEngine<TKey, object?>(options, timeProvider, comparer);
         _locks = new AsyncKeyedLock<TKey>(comparer);
-
-        var interval = _options.ExpirationScanInterval;
-        if (interval > TimeSpan.Zero)
-        {
-            // The timer holds the cache only weakly, so a cache that is never disposed can still be collected.
-            _scan = new ScanState(new WeakReference<MemoryCache<TKey>>(this));
-            _scan.Timer = _time.CreateTimer(static state => ((ScanState)state!).Tick(), _scan, interval, interval);
-        }
     }
 
-    /// <summary>The entries, guarded by <see cref="Sync"/>.</summary>
-    private protected Dictionary<TKey, Entry> Entries { get; }
-
-    /// <summary>Guards every piece of mutable state.</summary>
-    private protected Lock Sync { get; } = new();
+    /// <summary>The store.</summary>
+    private protected CacheEngine<TKey, object?> Engine { get; }
 
     /// <inheritdoc/>
-    public bool TryGet<T>(TKey key, out T? value)
-    {
-        lock (Sync)
-        {
-            if (Entries.TryGetValue(key, out var entry))
-                return Hit(key, entry, countStatistics: true, out value);
-            _misses++;
-            value = default;
-            return false;
-        }
-    }
+    public bool TryGet<T>(TKey key, out T? value) => Found(Engine.TryRead(key, out var stored), stored, out value);
 
     /// <inheritdoc/>
     public ValueTask<T> GetOrCreateAsync<T>(TKey key, Func<TKey, CancellationToken, ValueTask<T>> factory,
@@ -97,11 +60,8 @@ public class MemoryCache<TKey> : ICache<TKey>, IDisposable where TKey : notnull
         using (await _locks.LockAsync(key, ct).ConfigureAwait(false))
         {
             // Another caller may have created it while we waited; that is not a second miss.
-            lock (Sync)
-            {
-                if (Entries.TryGetValue(key, out var entry) && Hit(key, entry, countStatistics: false, out T? created))
-                    return created!;
-            }
+            if (Engine.TryRead(key, out var stored) && Is(stored, out T? created))
+                return created!;
             var value = await factory(key, ct).ConfigureAwait(false);
             Set(key, value, options);
             return value;
@@ -109,106 +69,23 @@ public class MemoryCache<TKey> : ICache<TKey>, IDisposable where TKey : notnull
     }
 
     /// <inheritdoc/>
-    public bool Set<T>(TKey key, T value, CacheEntryOptions? options = null)
-    {
-        var size = options?.Size ?? 1;
-        ValidateEntryOptions(options);
-        var now = _time.GetUtcNow().UtcTicks;
-        var entry = new Entry
-        {
-            Value = value,
-            AbsoluteExpiry = options?.AbsoluteExpiration is { } absolute ? now + absolute.Ticks : long.MaxValue,
-            SlidingTicks = options?.SlidingExpiration?.Ticks ?? 0,
-            LastAccessTicks = now,
-            Size = size,
-            Priority = options?.Priority ?? CachePriority.Normal,
-            Tags = options?.Tags is { Count: > 0 } tags ? [.. tags.Distinct(StringComparer.Ordinal)] : null,
-        };
-
-        lock (Sync)
-        {
-            if (Entries.Remove(key, out var previous))
-                Unlink(key, previous);
-            if (_options.SizeLimit is { } limit && size > limit)
-                return false;   // larger than the whole cache: it could never stay
-
-            entry.LastUsed = ++_clock;
-            Entries.Add(key, entry);
-            _size += size;
-            if (entry.Tags is { } entryTags)
-            {
-                foreach (var tag in entryTags)
-                {
-                    if (!_tags.TryGetValue(tag, out var keys))
-                        _tags.Add(tag, keys = new HashSet<TKey>(Entries.Comparer));
-                    keys.Add(key);
-                }
-            }
-
-            if (IsOverLimit())
-                Compact(key);
-            return true;
-        }
-    }
+    public bool Set<T>(TKey key, T value, CacheEntryOptions? options = null) => Engine.Set(key, value, options);
 
     /// <inheritdoc/>
-    public bool Remove(TKey key)
-    {
-        lock (Sync)
-        {
-            if (!Entries.Remove(key, out var entry))
-                return false;
-            Unlink(key, entry);
-            return true;
-        }
-    }
+    public bool Remove(TKey key) => Engine.Remove(key);
 
     /// <inheritdoc/>
-    public int RemoveByTag(string tag)
-    {
-        ArgumentNullException.ThrowIfNull(tag);
-        lock (Sync)
-        {
-            if (!_tags.Remove(tag, out var keys))
-                return 0;
-            var removed = 0;
-            foreach (var key in keys)
-            {
-                if (Entries.Remove(key, out var entry))
-                {
-                    Unlink(key, entry);
-                    removed++;
-                }
-            }
-            return removed;
-        }
-    }
+    public int RemoveByTag(string tag) => Engine.RemoveByTag(tag);
 
     /// <inheritdoc/>
-    public void Clear()
-    {
-        lock (Sync)
-        {
-            Entries.Clear();
-            _tags.Clear();
-            _size = 0;
-        }
-    }
+    public void Clear() => Engine.Clear();
 
     /// <inheritdoc/>
-    public CacheStatistics GetStatistics()
-    {
-        lock (Sync)
-            return new CacheStatistics(_hits, _misses, _evictions, Entries.Count, _size);
-    }
+    public CacheStatistics GetStatistics() => Engine.GetStatistics();
 
     /// <summary>Removes every expired entry now (the periodic sweep calls this).</summary>
     /// <returns>The number of entries removed.</returns>
-    public int RemoveExpired()
-    {
-        lock (Sync)
-            return RemoveExpiredCore(_time.GetUtcNow().UtcTicks);
-    }
+    public int RemoveExpired() => Engine.RemoveExpired();
 
     /// <summary>Stops the background sweep. The cache stays usable; expired entries are then removed only when read.</summary>
     public void Dispose()
@@ -222,170 +99,30 @@ public class MemoryCache<TKey> : ICache<TKey>, IDisposable where TKey : notnull
     protected virtual void Dispose(bool disposing)
     {
         if (disposing)
-            _scan?.Timer?.Dispose();
+            Engine.Dispose();
     }
 
-    /// <summary>Removes the entries matching <paramref name="predicate"/>; call with <see cref="Sync"/> held.</summary>
-    private protected int RemoveWhere(Func<TKey, bool> predicate)
+    /// <summary>Completes a lookup: a stored value of another type is a miss. Counts the outcome.</summary>
+    private protected bool Found<T>(bool found, object? stored, out T? value)
     {
-        List<TKey>? doomed = null;
-        foreach (var key in Entries.Keys)
+        if (found && Is(stored, out value))
         {
-            if (predicate(key))
-                (doomed ??= []).Add(key);
-        }
-        if (doomed is null)
-            return 0;
-        foreach (var key in doomed)
-        {
-            if (Entries.Remove(key, out var entry))
-                Unlink(key, entry);
-        }
-        return doomed.Count;
-    }
-
-    /// <summary>Completes a lookup that found <paramref name="entry"/>; call with <see cref="Sync"/> held.</summary>
-    private protected bool Hit<T>(TKey key, Entry entry, bool countStatistics, out T? value)
-    {
-        var now = _time.GetUtcNow().UtcTicks;
-        if (entry.IsExpired(now))
-        {
-            Entries.Remove(key);
-            Unlink(key, entry);
-            _evictions++;
-        }
-        else if (entry.Value is T typed)
-        {
-            entry.LastAccessTicks = now;
-            entry.LastUsed = ++_clock;
-            if (countStatistics) _hits++;
-            value = typed;
+            Engine.CountHit();
             return true;
         }
-        else if (entry.Value is null && default(T) is null)
-        {
-            entry.LastAccessTicks = now;
-            entry.LastUsed = ++_clock;
-            if (countStatistics) _hits++;
-            value = default;
-            return true;
-        }
-
-        if (countStatistics) _misses++;
+        Engine.CountMiss();
         value = default;
         return false;
     }
 
-    /// <summary>Records a miss for a lookup that found no entry; call with <see cref="Sync"/> held.</summary>
-    private protected void Miss() => _misses++;
-
-    private static void ValidateEntryOptions(CacheEntryOptions? options)
+    private static bool Is<T>(object? stored, out T? value)
     {
-        if (options is null)
-            return;
-        if (options.AbsoluteExpiration is { } absolute && absolute <= TimeSpan.Zero)
-            throw new ArgumentOutOfRangeException(nameof(options), "AbsoluteExpiration must be positive.");
-        if (options.SlidingExpiration is { } sliding && sliding <= TimeSpan.Zero)
-            throw new ArgumentOutOfRangeException(nameof(options), "SlidingExpiration must be positive.");
-        if (options.Size < 0)
-            throw new ArgumentOutOfRangeException(nameof(options), "Size must not be negative.");
-    }
-
-    /// <summary>Drops an entry that was already removed from <see cref="Entries"/> from the size total and tag index.</summary>
-    private void Unlink(TKey key, Entry entry)
-    {
-        _size -= entry.Size;
-        if (entry.Tags is null)
-            return;
-        foreach (var tag in entry.Tags)
+        if (stored is T typed)
         {
-            if (_tags.TryGetValue(tag, out var keys) && keys.Remove(key) && keys.Count == 0)
-                _tags.Remove(tag);
+            value = typed;
+            return true;
         }
-    }
-
-    private bool IsOverLimit() =>
-        (_options.SizeLimit is { } sizeLimit && _size > sizeLimit)
-        || (_options.MaxEntries is { } maxEntries && Entries.Count > maxEntries);
-
-    private int RemoveExpiredCore(long now)
-    {
-        List<KeyValuePair<TKey, Entry>>? expired = null;
-        foreach (var pair in Entries)
-        {
-            if (pair.Value.IsExpired(now))
-                (expired ??= []).Add(pair);
-        }
-        if (expired is null)
-            return 0;
-        foreach (var (key, entry) in expired)
-        {
-            Entries.Remove(key);
-            Unlink(key, entry);
-        }
-        _evictions += expired.Count;
-        return expired.Count;
-    }
-
-    /// <summary>Evicts down to the compaction target, sparing <paramref name="justAdded"/>; call with <see cref="Sync"/> held.</summary>
-    private void Compact(TKey justAdded)
-    {
-        RemoveExpiredCore(_time.GetUtcNow().UtcTicks);
-        if (!IsOverLimit())
-            return;
-
-        var keep = 1 - _options.CompactionPercentage;
-        var targetSize = _options.SizeLimit is { } sizeLimit ? (long)(sizeLimit * keep) : long.MaxValue;
-        var targetCount = _options.MaxEntries is { } maxEntries ? (int)(maxEntries * keep) : int.MaxValue;
-
-        var candidates = new List<KeyValuePair<TKey, Entry>>(Entries.Count);
-        foreach (var pair in Entries)
-        {
-            if (pair.Value.Priority != CachePriority.NeverRemove && !Entries.Comparer.Equals(pair.Key, justAdded))
-                candidates.Add(pair);
-        }
-        candidates.Sort(static (a, b) =>
-        {
-            var byPriority = a.Value.Priority.CompareTo(b.Value.Priority);
-            return byPriority != 0 ? byPriority : a.Value.LastUsed.CompareTo(b.Value.LastUsed);
-        });
-
-        foreach (var (key, entry) in candidates)
-        {
-            if (_size <= targetSize && Entries.Count <= targetCount)
-                break;
-            Entries.Remove(key);
-            Unlink(key, entry);
-            _evictions++;
-        }
-    }
-
-    /// <summary>A stored value with its expiration and eviction bookkeeping.</summary>
-    private protected sealed class Entry
-    {
-        public object? Value;
-        public long AbsoluteExpiry;
-        public long SlidingTicks;
-        public long LastAccessTicks;
-        public long LastUsed;
-        public long Size;
-        public CachePriority Priority;
-        public string[]? Tags;
-
-        public bool IsExpired(long now) =>
-            now >= AbsoluteExpiry || (SlidingTicks > 0 && now - LastAccessTicks >= SlidingTicks);
-    }
-
-    private sealed class ScanState(WeakReference<MemoryCache<TKey>> cache)
-    {
-        public ITimer? Timer;
-
-        public void Tick()
-        {
-            if (cache.TryGetTarget(out var target))
-                target.RemoveExpired();
-            else
-                Timer?.Dispose();
-        }
+        value = default;
+        return stored is null && default(T) is null;
     }
 }

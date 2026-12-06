@@ -80,13 +80,13 @@ public class MemoryCacheTests
     }
 
     [Fact]
-    public void Max_entries_evicts_least_recently_used_first()
+    public void Max_entries_evicts_entries_not_read_recently_first()
     {
         var time = new FakeTimeProvider();
         using var cache = new MemoryCache<int>(new MemoryCacheOptions { MaxEntries = 4, CompactionPercentage = 0.5, ExpirationScanInterval = TimeSpan.Zero }, time);
         for (var i = 1; i <= 4; i++)
             cache.Set(i, i);
-        Assert.True(cache.TryGet(1, out int _)); // 1 is now the most recently used
+        Assert.True(cache.TryGet(1, out int _)); // 1 was read: the eviction passes it once
         cache.Set(5, 5);                          // over the limit: compact to 2 entries, sparing 5
 
         Assert.Equal(2, cache.GetStatistics().Count);
