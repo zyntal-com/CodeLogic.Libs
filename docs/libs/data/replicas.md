@@ -38,7 +38,7 @@ string and nothing of the primary's host, port or credentials. On SQL Server, re
 - **CL.Data's own bookkeeping** always reads the primary: schema sync state, migration and seed history, the database cache bus and schema introspection.
 - **Raw SQL** follows its `SqlIntent` (see [Raw SQL](queries.md#raw-sql)): a statement that is not a plain read runs on the primary.
 - **Reads follow a preference:** `Primary`, `PreferReplica` or `ReplicaOnly`. Set it per connection (`readPreference`), per view (`db.ReadFrom(ReadPreference.Primary)`) or per query (`.ReadFrom(...)`).
-- **Reads-your-writes:** for `stickyAfterWriteMs` after a write through a database, its reads stay on the primary. The window starts when the write becomes visible: at the statement outside a transaction, at the commit inside one, after a bulk copy, and after `WithConnectionAsync` on the primary.
+- **Reads-your-writes:** under `PreferReplica`, for `stickyAfterWriteMs` after a write through a database, its reads stay on the primary (`ReplicaOnly` ignores the window). The window starts when the write becomes visible: at the statement outside a transaction, at the commit inside one, after a bulk copy, and after `WithConnectionAsync` on the primary.
 - **Choosing a replica:** a replica is picked at random by weight, among those whose circuit isn't open and whose last probed lag is within `maxReplicaLagMs`.
 - **No usable replica:** `PreferReplica` reads from the primary, and `ReplicaOnly` fails with `data.no_healthy_node`.
 - **Replica down mid-read:** a `PreferReplica` read whose replica turns out to be down (unreachable, or circuit open) runs again on the primary.
@@ -55,7 +55,7 @@ Each server provider measures lag on its replicas, and `DataLibrary` runs the pr
 Without the runtime, call `db.StartReplicaProbes(scheduler)`, or call `db.ProbeReplicasAsync()` yourself.
 
 **How lag is reported:**
-- `DataNode.LagMs` is 0 when the replica is caught up, the lag otherwise, and `ReplicaProbe.Broken` when replication is stopped (always skipped).
+- `DataNode.LagMs` is 0 when the replica is caught up, the lag otherwise, and `ReplicaProbe.Broken` when replication is stopped (skipped when `maxReplicaLagMs > 0` or `requireKnownReplicaLag` is set).
 - It's `null` when unknown: not a replica, or a missing probe privilege. An unknown lag counts as usable.
 - A probe that can't reach its replica counts as a failure for the replica's circuit breaker. A successful probe closes the circuit again, so a recovered replica returns to rotation.
 
@@ -115,7 +115,7 @@ Configure replication and retain enough native logs to cover expected outages, i
 
 ## Verified writer selection
 
-Set `RequireSynchronousWriter = true`, `ExpectedClusterId` and `WriterConnectionStrings` alongside the primary connection string. Every candidate must connect to the same database with permission to query replication status. Before handing out a connection CL.Data verifies the actual session's server role, cluster identity and synchronous durability settings. If no candidate qualifies, opening a writer fails. Transactions stay on their original connection. PostgreSQL verified sessions must allow server warnings. If PostgreSQL reports that a transaction committed locally while its synchronous replication wait was cancelled, CL.Data returns an unavailable error. Use a durable application operation ID to reconcile an interrupted commit. The result cache is bypassed under verified writer or recovery routing.
+Set `RequireSynchronousWriter = true`, `ExpectedClusterId` and `WriterConnectionStrings` alongside the primary connection string. `Database` must be set even when you use connection strings, and `WriterConnectionStrings` without `RequireSynchronousWriter` fails with `data.validation`. Every candidate must connect to the same database with permission to query replication status. Before handing out a connection CL.Data verifies the actual session's server role, cluster identity and synchronous durability settings. If no candidate qualifies, opening a writer fails. Transactions stay on their original connection. PostgreSQL verified sessions must allow server warnings. If PostgreSQL reports that a transaction committed locally while its synchronous replication wait was cancelled, CL.Data returns an unavailable error. Use a durable application operation ID to reconcile an interrupted commit. The result cache is bypassed under verified writer or recovery routing.
 
 | Provider | Required cluster configuration | ExpectedClusterId |
 | --- | --- | --- |
@@ -123,4 +123,4 @@ Set `RequireSynchronousWriter = true`, `ExpectedClusterId` and `WriterConnection
 | PostgreSQL | Externally fenced single writer, synchronous replication, fsync, synchronous commit and a synchronous standby | System identifier |
 | SQL Server | Cluster-managed synchronous Availability Group with a required synchronized secondary and delayed durability disabled | AG group database ID |
 
-The cluster manager owns election, fencing and member reinitialization. Test the fencing configuration under partition before deployment. The repository has three-member MySQL and Patroni failover fixtures. The two-node SQL Server fixture verifies native redo after suspension and rejection of a read-scale AG as a strict writer. Automatic SQL Server writer failover still needs deployment testing with a fenced cluster manager. See [Microsoft?s read-scale and HA configuration guidance](https://learn.microsoft.com/en-us/sql/linux/business-continuity/availability-groups/configure-read-scale).
+The cluster manager owns election, fencing and member reinitialization. Test the fencing configuration under partition before deployment. The repository has three-member MySQL and Patroni failover fixtures. The two-node SQL Server fixture verifies native redo after suspension and rejection of a read-scale AG as a strict writer. Automatic SQL Server writer failover still needs deployment testing with a fenced cluster manager. See [Microsoft's read-scale and HA configuration guidance](https://learn.microsoft.com/en-us/sql/linux/business-continuity/availability-groups/configure-read-scale).

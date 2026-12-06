@@ -4,9 +4,6 @@
   href: getting-started.md
 - name: Versioning
   href: versioning.md
-- name: CodeLogic Data
-  href: libs/data/
-  homepage: libs/data/index.md
 - name: Libraries
   href: libs/
   homepage: libs/index.md

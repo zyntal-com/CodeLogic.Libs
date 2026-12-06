@@ -58,4 +58,4 @@ For trusted troubleshooting, set `IncludeSensitiveErrorDetails = true` (JSON `in
 
 Use `db.AsQueryable<T>()` for composable server queries and `ToDataListAsync()` to materialize a result. Use `db.CreateUnitOfWork()` when several related writes need one transaction. Explicit relationship mappings support batched collection, reference and many-to-many reads.
 
-See the [query guide](../docs/libs/data/queries.md), [design-time commands](../docs/libs/data/schema-migrations.md) and [native cluster configuration](../docs/libs/data/replicas.md).
+See the [query guide](../docs/libs/data/queries.md), [design-time commands](../docs/libs/data/design-tools.md) and [native cluster configuration](../docs/libs/data/replicas.md).

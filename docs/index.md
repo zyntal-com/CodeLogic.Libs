@@ -33,7 +33,7 @@ await CodeLogic.StartAsync();
 var mail = Libraries.Get<CL.Mail.MailLibrary>();
 ```
 
-[Get started →](getting-started.md) &nbsp;·&nbsp; [CodeLogic Data](libs/data/index.md) &nbsp;?&nbsp; [Browse all libraries →](libs/index.md)
+[Get started →](getting-started.md) &nbsp;·&nbsp; [CL.Data guide →](libs/data/index.md) &nbsp;·&nbsp; [Browse all libraries →](libs/index.md)
 
 <div class="cl-group">Databases</div>
 <div class="lib-grid">

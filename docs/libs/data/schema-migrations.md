@@ -148,7 +148,7 @@ var purged = (await db.Retention.PurgeAsync<AuditLog>()).ValueOrThrow();
 var job = db.Retention.Schedule(scheduler, [map], TimeSpan.FromHours(1));   // on a DataScheduler
 ```
 
-Each purge publishes `RetentionPurgedEvent`.
+A purge that deletes rows publishes `RetentionPurgedEvent`.
 
 For a `[TenantKey]` entity, a purge from a tenant view (`db.ForTenant(id).Retention`) deletes only that tenant's expired rows. Without a tenant, the purge is the system-wide job and applies the retention policy to every tenant's rows.
 

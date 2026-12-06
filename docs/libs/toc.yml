@@ -2,9 +2,66 @@
   href: index.md
 
 - name: Databases
-- name: CodeLogic Data
-  href: data/
-  homepage: data/index.md
+- name: CL.Data
+  items:
+    - name: Overview & Quick Tour
+      href: data/index.md
+    - name: Features & Comparison
+      href: data/features.md
+    - name: Getting Started
+      items:
+        - name: Your First Application
+          href: data/order-walkthrough.md
+        - name: Providers & Configuration
+          href: data/providers.md
+    - name: Basics
+      items:
+        - name: Entities & Tables
+          href: data/learn-entities.md
+        - name: Simple Queries
+          href: data/learn-queries.md
+        - name: Insert, Update & Delete
+          href: data/learn-writes.md
+        - name: Transactions & Errors
+          href: data/learn-transactions.md
+    - name: Intermediate
+      items:
+        - name: Joins, Grouping & Functions
+          href: data/learn-joins.md
+        - name: Paging, Batches & Compiled Queries
+          href: data/learn-paging.md
+        - name: Auditing, Tenancy & Filters
+          href: data/learn-behaviours.md
+        - name: Raw SQL & Bulk Copy
+          href: data/learn-raw-sql.md
+    - name: Advanced
+      items:
+        - name: Caching
+          href: data/caching.md
+        - name: Schema & Migrations
+          href: data/schema-migrations.md
+        - name: Design-Time Tools
+          href: data/design-tools.md
+        - name: Related Rows & Graphs
+          href: data/graph-persistence.md
+        - name: Mappings & Inheritance
+          href: data/mapping-models.md
+        - name: IQueryable / LINQ
+          href: data/standard-linq.md
+    - name: Operations
+      items:
+        - name: Replicas & Resilience
+          href: data/replicas.md
+        - name: Failover & Replica Recovery
+          href: data/cluster-recovery.md
+        - name: Telemetry
+          href: data/telemetry.md
+        - name: Performance
+          href: data/performance.md
+    - name: Reference
+      items:
+        - name: Queries & Writes (all APIs)
+          href: data/queries.md
 
 - name: Communication
 - name: CL.Mail

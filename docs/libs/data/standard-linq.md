@@ -32,11 +32,11 @@ var pageLines = await firstTen.Join(db.AsQueryable<OrderLine>(),
     .ToDataListAsync(ct);
 ```
 
-The adapter wraps a paged source as a derived table before joining or applying a later filter. Specify a deterministic order, preferably ending with a unique key, whenever the identity of the page matters. A join produces a flat projection. To return parents with assigned child collections, use [Include](graph-persistence.md).
+The adapter wraps a paged source as a derived table before joining or applying a later filter. Specify a deterministic order, preferably ending with a unique key, whenever the identity of the page matters. `Join` (with its result selector) must be the final operator: filter, order and page each side before joining. A join produces a flat projection. To return parents with assigned child collections, use [Include](graph-persistence.md).
 
 ## Test membership without materializing children
 
-With a registered collection, `Where(o => o.Lines.Any(l => l.Sku == wanted))` translates the relationship into a correlated SQL `EXISTS`. A captured CL.Data query also works when a navigation has not been declared.
+With a registered collection, `Where(o => o.Lines.Any(l => l.Sku == wanted))` translates the relationship into a correlated SQL `EXISTS`. The `Any` call must be the entire predicate of that `Where`; chain a second `Where` for other conditions. Navigation `Any` works through `db.AsQueryable<T>()`, not `db.Query<T>().Where(...)`. A captured CL.Data query also works when a navigation has not been declared.
 
 ```csharp
 var largerLines = db.AsQueryable<OrderLine>().Where(l => l.Quantity >= 5);

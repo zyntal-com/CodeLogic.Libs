@@ -46,7 +46,7 @@ work.Relate(existing, extra, lines).ThrowIfFailure();
 var changed = await work.SaveChangesAsync();
 ```
 
-An attached entity's current values become its baseline. Attach it before making edits that the scope should detect. To remove rows with registered dependencies, schedule both the dependent and principal deletes. The save orders children first. Removing an item from a CLR list alone does not schedule a database delete.
+An attached entity's current values become its baseline. Attach it before making edits that the scope should detect. To remove rows with registered dependencies, schedule both the dependent and principal deletes. The save deletes children first only for pairs linked in this unit of work with `Relate` or `AddGraph`; otherwise writes run in tracking order, so remove dependents before their principal (registering a navigation with `HasMany` does not link rows you loaded). Removing an item from a CLR list alone does not schedule a database delete.
 
 ## Handle failures at save time
 
