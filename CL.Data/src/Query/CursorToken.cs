@@ -63,6 +63,9 @@ internal static class CursorToken
         // Text that holds the separator travels encoded, so it cannot be taken for the end of the value.
         string s => s.Contains(Separator) ? "e" + Base64Url.EncodeToString(Encoding.UTF8.GetBytes(s)) : "s" + s,
         bool b => b ? "b1" : "b0",
+        // Binary keys (rowversion, hashes) travel as base64; the default case would send "System.Byte[]".
+        byte[] bytes => "x" + Base64Url.EncodeToString(bytes),
+        char c => "c" + ((int)c).ToString(CultureInfo.InvariantCulture),
         Guid g => "g" + g.ToString("N"),
         DateTimeOffset dto => "t" + dto.UtcTicks.ToString(CultureInfo.InvariantCulture),
         DateTime dt => "t" + (dt.Kind == DateTimeKind.Local ? dt.ToUniversalTime() : dt).Ticks.ToString(CultureInfo.InvariantCulture),
@@ -84,7 +87,10 @@ internal static class CursorToken
             object? value = part[0] switch
             {
                 'n' => null,
-                's' => body,
+                's' when type == typeof(string) || type == typeof(object) => body,
+                's' => Convert.ChangeType(body, type, CultureInfo.InvariantCulture),   // a value the encoder had no case for
+                'x' when type == typeof(byte[]) => Base64Url.DecodeFromChars(body),
+                'c' when type == typeof(char) => (char)int.Parse(body, CultureInfo.InvariantCulture),
                 'e' => Encoding.UTF8.GetString(Base64Url.DecodeFromChars(body)),
                 'b' => body == "1",
                 'g' => Guid.ParseExact(body, "N"),
