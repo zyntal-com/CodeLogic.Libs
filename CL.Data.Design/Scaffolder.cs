@@ -22,18 +22,21 @@ internal static class Scaffolder
                 ?? throw new InvalidDataException($"Table {name} disappeared during scaffolding.");
             var type = Identifier(name, classes);
             var members = new HashSet<string>(StringComparer.Ordinal) { type };
-            var properties = table.Columns.ToDictionary(c => c.Name, c => Identifier(c.Name, members), StringComparer.OrdinalIgnoreCase);
+            var properties = table.Columns.ToDictionary(c => c.Name, c => Identifier(c.Name, members), StringComparer.Ordinal);
+            string Property(string column) => properties[table.Column(column)?.Name ?? column];
             output.Append("/// <summary>Mapped row for <c>").Append(type).AppendLine("</c>.</summary>");
             foreach (var fk in table.ForeignKeys.OrderBy(fk => fk.Name, StringComparer.Ordinal))
             {
                 output.Append("[global::CL.Data.TableForeignKey(").Append(Literal(fk.Name)).Append(", new string[] { ")
-                    .AppendJoin(", ", fk.Columns.Select(c => Literal(properties[c]))).Append(" }, ").Append(Literal(fk.ReferencedTable))
+                    .AppendJoin(", ", fk.Columns.Select(c => Literal(Property(c)))).Append(" }, ").Append(Literal(fk.ReferencedTable))
                     .Append(", new string[] { ").AppendJoin(", ", fk.ReferencedColumns.Select(Literal)).Append(" }");
                 if (fk.ReferencedSchema is not null) output.Append(", ReferencedSchema = ").Append(Literal(fk.ReferencedSchema));
                 output.Append(", OnDelete = global::CL.Data.ForeignKeyAction.").Append(fk.OnDelete)
                     .Append(", OnUpdate = global::CL.Data.ForeignKeyAction.").Append(fk.OnUpdate).AppendLine(")]");
             }
             output.Append("[global::CL.Data.Table(Name = ").Append(Literal(name));
+            if (table.Columns.DistinctBy(c => c.Name, StringComparer.OrdinalIgnoreCase).Count() != table.Columns.Count)
+                output.Append(", CaseSensitiveColumnNames = true");
             if (table.Schema is { } owner) output.Append(", Schema = ").Append(Literal(owner));
             output.AppendLine(")]").Append("public partial class @").AppendLine(type).AppendLine("{");
             foreach (var column in table.Columns)
@@ -41,7 +44,7 @@ internal static class Scaffolder
                 var clr = ClrType(db.Provider.Name, column.StoreType)
                     ?? throw new InvalidDataException($"Unsupported store type {column.StoreType} on {name}.{column.Name}.");
                 var attributes = new List<string> { "Name = " + Literal(column.Name), "NativeType = " + Literal(column.StoreType) };
-                var key = table.PrimaryKey.ToList().FindIndex(k => string.Equals(k, column.Name, StringComparison.OrdinalIgnoreCase));
+                var key = table.PrimaryKey.ToList().FindIndex(k => table.Column(k) == column);
                 if (key >= 0)
                 {
                     attributes.Add("Primary = true");
@@ -55,13 +58,13 @@ internal static class Scaffolder
                 output.Append("    [global::CL.Data.Column(").AppendJoin(", ", attributes).AppendLine(")]");
                 foreach (var index in table.Indexes)
                 {
-                    var i = index.Columns.ToList().FindIndex(k => string.Equals(k, column.Name, StringComparison.OrdinalIgnoreCase));
+                    var i = index.Columns.ToList().FindIndex(k => table.Column(k) == column);
                     if (i < 0) continue;
                     output.Append("    [global::CL.Data.Index(Name = ").Append(Literal(index.Name)).Append(", Order = ").Append(i + 1);
                     if (index.Unique) output.Append(", Unique = true");
                     if (index.Descending.Count > i && index.Descending[i]) output.Append(", Direction = global::CL.Data.SortOrder.Descending");
                     if (i == 0 && index.Include.Count != 0)
-                        output.Append(", Include = new string[] { ").AppendJoin(", ", index.Include.Select(k => Literal(properties[k]))).Append(" }");
+                        output.Append(", Include = new string[] { ").AppendJoin(", ", index.Include.Select(k => Literal(Property(k)))).Append(" }");
                     output.AppendLine(")]");
                 }
                 output.Append("    public ").Append(clr).Append(column.Nullable ? "? @" : " @").Append(properties[column.Name]).Append(" { get; set; }");

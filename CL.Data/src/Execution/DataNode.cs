@@ -30,6 +30,10 @@ public sealed class DataNode : IAsyncDisposable
     /// <summary>The caller must reconcile this commit before retrying.</summary>
     internal sealed class UnconfirmedCommitException() : Exception("The server committed locally but could not confirm synchronous replication. Reconcile the outcome before retrying.");
 
+    private int _explaining;
+    internal bool TryStartExplain() => Interlocked.CompareExchange(ref _explaining, 1, 0) == 0;
+    internal void EndExplain() => Volatile.Write(ref _explaining, 0);
+
     private readonly KeyValuePair<string, object?>[]? _tags;
 
     // Set only when CL.Data resets dirty sessions itself (MySQL ConnectionReset = WhenDirty).

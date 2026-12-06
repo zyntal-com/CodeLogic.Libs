@@ -331,7 +331,9 @@ public sealed partial class Database
     private async ValueTask<Result<TResult>> ReadAsync<TState, TResult>(CommandContext context, CachePolicy? cache, SqlStatement? tablesFrom,
         string? table, TState state, Func<DbDataReader, TState, CancellationToken, ValueTask<TResult>> read, Func<TResult, long>? rows)
     {
-        if (cache is null || Options.Cache is not { } store || _transaction is not null || Config.RequireSynchronousWriter || Config.VerifyReplicaRecovery)
+        if (cache is null || Options.Cache is not { } store || _transaction is not null
+            || (Options.Interceptors.Count > 0 && Options.Interceptors.Any(static hook => !hook.AllowsCachedReads))
+            || Options.Middleware.Count > 0 || Config.RequireSynchronousWriter || Config.VerifyReplicaRecovery)
         {
             return await RunAsync(context, (State: state, Read: read),
                 static async (cmd, s, token) =>

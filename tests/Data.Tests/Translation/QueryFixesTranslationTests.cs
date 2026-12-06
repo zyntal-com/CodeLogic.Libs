@@ -258,6 +258,15 @@ public sealed class QueryFixesTranslationTests
 
     // ── Finding 2: cursor tokens ────────────────────────────────────────────
 
+    private enum UnsignedKey : ulong { Last = ulong.MaxValue }
+
+    [Fact]
+    public void Cursor_tokens_preserve_the_full_unsigned_enum_range()
+    {
+        var token = CursorToken.Encode("f", [UnsignedKey.Last]);
+        Assert.Equal(UnsignedKey.Last, CursorToken.Decode(token, "f", [typeof(UnsignedKey)]).ValueOrThrow()[0]);
+    }
+
     [Fact]
     public void Cursor_tokens_round_trip_dates_times_and_spans()
     {

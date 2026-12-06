@@ -1,5 +1,9 @@
 # Changelog
 
+## 5.0 audit fixes
+
+- Cached reads honor command policies. Slow-query diagnostics hide SQL and plans by default and limit background captures to one per node. Logical backups validate definitions before export. Quoted case-sensitive column names and unsigned enum cursor keys round-trip.
+
 ## 5.0 cache key and cursor fixes
 
 ### Fixed

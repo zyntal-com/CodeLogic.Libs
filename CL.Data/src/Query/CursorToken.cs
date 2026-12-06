@@ -69,6 +69,7 @@ internal static class CursorToken
         Guid g => "g" + g.ToString("N"),
         DateTimeOffset dto => "t" + dto.UtcTicks.ToString(CultureInfo.InvariantCulture),
         DateTime dt => "t" + (dt.Kind == DateTimeKind.Local ? dt.ToUniversalTime() : dt).Ticks.ToString(CultureInfo.InvariantCulture),
+        Enum e when Enum.GetUnderlyingType(e.GetType()) == typeof(ulong) => "u" + Convert.ToUInt64(e, CultureInfo.InvariantCulture).ToString(CultureInfo.InvariantCulture),
         Enum e => "i" + Convert.ToInt64(e, CultureInfo.InvariantCulture).ToString(CultureInfo.InvariantCulture),
         // Convert.ChangeType cannot read these back from text.
         DateOnly d => "d" + d.DayNumber.ToString(CultureInfo.InvariantCulture),
@@ -99,6 +100,7 @@ internal static class CursorToken
                 'd' => DateOnly.FromDayNumber(int.Parse(body, CultureInfo.InvariantCulture)),
                 'o' => new TimeOnly(long.Parse(body, CultureInfo.InvariantCulture)),
                 'p' => new TimeSpan(long.Parse(body, CultureInfo.InvariantCulture)),
+                'u' when type.IsEnum && Enum.GetUnderlyingType(type) == typeof(ulong) => Enum.ToObject(type, ulong.Parse(body, CultureInfo.InvariantCulture)),
                 'i' when type.IsEnum => Enum.ToObject(type, long.Parse(body, CultureInfo.InvariantCulture)),
                 'i' or 'v' => Convert.ChangeType(body, type, CultureInfo.InvariantCulture),
                 _ => throw new FormatException(),

@@ -58,6 +58,16 @@ public sealed partial class MySqlSchemaIntrospector : SchemaIntrospector
 
 
     /// <inheritdoc />
+    public override async ValueTask<Result> CheckLogicalBackupAsync(Database db, string table, string? schema, CancellationToken ct)
+    {
+        var indexes = await db.SqlQueryAsync<string>(
+            $"SELECT INDEX_NAME FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = COALESCE({schema}, DATABASE()) AND TABLE_NAME = {table} AND SUB_PART IS NOT NULL LIMIT 1",
+            SqlIntent.ReadPrimary, ct).ConfigureAwait(false);
+        if (indexes.IsFailure) return indexes.Error!;
+        return indexes.Value!.Count == 0 ? Result.Success() : CL.Data.Errors.DataErrors.Unsupported($"Use a native backup for '{table}', which has prefix index '{indexes.Value[0]}'.");
+    }
+
+    /// <inheritdoc />
     public override async ValueTask<Result<TableSchema?>> ReadTableAsync(Database db, string table, string? schema = null, CancellationToken ct = default)
     {
         // Fetch the current database and table metadata together. The left join still returns the database name

@@ -18,6 +18,66 @@ public abstract class BackupConformance(ProviderFixture fixture) : ConformanceSu
 
     private static string TempDirectory() => Path.Combine(Path.GetTempPath(), "cl-data-backup-" + Guid.NewGuid().ToString("N")[..8]);
 
+    [SkippableTheory]
+    [InlineData("postgresql", "ALTER TABLE audit_native ENABLE ROW LEVEL SECURITY")]
+    [InlineData("postgresql", "CREATE UNIQUE INDEX audit_partial ON audit_native (v) WHERE v > 0")]
+    [InlineData("sqlserver", "CREATE UNIQUE INDEX audit_partial ON audit_native (v) WHERE v > 0")]
+    [InlineData("mysql", "CREATE INDEX audit_prefix ON audit_native (label(3))")]
+    public async Task Native_features_refuse_backup_and_preserve_existing_restore_targets(string provider, string ddl)
+    {
+        RequireProvider();
+        Skip.If(Db.Provider.Name != provider);
+        var directory = TempDirectory();
+        var second = TempDirectory();
+        try
+        {
+            (await Db.ExecuteSqlAsync($"CREATE TABLE audit_native (v INT, label VARCHAR(50))")).ValueOrThrow();
+            (await Db.Backup.BackupAsync(directory, ["audit_native"])).ValueOrThrow();
+            (await Db.ExecuteSqlAsync(SqlText.Raw(ddl))).ValueOrThrow();
+            (await Db.ExecuteSqlAsync($"INSERT INTO audit_native (v) VALUES (9)")).ValueOrThrow();
+            var backup = await Db.Backup.BackupAsync(second, ["audit_native"]);
+            Assert.Equal(DataErrors.UnsupportedCode, backup.Error?.Code);
+            var restore = await Db.Backup.RestoreAsync(directory);
+            Assert.Equal(DataErrors.UnsupportedCode, restore.Error?.Code);
+            Assert.Equal(9, (await Db.SqlScalarAsync<int>($"SELECT v FROM audit_native")).ValueOrThrow());
+        }
+        finally
+        {
+            (await Db.ExecuteSqlAsync($"DROP TABLE IF EXISTS audit_native")).ValueOrThrow();
+            if (Directory.Exists(directory)) Directory.Delete(directory, true);
+            if (Directory.Exists(second)) Directory.Delete(second, true);
+        }
+    }
+
+    [CL.Data.Table(Name = "audit_case", CaseSensitiveColumnNames = true)]
+    public sealed class QuotedRow
+    {
+        [CL.Data.Column(Name = "value")] public int Lower { get; set; }
+        [CL.Data.Column(Name = "Value")] public int Upper { get; set; }
+    }
+
+    [SkippableFact]
+    public async Task Quoted_postgresql_columns_keep_their_distinct_values()
+    {
+        RequireProvider();
+        Skip.If(Db.Provider.Name != "postgresql");
+        var directory = TempDirectory();
+        try
+        {
+            (await Db.ExecuteSqlAsync(SqlText.Raw("""CREATE TABLE audit_case ("value" integer, "Value" integer)"""))).ValueOrThrow();
+            (await Db.ExecuteSqlAsync($"INSERT INTO audit_case VALUES (1, 2)")).ValueOrThrow();
+            (await Db.Backup.BackupAsync(directory, ["audit_case"])).ValueOrThrow();
+            (await Db.Backup.RestoreAsync(directory)).ValueOrThrow();
+            var row = Assert.Single((await Db.SqlQueryAsync<QuotedRow>(SqlText.Raw("""SELECT "Value", "value" FROM audit_case"""))).ValueOrThrow());
+            Assert.Equal((1, 2), (row.Lower, row.Upper));
+        }
+        finally
+        {
+            (await Db.ExecuteSqlAsync($"DROP TABLE IF EXISTS audit_case")).ValueOrThrow();
+            if (Directory.Exists(directory)) Directory.Delete(directory, true);
+        }
+    }
+
     private async Task FreshTablesAsync()
     {
         (await Db.ExecuteSqlAsync($"DROP TABLE IF EXISTS {Sql.Identifier("sch_child")}")).ValueOrThrow();

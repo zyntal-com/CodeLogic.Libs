@@ -12,6 +12,20 @@ namespace CL.Data.SqlServer;
 public sealed partial class SqlServerSchemaIntrospector : SchemaIntrospector
 {
     /// <inheritdoc />
+    public override async ValueTask<Result> CheckLogicalBackupAsync(Database db, string table, string? schema, CancellationToken ct)
+    {
+        var target = db.Provider.Dialect.QuoteTable(table, schema);
+        var indexes = await db.SqlReadAsync(
+            $"SELECT name, is_unique, filter_definition FROM sys.indexes WHERE object_id = OBJECT_ID({target}, 'U') AND has_filter = 1",
+            r => (Name: Text(r, 0), Unique: Number(r, 1) != 0, Filter: Text(r, 2)), SqlIntent.ReadPrimary, ct).ConfigureAwait(false);
+        if (indexes.IsFailure) return indexes.Error!;
+        foreach (var index in indexes.Value!)
+            if (!index.Unique || index.Filter is null || NotNullColumns(index.Filter) is null)
+                return CL.Data.Errors.DataErrors.Unsupported($"Use a native backup for {target}, which has filtered index '{index.Name}'.");
+        return Result.Success();
+    }
+
+    /// <inheritdoc />
     public override async ValueTask<Result<TableSchema?>> ReadTableAsync(Database db, string table, string? schema = null, CancellationToken ct = default)
     {
         var owner = SchemaOf(db, schema) ?? "dbo";
