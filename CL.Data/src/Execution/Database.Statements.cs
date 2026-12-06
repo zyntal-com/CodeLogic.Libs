@@ -273,37 +273,7 @@ public sealed partial class Database
         IReadOnlyList<string> tags, CancellationToken ct, CachePolicy? cache = null, SqlStatement? tablesFrom = null,
         bool columnOrder = true)
     {
-        if (Cached(spec, CommandKind.Query, cache, table) is { } hit)
-        {
-            if (cache!.ShareInstances && accessor is not null)
-            {
-                try
-                {
-                    var shared = hit.Shared<T>() ?? SharedRows(hit, accessor);
-                    return new(Result<T?>.Success(shared.Length == 0 ? default : shared[0]));
-                }
-                catch (Exception ex)
-                {
-                    return ValueTask.FromException<Result<T?>>(ex);
-                }
-            }
-            var replay = hit.RentReader();
-            try
-            {
-                var row = !replay.Read() ? default
-                    : accessor is null ? ValueReader<T>.Read(replay, 0)
-                    : accessor.Materialize(replay, RowReader.Ordinals(replay, accessor.Map, NamingPolicy));
-                return new(Result<T?>.Success(row));
-            }
-            catch (Exception ex)
-            {
-                return ValueTask.FromException<Result<T?>>(ex);   // as the awaited path reports it
-            }
-            finally
-            {
-                BufferedResultSet.Return(replay);
-            }
-        }
+        if (TryCachedFirst(spec, accessor, table, cache, out var cached)) return cached;
 
         var context = new CommandContext(this, spec, CommandKind.Query, ct)
         {
@@ -451,6 +421,52 @@ public sealed partial class Database
     /// before any command context is built. A miss is not counted here; the caller goes on to <see cref="ReadAsync{TState, TResult}"/>,
     /// which looks again, counts and loads.
     /// </summary>
+    /// <summary>
+    /// The first row of a command's cached result under an ordinary policy; false when it is not cached. Needs nothing but
+    /// the command: callers that have more to prepare for a database read (tags, a context) can ask this first.
+    /// </summary>
+    internal bool TryCachedFirst<T>(in CommandSpec spec, IEntityAccessor<T>? accessor, string? table, CachePolicy? cache,
+        out ValueTask<Result<T?>> result)
+    {
+        if (Cached(spec, CommandKind.Query, cache, table) is not { } hit)
+        {
+            result = default;
+            return false;
+        }
+
+        if (cache!.ShareInstances && accessor is not null)
+        {
+            try
+            {
+                var shared = hit.Shared<T>() ?? SharedRows(hit, accessor);
+                result = new(Result<T?>.Success(shared.Length == 0 ? default : shared[0]));
+            }
+            catch (Exception ex)
+            {
+                result = ValueTask.FromException<Result<T?>>(ex);
+            }
+            return true;
+        }
+
+        var replay = hit.RentReader();
+        try
+        {
+            var row = !replay.Read() ? default
+                : accessor is null ? ValueReader<T>.Read(replay, 0)
+                : accessor.Materialize(replay, RowReader.Ordinals(replay, accessor.Map, NamingPolicy));
+            result = new(Result<T?>.Success(row));
+        }
+        catch (Exception ex)
+        {
+            result = ValueTask.FromException<Result<T?>>(ex);   // as the awaited path reports it
+        }
+        finally
+        {
+            BufferedResultSet.Return(replay);
+        }
+        return true;
+    }
+
     /// <summary>Builds the entities of a cached result once, for every caller that may share them (<see cref="CachePolicy.ShareInstances"/>).</summary>
     private T[] SharedRows<T>(BufferedResultSet hit, IEntityAccessor<T> accessor)
     {

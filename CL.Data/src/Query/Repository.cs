@@ -347,10 +347,15 @@ public sealed class Repository<T>
         // to the table) drop them. The row tag is only needed when there is a cache.
         var cache = _db.Options.Cache;
         var entityCache = cache is { Config.EntityCache: true } ? cache.EntityPolicy : null;
-        IReadOnlyList<string> tags = cache is null ? [] : [DataTags.Entity(names.Table, key)];
 
-        // Usually the lookup's SQL is built once per entity and only the key is bound (KeyLookupPlan).
-        if (KeyLookupPlan.TryBind(_db, map, key) is { } spec)
+        // Usually the lookup's SQL is built once per entity and only the key is bound (KeyLookupPlan). A cached row is
+        // returned before the row's tag (a string) is built: only a read from the database needs it.
+        var bound = KeyLookupPlan.TryBind(_db, map, key);
+        if (bound is { } lookup && entityCache is not null && _db.TryCachedFirst(lookup, accessor.Value, names.Table, entityCache, out var hit))
+            return await hit.ConfigureAwait(false);
+
+        IReadOnlyList<string> tags = cache is null ? [] : [DataTags.Entity(names.Table, key)];
+        if (bound is { } spec)
             return await _db.QueryFirstSpecAsync(spec, accessor.Value, names.Table, tags, ct, entityCache).ConfigureAwait(false);
 
         var keyWhere = ReadPlanner.KeyPredicate(map, names, key);
