@@ -469,6 +469,11 @@ public sealed class DataCache : IDisposable
     private async Task<Result<object>> LoadAsync(UInt128 key, Flight flight, CachePolicy policy,
         Func<ValueTask<Result<(object Value, long Size, IReadOnlyList<string> Tags)>>> load)
     {
+        // The caller missed the store and then found no load to join. A load that finished between those two looks has
+        // stored its result by now (it stores before it stops being joinable), so look once more before reading the
+        // database: concurrent misses of one key read it once.
+        if (_store.TryRead(key, out var stored)) return Result<object>.Success(stored);
+
         Interlocked.Increment(ref _misses);
         var token = _store.BeginLoad();   // before the database is read
         flight.Load = token;
