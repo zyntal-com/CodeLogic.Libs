@@ -11,6 +11,8 @@ dotnet add package CodeLogic.Data.Sqlite
 
 Busy timeout, foreign keys and synchronous mode are set once per pooled native connection. Potentially session-changing operations (such as raw `PRAGMA` or `WithConnectionAsync`) retire the pooled connections; ordinary queries keep the fast path. Journal mode is set once per database file (see the `sqlite` options); schema changes SQLite cannot ALTER rebuild the table; bulk copy runs prepared inserts in one transaction; `db.Backup.SnapshotAsync` copies the file with `VACUUM INTO`. No replicas and no advisory locks (`AcquireLockAsync` returns `data.unsupported`; run schema sync and migrations from one process).
 
+Concurrent seed runners apply each seed version once. Logical backups keep separate foreign keys that share a column. Queries using `SqlFn.Json.Contains` compare a JSON fragment by type, including array membership and partial objects.
+
 Documentation: [Providers](../docs/libs/data/providers.md).
 
 Table rebuilds during schema sync apply the selected sync level and preserve schema changes listed as pending. Native CHECK constraints (inline and table-level), generated columns and their indexes/UNIQUE constraints, collations, triggers and partial/expression/collated indexes are preserved from the live catalog. These objects are not portable schema declarations and full sync does not automatically remove them. For renames or drops tied to native definitions, use an explicit SQLite migration; an unsupported rebuild returns `data.unsupported` rather than silently discarding them. Logical backups still use the portable schema model, so use SQLite snapshots for full native-schema fidelity.

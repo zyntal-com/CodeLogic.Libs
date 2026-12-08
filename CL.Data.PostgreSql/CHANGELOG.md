@@ -2,6 +2,8 @@
 
 ## 5.0 backup and query fixes
 
+- Logical backup and restore preserve UNLOGGED tables, fillfactor and named tablespaces.
+
 - Logical backup and restore reject expression indexes before export or replacement.
 
 ## 5.0 audit fixes

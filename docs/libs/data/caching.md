@@ -121,7 +121,7 @@ invalidations travel:
 
 **Delivery:**
 - Publishing never blocks or fails a write. If a publish fails, the other nodes fall back to their TTL.
-- `DatabaseCacheBus` delivers within one poll interval, and it prunes old rows.
+- `DatabaseCacheBus` delivers within one poll interval and prunes old rows. Multiline entity keys retain their exact tags. During a rolling upgrade, older subscribers invalidate the affected connection for those messages.
 - In code, `cache.UseBus(new InProcessCacheBus("channel"))` links caches inside one process.
 
 ## Statistics

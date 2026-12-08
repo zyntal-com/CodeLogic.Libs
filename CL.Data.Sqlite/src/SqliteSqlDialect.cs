@@ -66,7 +66,7 @@ public sealed class SqliteSqlDialect : SqlDialect
             case SqlFunction.JsonValue: Call(w, "json_extract", a); break;
             case SqlFunction.JsonExists: w.Append("(json_type(").Expr(a[0]).Append(", ").Expr(a[1]).Append(") IS NOT NULL)"); break;
             case SqlFunction.JsonContains:
-                w.Append("EXISTS (SELECT 1 FROM json_each(").Expr(a[0]).Append(") WHERE json_each.value = ").Expr(a[1]).Append(')');
+                Call(w, "cl_json_contains", a);
                 break;
             case SqlFunction.FullTextMatch:
                 w.Append('(').Expr(a[0]).Append(" MATCH ").Expr(a[1]).Append(')');

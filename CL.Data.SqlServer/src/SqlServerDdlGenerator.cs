@@ -26,7 +26,31 @@ public sealed class SqlServerDdlGenerator(SqlDialect dialect) : DdlGenerator(dia
     }
 
     /// <inheritdoc />
-    protected override string IdentityClause(ColumnSchema column) => " IDENTITY(1,1)";
+    protected override string IdentityClause(ColumnSchema column) =>
+        FormattableString.Invariant($" IDENTITY({column.IdentitySeed ?? 1},{column.IdentityIncrement ?? 1})");
+
+    /// <inheritdoc />
+    public override string? IdentityHighWaterSql(TableSchema table)
+    {
+        if (!table.Columns.Any(c => c.Identity)) return null;
+        var name = $"N'{Escape(Table(table.Name, table.Schema))}'";
+        // An empty, freshly reseeded table has no last_value. IDENT_CURRENT is then its next value.
+        return $"SELECT CASE WHEN last_value IS NOT NULL THEN CONVERT(bigint, last_value) " +
+            $"WHEN IDENT_CURRENT({name}) <> CONVERT(decimal(38,0), seed_value) THEN IDENT_CURRENT({name}) - CONVERT(decimal(38,0), increment_value) END " +
+            $"FROM sys.identity_columns WHERE object_id = OBJECT_ID({name}, 'U')";
+    }
+
+    /// <inheritdoc />
+    public override IReadOnlyList<string> IdentityInsertTeardown(TableSchema table, long? highWater)
+    {
+        if (highWater is not { } mark) return IdentityInsertTeardown(table);
+        var target = Table(table.Name, table.Schema);
+        var step = table.Columns.Single(c => c.Identity).IdentityIncrement ?? 1;
+        // A newly created empty table issues the reseed value itself on the first insert.
+        var reseed = $"DBCC CHECKIDENT (N'{Escape(target)}', RESEED, ";
+        return [.. IdentityInsertTeardown(table), FormattableString.Invariant(
+            $"IF EXISTS (SELECT 1 FROM {target}) {reseed}{mark}) WITH NO_INFOMSGS ELSE {reseed}{(decimal)mark + step}) WITH NO_INFOMSGS")];
+    }
 
     /// <inheritdoc />
     public override IReadOnlyList<string> IdentityInsertSetup(TableSchema table) => [$"SET IDENTITY_INSERT {Table(table.Name, table.Schema)} ON"];
@@ -152,6 +176,7 @@ public sealed class SqlServerDdlGenerator(SqlDialect dialect) : DdlGenerator(dia
     /// </summary>
     protected override string CreateIndex(string table, string? schema, IndexSchema index)
     {
+        if (index.UniqueConstraint) return $"ALTER TABLE {Table(table, schema)} ADD CONSTRAINT {Q(index.Name)} UNIQUE ({IndexKey(index)})";
         var sql = base.CreateIndex(table, schema, index);
         return index.Unique && index.NullableColumns.Count > 0
             ? sql + " WHERE " + string.Join(" AND ", index.NullableColumns.Select(c => Q(c) + " IS NOT NULL"))

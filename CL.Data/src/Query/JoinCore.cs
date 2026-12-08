@@ -41,9 +41,17 @@ internal sealed class JoinCore
     public JoinCore Order(LambdaExpression key, bool descending, bool then) =>
         With(State with { Order = then ? [.. State.Order, (key, descending)] : [(key, descending)] });
 
-    public JoinCore Take(int count) => With(State with { Take = count });
+    public JoinCore Take(int count)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(count);
+        return With(State with { Take = count });
+    }
 
-    public JoinCore Skip(int count) => With(State with { Skip = count });
+    public JoinCore Skip(int count)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(count);
+        return With(State with { Skip = count });
+    }
 
     /// <summary>The joined SELECT (without a projection), the maps of all tables and a scope factory.</summary>
     public Result<JoinPlan> Plan(bool ignorePaging = false)

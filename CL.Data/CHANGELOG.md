@@ -2,6 +2,11 @@
 
 ## 5.0 backup and query fixes
 
+- Soft deletes advance numeric concurrency tokens. Set-based setters apply the target column?s converter to captured and literal values. Joined hierarchy writes roll back both rows on failure inside a caller-owned transaction.
+- Repository paging validates the maximum page size. Grouped and joined queries reject negative offsets and limits.
+- Schema sync reports ordered primary-key changes as pending and compares a foreign key?s referenced schema. Type widening requires compatible modifiers.
+- Database cache invalidations preserve multiline tags.
+
 - Logical backups read through the caller's transaction. Server providers reject cyclic foreign-key graphs before logical export or target replacement.
 - First-row terminals respect `Take(0)`, including compiled and projected queries. `UpdateAndGetAsync` batches locked keys within driver limits and rolls back a failed batch sequence.
 - Each compiled query retains up to 256 combinations of terminal, tenant, filters, read preference and transaction state per root database. Evicted combinations are planned again on demand.

@@ -10,6 +10,21 @@ namespace Data.Tests.Schema;
 
 public sealed class SchemaDiffTests
 {
+    [Fact]
+    public void Key_drift_and_signedness_are_visible()
+    {
+        var current = Desired();
+        var changed = current with { ForeignKeys = current.ForeignKeys.Select(f => f with { ReferencedSchema = "archive" }).ToArray() };
+        Assert.NotEqual(SchemaBuilder.Fingerprint(current), SchemaBuilder.Fingerprint(changed));
+        Assert.Empty(SchemaDiff.Compare(changed, current, SchemaSyncLevel.Safe).Apply);
+        var replacement = SchemaDiff.Compare(changed, current, SchemaSyncLevel.Full);
+        Assert.Collection(replacement.Apply, c => Assert.IsType<DropForeignKeyChange>(c), c => Assert.IsType<AddForeignKeyChange>(c));
+        var key = SchemaDiff.Compare(current with { PrimaryKey = ["email", "id"] }, current with { PrimaryKey = ["id", "email"] }, SchemaSyncLevel.Full);
+        Assert.Empty(key.Apply);
+        Assert.IsType<PrimaryKeyDrift>(Assert.Single(key.Pending));
+        Assert.False(SchemaDiff.IsWidening("decimal(8,2)", "decimal(10,2) unsigned"));
+    }
+
     private static TableSchema Desired()
     {
         EntityAccessorRegistry.Get<TestGroup>().ValueOrThrow();   // the foreign key target must be mapped

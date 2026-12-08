@@ -241,7 +241,12 @@ public static class WritePlanner
             var at = command.SoftDeletedAt!.Value;
             command = command with
             {
-                OnSuccess = () => accessor.SetValue(entity, soft.Ordinal, soft.ValueType == typeof(DateTime) ? (object)at.UtcDateTime : at),
+                OnSuccess = () =>
+                {
+                    accessor.SetValue(entity, soft.Ordinal, soft.ValueType == typeof(DateTime) ? (object)at.UtcDateTime : at);
+                    if (token is int i) accessor.SetValue(entity, map.ConcurrencyToken!.Ordinal, i + 1);
+                    if (token is long l) accessor.SetValue(entity, map.ConcurrencyToken!.Ordinal, l + 1);
+                },
             };
         }
         return map.ConcurrencyToken is not null ? command with { Check = RowCheck.ExactlyOne } : command;
@@ -271,6 +276,7 @@ public static class WritePlanner
             if (map.UpdatedAt is { } updatedAt) set.Add(new SetItem(names.Of(updatedAt), TimeValue(updatedAt, now)));
             if (map.UpdatedBy is { } updatedBy && ctx.User is not null)
                 set.Add(new SetItem(names.Of(updatedBy), new ParameterExpr(SqlParameterValue.ForColumn(ctx.User, updatedBy))));
+            AddVersionIncrement(map, names, set);
             where = And(where, new IsNullExpr(new ColumnExpr(names.Of(soft))));
             return new WriteCommand(new UpdateStatement(table, set) { Where = where }, WriteKind.Delete, names.Table, 1, Tags(names.Table, key))
             {
@@ -536,6 +542,12 @@ public static class WritePlanner
 
     private static SqlExpr TimeValue(ColumnMap column, DateTimeOffset now) =>
         new ParameterExpr(column.ValueType == typeof(DateTime) ? SqlParameterValue.For(now.UtcDateTime, column) : SqlParameterValue.For(now, column));
+
+    internal static void AddVersionIncrement(EntityMap map, EntityNames names, List<SetItem> set)
+    {
+        if (map.ConcurrencyToken is { } token && token.ValueType != typeof(byte[]) && set.All(s => s.Column != names.Of(token)))
+            set.Add(new SetItem(names.Of(token), new BinaryExpr(SqlBinaryOperator.Add, new ColumnExpr(names.Of(token)), new LiteralExpr(1))));
+    }
 
     private static bool IsWritable(ColumnMap column) => column.DataType != DataType.RowVersion;
 

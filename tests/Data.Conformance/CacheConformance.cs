@@ -547,10 +547,16 @@ public abstract class CacheConformance(ProviderFixture fixture) : ConformanceSui
         List<string> received = [];
         subscriber.Subscribe(received.AddRange);
 
+        var multiline = tag.Replace("|*", "|entity:rows:one\nsecond line");
         await publisher.PublishAsync([tag]);
+        await publisher.PublishAsync([multiline, tag + "-other"]);
         (await subscriber.PollAsync()).ValueOrThrow();
 
         Assert.Contains(tag, received);
+        var payloads = (await Db.SqlQueryAsync<string>($"SELECT {Sql.Identifier("tags")} FROM {Sql.Identifier(DatabaseCacheBus.Table)} WHERE {Sql.Identifier("node")} = {publisher.Node + ":v2"}")).ValueOrThrow();
+        Assert.Contains(tag, Assert.Single(payloads).Split('\n')); // a pre-upgrade subscriber drops the connection
+        Assert.Contains(multiline, received);
+        Assert.Contains(tag + "-other", received);
     }
 
     [SkippableFact]
