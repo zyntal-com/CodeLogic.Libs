@@ -75,7 +75,7 @@ var devices = new EntityHierarchy<Device>().Joined<DeviceRow, SensorRow, long, S
 var stored = (await devices.InsertAsync(db, new Sensor { Name = "Boiler", Unit = "C" })).ValueOrThrow();
 ```
 
-Include every persisted field required by each table in the reconstruction functions. Return generated keys and concurrency tokens in the projection and carry that returned object into the next update. Joined writes use one transaction. Inserts write the principal before assigning its key to the detail. Deletes remove the detail first.
+Include every persisted field required by each table in the reconstruction functions. Return generated keys and concurrency tokens in the projection and carry that returned object into the next update. Joined writes use one transaction. Inside a caller-owned transaction they create a savepoint, so a failed detail insert rolls back its parent insert and you can still commit earlier work. Inserts write the principal before assigning its key to the detail. Deletes remove the detail first.
 
 ## Composite keys across tables
 

@@ -1,8 +1,10 @@
 # Changelog
 
-## 5.0 backup and query fixes
+## 5.0 SQL Server identity and constraint restore
 
-- Logical restores preserve identity seeds, increments and the next generated value, including after rows were deleted. UNIQUE constraints keep SQL Server?s original NULL semantics.
+- Logical restores preserve identity seeds, increments and the next generated value, including after rows were deleted. UNIQUE constraints keep their original SQL Server NULL semantics.
+
+## 5.0 backup and query fixes
 
 - 64-bit row counts use `COUNT_BIG`. UTC time buckets round down for timestamps before 1970.
 

@@ -1,11 +1,15 @@
 # Changelog
 
-## 5.0 backup and query fixes
+## 5.0 result caching and data integrity
 
-- Soft deletes advance numeric concurrency tokens. Set-based setters apply the target column?s converter to captured and literal values. Joined hierarchy writes roll back both rows on failure inside a caller-owned transaction.
+- Compiled queries can opt into scalar argument keys to defer SQL parameter binding until a miss.
+- Query cache policies can select XXH128, verified XXH3-64, SHA-256 or experimental MeowHash128.
+- Soft deletes advance numeric concurrency tokens. Set-based setters apply the target column converter to captured and literal values. Joined hierarchy writes roll back both rows on failure inside a caller-owned transaction.
 - Repository paging validates the maximum page size. Grouped and joined queries reject negative offsets and limits.
-- Schema sync reports ordered primary-key changes as pending and compares a foreign key?s referenced schema. Type widening requires compatible modifiers.
+- Schema sync reports ordered primary-key changes as pending and compares the target schema of each foreign key. Type widening requires compatible modifiers.
 - Database cache invalidations preserve multiline tags.
+
+## 5.0 backup and query fixes
 
 - Logical backups read through the caller's transaction. Server providers reject cyclic foreign-key graphs before logical export or target replacement.
 - First-row terminals respect `Take(0)`, including compiled and projected queries. `UpdateAndGetAsync` batches locked keys within driver limits and rolls back a failed batch sequence.
@@ -13,9 +17,6 @@
 - Added `SqlTextTemplate` for repeated raw commands with fresh scalar parameters, including batch parameter renumbering.
 
 ## 5.0 cache and read-path performance
-
-- Compiled queries can opt into scalar argument keys to defer SQL parameter binding until a miss.
-- Query cache policies can select XXH128, verified XXH3-64, SHA-256 or experimental MeowHash128.
 
 ### Changed
 

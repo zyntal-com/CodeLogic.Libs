@@ -65,7 +65,7 @@ Use `db.AsQueryable<T>()` for composable server queries and `ToDataListAsync()` 
 
 See the [query guide](../docs/libs/data/queries.md), [design-time commands](../docs/libs/data/design-tools.md) and [native cluster configuration](../docs/libs/data/replicas.md).
 
-### Selecting a cache digest
+## Query result caching
 
 Use `WithCache(new CachePolicy { HashAlgorithm = CacheHashAlgorithm.Sha256 })` to select the final
 digest for one query. XXH128 is the default. XXH3-64 verifies matching keys against their encoded

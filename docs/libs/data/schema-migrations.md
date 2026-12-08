@@ -8,7 +8,7 @@ and table administration, backups and retention. All of it works on all four pro
 
 ## Table sync
 
-A change to the columns or order of a primary key appears as `PrimaryKeyDrift`. Apply an explicit migration before syncing other changes on that table. Schema sync also compares the schema of each foreign key?s target. A same-name foreign key replacement requires Additive sync or higher.
+A change to the columns or order of a primary key appears as `PrimaryKeyDrift`. Apply an explicit migration before syncing other changes on that table. Schema sync also compares the target schema of each foreign key. A same-name foreign key replacement requires Additive sync or higher.
 
 ```csharp
 var report = (await db.Schema.SyncAsync<Product>()).ValueOrThrow();
