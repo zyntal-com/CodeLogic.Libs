@@ -48,6 +48,18 @@ internal ref struct CacheKeyWriter
     /// <summary>The key of everything written.</summary>
     public readonly UInt128 Hash() => FastHash.XxHash128(_buffer[.._length]);
 
+    internal readonly ResultCacheKey Finish(CacheHashAlgorithm algorithm, out byte[]? rented)
+    {
+        rented = null;
+        if (algorithm != CacheHashAlgorithm.XxHash3_64)
+            return ResultCacheKey.Create(algorithm, _buffer[.._length]);
+
+        // Only a miss keeps its own copy. A warm probe borrows this array until dictionary equality has finished.
+        rented = ArrayPool<byte>.Shared.Rent(_length);
+        _buffer[.._length].CopyTo(rented);
+        return new(FastHash.XxHash3(_buffer[.._length]), Algorithm: algorithm, Verification: rented.AsMemory(0, _length));
+    }
+
     /// <summary>Returns a rented buffer (keys longer than the caller's stack space).</summary>
     public void Dispose()
     {

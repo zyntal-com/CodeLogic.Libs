@@ -27,6 +27,7 @@ public sealed class DataErrorsTests
         { DataErrors.CircuitOpen("primary"), typeof(UnavailableError), DataErrors.CircuitOpenCode },
         { DataErrors.NoHealthyNode("main"), typeof(UnavailableError), DataErrors.NoHealthyNodeCode },
         { DataErrors.AccessDenied("m"), typeof(UnauthorizedError), DataErrors.AccessDeniedCode },
+        { DataErrors.CacheHashUnsupported(CL.Data.Caching.CacheHashAlgorithm.MeowHash128), typeof(ValidationError), DataErrors.CacheHashUnsupportedCode },
         { DataErrors.Validation("m"), typeof(ValidationError), DataErrors.ValidationCode },
         { DataErrors.TranslationFailed("m"), typeof(ValidationError), DataErrors.TranslationFailedCode },
         { DataErrors.Unsupported("m"), typeof(ValidationError), DataErrors.UnsupportedCode },

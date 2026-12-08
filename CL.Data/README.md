@@ -62,3 +62,17 @@ Command interceptors that enforce access policies run on every read. Result cach
 Use `db.AsQueryable<T>()` for composable server queries and `ToDataListAsync()` to materialize a result. Use `db.CreateUnitOfWork()` when several related writes need one transaction. Explicit relationship mappings support batched collection, reference and many-to-many reads.
 
 See the [query guide](../docs/libs/data/queries.md), [design-time commands](../docs/libs/data/design-tools.md) and [native cluster configuration](../docs/libs/data/replicas.md).
+
+### Selecting a cache digest
+
+Use `WithCache(new CachePolicy { HashAlgorithm = CacheHashAlgorithm.Sha256 })` to select the final
+digest for one query. XXH128 is the default. XXH3-64 verifies matching keys against their encoded
+bytes. SHA-256 retains its full digest. Experimental MeowHash128 uses the default seed of MeowHash
+0.5/calico and requires x64 AES-NI and SSSE3. Check `CacheHashAlgorithms.IsSupported(algorithm)`
+before selecting it. An unavailable algorithm returns `data.cache_hash_unsupported`.
+
+For a frequently repeated compiled query, set `KeyStrategy = CacheKeyStrategy.CompiledArguments`
+on its policy. Each eligible plan keeps a process-local identity. A hit combines that identity
+with the evaluated scalar arguments and skips creating SQL parameter objects. Collection arguments
+and policies with custom tags use the command key. The cache still observes transaction bypass,
+write invalidation, read routing, expiry and the selected instance-sharing behavior.
