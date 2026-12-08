@@ -121,7 +121,7 @@ invalidations travel:
 
 **Delivery:**
 - Publishing never blocks or fails a write. If a publish fails, the other nodes fall back to their TTL.
-- `DatabaseCacheBus` delivers within one poll interval, and it prunes old rows.
+- `DatabaseCacheBus` delivers within one poll interval and prunes old rows. Multiline entity keys retain their exact tags. During a rolling upgrade, older subscribers invalidate the affected connection for those messages.
 - In code, `cache.UseBus(new InProcessCacheBus("channel"))` links caches inside one process.
 
 ## Statistics
@@ -134,3 +134,17 @@ Console.WriteLine($"{cache.Hits} hits, {cache.Misses} misses, {cache.WarmQueries
 **Events and metrics:**
 - With `publishEvents`, every cached read publishes `CacheHitEvent` or `CacheMissEvent`.
 - The meters `cl.data.cache.hits` and `cl.data.cache.misses` always count (see [Telemetry](telemetry.md)). They are observable counters: read from the caches when a listener collects, so a hit costs nothing extra.
+
+### Selecting a cache digest
+
+Use `WithCache(new CachePolicy { HashAlgorithm = CacheHashAlgorithm.Sha256 })` to select the final
+digest for one query. XXH128 is the default. XXH3-64 verifies matching keys against their encoded
+bytes. SHA-256 retains its full digest. Experimental MeowHash128 uses the default seed of MeowHash
+0.5/calico and requires x64 AES-NI and SSSE3. Check `CacheHashAlgorithms.IsSupported(algorithm)`
+before selecting it. An unavailable algorithm returns `data.cache_hash_unsupported`.
+
+For a frequently repeated compiled query, set `KeyStrategy = CacheKeyStrategy.CompiledArguments`
+on its policy. Each eligible plan keeps a process-local identity. A hit combines that identity
+with the evaluated scalar arguments and skips creating SQL parameter objects. Collection arguments
+and policies with custom tags use the command key. The cache still observes transaction bypass,
+write invalidation, read routing, expiry and the selected instance-sharing behavior.

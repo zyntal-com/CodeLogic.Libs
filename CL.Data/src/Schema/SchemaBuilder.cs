@@ -145,7 +145,7 @@ public static class SchemaBuilder
     public static string Fingerprint(TableSchema table)
     {
         var sb = new StringBuilder();
-        sb.Append(table.Schema).Append('.').Append(table.Name).Append('|');
+        sb.Append("v2|").Append(table.Schema).Append('.').Append(table.Name).Append('|');
         foreach (var c in table.Columns)
         {
             sb.Append(c.Name).Append(':').Append(c.StoreType).Append(c.Nullable ? "?" : "!").Append(c.Identity ? "+" : "").Append('=').Append(c.DefaultSql);
@@ -157,7 +157,7 @@ public static class SchemaBuilder
         foreach (var i in table.Indexes.OrderBy(i => i.Name, StringComparer.Ordinal))
             sb.Append("|ix:").Append(i.Name).Append(i.Unique ? "!" : "").AppendJoin(',', i.Columns).Append('/').AppendJoin(',', i.Descending).Append('/').AppendJoin(',', i.Include);
         foreach (var f in table.ForeignKeys.OrderBy(f => f.Name, StringComparer.Ordinal))
-            sb.Append("|fk:").Append(f.Name).AppendJoin(',', f.Columns).Append('>').Append(f.ReferencedTable).AppendJoin(',', f.ReferencedColumns).Append(f.OnDelete).Append(f.OnUpdate);
+            sb.Append("|fk:").Append(f.Name).AppendJoin(',', f.Columns).Append('>').Append(f.ReferencedSchema).Append('.').Append(f.ReferencedTable).AppendJoin(',', f.ReferencedColumns).Append(f.OnDelete).Append(f.OnUpdate);
         foreach (var (key, value) in table.Options.OrderBy(o => o.Key, StringComparer.Ordinal))
             sb.Append("|opt:").Append(key).Append('=').Append(value);
         return FastHash.ToHex(FastHash.XxHash128(sb.ToString().AsSpan()));

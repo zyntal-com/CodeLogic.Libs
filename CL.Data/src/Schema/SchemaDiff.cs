@@ -38,6 +38,13 @@ public static partial class SchemaDiff
 
         var table = desired.Name;
         var schema = desired.Schema;
+        // A declared column rename carries the key with it. Other key changes require a migration
+        // before any dependent column or constraint on this table can be changed safely.
+        var existingKey = actual.PrimaryKey.Select(k =>
+            desired.Columns.FirstOrDefault(c => c.PreviousName == k && actual.Column(c.Name) is null)?.Name ?? k);
+        if (!existingKey.SequenceEqual(desired.PrimaryKey, StringComparer.Ordinal))
+            return new SchemaPlan([], [new PrimaryKeyDrift(table, schema, actual.PrimaryKey, desired.PrimaryKey)]);
+
         HashSet<string> matched = [with(StringComparer.Ordinal)];
 
         // Columns: renames, additions, type and nullability changes.
@@ -99,7 +106,10 @@ public static partial class SchemaDiff
             if (CanDropIndex(index)) Plan(new DropIndexChange(table, schema, index.Name), SchemaSyncLevel.Additive);
 
         foreach (var fk in desired.ForeignKeys.Where(f => !actual.ForeignKeys.Any(a => a.SameShape(f))))
-            Plan(new AddForeignKeyChange(table, schema, fk, desired), SchemaSyncLevel.Safe);
+        {
+            var replaces = actual.ForeignKeys.Any(a => string.Equals(a.Name, fk.Name, StringComparison.OrdinalIgnoreCase));
+            Plan(new AddForeignKeyChange(table, schema, fk, desired), replaces ? SchemaSyncLevel.Additive : SchemaSyncLevel.Safe);
+        }
         foreach (var fk in actual.ForeignKeys.Where(a => !desired.ForeignKeys.Any(f => f.SameShape(a))))
             Plan(new DropForeignKeyChange(table, schema, fk.Name, desired), SchemaSyncLevel.Additive);
 
@@ -110,6 +120,7 @@ public static partial class SchemaDiff
     private static IReadOnlyList<SchemaChange> Order(List<SchemaChange> changes) =>
         changes.OrderBy(c => c switch
         {
+            PrimaryKeyDrift => 0,
             DropForeignKeyChange => 0,
             DropIndexChange => 1,
             CreateTableChange => 2,
@@ -131,11 +142,12 @@ public static partial class SchemaDiff
     {
         var f = TypePattern().Match(from);
         var t = TypePattern().Match(to);
-        if (!f.Success) return false;
+        if (!f.Success || !t.Success) return false;
 
+        if (!string.Equals(f.Groups["rest"].Value.Trim(), t.Groups["rest"].Value.Trim(), StringComparison.OrdinalIgnoreCase)) return false;
         var baseFrom = f.Groups["base"].Value;
         if (Unbounded.TryGetValue(baseFrom, out var unbounded) && unbounded.Contains(to, StringComparer.OrdinalIgnoreCase)) return true;
-        if (!t.Success || !string.Equals(baseFrom, t.Groups["base"].Value, StringComparison.OrdinalIgnoreCase)) return false;
+        if (!string.Equals(baseFrom, t.Groups["base"].Value, StringComparison.OrdinalIgnoreCase)) return false;
         if (!f.Groups["size"].Success || !t.Groups["size"].Success) return false;
         if (t.Groups["size"].Value.Equals("max", StringComparison.OrdinalIgnoreCase)) return true;
         if (f.Groups["size"].Value.Equals("max", StringComparison.OrdinalIgnoreCase)) return false;

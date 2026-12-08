@@ -601,6 +601,9 @@ public sealed class QueryBuilder<T>
             var now = ctx.Time.GetUtcNow();
             List<SetItem> set = [new SetItem(names.Of(soft), TimeParam(soft, now))];
             if (map.UpdatedAt is { } updatedAt) set.Add(new SetItem(names.Of(updatedAt), TimeParam(updatedAt, now)));
+            if (map.UpdatedBy is { } updatedBy && ctx.User is not null)
+                set.Add(new SetItem(names.Of(updatedBy), new ParameterExpr(SqlParameterValue.ForColumn(ctx.User, updatedBy))));
+            WritePlanner.AddVersionIncrement(map, names, set);
             statement = new UpdateStatement(table, set) { Where = where.Value };
         }
         else
@@ -764,7 +767,7 @@ public sealed class QueryBuilder<T>
                 return DataErrors.TranslationFailed($"'{binding.Member.Name}' is not a mapped property of {typeof(T).Name}.");
             if (column.Has(ColumnRoles.Key) || column.Has(ColumnRoles.TenantKey))
                 return DataErrors.Validation($"'{column.PropertyName}' is a key or tenant column and cannot be updated in bulk.");
-            var value = SqlTranslator.TranslateValue(assignment.Expression, scope);
+            var value = SqlTranslator.TranslateAssignment(assignment.Expression, scope, column);
             if (value.IsFailure) return value.Error!;
             set.Add(new SetItem(names.Of(column), value.Value!));
         }
@@ -774,8 +777,7 @@ public sealed class QueryBuilder<T>
             set.Add(new SetItem(names.Of(updatedAt), TimeParam(updatedAt, now)));
         if (map.UpdatedBy is { } updatedBy && ctx.User is not null)
             set.Add(new SetItem(names.Of(updatedBy), new ParameterExpr(SqlParameterValue.ForColumn(ctx.User, updatedBy))));
-        if (map.ConcurrencyToken is { } token && token.ValueType != typeof(byte[]) && set.All(s => s.Column != names.Of(token)))
-            set.Add(new SetItem(names.Of(token), new BinaryExpr(SqlBinaryOperator.Add, new ColumnExpr(names.Of(token)), new LiteralExpr(1))));
+        WritePlanner.AddVersionIncrement(map, names, set);
         return set;
     }
 

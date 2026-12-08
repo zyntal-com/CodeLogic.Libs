@@ -178,6 +178,7 @@ public sealed class SqlServerSchemaFixesLiveTests(SqlServerFixture fixture)
     {
         Skip.If(fixture.SkipReason is not null, fixture.SkipReason);
         (await Db.Admin.DropTableAsync<FixCode>()).ThrowIfFailure();
+        var directory = TempDirectory();
         try
         {
             // DROP INDEX cannot replace a constraint's index, so its missing filter is not planned as a change.
@@ -185,9 +186,16 @@ public sealed class SqlServerSchemaFixesLiveTests(SqlServerFixture fixture)
             var index = Assert.Single((await Db.Provider.Introspector!.ReadTableAsync(Db, "fix_codes")).ValueOrThrow()!.Indexes);
             Assert.False(index.NullFilterKnown);
             Assert.True((await Db.Schema.PlanAsync<FixCode>()).ValueOrThrow().IsEmpty);
+            (await Db.Backup.BackupAsync(directory, ["fix_codes"])).ValueOrThrow();
+            (await Db.Backup.RestoreAsync(directory)).ValueOrThrow();
+            var restored = (await Db.Provider.Introspector.ReadTableAsync(Db, "fix_codes")).ValueOrThrow()!;
+            Assert.True(Assert.Single(restored.Indexes).UniqueConstraint);
+            (await Db.ExecuteSqlAsync($"INSERT INTO dbo.fix_codes (Id, Code) VALUES (1, NULL)")).ValueOrThrow();
+            Assert.True((await Db.ExecuteSqlAsync($"INSERT INTO dbo.fix_codes (Id, Code) VALUES (2, NULL)")).IsFailure);
         }
         finally
         {
+            if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true);
             (await Db.Admin.DropTableAsync<FixCode>()).ThrowIfFailure();
         }
     }

@@ -47,7 +47,10 @@ public static class SqlTranslator
     /// </summary>
     [ThreadStatic] internal static PlanRecorder? Compiling;
 
-    private static Result<SqlExpr> Run(Expression body, TranslationScope scope, int mode)
+    internal static Result<SqlExpr> TranslateAssignment(Expression body, TranslationScope scope, ColumnMap target) =>
+        Run(body, scope, ValueMode, target);
+
+    private static Result<SqlExpr> Run(Expression body, TranslationScope scope, int mode, ColumnMap? target = null)
     {
         ArgumentNullException.ThrowIfNull(body);
         ArgumentNullException.ThrowIfNull(scope);
@@ -57,7 +60,7 @@ public static class SqlTranslator
             try
             {
                 var translator = new ExpressionTranslator(scope) { Recorder = compiling };
-                return mode == PredicateMode ? translator.Predicate(body) : translator.Value(body);
+                return mode == PredicateMode ? translator.Predicate(body) : translator.Value(body, target);
             }
             catch (TranslationException ex)
             {
@@ -68,7 +71,7 @@ public static class SqlTranslator
         // Plan cache: the same shape with new captured values is bound, not translated.
         UInt128? key = null;
         ShapeHasher? hasher = null;
-        if (QueryPlanCache.Enabled)
+        if (QueryPlanCache.Enabled && target is null)
         {
             hasher = ShapeHasher.ForThread();
             key = hasher.Compute(body, scope, mode);
@@ -81,7 +84,7 @@ public static class SqlTranslator
         try
         {
             var translator = new ExpressionTranslator(scope) { Recorder = recorder };
-            var result = mode == PredicateMode ? translator.Predicate(body) : translator.Value(body);
+            var result = mode == PredicateMode ? translator.Predicate(body) : translator.Value(body, target);
             if (key is { } k && recorder!.Build(result, slots) is { } variant) QueryPlanCache.Add(k, variant);
             return result;
         }
@@ -147,7 +150,7 @@ internal sealed partial class ExpressionTranslator(TranslationScope scope)
     /// <summary>Translates an expression used as a value.</summary>
     public SqlExpr Value(Expression expression) => Value(expression, null);
 
-    private SqlExpr Value(Expression expression, ColumnMap? context)
+    internal SqlExpr Value(Expression expression, ColumnMap? context)
     {
         if (!DependsOnParameters(expression)) return Evaluated(expression, context);
 

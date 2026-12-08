@@ -34,7 +34,7 @@ Each update increments `[ConcurrencyToken]` columns and moves `[UpdatedAt]`. The
 
 `Product` has a `[SoftDelete]` column, so `DeleteAsync` sets `DeletedAt` instead of removing the row, and queries skip
 the row from then on. `IncludeDeleted()` shows it again, and `HardDeleteAsync` removes it for good. Entities without
-`[SoftDelete]` are always removed.
+`[SoftDelete]` are always removed. A soft delete advances a numeric concurrency token whether you delete the entity, delete by key, or delete through a query. Updating a copy that still carries the old token returns `data.concurrency`.
 
 ## Set-based update and delete
 
@@ -43,7 +43,7 @@ Change many rows in one statement, without loading them:
 [!code-csharp[Set-based](../../../samples/Data.Tutorial/Writes.cs#set-based)]
 
 The `new Product { ... }` in `UpdateAsync` lists the columns to set. Its values can use the row's current values
-(`p.Price * 2`). Key and tenant columns can't be set this way (`data.validation`).
+(`p.Price * 2`). Both `UpdateAsync` and `UpdateAndGetAsync` apply the target column converter to captured values and literals in the setter. Key and tenant columns can't be set this way (`data.validation`).
 
 ## Upsert and insert-ignore
 

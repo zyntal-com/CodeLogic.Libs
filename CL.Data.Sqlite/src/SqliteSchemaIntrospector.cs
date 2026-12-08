@@ -66,7 +66,6 @@ public sealed partial class SqliteSchemaIntrospector : SchemaIntrospector
         var triggers = await db.SqlQueryAsync<string>($"SELECT sql FROM main.sqlite_master WHERE type = 'trigger' AND tbl_name = {table} COLLATE NOCASE AND sql IS NOT NULL ORDER BY name", SqlIntent.ReadPrimary, ct).ConfigureAwait(false);
         if (triggers.IsFailure) return triggers.Error!;
 
-        var names = ForeignKeyNames(sql);
         var foreignKeys = await db.SqlReadAsync(
             $"""
             SELECT f.id, f.seq, f."table", f."from",
@@ -81,14 +80,21 @@ public sealed partial class SqliteSchemaIntrospector : SchemaIntrospector
                     ParseAction(Text(r, 6)), ParseAction(Text(r, 5))));
             }, SqlIntent.ReadPrimary, ct).ConfigureAwait(false);
         if (foreignKeys.IsFailure) return foreignKeys.Error!;
-        var fkRows = foreignKeys.Value!
-            .GroupBy(f => f.Id)
-            .SelectMany(g =>
+        var fkGroups = foreignKeys.Value!.GroupBy(f => f.Id).OrderBy(g => g.Key).ToArray();
+        var names = fkGroups.Length == 0 ? [] : SqliteNativeSchema.ForeignKeyNames(sql);
+        var usedNames = names.OfType<string>().ToHashSet(StringComparer.OrdinalIgnoreCase);
+        List<ForeignKeySchema> keys = [];
+        foreach (var group in fkGroups)
+        {
+            var rows = group.OrderBy(f => f.Row.Ordinal).Select(f => f.Row).ToArray();
+            var name = names.Length == fkGroups.Length ? names[(int)group.Key] : null;
+            if (name is null)
             {
-                var first = g.OrderBy(f => f.Row.Ordinal).First().Row;
-                var name = names.GetValueOrDefault(first.Column) ?? $"fk_{table}_{first.Column}";
-                return g.Select(f => f.Row with { Name = name });
-            });
+                name = $"fk_{table}_{rows[0].Column}";
+                while (!usedNames.Add(name)) name += "_" + group.Key;
+            }
+            keys.AddRange(BuildForeignKeys(rows.Select(row => row with { Name = name })));
+        }
 
         var pk = columns.Value.Where(c => c.Pk > 0).OrderBy(c => c.Pk).Select(c => c.Name!).ToArray();
         var autoincrement = AutoIncrement().IsMatch(sql);
@@ -101,7 +107,7 @@ public sealed partial class SqliteSchemaIntrospector : SchemaIntrospector
             pk)
         {
             Indexes = BuildIndexes(indexes.Value!.Where(i => !advancedNames.Contains(i.Row.Index)).Select(i => i.Row)),
-            ForeignKeys = BuildForeignKeys(fkRows),
+            ForeignKeys = keys,
             Options = Options(sql),
         };
         try
@@ -121,17 +127,6 @@ public sealed partial class SqliteSchemaIntrospector : SchemaIntrospector
         return tables.IsFailure ? tables.Error! : tables.Value!;
     }
 
-    private static Dictionary<string, string> ForeignKeyNames(string sql)
-    {
-        Dictionary<string, string> names = new(StringComparer.OrdinalIgnoreCase);
-        foreach (Match m in NamedForeignKey().Matches(sql))
-        {
-            var firstColumn = m.Groups["cols"].Value.Split(',')[0].Trim().Trim('"', '`', '[', ']');
-            names.TryAdd(firstColumn, m.Groups["name"].Value);
-        }
-        return names;
-    }
-
     private static Dictionary<string, string> Options(string sql)
     {
         var tail = sql[(sql.LastIndexOf(')') + 1)..];
@@ -146,7 +141,4 @@ public sealed partial class SqliteSchemaIntrospector : SchemaIntrospector
 
     [GeneratedRegex(@"\bAUTOINCREMENT\b", RegexOptions.IgnoreCase)]
     private static partial Regex AutoIncrement();
-
-    [GeneratedRegex(@"CONSTRAINT\s+[""`\[]?(?<name>[^""`\]\s]+)[""`\]]?\s+FOREIGN\s+KEY\s*\((?<cols>[^)]*)\)", RegexOptions.IgnoreCase)]
-    private static partial Regex NamedForeignKey();
 }

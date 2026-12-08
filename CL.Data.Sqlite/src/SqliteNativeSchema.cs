@@ -121,6 +121,30 @@ internal sealed record SqliteNativeSchema(
         throw new SqlRenderException("The SQLite catalog table definition could not be read safely for rebuild.");
     }
 
+    // pragma_foreign_key_list assigns ids in reverse declaration order, including inline REFERENCES.
+    public static string?[] ForeignKeyNames(string sql)
+    {
+        List<string?> names = [];
+        foreach (var part in TableParts(sql, Tokens(sql)))
+        {
+            var tokens = Tokens(part);
+            var depth = 0;
+            for (var i = 0; i < tokens.Count; i++)
+            {
+                if (tokens[i].Is("(")) depth++;
+                else if (tokens[i].Is(")")) depth--;
+                else if (depth == 0 && tokens[i].Is("REFERENCES"))
+                {
+                    var name = i >= 2 && tokens[i - 2].Is("CONSTRAINT") ? tokens[i - 1].Unquoted
+                        : tokens.Count > 2 && tokens[0].Is("CONSTRAINT") && tokens[2].Is("FOREIGN") ? tokens[1].Unquoted : null;
+                    names.Add(name);
+                }
+            }
+        }
+        names.Reverse();
+        return names.ToArray();
+    }
+
     private readonly record struct Token(string Text, int Start, int End, bool Quoted)
     {
         public bool Is(string value) => !Quoted && Text.Equals(value, StringComparison.OrdinalIgnoreCase);

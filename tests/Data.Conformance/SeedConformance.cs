@@ -35,6 +35,40 @@ public abstract class SeedConformance(ProviderFixture fixture) : ConformanceSuit
         (await Db.ExecuteSqlAsync($"DELETE FROM {Sql.Identifier(SeedRunner.HistoryTable)}")).ValueOrThrow();
     }
 
+    private sealed class HistoryReadBarrier : CL.Data.Pipeline.IDataInterceptor
+    {
+        private int _arrivals;
+        private readonly TaskCompletionSource _release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public async ValueTask OnExecutedAsync(CL.Data.Pipeline.CommandContext context, Error? error)
+        {
+            if (context.InTransaction || !context.Spec.Sql.StartsWith("SELECT", StringComparison.OrdinalIgnoreCase)
+                || !context.Spec.Sql.Contains(SeedRunner.HistoryTable) || !context.Spec.Sql.Contains("version")) return;
+            if (Interlocked.Increment(ref _arrivals) == 2) _release.TrySetResult();
+            await _release.Task.WaitAsync(TimeSpan.FromSeconds(15));
+        }
+    }
+
+    [SkippableFact]
+    public async Task Concurrent_sqlite_runners_apply_a_seed_once_after_both_read_the_old_version()
+    {
+        RequireProvider();
+        Skip.If(Db.Provider.Name != "sqlite");
+        await ResetAsync();
+        var barrier = new HistoryReadBarrier();
+        await using var db = Fixture.CreateDatabase(new DatabaseOptions { Interceptors = [barrier] });
+        var seed = new DelegateSeed("race", 1, async (scope, ct) =>
+        {
+            var result = await scope.ExecuteSqlAsync($"INSERT INTO conf_roles (Id, Name) VALUES (9, 'once')", ct);
+            return result.IsFailure ? result.Error! : Result.Success();
+        });
+        var results = await Task.WhenAll(Enumerable.Range(0, 2).Select(_ => Task.Run(async () =>
+            (await db.Seeds([seed]).RunAsync()).ValueOrThrow())));
+        Assert.Single(results.SelectMany(r => r.Applied));
+        Assert.Single(results.SelectMany(r => r.UpToDate));
+        Assert.Equal(["once"], await NamesAsync());
+    }
+
     private async Task<string[]> NamesAsync() => (await Db.Query<SeedRole>().OrderBy(r => r.Id).ToListAsync()).ValueOrThrow().Select(r => r.Name).ToArray();
 
     [SkippableFact]

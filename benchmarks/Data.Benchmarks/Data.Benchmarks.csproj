@@ -9,4 +9,6 @@
     <ProjectReference Include="../../CL.Data.Sqlite/CL.Data.Sqlite.csproj" />
     <ProjectReference Include="../../CL.Data/generator/CL.Data.Generator/CL.Data.Generator.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
   </ItemGroup>
+  <Import Project="../../build/StrongName.props" />
+  <Import Project="../../build/StrongName.targets" />
 </Project>
