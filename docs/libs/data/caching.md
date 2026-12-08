@@ -51,6 +51,13 @@ var report = await db.Query<Order>().WithCache()
 
 **How results are stored:**
 - **Fresh objects:** results are kept as raw rows and materialized on every hit, so callers get fresh objects and can't change what's cached.
+- **Shared instances (opt-in):** `WithCache(new CachePolicy { ShareInstances = true })` lets hits return the same entity
+  instances to every caller instead of building copies: the fastest hit (about 0.2 µs for a row by key). Use it only for
+  data you read and never change: a property one caller sets is seen by every other caller until the entry is dropped,
+  and it is not written to the database. A list result is a new list on every call; its elements are shared. Results
+  with and without the setting are separate entries, so code that didn't ask for shared instances never gets one.
+  `"entityCacheShareInstances": true` does the same for the entity cache (`GetByIdAsync`/`GetByKeyAsync`). The memory
+  limit counts the cached rows, not the shared objects built from them.
 - **One load:** concurrent misses for the same query run it once.
 - **Measured on MySQL:** a cached key lookup takes about **1.7 µs** against 1.4 ms from the database, and a cached 100-row list about **18 µs**.
 
@@ -126,4 +133,4 @@ Console.WriteLine($"{cache.Hits} hits, {cache.Misses} misses, {cache.WarmQueries
 
 **Events and metrics:**
 - With `publishEvents`, every cached read publishes `CacheHitEvent` or `CacheMissEvent`.
-- The meters `cl.data.cache.hits` and `cl.data.cache.misses` always count (see [Telemetry](telemetry.md)).
+- The meters `cl.data.cache.hits` and `cl.data.cache.misses` always count (see [Telemetry](telemetry.md)). They are observable counters: read from the caches when a listener collects, so a hit costs nothing extra.

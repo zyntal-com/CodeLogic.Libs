@@ -16,6 +16,9 @@ namespace CL.Data.SqlServer;
 /// </summary>
 public sealed class SqlServerSqlDialect : SqlDialect
 {
+    /// <inheritdoc />
+    protected override string LongCountPrefix => "COUNT_BIG(";
+
     private const string ExcludedAlias = "excluded";
 
     /// <inheritdoc />
@@ -108,7 +111,15 @@ public sealed class SqlServerSqlDialect : SqlDialect
             {
                 // DATEADD takes an int, and seconds since 1970 pass int.MaxValue in January 2038 (error 8115). Add whole days,
                 // then the remaining seconds of the day, both well inside int for any datetime2.
-                void Bucketed() => w.Append("((DATEDIFF_BIG(second, '1970-01-01', ").Expr(a[0]).Append(") / ").Operand(a[1]).Append(") * ").Operand(a[1]).Append(')');
+                void Seconds() => w.Append("DATEDIFF_BIG(second, '1970-01-01', ").Expr(a[0]).Append(')');
+                void Bucketed()
+                {
+                    w.Append('(');
+                    Seconds();
+                    w.Append(" - ((");
+                    Seconds();
+                    w.Append(" % ").Operand(a[1]).Append(" + ").Operand(a[1]).Append(") % ").Operand(a[1]).Append("))");
+                }
                 w.Append("DATEADD(second, CAST(");
                 Bucketed();
                 w.Append(" % 86400 AS int), DATEADD(day, CAST(");

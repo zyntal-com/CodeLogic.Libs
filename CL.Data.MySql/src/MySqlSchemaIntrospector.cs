@@ -61,10 +61,10 @@ public sealed partial class MySqlSchemaIntrospector : SchemaIntrospector
     public override async ValueTask<Result> CheckLogicalBackupAsync(Database db, string table, string? schema, CancellationToken ct)
     {
         var indexes = await db.SqlQueryAsync<string>(
-            $"SELECT INDEX_NAME FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = COALESCE({schema}, DATABASE()) AND TABLE_NAME = {table} AND SUB_PART IS NOT NULL LIMIT 1",
+            $"SELECT INDEX_NAME FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = COALESCE({schema}, DATABASE()) AND TABLE_NAME = {table} AND (SUB_PART IS NOT NULL OR COLUMN_NAME IS NULL) LIMIT 1",
             SqlIntent.ReadPrimary, ct).ConfigureAwait(false);
         if (indexes.IsFailure) return indexes.Error!;
-        return indexes.Value!.Count == 0 ? Result.Success() : CL.Data.Errors.DataErrors.Unsupported($"Use a native backup for '{table}', which has prefix index '{indexes.Value[0]}'.");
+        return indexes.Value!.Count == 0 ? Result.Success() : CL.Data.Errors.DataErrors.Unsupported($"Use a native backup for '{table}', which has a prefix or functional index '{indexes.Value[0]}'.");
     }
 
     /// <inheritdoc />

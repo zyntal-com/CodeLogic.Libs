@@ -1,5 +1,9 @@
 # Changelog
 
+## 5.0 backup and query fixes
+
+- 64-bit row counts use `COUNT_BIG`. UTC time buckets round down for timestamps before 1970.
+
 ## 5.0 audit fixes
 
 - Logical backup and restore reject filtered indexes whose predicate cannot be represented.

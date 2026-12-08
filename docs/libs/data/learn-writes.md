@@ -64,7 +64,7 @@ These run `UPDATE ... SET Stock = Stock + @p` without reading the row first, so 
 
 [!code-csharp[Job queue](../../../samples/Data.Tutorial/Writes.cs#queue)]
 
-`UpdateAndGetAsync` locks the matching rows, updates them and returns the new values in one transaction. With
+`UpdateAndGetAsync` locks the matching rows, updates them and returns the new values in one transaction. Large selections are updated in batches sized for the provider. A failed batch rolls back the preceding batches, including inside a caller-owned transaction. With
 `LockWait.SkipLocked`, several workers can poll the same table without blocking each other or claiming the same job.
 
 **Next:** [Transactions & errors](learn-transactions.md)

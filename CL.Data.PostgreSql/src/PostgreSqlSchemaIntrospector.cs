@@ -13,9 +13,9 @@ public sealed class PostgreSqlSchemaIntrospector : SchemaIntrospector
     {
         var target = db.Provider.Dialect.QuoteTable(table, schema);
         var issues = await db.SqlQueryAsync<string>(
-            $"SELECT CASE WHEN c.relrowsecurity OR c.relforcerowsecurity OR EXISTS (SELECT 1 FROM pg_policy p WHERE p.polrelid = c.oid) THEN 'row security' ELSE 'partial indexes' END " +
+            $"SELECT CASE WHEN c.relrowsecurity OR c.relforcerowsecurity OR EXISTS (SELECT 1 FROM pg_policy p WHERE p.polrelid = c.oid) THEN 'row security' ELSE 'partial or expression indexes' END " +
             $"FROM pg_class c WHERE c.oid = to_regclass({target}) AND (c.relrowsecurity OR c.relforcerowsecurity OR EXISTS (SELECT 1 FROM pg_policy p WHERE p.polrelid = c.oid) " +
-            $"OR EXISTS (SELECT 1 FROM pg_index i WHERE i.indrelid = c.oid AND i.indpred IS NOT NULL))", SqlIntent.ReadPrimary, ct).ConfigureAwait(false);
+            $"OR EXISTS (SELECT 1 FROM pg_index i WHERE i.indrelid = c.oid AND (i.indpred IS NOT NULL OR i.indexprs IS NOT NULL)))", SqlIntent.ReadPrimary, ct).ConfigureAwait(false);
         if (issues.IsFailure) return issues.Error!;
         return issues.Value!.Count == 0 ? Result.Success() : CL.Data.Errors.DataErrors.Unsupported($"Use a native backup for {target}, which has {issues.Value[0]}.");
     }

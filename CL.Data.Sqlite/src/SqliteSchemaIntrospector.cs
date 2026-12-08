@@ -14,6 +14,20 @@ namespace CL.Data.Sqlite;
 public sealed partial class SqliteSchemaIntrospector : SchemaIntrospector
 {
     /// <inheritdoc />
+    public override async ValueTask<Result> CheckLogicalBackupAsync(Database db, string table, string? schema, CancellationToken ct)
+    {
+        var indexes = await db.SqlQueryAsync<string>($"""
+            SELECT il.name FROM pragma_index_list({table}, 'main') il
+            JOIN pragma_index_xinfo(il.name, 'main') ii
+            LEFT JOIN pragma_table_xinfo({table}, 'main') c ON c.cid = ii.cid
+            WHERE ii."key" = 1 AND (il.partial OR ii.cid < 0 OR c.hidden <> 0 OR ii.coll <> 'BINARY' COLLATE NOCASE)
+            LIMIT 1
+            """, SqlIntent.ReadPrimary, ct).ConfigureAwait(false);
+        if (indexes.IsFailure) return indexes.Error!;
+        return indexes.Value!.Count == 0 ? Result.Success() : DataErrors.Unsupported($"Use a SQLite snapshot for '{table}': logical backup cannot preserve index '{indexes.Value[0]}'.");
+    }
+
+    /// <inheritdoc />
     public override async ValueTask<Result<TableSchema?>> ReadTableAsync(Database db, string table, string? schema = null, CancellationToken ct = default)
     {
         // SQLite identifiers are case-insensitive (ASCII); use the catalog's canonical spelling and combine

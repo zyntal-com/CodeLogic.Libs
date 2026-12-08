@@ -1,5 +1,35 @@
 # Changelog
 
+## 5.0 backup and query fixes
+
+- Logical backups read through the caller's transaction. Server providers reject cyclic foreign-key graphs before logical export or target replacement.
+- First-row terminals respect `Take(0)`, including compiled and projected queries. `UpdateAndGetAsync` batches locked keys within driver limits and rolls back a failed batch sequence.
+- Each compiled query retains up to 256 combinations of terminal, tenant, filters, read preference and transaction state per root database. Evicted combinations are planned again on demand.
+- Added `SqlTextTemplate` for repeated raw commands with fresh scalar parameters, including batch parameter renumbering.
+
+## 5.0 cache and read-path performance
+
+### Changed
+
+- **Cache hits take no lock and scale across threads.** The result cache runs on CL.Common's new cache engine: a hit no longer takes the cache's lock or updates shared counters. Compiled-query hits on 16 threads: 16 million per second (4 million before). No public API changed. What can be noticed:
+  - **A write only keeps out the results it affects.** A result that was being read while a write committed is not stored, so it can never be served after that write. This used to apply to every result being read at that moment, whatever its tables; now only to results that read a table (or carry a tag) the write touched. Under steady writes to other tables, results are cached at the first read instead of after several.
+  - **Warm and shielded results are served like ordinary ones** once they are tracked (`Refresh`, `InvalidateOnWrite = false`): a hit builds no loader. The time of the last use that `IdleRefreshes` counts from is kept in steps of 1/16 of the refresh period.
+  - **`cl.data.cache.hits` and `cl.data.cache.misses` are observable counters** (same names, units and meaning). They are read from the caches when a listener collects, instead of being incremented on every hit.
+  - Eviction order, sliding expiration steps and the clock follow CL.Common's cache (see its changelog): a full cache drops results that were not read recently, not exactly the least recently used one.
+  - `DataCache.Statistics` counts cache lookups only; the refresh loop's own look at an entry is no longer counted as a hit there.
+- **An entity-cache hit no longer builds the row's tag.** `GetByIdAsync`/`GetByKeyAsync` return a cached row before the `entity:{table}:{key}` tag string is made (only a read from the database needs it): 320 B per hit, 448 B before.
+- **New, opt-in: `CachePolicy.ShareInstances` and `DataCacheConfig.EntityCacheShareInstances`.** Hits return the same entity instances to every caller instead of fresh copies: about 0.2 µs and 280 B for a compiled query by key (0.5 µs and 408 B with fresh copies). Off by default, and for read-only data only: a shared entity that one caller changes is changed for all. A list result is a new list with shared elements. Shared and fresh results are separate cache entries.
+- **Rows are read with fewer calls into the driver and without boxing.** Text and byte columns take one driver call per value (three before: null check, type check, read); on SQLite each of those is a call into the native library, and a 100-row entity list went from 109 µs to 91 µs (Dapper: 81 µs). Integer columns read into a smaller integer or a boolean (every `int`, `short`, `byte` and `bool` property on SQLite) and nullable properties (`int?`, `decimal?`, `Guid?`, ...) are no longer boxed: a 100-row list of an entity with two `int` properties allocates 18.3 KB (27.9 KB before; Dapper 21.1 KB). A column's registered converter is looked up once per registration change, not once per value.
+- **Projections build rows with compiled code.** `Select(x => new Dto { ... })`, constructors, records and anonymous types read each value with its own type and call the constructor and setters directly, compiled once per result shape. Before, every row went through an argument array, boxed values and reflection. A 100-row projection: 19.0 KB and 74 µs (26.0 KB and 89 µs before; Dapper 17.1 KB and 61-67 µs). Under Native AOT, where code cannot be generated at run time, rows are built by reflection as before.
+- **Ordinary queries reuse their SQL (statement plans).** `db.Query<T>()...ToListAsync()` and `FirstOrDefaultAsync()` keep the SQL they rendered, per database and query shape; the next query of the same shape only reads its captured values and binds them, as a compiled query does. Before, only the translation of each lambda was reused and the statement was assembled and rendered on every call. A cached hit of `Query().Where(...).WithCache().FirstOrDefaultAsync()`: 1.6 KB and about 1.3 µs (2.9 KB and 2.4 µs before); an uncached lookup by key allocates 1 KB less. The SQL and parameters sent are the same as before (checked by a conformance suite on every provider). Queries with subqueries, locking reads and shapes that depend on their values in ways a plan cannot describe are built as before, and `QueryPlanCache.Enabled = false` turns statement plans off too.
+- **A cache hit returns before a command is built.** First-row, list and scalar reads look in the cache with the key alone; a hit no longer creates the command context, goes through the asynchronous read path or allocates a reader. Column positions of a cached result are matched by name once per result instead of on every hit. A compiled-query hit: 432 B and about 0.5 µs (680 B and 0.8 µs before).
+- **Cache keys are built without text.** The key of a cached read was a string of the SQL and every parameter, built and hashed on each call. It is now written as bytes on the stack, and compiled queries and key lookups carry the hash of their SQL. Keys tell apart everything they did before (value types, array elements, policies, databases).
+
+### Fixed
+
+- **`DataCacheConfig.MaxEntries = 0` and `MaxMemoryMb = 0` mean "no limit", as documented.** Creating a `DataCache` with either set to 0 threw `ArgumentOutOfRangeException`.
+- **`IgnoreFilters` also skips translating the ignored filters.** A query translated every standing filter before dropping the ignored ones, so a filter that cannot be translated for an entity failed queries that had excluded it. Queries without `IgnoreFilters` no longer translate their filters twice.
+
 ## 5.0 audit fixes
 
 - Cached reads honor command policies. Slow-query diagnostics hide SQL and plans by default and limit background captures to one per node. Logical backups validate definitions before export. Quoted case-sensitive column names and unsigned enum cursor keys round-trip.

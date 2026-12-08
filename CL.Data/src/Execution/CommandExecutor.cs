@@ -11,7 +11,11 @@ namespace CL.Data.Execution;
 /// <param name="Sql">SQL text with dialect placeholders.</param>
 /// <param name="Parameters">Parameter values, in placeholder order (<c>p0</c>, <c>p1</c>, ...).</param>
 /// <param name="Timeout">Command timeout; null uses the connection default.</param>
-public readonly record struct CommandSpec(string Sql, IReadOnlyList<SqlParameterValue> Parameters, TimeSpan? Timeout = null);
+public readonly record struct CommandSpec(string Sql, IReadOnlyList<SqlParameterValue> Parameters, TimeSpan? Timeout = null)
+{
+    /// <summary>The hash of <see cref="Sql"/> for the result-cache key, when the text is reused between calls (compiled queries, key lookups).</summary>
+    internal CL.Data.Caching.SqlKey? Key { get; init; }
+}
 
 /// <summary>
 /// Runs commands on a node: opens a pooled connection (or uses the caller's), builds the command, binds

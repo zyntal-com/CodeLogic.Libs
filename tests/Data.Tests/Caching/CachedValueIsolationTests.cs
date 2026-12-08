@@ -31,12 +31,7 @@ public sealed class CachedValueIsolationTests
     [Fact]
     public void Cache_keys_tell_times_apart_that_differ_below_the_minute()
     {
-        static string Key(object value)
-        {
-            var sb = new StringBuilder();
-            Database.AppendKeyValue(sb, value, 0);
-            return sb.ToString();
-        }
+        static UInt128 Key(object value) => CL.Data.Caching.CacheKeyWriter.Of(value);
 
         Assert.NotEqual(Key(new TimeOnly(10, 0, 0)), Key(new TimeOnly(10, 0, 1)));
         Assert.NotEqual(Key(new TimeOnly(10, 0, 0, 100)), Key(new TimeOnly(10, 0, 0, 200)));

@@ -194,6 +194,9 @@ public sealed class QueryBuilder<T>
         }).ThenInclude(relationship);
     }
 
+    /// <summary>Limits a projected first-row read while preserving an empty source.</summary>
+    internal QueryBuilder<T> FirstRow() => _state.Take == 0 ? this : Take(1);
+
     /// <summary>True when Take or Skip limit this query's rows.</summary>
     internal bool HasPaging => _state.Take is not null || _state.Skip is > 0;
 
@@ -213,7 +216,7 @@ public sealed class QueryBuilder<T>
                 var plan = BuildSelect(ignorePaging: true);
                 if (plan.IsFailure) return plan;
                 var (select, accessor, table) = plan.Value!;
-                return (select with { Projection = [new ProjectionItem(new AggregateExpr(SqlAggregate.Count, null))], OrderBy = [] }, accessor, table);
+                return (select with { Projection = [new ProjectionItem(new AggregateExpr(SqlAggregate.LongCount, null))], OrderBy = [] }, accessor, table);
             }
             case CompiledTerminal.Any:
             {
@@ -289,6 +292,12 @@ public sealed class QueryBuilder<T>
     /// <summary>Runs the query and returns every row.</summary>
     public async ValueTask<Result<List<T>>> ToListAsync(CancellationToken ct = default)
     {
+        if (TryPlanned(CompiledTerminal.List, out var planned, out var spec))
+        {
+            return await _db.QuerySpecAsync(spec, false, (IEntityAccessor<T>)planned.Accessor, planned.Table, planned.Tags, ct, _state.Cache,
+                planned.Statement, planned.ColumnOrder).ConfigureAwait(false);
+        }
+
         var plan = BuildSelect();
         if (plan.IsFailure) return plan.Error!;
         var (select, accessor, table) = plan.Value!;
@@ -298,6 +307,12 @@ public sealed class QueryBuilder<T>
     /// <summary>The first row, or null.</summary>
     public async ValueTask<Result<T?>> FirstOrDefaultAsync(CancellationToken ct = default)
     {
+        if (TryPlanned(CompiledTerminal.First, out var planned, out var spec))
+        {
+            return await _db.QueryFirstSpecAsync(spec, (IEntityAccessor<T>)planned.Accessor, planned.Table, planned.Tags, ct, _state.Cache,
+                planned.Statement, planned.ColumnOrder).ConfigureAwait(false);
+        }
+
         var plan = BuildSelect(takeOverride: 1);
         if (plan.IsFailure) return plan.Error!;
         var (select, accessor, table) = plan.Value!;
@@ -311,7 +326,7 @@ public sealed class QueryBuilder<T>
     /// <summary>Number of matching rows (Take/Skip are ignored).</summary>
     public async ValueTask<Result<long>> CountAsync(CancellationToken ct = default)
     {
-        var count = await AggregateAsync<long>(SqlAggregate.Count, null, ct).ConfigureAwait(false);
+        var count = await AggregateAsync<long>(SqlAggregate.LongCount, null, ct).ConfigureAwait(false);
         return count.IsSuccess ? Result<long>.Success(count.Value ?? 0) : count.Error!;
     }
 
@@ -371,7 +386,7 @@ public sealed class QueryBuilder<T>
         where TValue : struct
     {
         // Only CountAsync documents that it ignores paging; any other aggregate over "the first n rows" would silently cover all rows.
-        if (aggregate != SqlAggregate.Count && HasPaging)
+        if (aggregate != SqlAggregate.LongCount && HasPaging)
             return DataErrors.Validation(
                 "Take and Skip cannot be combined with Sum, Min, Max or Average: the aggregate is computed over every matching row. Filter the rows with Where instead.");
         var plan = BuildSelect(ignorePaging: true);
@@ -664,23 +679,73 @@ public sealed class QueryBuilder<T>
         if (keys.IsFailure) return keys.Error!;
         if (keys.Value!.Count == 0) return Result<List<T>>.Success([]);
 
+        var template = new UpdateStatement(_db.TableOf(map, names), set.Value!);
+        var rendered = _db.Render(template);
+        if (rendered.IsFailure) return rendered.Error!;
+        var limit = _db.Provider.Capabilities.ParameterLimit;
+        // The re-read on providers without RETURNING adds a tenant predicate.
+        var reserved = Math.Max(rendered.Value!.Parameters.Count, map.TenantKey is null ? 0 : 1);
+        var batchSize = Math.Min(_db.Config.MaxBatchSize, (limit - reserved) / keyColumns.Count);
+        if (batchSize < 1) return DataErrors.ParameterLimit(reserved + keyColumns.Count, limit);
+        // Composite predicates use one OR per key. Leave room for each key's ANDs under SQLite's expression-depth limit.
+        if (keyColumns.Count > 1) batchSize = Math.Min(batchSize, 256);
+
+        if (keys.Value.Count <= batchSize)
+            return await UpdateKeyBatchAsync(keys.Value, template, accessor.Value!, table, ct).ConfigureAwait(false);
+
+        var tx = _db.Transaction;
+        var savepoint = "cl_" + Guid.NewGuid().ToString("N")[..29];
+        var marked = await tx.SavepointAsync(savepoint, ct).ConfigureAwait(false);
+        if (marked.IsFailure) return marked.Error!;
+        var complete = false;
+        try
+        {
+            var rows = new List<T>(keys.Value.Count);
+            foreach (var batch in keys.Value.Chunk(batchSize))
+            {
+                var updated = await UpdateKeyBatchAsync(batch, template, accessor.Value!, table, ct).ConfigureAwait(false);
+                if (updated.IsFailure) return updated.Error!;
+                rows.AddRange(updated.Value!);
+            }
+            var released = await tx.ReleaseSavepointAsync(savepoint, ct).ConfigureAwait(false);
+            if (released.IsFailure) return released.Error!;
+            complete = true;
+            return rows;
+        }
+        finally
+        {
+            if (!complete)
+            {
+                var rolledBack = await tx.RollbackToSavepointAsync(savepoint, CancellationToken.None).ConfigureAwait(false);
+                if (rolledBack.IsSuccess) await tx.ReleaseSavepointAsync(savepoint, CancellationToken.None).ConfigureAwait(false);
+                else await tx.RollbackAsync(CancellationToken.None).ConfigureAwait(false);
+            }
+        }
+    }
+
+    private async ValueTask<Result<List<T>>> UpdateKeyBatchAsync(IReadOnlyList<EntityKey> batch, UpdateStatement template,
+        IEntityAccessor<T> accessor, string table, CancellationToken ct)
+    {
+        var map = accessor.Map;
+        var names = map.GetNames(_db.NamingPolicy);
+        var keyColumns = map.Key.Columns;
         // 2. Update exactly those rows; 3. return them (RETURNING, or a re-read on the same transaction).
         SqlExpr byKeys = keyColumns.Count == 1
             ? new InListExpr(new ColumnExpr(names.Of(keyColumns[0])),
-                keys.Value.Select(k => (SqlExpr)new ParameterExpr(SqlParameterValue.ForColumn(k[0], keyColumns[0]))).ToArray())
-            : keys.Value.Select(k => WritePlanner.KeyPredicate(map, names, k)).Aggregate((l, r) => new BinaryExpr(SqlBinaryOperator.Or, l, r));
-        var update = new UpdateStatement(_db.TableOf(map, names), set.Value!) { Where = byKeys };
+                batch.Select(k => (SqlExpr)new ParameterExpr(SqlParameterValue.ForColumn(k[0], keyColumns[0]))).ToArray())
+            : batch.Select(k => WritePlanner.KeyPredicate(map, names, k)).Aggregate((l, r) => new BinaryExpr(SqlBinaryOperator.Or, l, r));
+        var update = template with { Where = byKeys };
 
         if (_db.Provider.Capabilities.Returning)
-            return await _db.QueryAsync(update with { Returning = map.Columns.Select(names.Of).ToArray() }, accessor.Value, table,
+            return await _db.QueryAsync(update with { Returning = map.Columns.Select(names.Of).ToArray() }, accessor, table,
                 DataTags.TableOnly(table), ct).ConfigureAwait(false);
 
         var command = new WriteCommand(update, WriteKind.Update, names.Table, 0, DataTags.TableOnly(names.Table));
-        var updated = await _db.ExecuteWritesAsync([command], Array.Empty<T>(), accessor.Value!, ct).ConfigureAwait(false);
+        var updated = await _db.ExecuteWritesAsync([command], Array.Empty<T>(), accessor, ct).ConfigureAwait(false);
         if (updated.IsFailure) return updated.Error!;
         var reread = ReadPlanner.Select(_db, map, byKeys, includeDeleted: true, ignore: FilterSelection.All);   // show the updated rows even if they no longer match
         if (reread.IsFailure) return reread.Error!;
-        return await _db.QueryAsync(reread.Value!, accessor.Value, table, DataTags.TableOnly(table), ct).ConfigureAwait(false);
+        return await _db.QueryAsync(reread.Value!, accessor, table, DataTags.TableOnly(table), ct).ConfigureAwait(false);
     }
 
     /// <summary>The SET list of a member-initializer setter, plus audit columns and the concurrency token.</summary>
@@ -716,6 +781,132 @@ public sealed class QueryBuilder<T>
 
     // ── Planning ────────────────────────────────────────────────────────────
 
+    /// <summary>
+    /// The command of this query from a statement plan: the SQL rendered for an earlier query of the same shape, with this
+    /// query's captured values bound. False when the shape is not planned (subqueries, locking reads, shapes whose SQL
+    /// depends on values in ways a plan cannot describe, the plan cache turned off); the caller then builds the statement.
+    /// A query that fails to build is never planned, so its error is reported by the ordinary path.
+    /// </summary>
+    private bool TryPlanned(CompiledTerminal terminal, out StatementPlan plan, out CommandSpec spec)
+    {
+        plan = null!;
+        spec = default;
+        var state = _state;
+        if (!QueryPlanCache.Enabled || state.Correlated || state.Subqueries.Count > 0 || state.Lock is not null
+            || SqlTranslator.Compiling is not null || StatementPlanCache.Bypass)
+            return false;
+        var registered = EntityAccessorRegistry.Get<T>();
+        if (registered.IsFailure) return false;
+        var map = registered.Value!.Map;
+
+        // The shape: everything the SQL text depends on, except what the plan checks itself (mapping, tenant, standing filters).
+        var hasher = ShapeHasher.ForThread();
+        hasher.Begin(map);
+        hasher.Add((int)terminal);
+        hasher.Add((state.IncludeDeleted ? 1 : 0) | (state.Ignore.IgnoreAll ? 2 : 0) | (state.Take is not null ? 4 : 0)
+            | (state.Skip is not null ? 8 : 0) | (state.Skip is > 0 ? 16 : 0) | (state.Take == 0 ? 32 : 0));
+        if (state.Ignore.Names is { } ignored)
+        {
+            hasher.Add(ignored.Count);
+            foreach (var name in ignored) hasher.Add(name);
+        }
+        hasher.Add(state.Filters.Count);
+        for (var i = 0; i < state.Filters.Count; i++) hasher.Add(state.Filters[i].Lambda);
+        hasher.Add(state.Order.Count);
+        for (var i = 0; i < state.Order.Count; i++)
+        {
+            hasher.Add(state.Order[i].Descending ? 1 : 0);
+            hasher.Add(state.Order[i].Key);
+        }
+        hasher.Add(state.Excluded.Count);
+        for (var i = 0; i < state.Excluded.Count; i++) hasher.Add(state.Excluded[i]);
+        if (hasher.Finish() is not { } shape) return false;
+
+        // The captured values, in the order the shape was walked.
+        var slots = hasher.Slots;
+        var captured = slots.Count == 0 ? [] : new object?[slots.Count];
+        for (var i = 0; i < captured.Length; i++) captured[i] = slots[i].Value;
+
+        var cache = StatementPlanCache.For(_db.Root);
+        var tenant = _db.CurrentTenant;
+        var filters = _db.Options.Filters;
+        if (cache.TryGet(shape, out var plans))
+        {
+            if (plans.Length == 0) return false;   // known not to be plannable
+            foreach (var candidate in plans)
+            {
+                if (!candidate.Fits(map, tenant, filters) || !candidate.Roots.TryEvaluate(captured, out var values)) continue;
+                spec = candidate.Bind(values, state.Take, state.Skip);
+                plan = candidate;
+                StatementPlanCache.Reused++;
+                return true;
+            }
+            if (plans.Length >= StatementPlanCache.MaxVariants) return false;
+        }
+
+        // Not planned yet: build the statement once while recording how it reads the captured values.
+        System.Linq.Expressions.ConstantExpression[] constants = [.. slots];   // the hasher is reused by the translations below
+        var recorder = new PlanRecorder();
+        Result<(SelectStatement Select, IEntityAccessor<T> Accessor, string Table)> built;
+        var previous = SqlTranslator.Compiling;
+        SqlTranslator.Compiling = recorder;
+        try
+        {
+            built = PlanTerminal(terminal);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            return false;
+        }
+        finally
+        {
+            SqlTranslator.Compiling = previous;
+        }
+        if (built.IsFailure) return false;
+        if (recorder.IsUncacheable)
+        {
+            cache.MarkUnplannable(shape);
+            return false;
+        }
+
+        var (select, accessor, table) = built.Value!;
+        var rendered = _db.Render(select);
+        if (rendered.IsFailure) return false;
+
+        var roots = recorder.CompileRoots(constants);
+        var byValue = new Dictionary<SqlParameterValue, (int Root, Func<object?, SqlParameterValue> Binder)>(ReferenceEqualityComparer.Instance);
+        foreach (var (parameter, slot) in roots.Slots) byValue[parameter.Value] = slot;
+        // A first-row read limits itself to one row; only a list read takes its limit from the query.
+        var take = terminal == CompiledTerminal.List ? (select.Limit as ParameterExpr)?.Value : null;
+        var skip = (select.Offset as ParameterExpr)?.Value;
+        var parameters = new PlanParameter[rendered.Value!.Parameters.Count];
+        for (var i = 0; i < parameters.Length; i++)
+        {
+            var value = rendered.Value.Parameters[i];
+            parameters[i] = byValue.TryGetValue(value, out var source) ? new PlanParameter(PlanParameterKind.Root, null, source.Root, source.Binder)
+                : ReferenceEquals(value, take) ? new PlanParameter(PlanParameterKind.Take, null, -1, null)
+                : ReferenceEquals(value, skip) ? new PlanParameter(PlanParameterKind.Skip, null, -1, null)
+                : new PlanParameter(PlanParameterKind.Fixed, value, -1, null);
+        }
+
+        var created = new StatementPlan(rendered.Value.Text, parameters, roots)
+        {
+            Map = map,
+            Tenant = tenant,
+            Filters = filters,
+            Accessor = accessor,
+            Table = table,
+            Tags = DataTags.TableOnly(table),
+            ColumnOrder = _db.SelectsColumnsInOrder(select, accessor.Map),
+            Statement = select,
+        };
+        if (!created.Roots.TryEvaluate(captured, out var first)) return false;
+        cache.Add(shape, created);
+        spec = created.Bind(first, state.Take, state.Skip);
+        plan = created;
+        return true;
+    }
+
     private Result<(SelectStatement Select, IEntityAccessor<T> Accessor, string Table)> BuildSelect(bool projectKeyOnly = false,
         bool ignorePaging = false, int? takeOverride = null)
     {
@@ -727,9 +918,13 @@ public sealed class QueryBuilder<T>
 
         var where = BuildWhere(map, alias);
         if (where.IsFailure) return where.Error!;
-        var select = ReadPlanner.Select(_db, map, null, includeDeleted: true, alias);
-        if (select.IsFailure) return select.Error!;
-        var statement = select.Value! with { Where = where.Value };
+        // BuildWhere already holds the standing filters this query asked for; build the statement directly instead of
+        // through ReadPlanner.Select, which would translate every filter again (the ignored ones too) only to be replaced.
+        var statement = new SelectStatement(_db.TableOf(map, names, alias))
+        {
+            Projection = names.Projection(alias),
+            Where = where.Value,
+        };
 
         if (_state.Excluded.Count > 0 && !projectKeyOnly)
         {
@@ -771,14 +966,14 @@ public sealed class QueryBuilder<T>
             statement = statement with { Lock = lockClause };
         }
 
-        var take = takeOverride ?? _state.Take;
+        var take = _state.Take == 0 ? 0 : takeOverride ?? _state.Take;
         if (!ignorePaging && (take is not null || _state.Skip is not null))
         {
             statement = statement with
             {
                 OrderBy = statement.OrderBy.Count > 0 || _state.Skip is null ? statement.OrderBy : ReadPlanner.KeyOrder(map, names, alias),
                 Limit = take is { } count ? LimitParam(count) : null,
-                Offset = _state.Skip is > 0 ? LimitParam(_state.Skip.Value) : null,
+                Offset = take != 0 && _state.Skip is > 0 ? LimitParam(_state.Skip.Value) : null,
             };
         }
 

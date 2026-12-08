@@ -34,7 +34,7 @@ builder.Services.AddOpenTelemetry()
 | `db.client.operation.duration` | s | histogram; tags `db.system.name`, `db.namespace`, `db.operation.name`, `db.collection.name`, `error.type` |
 | `cl.data.rows` | {row} | rows read or affected |
 | `cl.data.retries` | {retry} | tagged with the error that caused the retry |
-| `cl.data.cache.hits` / `cl.data.cache.misses` | {hit} / {miss} | result cache |
+| `cl.data.cache.hits` / `cl.data.cache.misses` | {hit} / {miss} | result cache; observable counters, read from the caches when collected |
 | `cl.data.circuit.opened` | {event} | per node |
 | `cl.data.replica.lag` | ms | observable gauge per replica |
 

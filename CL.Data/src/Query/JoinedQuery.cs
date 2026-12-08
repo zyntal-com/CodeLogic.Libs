@@ -24,7 +24,7 @@ public sealed class JoinProjection<TResult>
     /// <summary>The first result, or default.</summary>
     public async ValueTask<Result<TResult?>> FirstOrDefaultAsync(CancellationToken ct = default)
     {
-        var rows = await _core.Take(1).SelectAsync<TResult>(_selector, ct).ConfigureAwait(false);
+        var rows = await _core.Take(_core.State.Take == 0 ? 0 : 1).SelectAsync<TResult>(_selector, ct).ConfigureAwait(false);
         return rows.IsSuccess ? Result<TResult?>.Success(rows.Value!.Count > 0 ? rows.Value[0] : default) : rows.Error!;
     }
 }

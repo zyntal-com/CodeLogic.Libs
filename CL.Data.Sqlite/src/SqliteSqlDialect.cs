@@ -56,8 +56,8 @@ public sealed class SqliteSqlDialect : SqlDialect
             // 'yyyy-MM-dd HH:mm:ss', a DateTimeOffset has '+00:00' after it (UtcOffset).
             case SqlFunction.Date: w.Append("strftime('%Y-%m-%d 00:00:00', ").Expr(a[0]).Append(')'); break;
             case SqlFunction.BucketUtc:
-                w.Append("datetime((CAST(strftime('%s', ").Expr(a[0]).Append(") AS INTEGER) / ").Operand(a[1]).Append(") * ").Operand(a[1])
-                 .Append(", 'unixepoch')");
+                w.Append("datetime(unixepoch(").Expr(a[0]).Append(") - ((unixepoch(").Expr(a[0]).Append(") % ").Operand(a[1])
+                 .Append(" + ").Operand(a[1]).Append(") % ").Operand(a[1]).Append("), 'unixepoch')");
                 break;
             case SqlFunction.UtcOffset: w.Append('(').Expr(a[0]).Append(" || '+00:00')"); break;
             // A decimal has no storage class of its own: REAL makes the division fractional.

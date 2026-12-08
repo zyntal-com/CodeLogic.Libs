@@ -50,7 +50,7 @@ public sealed class ProjectedQuery<T, TResult>
     /// <summary>The first result, or default.</summary>
     public async ValueTask<Result<TResult?>> FirstOrDefaultAsync(CancellationToken ct = default)
     {
-        var rows = await new ProjectedQuery<T, TResult>(_source.Take(1), _selector, _distinct).ToListAsync(ct).ConfigureAwait(false);
+        var rows = await new ProjectedQuery<T, TResult>(_source.FirstRow(), _selector, _distinct).ToListAsync(ct).ConfigureAwait(false);
         return rows.IsSuccess ? Result<TResult?>.Success(rows.Value!.Count > 0 ? rows.Value[0] : default) : rows.Error!;
     }
 }

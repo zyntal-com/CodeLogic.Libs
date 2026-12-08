@@ -104,8 +104,23 @@ public sealed class ColumnMap
     public ValueConverter? ExplicitConverter { get; init; }
 
     /// <summary>The converter in effect: the column's own, else one registered for the property type, else null.</summary>
-    public ValueConverter? Converter =>
-        ExplicitConverter ?? (ValueConverters.TryGet(ClrType, out var registered) ? registered : null);
+    public ValueConverter? Converter
+    {
+        get
+        {
+            if (ExplicitConverter is { } own) return own;
+            // Asked once per value read: the registry is looked up once per registration change, not per value.
+            var known = Volatile.Read(ref _registered);
+            var version = ValueConverters.Version;
+            if (known is not null && known.Version == version) return known.Converter;
+            ValueConverters.TryGet(ClrType, out var registered);
+            Volatile.Write(ref _registered, new RegisteredConverter(version, registered));
+            return registered;
+        }
+    }
+
+    private sealed record RegisteredConverter(int Version, ValueConverter? Converter);
+    private RegisteredConverter? _registered;
 
     /// <summary>Provider hint attributes on the property (<c>[MySqlColumn]</c>, <c>[PostgresColumn]</c>, ...).</summary>
     public IReadOnlyList<Attribute> Hints { get; init; } = [];

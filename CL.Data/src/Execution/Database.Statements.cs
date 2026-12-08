@@ -216,6 +216,31 @@ public sealed partial class Database
     internal async ValueTask<Result<List<T>>> QuerySpecAsync<T>(CommandSpec spec, bool isWrite, IEntityAccessor<T>? accessor, string? table,
         IReadOnlyList<string> tags, CancellationToken ct, CachePolicy? cache = null, SqlStatement? tablesFrom = null, bool columnOrder = false)
     {
+        if (!isWrite && Cached(spec, CommandKind.Query, cache, table) is { } hit)
+        {
+            if (cache!.ShareInstances && accessor is not null)
+                return new List<T>(hit.Shared<T>() ?? SharedRows(hit, accessor));   // a list of the caller's own, shared elements
+            var replay = hit.RentReader();
+            try
+            {
+                var rows = new List<T>(hit.Rows.Length);
+                if (accessor is null)
+                {
+                    while (replay.Read()) rows.Add(ValueReader<T>.Read(replay, 0));
+                }
+                else
+                {
+                    var ordinals = RowReader.Ordinals(replay, accessor.Map, NamingPolicy);
+                    while (replay.Read()) rows.Add(accessor.Materialize(replay, ordinals));
+                }
+                return rows;
+            }
+            finally
+            {
+                BufferedResultSet.Return(replay);
+            }
+        }
+
         var context = new CommandContext(this, spec, CommandKind.Query, ct)
         {
             Operation = isWrite ? "update" : "select",
@@ -248,6 +273,8 @@ public sealed partial class Database
         IReadOnlyList<string> tags, CancellationToken ct, CachePolicy? cache = null, SqlStatement? tablesFrom = null,
         bool columnOrder = true)
     {
+        if (TryCachedFirst(spec, accessor, table, cache, out var cached)) return cached;
+
         var context = new CommandContext(this, spec, CommandKind.Query, ct)
         {
             Operation = "select",
@@ -297,6 +324,19 @@ public sealed partial class Database
     internal async ValueTask<Result<T?>> ScalarSpecAsync<T>(CommandSpec spec, string? table, IReadOnlyList<string> tags, CancellationToken ct,
         CachePolicy? cache = null, SqlStatement? tablesFrom = null)
     {
+        if (Cached(spec, CommandKind.Scalar, cache, table) is { } hit)
+        {
+            var replay = hit.RentReader();
+            try
+            {
+                return replay.Read() && !replay.IsDBNull(0) ? ValueReader<T>.Read(replay, 0) : default;
+            }
+            finally
+            {
+                BufferedResultSet.Return(replay);
+            }
+        }
+
         var context = new CommandContext(this, spec, CommandKind.Scalar, ct)
         {
             Operation = "select",
@@ -331,9 +371,7 @@ public sealed partial class Database
     private async ValueTask<Result<TResult>> ReadAsync<TState, TResult>(CommandContext context, CachePolicy? cache, SqlStatement? tablesFrom,
         string? table, TState state, Func<DbDataReader, TState, CancellationToken, ValueTask<TResult>> read, Func<TResult, long>? rows)
     {
-        if (cache is null || Options.Cache is not { } store || _transaction is not null
-            || (Options.Interceptors.Count > 0 && Options.Interceptors.Any(static hook => !hook.AllowsCachedReads))
-            || Options.Middleware.Count > 0 || Config.RequireSynchronousWriter || Config.VerifyReplicaRecovery)
+        if (cache is null || ReadCache is not { } store)
         {
             return await RunAsync(context, (State: state, Read: read),
                 static async (cmd, s, token) =>
@@ -344,19 +382,20 @@ public sealed partial class Database
                 }, rows).ConfigureAwait(false);
         }
 
-        // A hit on an ordinary policy needs neither the loader nor its closure (which is why the miss path is a method of
-        // its own): look the result up first.
-        var key = CacheKey(context, cache);
+        // A hit needs neither the loader nor its closure (which is why the miss path is a method of its own): look the
+        // result up first. A warm or shielded query is looked up this way once it is tracked.
+        var key = CacheKey(context.Spec, context.Kind, context.ReadFrom, cache);
         var plain = cache.Refresh is null && cache.InvalidateOnWrite;
+        var lookedUp = plain;
         object? cached;
-        if (plain && store.TryGetPlain(key, out cached))
+        if (plain ? store.TryGetPlain(key, out cached) : store.TryGetTracked(key, out cached, out lookedUp))
         {
             if (store.Config.PublishEvents)
                 Publish(new CL.Data.Events.CacheHitEvent(Name, Provider.Name, Options.Time.GetUtcNow(), context.Table));
         }
         else
         {
-            var loaded = await LoadCachedAsync(store, key, context, cache, tablesFrom, table, lookedUp: plain).ConfigureAwait(false);
+            var loaded = await LoadCachedAsync(store, key, context, cache, tablesFrom, table, lookedUp).ConfigureAwait(false);
             if (loaded.IsFailure) return loaded.Error!;
             cached = loaded.Value;
         }
@@ -364,6 +403,96 @@ public sealed partial class Database
         var replay = ((BufferedResultSet)cached!).CreateReader();
         await using var replayLifetime = replay.ConfigureAwait(false);
         return Result<TResult>.Success(await read(replay, state, context.CancellationToken).ConfigureAwait(false));
+    }
+
+    /// <summary>
+    /// The result cache when reads of this database (view) may use it: not inside a transaction, and not with interceptors or
+    /// middleware that must see every command.
+    /// </summary>
+    private DataCache? ReadCache =>
+        Options.Cache is not { } store || _transaction is not null
+        || (Options.Interceptors.Count > 0 && Options.Interceptors.Any(static hook => !hook.AllowsCachedReads))
+        || Options.Middleware.Count > 0 || Config.RequireSynchronousWriter || Config.VerifyReplicaRecovery
+            ? null
+            : store;
+
+    /// <summary>
+    /// The cached result of a command under an ordinary policy, or null. This is all a hit costs: the key and one lookup,
+    /// before any command context is built. A miss is not counted here; the caller goes on to <see cref="ReadAsync{TState, TResult}"/>,
+    /// which looks again, counts and loads.
+    /// </summary>
+    /// <summary>
+    /// The first row of a command's cached result under an ordinary policy; false when it is not cached. Needs nothing but
+    /// the command: callers that have more to prepare for a database read (tags, a context) can ask this first.
+    /// </summary>
+    internal bool TryCachedFirst<T>(in CommandSpec spec, IEntityAccessor<T>? accessor, string? table, CachePolicy? cache,
+        out ValueTask<Result<T?>> result)
+    {
+        if (Cached(spec, CommandKind.Query, cache, table) is not { } hit)
+        {
+            result = default;
+            return false;
+        }
+
+        if (cache!.ShareInstances && accessor is not null)
+        {
+            try
+            {
+                var shared = hit.Shared<T>() ?? SharedRows(hit, accessor);
+                result = new(Result<T?>.Success(shared.Length == 0 ? default : shared[0]));
+            }
+            catch (Exception ex)
+            {
+                result = ValueTask.FromException<Result<T?>>(ex);
+            }
+            return true;
+        }
+
+        var replay = hit.RentReader();
+        try
+        {
+            var row = !replay.Read() ? default
+                : accessor is null ? ValueReader<T>.Read(replay, 0)
+                : accessor.Materialize(replay, RowReader.Ordinals(replay, accessor.Map, NamingPolicy));
+            result = new(Result<T?>.Success(row));
+        }
+        catch (Exception ex)
+        {
+            result = ValueTask.FromException<Result<T?>>(ex);   // as the awaited path reports it
+        }
+        finally
+        {
+            BufferedResultSet.Return(replay);
+        }
+        return true;
+    }
+
+    /// <summary>Builds the entities of a cached result once, for every caller that may share them (<see cref="CachePolicy.ShareInstances"/>).</summary>
+    private T[] SharedRows<T>(BufferedResultSet hit, IEntityAccessor<T> accessor)
+    {
+        var replay = hit.RentReader();
+        try
+        {
+            var rows = new T[hit.Rows.Length];
+            var ordinals = RowReader.Ordinals(replay, accessor.Map, NamingPolicy);
+            for (var i = 0; i < rows.Length && replay.Read(); i++) rows[i] = accessor.Materialize(replay, ordinals);
+            return hit.Share(rows);
+        }
+        finally
+        {
+            BufferedResultSet.Return(replay);
+        }
+    }
+
+    private BufferedResultSet? Cached(in CommandSpec spec, CommandKind kind, CachePolicy? cache, string? table)
+    {
+        if (cache is null || cache.Refresh is not null || !cache.InvalidateOnWrite || ReadCache is not { } store)
+            return null;
+        if (!store.TryProbe(CacheKey(spec, kind, null, cache), out var cached))
+            return null;
+        if (store.Config.PublishEvents)
+            Publish(new CL.Data.Events.CacheHitEvent(Name, Provider.Name, Options.Time.GetUtcNow(), table));
+        return (BufferedResultSet)cached!;
     }
 
     /// <summary>The buffered result of <paramref name="context"/> from the cache, loading (and storing) it on a miss.</summary>
@@ -394,90 +523,36 @@ public sealed partial class Database
     /// differ only in policy must not share an entry: one stored under <c>InvalidateOnWrite = false</c> (or with a refresh, a
     /// longer TTL or other tags) survives writes that a default-policy caller expects to drop it.
     /// </summary>
-    private UInt128 CacheKey(CommandContext context, CachePolicy policy)
+    private UInt128 CacheKey(in CommandSpec spec, CommandKind kind, CL.Data.Routing.ReadPreference? readFrom, CachePolicy policy)
     {
-        // One builder per thread is reused (the key is built synchronously), and its characters are hashed in place.
-        var sb = _keyBuilder ?? new System.Text.StringBuilder(512);
-        _keyBuilder = null;
-        sb.Append(Name).Append('\u0001').Append((int)context.Kind).Append('\u0001').Append(context.Spec.Sql);
-        if (Replicas.Count > 0)
+        // Written as bytes on the stack and hashed once: no text is built. The SQL goes in as its own hash, which compiled
+        // queries and key lookups carry with the text; a command whose text is another string (an interceptor rewrote it)
+        // gets the hash of the text it actually has.
+        var writer = new CL.Data.Caching.CacheKeyWriter(stackalloc byte[512]);
+        try
         {
-            var preference = context.ReadFrom ?? ReadPreferenceOverride ?? Config.ReadPreference;
-            sb.Append('\u0001').Append((int)preference);
+            writer.WriteUInt128((_nameKey ??= CL.Data.Caching.SqlKey.Of(Name)).Hash);
+            writer.WriteInt32((int)kind);
+            writer.WriteUInt128(spec.Key is { } known && ReferenceEquals(known.Sql, spec.Sql) ? known.Hash : CL.Data.Caching.SqlKey.HashOf(spec.Sql));
+            if (Replicas.Count > 0)
+                writer.WriteReadPreference((int)(readFrom ?? ReadPreferenceOverride ?? Config.ReadPreference));
+            var parameters = spec.Parameters;
+            for (var i = 0; i < parameters.Count; i++)
+            {
+                writer.BeginParameter();
+                parameters[i].WriteKey(ref writer);
+            }
+            writer.WritePolicy(policy);
+            return writer.Hash();
         }
-        var parameters = context.Spec.Parameters;
-        for (var i = 0; i < parameters.Count; i++)
+        finally
         {
-            sb.Append('\u0001');
-            AppendKeyValue(sb, parameters[i].BoxedValue, 0);
+            writer.Dispose();
         }
-        AppendPolicy(sb, policy);
-
-        ReadOnlyMemory<char> only = default;
-        var chunks = 0;
-        foreach (var chunk in sb.GetChunks())
-        {
-            only = chunk;
-            chunks++;
-        }
-        var key = chunks == 1
-            ? CL.Common.Hashing.FastHash.XxHash128(only.Span)
-            : CL.Common.Hashing.FastHash.XxHash128(sb.ToString().AsSpan());   // grown past its first chunk: one chunk again after Clear
-        if (sb.Capacity <= 32 * 1024)
-        {
-            sb.Clear();
-            _keyBuilder = sb;
-        }
-        return key;
     }
 
-    [ThreadStatic] private static System.Text.StringBuilder? _keyBuilder;
-
-    /// <summary>Adds the freshness settings of a non-default <paramref name="policy"/> to a cache key; nothing for the default.</summary>
-    internal static void AppendPolicy(System.Text.StringBuilder sb, CachePolicy policy)
-    {
-        // IdleRefreshes only matters with a refresh, so a policy without these settings is the default one.
-        if (policy.InvalidateOnWrite && policy.Ttl is null && !policy.Sliding && policy.Refresh is null && policy.Tags.Count == 0)
-            return;
-        sb.Append('\u0004').Append(policy.InvalidateOnWrite ? 'w' : 'k').Append(policy.Sliding ? 's' : 'a')
-            .Append(policy.Ttl?.Ticks ?? -1).Append(':').Append(policy.Refresh?.Ticks ?? -1);
-        if (policy.Refresh is not null) sb.Append(':').Append(policy.IdleRefreshes);
-        if (policy.Tags.Count == 0) return;
-        string[] tags = [.. policy.Tags];
-        Array.Sort(tags, StringComparer.Ordinal);   // the same tags in another order are the same policy
-        foreach (var tag in tags) sb.Append(':').Append(tag.Length).Append(':').Append(tag);
-    }
-
-    /// <summary>
-    /// Writes <paramref name="value"/> into a cache key. Arrays and other sequences (PostgreSQL <c>= ANY(@p)</c>, table-valued
-    /// parameters) are written element by element, so two calls with different elements never share a cached result.
-    /// </summary>
-    internal static void AppendKeyValue(System.Text.StringBuilder sb, object? value, int depth)
-    {
-        switch (value)
-        {
-            case null or DBNull: sb.Append('\u0002'); break;
-            case byte[] bytes: sb.Append("b:").Append(Convert.ToBase64String(bytes)); break;
-            case string text: sb.Append("s:").Append(text.Length).Append(':').Append(text); break;
-            case DateTimeOffset dto: sb.Append("o:").Append(System.Globalization.CultureInfo.InvariantCulture, $"{dto:O}"); break;
-            case DateTime dt: sb.Append("d:").Append(System.Globalization.CultureInfo.InvariantCulture, $"{dt:O}"); break;
-            // The default text of a TimeOnly is hours and minutes: the ticks tell 10:00:00.1 from 10:00:00.2.
-            case TimeOnly time: sb.Append("t:").Append(time.Ticks); break;
-            // Numbers, GUIDs and the like format straight into the builder.
-            case ISpanFormattable f: sb.Append(value.GetType().Name).Append(':').Append(System.Globalization.CultureInfo.InvariantCulture, $"{f}"); break;
-            case IFormattable f: sb.Append(value.GetType().Name).Append(':').Append(f.ToString(null, System.Globalization.CultureInfo.InvariantCulture)); break;
-            case System.Collections.IEnumerable items when depth < 4:
-                sb.Append(value.GetType().Name).Append('[');
-                foreach (var item in items)
-                {
-                    AppendKeyValue(sb, item, depth + 1);
-                    sb.Append('\u0003');
-                }
-                sb.Append(']');
-                break;
-            default: sb.Append(value.GetType().FullName).Append(':').Append(value); break;
-        }
-    }
+    /// <summary>Hash of <see cref="Name"/> (the first part of every cache key of this database).</summary>
+    private CL.Data.Caching.SqlKey? _nameKey;
 
     /// <summary>
     /// Tags of a cached result: one per table read, plus the connection-wide tag. A key lookup that reads only its own table

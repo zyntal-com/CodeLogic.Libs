@@ -123,10 +123,12 @@ a default built only from literals, parentheses, casts and known functions (`CUR
 Tables with user-defined types or computed defaults need a native dump instead. Restore only backups you trust: rows are
 inserted as they are.
 
-Logical backup and restore refuse tables with PostgreSQL row security or partial indexes, MySQL prefix indexes, and SQL Server index predicates outside the supported unique non-null filter. Use a native backup for these tables. Older manifests can omit such metadata. Restore checks live targets before replacement. Backup also validates column defaults and types before exporting rows, including backups made by schema sync.
+Logical backup and restore refuse tables with PostgreSQL row security, partial or expression indexes, MySQL prefix or functional indexes, SQLite partial, expression, generated-column or non-binary collated indexes, and SQL Server index predicates outside the supported unique non-null filter. Use a native backup for these tables. Older manifests can omit such metadata. Restore checks live targets before replacement. Backup also validates column defaults and types before exporting rows, including backups made by schema sync.
 
-A logical backup reads the tables one after another, not in one snapshot: stop writes while it runs (or use the SQLite
-snapshot) when tables must be consistent with each other. Restore checks that every rows file holds exactly the rows the
+For a consistent multi-table logical backup, open a transaction at a provider-supported snapshot isolation level and call
+`tx.Db.Backup.BackupAsync(...)`. Catalog queries, row exports and identity reads all use that transaction. A backup on
+the root database reads tables separately. SQLite also supports file snapshots. SQLite restores foreign-key cycles by
+checking integrity before commit. The server providers reject cyclic logical backups and cyclic manifests during preflight. Restore checks that every rows file holds exactly the rows the
 manifest lists, each with one value per column, so a file that was cut short is refused instead of restored with rows
 missing. Rows files must be plain files directly in the backup directory, and each must list every column of its table.
 

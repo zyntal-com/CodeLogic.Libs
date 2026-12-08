@@ -60,7 +60,7 @@ await CodeLogic.StartAsync();
 - **Parser / Cron** — `CronParser` parse/validate 5-field cron and compute the next occurrence, in UTC or a time zone.
 - **Resilience** — `RetryPolicy` (constant/linear/exponential/decorrelated-jitter backoff) and `CircuitBreaker` (consecutive-failure or failure-ratio, half-open trials), both `Result`-based and `TimeProvider`-driven.
 - **Scheduling** — `JobScheduler`: interval, cron (with time zone) and one-shot jobs; overlap control, timeouts, jitter, a concurrency limit; a failing job never stops the scheduler.
-- **Caching** — `MemoryCache<TKey>` / `MemoryCache`: absolute and sliding expiration, tags, size and entry limits with priority-aware LRU eviction, stampede-protected `GetOrCreateAsync`, statistics; value-type keys are never boxed.
+- **Caching** — `MemoryCache<TKey>` / `MemoryCache`: absolute and sliding expiration, tags, size and entry limits with priority-aware eviction of entries not read recently, lock-free lookups that scale across threads, stampede-protected `GetOrCreateAsync`, statistics; value-type keys are never boxed.
 - **Fast hashing** — `FastHash` / `FastHasher`: non-cryptographic XXH3 / XXH128 for cache keys and deduplication.
 - **Threading** — `AsyncKeyedLock<TKey>`: async lock per key with pooled state.
 - **File handling** — `FileSystem` async read/write/copy/move/delete, directory create, listing, size, existence.
