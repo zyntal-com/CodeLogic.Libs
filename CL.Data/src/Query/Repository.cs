@@ -382,7 +382,7 @@ public sealed class Repository<T>
     /// </summary>
     public async ValueTask<Result<PagedResult<T>>> GetPagedAsync(int page, int pageSize, bool withTotal = false, CancellationToken ct = default)
     {
-        if (page < 1 || pageSize < 1) return DataErrors.Validation("Page and page size must be at least 1.");
+        if (page < 1 || pageSize is < 1 or int.MaxValue) return DataErrors.Validation("Page must be positive and page size must be between 1 and Int32.MaxValue - 1.");
         var rows = await QueryCoreAsync(null, pageSize + 1, (long)(page - 1) * pageSize, ct).ConfigureAwait(false);
         if (rows.IsFailure) return rows.Error!;
 

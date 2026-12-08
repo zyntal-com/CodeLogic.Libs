@@ -19,6 +19,7 @@ public abstract class BackupConformance(ProviderFixture fixture) : ConformanceSu
     private static string TempDirectory() => Path.Combine(Path.GetTempPath(), "cl-data-backup-" + Guid.NewGuid().ToString("N")[..8]);
 
     [SkippableTheory]
+    [InlineData("mysql", "CREATE FULLTEXT INDEX audit_fulltext ON audit_native (label)")]
     [InlineData("postgresql", "ALTER TABLE audit_native ENABLE ROW LEVEL SECURITY")]
     [InlineData("postgresql", "CREATE UNIQUE INDEX audit_partial ON audit_native (v) WHERE v > 0")]
     [InlineData("sqlserver", "CREATE UNIQUE INDEX audit_partial ON audit_native (v) WHERE v > 0")]
@@ -52,6 +53,86 @@ public abstract class BackupConformance(ProviderFixture fixture) : ConformanceSu
             (await Db.ExecuteSqlAsync($"DROP TABLE IF EXISTS audit_native")).ValueOrThrow();
             if (Directory.Exists(directory)) Directory.Delete(directory, true);
             if (Directory.Exists(second)) Directory.Delete(second, true);
+        }
+    }
+
+    [SkippableTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Sqlserver_identity_resumes_after_the_last_issued_value(bool empty)
+    {
+        RequireProvider();
+        Skip.If(Db.Provider.Name != "sqlserver");
+        var directory = TempDirectory();
+        try
+        {
+            (await Db.ExecuteSqlAsync($"CREATE TABLE audit_identity (id INT IDENTITY(1000,10) PRIMARY KEY, label INT)")).ValueOrThrow();
+            (await Db.ExecuteSqlAsync($"INSERT INTO audit_identity (label) VALUES (1), (2), (3)")).ValueOrThrow();
+            (await Db.ExecuteSqlAsync($"DELETE FROM audit_identity WHERE id >= {(empty ? 1000 : 1020)}")).ValueOrThrow();
+            (await Db.Backup.BackupAsync(directory, ["audit_identity"])).ValueOrThrow();
+            (await Db.Backup.RestoreAsync(directory)).ValueOrThrow();
+            if (empty)
+            {
+                var second = Path.Combine(directory, "second");
+                (await Db.Backup.BackupAsync(second, ["audit_identity"])).ValueOrThrow();
+                (await Db.Backup.RestoreAsync(second)).ValueOrThrow();
+            }
+            (await Db.ExecuteSqlAsync($"INSERT INTO audit_identity (label) VALUES (4)")).ValueOrThrow();
+            Assert.Equal(1030, (await Db.SqlScalarAsync<int>($"SELECT id FROM audit_identity WHERE label = 4")).ValueOrThrow());
+        }
+        finally
+        {
+            (await Db.ExecuteSqlAsync($"DROP TABLE IF EXISTS audit_identity")).ValueOrThrow();
+            if (Directory.Exists(directory)) Directory.Delete(directory, true);
+        }
+    }
+
+    [SkippableFact]
+    public async Task Postgresql_restores_table_storage_options()
+    {
+        RequireProvider();
+        Skip.If(Db.Provider.Name != "postgresql");
+        var directory = TempDirectory();
+        try
+        {
+            var space = Environment.GetEnvironmentVariable("CL_DATA_TEST_TABLESPACE");
+            var suffix = string.IsNullOrEmpty(space) ? "" : " TABLESPACE " + Db.Provider.Dialect.QuoteIdentifier(space);
+            (await Db.ExecuteSqlAsync(SqlText.Raw("CREATE UNLOGGED TABLE audit_storage (id INT PRIMARY KEY) WITH (fillfactor=72)" + suffix))).ValueOrThrow();
+            (await Db.Backup.BackupAsync(directory, ["audit_storage"])).ValueOrThrow();
+            (await Db.Backup.RestoreAsync(directory)).ValueOrThrow();
+            var restored = (await Db.Provider.Introspector!.ReadTableAsync(Db, "audit_storage")).ValueOrThrow()!;
+            Assert.Equal("true", restored.Options["unlogged"]);
+            Assert.Equal("72", restored.Options["fillfactor"]);
+            if (!string.IsNullOrEmpty(space)) Assert.Equal(space, restored.Options["tablespace"]);
+        }
+        finally
+        {
+            (await Db.ExecuteSqlAsync($"DROP TABLE IF EXISTS audit_storage")).ValueOrThrow();
+            if (Directory.Exists(directory)) Directory.Delete(directory, true);
+        }
+    }
+
+    [SkippableFact]
+    public async Task Sqlite_preserves_foreign_keys_sharing_a_local_column()
+    {
+        RequireProvider();
+        Skip.If(Db.Provider.Name != "sqlite");
+        var directory = TempDirectory();
+        try
+        {
+            (await Db.ExecuteSqlAsync($"CREATE TABLE audit_parent_a (id INTEGER PRIMARY KEY)")).ValueOrThrow();
+            (await Db.ExecuteSqlAsync($"CREATE TABLE audit_parent_b (id INTEGER PRIMARY KEY)")).ValueOrThrow();
+            (await Db.ExecuteSqlAsync($"CREATE TABLE audit_child (id INTEGER, CONSTRAINT fk_a FOREIGN KEY(id) REFERENCES audit_parent_a(id), CONSTRAINT fk_b FOREIGN KEY(id) REFERENCES audit_parent_b(id))")).ValueOrThrow();
+            (await Db.Backup.BackupAsync(directory, ["audit_child", "audit_parent_a", "audit_parent_b"])).ValueOrThrow();
+            (await Db.Backup.RestoreAsync(directory)).ValueOrThrow();
+            var keys = (await Db.Provider.Introspector!.ReadTableAsync(Db, "audit_child")).ValueOrThrow()!.ForeignKeys;
+            Assert.Equal([("fk_a", "audit_parent_a"), ("fk_b", "audit_parent_b")], keys.OrderBy(f => f.Name).Select(f => (f.Name, f.ReferencedTable)));
+        }
+        finally
+        {
+            foreach (var table in new[] { "audit_child", "audit_parent_a", "audit_parent_b" })
+                (await Db.Admin.DropTableAsync(table)).ThrowIfFailure();
+            if (Directory.Exists(directory)) Directory.Delete(directory, true);
         }
     }
 

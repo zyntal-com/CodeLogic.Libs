@@ -1,5 +1,9 @@
 # Changelog
 
+## 5.0 MySQL index and schema checks
+
+- Logical backup and restore require ordinary B-tree indexes. Tables with FULLTEXT, SPATIAL or other unsupported index types require a native backup. Changes in numeric signedness require Full schema sync.
+
 ## 5.0 backup and query fixes
 
 - Insert-ignore honors the selected conflict key and reports collisions on other unique indexes. Logical backup and restore reject functional indexes.

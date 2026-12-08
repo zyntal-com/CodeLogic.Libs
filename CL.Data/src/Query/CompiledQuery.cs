@@ -1,4 +1,6 @@
+using System.Collections;
 using System.Collections.Concurrent;
+using CL.Data.Caching;
 using System.Linq.Expressions;
 using System.Reflection;
 using System.Runtime.CompilerServices;
@@ -128,6 +130,10 @@ public sealed class CompiledQuery<T, TArgs>
     /// </summary>
     private sealed record Variant(CompiledRoots? Roots, string Sql, ParameterSource[] Parameters, IEntityAccessor<T> Accessor, string Table, string[] Tags)
     {
+        // Unique across entity and argument types. Each variant belongs to one root database, terminal,
+        // tenant/filter view, compiled policy and set of fixed parameter values.
+        public long Identity { get; } = CompiledCacheParameters.NextIdentity();
+        public bool CanDefer { get; init; }
         public CL.Data.Caching.CachePolicy? Cache { get; init; }
         /// <summary>The SQL's hash for the result-cache key, computed once for the shape.</summary>
         public CL.Data.Caching.SqlKey Key { get; } = CL.Data.Caching.SqlKey.Of(Sql);
@@ -181,13 +187,31 @@ public sealed class CompiledQuery<T, TArgs>
 
     private static CommandSpec Bind(Variant variant, object?[] values)
     {
+        if (variant.CanDefer && Array.TrueForAll(values, CompiledCacheParameters.IsScalar))
+            return new CommandSpec(variant.Sql, new DeferredParameters(variant, values)) { Key = variant.Key };
+        return new CommandSpec(variant.Sql, BindValues(variant, values)) { Key = variant.Key };
+    }
+
+    private sealed class DeferredParameters(Variant variant, object?[] values) : CompiledCacheParameters
+    {
+        private SqlParameterValue[]? _bound;
+        protected override SqlParameterValue[] Bound => _bound ??= BindValues(variant, values);
+        public override void WriteKey(ref CacheKeyWriter writer)
+        {
+            writer.WriteUInt128((UInt128)variant.Identity);
+            foreach (var value in values) writer.WriteObject(value, 0);
+        }
+    }
+
+    private static SqlParameterValue[] BindValues(Variant variant, object?[] values)
+    {
         var parameters = new SqlParameterValue[variant.Parameters.Length];
         for (var i = 0; i < parameters.Length; i++)
         {
             var source = variant.Parameters[i];
             parameters[i] = source.Fixed ?? source.Binder!(values[source.Root]);
         }
-        return new CommandSpec(variant.Sql, parameters) { Key = variant.Key };
+        return parameters;
     }
 
     private Result<Variant> Build(Database db, CompiledTerminal terminal, TArgs args)
@@ -234,6 +258,8 @@ public sealed class CompiledQuery<T, TArgs>
             .ToArray();
         return new Variant(roots, rendered.Value.Text, sources, accessor, table, DataTags.TableOnly(table))
         {
+            CanDefer = builder.CachePolicy is { KeyStrategy: CacheKeyStrategy.CompiledArguments, Tags.Count: 0 }
+                && roots is { ScalarRoots: true } && sources.All(p => p.Fixed is null || CompiledCacheParameters.IsScalar(p.Fixed.BoxedValue)),
             Cache = builder.CachePolicy,
             CacheStatement = builder.CachePolicy is not null ? select : null,
             ColumnOrder = db.SelectsColumnsInOrder(select, accessor.Map),
@@ -275,4 +301,21 @@ public sealed class CompiledQuery<T, TArgs>
             throw new NotSupportedException($"'{argument}' depends on the compiled query's arguments; only lambdas may read them (use a constant here).");
         return ValueEvaluator.Evaluate(argument);
     }
+}
+
+/// <summary>Bind only when the execution pipeline actually requests SQL parameters.</summary>
+internal abstract class CompiledCacheParameters : IReadOnlyList<SqlParameterValue>
+{
+    private static long _identity;
+    internal static long NextIdentity() => Interlocked.Increment(ref _identity);
+    internal static bool IsScalar(object? value) => value is null or bool or byte or sbyte or short or ushort or int
+        or uint or long or ulong or float or double or decimal or char or string or Guid or DateTime or DateTimeOffset
+        or DateOnly or TimeOnly or TimeSpan;
+
+    protected abstract SqlParameterValue[] Bound { get; }
+    public abstract void WriteKey(ref CacheKeyWriter writer);
+    public int Count => Bound.Length;
+    public SqlParameterValue this[int index] => Bound[index];
+    public IEnumerator<SqlParameterValue> GetEnumerator() => ((IEnumerable<SqlParameterValue>)Bound).GetEnumerator();
+    IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
 }

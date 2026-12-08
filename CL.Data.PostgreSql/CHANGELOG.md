@@ -1,5 +1,9 @@
 # Changelog
 
+## 5.0 PostgreSQL backup and restore
+
+- Logical backup and restore preserve UNLOGGED tables, fillfactor and named tablespaces.
+
 ## 5.0 backup and query fixes
 
 - Logical backup and restore reject expression indexes before export or replacement.

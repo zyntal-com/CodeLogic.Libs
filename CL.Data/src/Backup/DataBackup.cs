@@ -405,7 +405,7 @@ public sealed class DataBackup
         // value are not compared); otherwise two such rows could not be restored on SQL Server.
         var definition = entry.Definition with
         {
-            Indexes = entry.Definition.Indexes.Select(i => i.Unique && !i.NullFilterKnown
+            Indexes = entry.Definition.Indexes.Select(i => i.Unique && !i.UniqueConstraint && !i.NullFilterKnown
                 ? i with { NullableColumns = i.Columns.Where(c => entry.Definition.Column(c) is { Nullable: true }).ToArray() }
                 : i).ToArray(),
         };

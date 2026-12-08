@@ -15,6 +15,12 @@ public sealed partial class SqlServerSchemaIntrospector : SchemaIntrospector
     public override async ValueTask<Result> CheckLogicalBackupAsync(Database db, string table, string? schema, CancellationToken ct)
     {
         var target = db.Provider.Dialect.QuoteTable(table, schema);
+        var wideIdentity = await db.SqlScalarAsync<int>(
+            $"SELECT COUNT(*) FROM sys.identity_columns WHERE object_id = OBJECT_ID({target}, 'U') AND system_type_id IN (106,108) AND precision > 18",
+            SqlIntent.ReadPrimary, ct).ConfigureAwait(false);
+        if (wideIdentity.IsFailure) return wideIdentity.Error!;
+        if (wideIdentity.Value != 0) return CL.Data.Errors.DataErrors.Unsupported($"Use a native backup for {target}, whose decimal identity can exceed Int64.");
+
         var indexes = await db.SqlReadAsync(
             $"SELECT name, is_unique, filter_definition FROM sys.indexes WHERE object_id = OBJECT_ID({target}, 'U') AND has_filter = 1",
             r => (Name: Text(r, 0), Unique: Number(r, 1) != 0, Filter: Text(r, 2)), SqlIntent.ReadPrimary, ct).ConfigureAwait(false);
@@ -34,10 +40,12 @@ public sealed partial class SqlServerSchemaIntrospector : SchemaIntrospector
         var columns = await db.SqlReadAsync(
             $"SELECT c.name, t.name, c.max_length, c.precision, c.scale, c.is_nullable, c.is_identity, OBJECT_DEFINITION(c.default_object_id), c.collation_name, c.is_sparse, " +
             // The ISJSON check a JSON column is created with: reported, so a restore creates the column with it again.
-            $"(SELECT COUNT(*) FROM sys.check_constraints cc WHERE cc.parent_object_id = c.object_id AND cc.parent_column_id = c.column_id AND cc.definition LIKE N'(isjson(%') " +
-            $"FROM sys.columns c JOIN sys.types t ON t.user_type_id = c.user_type_id WHERE c.object_id = OBJECT_ID({qualified}, 'U') ORDER BY c.column_id",
+            $"(SELECT COUNT(*) FROM sys.check_constraints cc WHERE cc.parent_object_id = c.object_id AND cc.parent_column_id = c.column_id AND cc.definition LIKE N'(isjson(%'), " +
+            $"TRY_CONVERT(bigint, ic.seed_value), TRY_CONVERT(bigint, ic.increment_value) " +
+            $"FROM sys.columns c JOIN sys.types t ON t.user_type_id = c.user_type_id LEFT JOIN sys.identity_columns ic ON ic.object_id = c.object_id AND ic.column_id = c.column_id WHERE c.object_id = OBJECT_ID({qualified}, 'U') ORDER BY c.column_id",
             r => new ColumnSchema(Text(r, 0)!, db.Provider.NormalizeStoreType(TypeOf(r)), Number(r, 5) != 0, Number(r, 6) != 0, Text(r, 7))
-                { Collation = Text(r, 8), Sparse = Number(r, 9) != 0, Json = Number(r, 10) != 0 }, SqlIntent.ReadPrimary, ct).ConfigureAwait(false);
+                { Collation = Text(r, 8), Sparse = Number(r, 9) != 0, Json = Number(r, 10) != 0,
+                  IdentitySeed = r.IsDBNull(11) ? null : r.GetInt64(11), IdentityIncrement = r.IsDBNull(12) ? null : r.GetInt64(12) }, SqlIntent.ReadPrimary, ct).ConfigureAwait(false);
         if (columns.IsFailure) return columns.Error!;
         if (columns.Value!.Count == 0) return (TableSchema?)null;
 
@@ -74,7 +82,7 @@ public sealed partial class SqlServerSchemaIntrospector : SchemaIntrospector
             Indexes = BuildIndexes(indexes.Value!.Where(i => !i.Primary).Select(i => i.Row))
                 .Select(i => i.Unique && !filters[i.Name].Constraint && NotNullColumns(filters[i.Name].Filter) is { } notNull
                     ? i with { NullableColumns = notNull, NullFilterKnown = true }
-                    : i).ToArray(),
+                    : i with { UniqueConstraint = filters[i.Name].Constraint }).ToArray(),
             ForeignKeys = BuildForeignKeys(foreignKeys.Value!),
         };
     }

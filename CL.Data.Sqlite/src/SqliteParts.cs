@@ -91,6 +91,7 @@ internal sealed class SqliteDataSource : InitializingDataSource
     {
         ApplyJournal(connection);
         if (IsInitialized(connection)) return;
+        SqliteJson.Register(((SqliteConnection)connection).Handle!);
         using var command = connection.CreateCommand();
         command.CommandText = _pragmas;
         command.ExecuteNonQuery();

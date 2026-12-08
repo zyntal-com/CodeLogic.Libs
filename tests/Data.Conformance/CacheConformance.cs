@@ -10,6 +10,31 @@ namespace Data.Conformance;
 /// <summary>The result cache: hits skip the database, and no write through CL.Data ever leaves a stale result behind.</summary>
 public abstract class CacheConformance(ProviderFixture fixture) : ConformanceSuite(fixture)
 {
+    [SkippableFact]
+    public async Task Digest_namespaces_share_write_invalidation()
+    {
+        RequireProvider();
+        var (db, reads, _) = Cached();
+        await using var lifetime = db;
+        await SeedAsync(db);
+        var unsupported = CacheHashAlgorithms.IsSupported(CacheHashAlgorithm.MeowHash128)
+            ? (CacheHashAlgorithm)999 : CacheHashAlgorithm.MeowHash128;
+        var invalid = await db.Query<Product>().WithCache(new CachePolicy { HashAlgorithm = unsupported }).CountAsync();
+        Assert.Equal(CL.Data.Errors.DataErrors.CacheHashUnsupportedCode, invalid.Error!.Code);
+        foreach (var algorithm in Enum.GetValues<CacheHashAlgorithm>().Where(CacheHashAlgorithms.IsSupported))
+        {
+            var q = db.Query<Product>().Where(p => p.Stock == 1).WithCache(new CachePolicy { HashAlgorithm = algorithm });
+            var before = reads.Count;
+            Assert.Single((await q.ToListAsync()).ValueOrThrow());
+            Assert.Single((await q.ToListAsync()).ValueOrThrow());
+            Assert.Equal(before + 1, reads.Count);
+        }
+        (await db.Query<Product>().Where(p => p.Stock == 1).DeleteAsync()).ValueOrThrow();
+        foreach (var algorithm in Enum.GetValues<CacheHashAlgorithm>().Where(CacheHashAlgorithms.IsSupported))
+            Assert.Empty((await db.Query<Product>().Where(p => p.Stock == 1)
+                .WithCache(new CachePolicy { HashAlgorithm = algorithm }).ToListAsync()).ValueOrThrow());
+    }
+
     private sealed class Clock : TimeProvider
     {
         public DateTimeOffset Now { get; set; } = new(2026, 10, 31, 12, 0, 0, TimeSpan.Zero);
@@ -522,10 +547,16 @@ public abstract class CacheConformance(ProviderFixture fixture) : ConformanceSui
         List<string> received = [];
         subscriber.Subscribe(received.AddRange);
 
+        var multiline = tag.Replace("|*", "|entity:rows:one\nsecond line");
         await publisher.PublishAsync([tag]);
+        await publisher.PublishAsync([multiline, tag + "-other"]);
         (await subscriber.PollAsync()).ValueOrThrow();
 
         Assert.Contains(tag, received);
+        var payloads = (await Db.SqlQueryAsync<string>($"SELECT {Sql.Identifier("tags")} FROM {Sql.Identifier(DatabaseCacheBus.Table)} WHERE {Sql.Identifier("node")} = {publisher.Node + ":v2"}")).ValueOrThrow();
+        Assert.Contains(tag, Assert.Single(payloads).Split('\n')); // a pre-upgrade subscriber drops the connection
+        Assert.Contains(multiline, received);
+        Assert.Contains(tag + "-other", received);
     }
 
     [SkippableFact]

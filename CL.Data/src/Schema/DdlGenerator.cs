@@ -16,6 +16,7 @@ public class DdlGenerator(SqlDialect dialect)
     public virtual IReadOnlyList<string> Generate(SchemaChange change) => change switch
     {
         CreateTableChange c => CreateTable(c.Definition),
+        PrimaryKeyDrift p => throw new SqlRenderException(p.Describe()),
         AddColumnChange a => [AddColumn(a)],
         AlterColumnChange a => [.. BackfillNulls(a), .. AlterColumn(a)],
         RenameColumnChange r => [RenameColumn(r)],

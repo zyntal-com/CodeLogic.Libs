@@ -64,10 +64,18 @@ public sealed class GroupedQuery<T, TKey>
         new(_source, _key, _having, [.. _order, (key, true)], _take, _skip);
 
     /// <summary>Returns at most <paramref name="count"/> groups.</summary>
-    public GroupedQuery<T, TKey> Take(int count) => new(_source, _key, _having, _order, count, _skip);
+    public GroupedQuery<T, TKey> Take(int count)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(count);
+        return new(_source, _key, _having, _order, count, _skip);
+    }
 
     /// <summary>Skips <paramref name="count"/> groups.</summary>
-    public GroupedQuery<T, TKey> Skip(int count) => new(_source, _key, _having, _order, _take, count);
+    public GroupedQuery<T, TKey> Skip(int count)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(count);
+        return new(_source, _key, _having, _order, _take, count);
+    }
 
     /// <summary>Projects each group (its key and aggregates).</summary>
     public GroupProjection<TResult> Select<TResult>(Expression<Func<IDataGroup<TKey, T>, TResult>> selector)

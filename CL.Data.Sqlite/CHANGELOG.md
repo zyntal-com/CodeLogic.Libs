@@ -1,5 +1,9 @@
 # Changelog
 
+## 5.0 SQLite seeding, foreign keys and JSON
+
+- Concurrent seed runners recheck the version inside the write transaction. Logical restores preserve independent foreign keys on the same column. JSON containment compares typed fragments, including arrays and object subsets.
+
 ## 5.0 backup and query fixes
 
 - Logical backup and restore reject indexes the manifest cannot preserve. UTC time buckets round down for timestamps before 1970.

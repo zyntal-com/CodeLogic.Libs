@@ -61,10 +61,10 @@ public sealed partial class MySqlSchemaIntrospector : SchemaIntrospector
     public override async ValueTask<Result> CheckLogicalBackupAsync(Database db, string table, string? schema, CancellationToken ct)
     {
         var indexes = await db.SqlQueryAsync<string>(
-            $"SELECT INDEX_NAME FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = COALESCE({schema}, DATABASE()) AND TABLE_NAME = {table} AND (SUB_PART IS NOT NULL OR COLUMN_NAME IS NULL) LIMIT 1",
+            $"SELECT INDEX_NAME FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = COALESCE({schema}, DATABASE()) AND TABLE_NAME = {table} AND (SUB_PART IS NOT NULL OR COLUMN_NAME IS NULL OR INDEX_TYPE <> 'BTREE') LIMIT 1",
             SqlIntent.ReadPrimary, ct).ConfigureAwait(false);
         if (indexes.IsFailure) return indexes.Error!;
-        return indexes.Value!.Count == 0 ? Result.Success() : CL.Data.Errors.DataErrors.Unsupported($"Use a native backup for '{table}', which has a prefix or functional index '{indexes.Value[0]}'.");
+        return indexes.Value!.Count == 0 ? Result.Success() : CL.Data.Errors.DataErrors.Unsupported($"Use a native backup for '{table}', which has an unsupported index (prefix, functional, or non-BTREE) '{indexes.Value[0]}'.");
     }
 
     /// <inheritdoc />
@@ -111,7 +111,7 @@ public sealed partial class MySqlSchemaIntrospector : SchemaIntrospector
             $"JOIN information_schema.REFERENTIAL_CONSTRAINTS r ON r.CONSTRAINT_SCHEMA = k.CONSTRAINT_SCHEMA AND r.CONSTRAINT_NAME = k.CONSTRAINT_NAME AND r.TABLE_NAME = k.TABLE_NAME " +
             $"WHERE k.TABLE_SCHEMA = {name} AND k.TABLE_NAME = {table} AND k.REFERENCED_TABLE_NAME IS NOT NULL",
             r => new ForeignKeyColumnRow(Text(r, 0)!, (int)Number(r, 1), Text(r, 2)!, Text(r, 3)!,
-                string.Equals(Text(r, 4), name, StringComparison.OrdinalIgnoreCase) ? null : Text(r, 4),
+                string.Equals(Text(r, 4), name, StringComparison.Ordinal) ? null : Text(r, 4),
                 Text(r, 5)!, ParseAction(Text(r, 6)), ParseAction(Text(r, 7))), SqlIntent.ReadPrimary, ct).ConfigureAwait(false);
         if (foreignKeys.IsFailure) return foreignKeys.Error!;
 

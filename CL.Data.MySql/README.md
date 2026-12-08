@@ -32,4 +32,4 @@ For trusted troubleshooting, set `includeSensitiveErrorDetails: true` on the con
 
 See [verified writer selection and replica catch-up](../docs/libs/data/replicas.md) for cluster prerequisites, configuration and recovery.
 
-Logical backup and restore detect prefix and functional indexes before replacing a table. Backups with unsupported defaults fail before export.
+Logical backup and restore require ordinary B-tree indexes and check for prefix, functional, FULLTEXT and SPATIAL indexes before replacing a table. Backups with unsupported defaults fail before export.
