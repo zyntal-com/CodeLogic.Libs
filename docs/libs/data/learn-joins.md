@@ -56,6 +56,6 @@ the provider:
 | PostgreSQL only | `SqlFn.Array.Contains`/`ContainsAll`/`ContainedBy`/`Overlaps`/`Length`, `SqlFn.Range.Contains`/`Overlaps`/... |
 
 `BucketUtc` groups timestamps into fixed buckets (`BucketUtc(o.PlacedAt, 3600)` for hourly totals), which is useful
-for time-series charts.
+for time-series charts. A bucket starts at or before the timestamp, including dates before the Unix epoch.
 
 **Next:** [Paging, batches & compiled queries](learn-paging.md)

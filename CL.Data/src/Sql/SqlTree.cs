@@ -61,6 +61,8 @@ public enum SqlAggregate
     Min,
     /// <summary><c>MAX</c></summary>
     Max,
+    /// <summary>A row count with a 64-bit result.</summary>
+    LongCount,
 }
 
 /// <summary>Provider-neutral scalar functions; each dialect renders its own SQL.</summary>

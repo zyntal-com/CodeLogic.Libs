@@ -1,5 +1,12 @@
 # Changelog
 
+## 5.0 backup and query fixes
+
+- Logical backups read through the caller's transaction. Server providers reject cyclic foreign-key graphs before logical export or target replacement.
+- First-row terminals respect `Take(0)`, including compiled and projected queries. `UpdateAndGetAsync` batches locked keys within driver limits and rolls back a failed batch sequence.
+- Each compiled query retains up to 256 combinations of terminal, tenant, filters, read preference and transaction state per root database. Evicted combinations are planned again on demand.
+- Added `SqlTextTemplate` for repeated raw commands with fresh scalar parameters, including batch parameter renumbering.
+
 ## 5.0 cache and read-path performance
 
 ### Changed

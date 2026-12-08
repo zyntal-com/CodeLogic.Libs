@@ -1,5 +1,9 @@
 # Changelog
 
+## 5.0 backup and query fixes
+
+- Logical backup and restore reject expression indexes before export or replacement.
+
 ## 5.0 audit fixes
 
 - Logical backup and restore detect row security policies and partial indexes before replacing a table.

@@ -338,7 +338,7 @@ public static class WritePlanner
             if (resolved.Any(c => c is null))
                 return DataErrors.Validation($"Conflict properties of '{map.ClrType.Name}' must be mapped: {string.Join(", ", props)}.");
             conflict = resolved!;
-            if (!options.IgnoreOnConflict && ctx.Dialect.UpsertRequiresMappedConflictKey)
+            if (ctx.Dialect.UpsertRequiresMappedConflictKey)
             {
                 var selected = conflict.ToHashSet();
                 var unique = selected.SetEquals(map.Key.Columns) ||

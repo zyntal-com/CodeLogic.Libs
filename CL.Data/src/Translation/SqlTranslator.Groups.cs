@@ -32,7 +32,7 @@ internal sealed partial class ExpressionTranslator
         {
             case "Count" or "LongCount" when args.Count == 0:
             case "Any" when args.Count == 0:
-                var count = new AggregateExpr(SqlAggregate.Count, null);
+                var count = new AggregateExpr(name == "Count" ? SqlAggregate.Count : SqlAggregate.LongCount, null);
                 return name == "Any" ? new BinaryExpr(SqlBinaryOperator.GreaterThan, count, new LiteralExpr(0)) : count;
 
             case "Count" or "Any" when args.Count == 1:

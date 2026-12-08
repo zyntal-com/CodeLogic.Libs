@@ -187,12 +187,16 @@ public abstract class SqlDialect
     public virtual void RenderConcat(SqlWriter w, SqlExpr left, SqlExpr right) =>
         w.Parenthesized(left).Append(" || ").Parenthesized(right);
 
+    /// <summary>Opening SQL for a count returning a 64-bit integer.</summary>
+    protected virtual string LongCountPrefix => "COUNT(";
+
     /// <summary>Writes an aggregate.</summary>
     public virtual void RenderAggregate(SqlWriter w, AggregateExpr aggregate)
     {
         w.Append(aggregate.Aggregate switch
         {
             SqlAggregate.Count => "COUNT(",
+            SqlAggregate.LongCount => LongCountPrefix,
             SqlAggregate.Sum => "SUM(",
             SqlAggregate.Average => "AVG(",
             SqlAggregate.Min => "MIN(",

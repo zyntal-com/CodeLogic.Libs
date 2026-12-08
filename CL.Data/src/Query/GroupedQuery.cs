@@ -140,7 +140,7 @@ public sealed class GroupedQuery<T, TKey>
         var projection = ProjectionPlan<TResult>.Create(selector, GroupScope(selector));
         if (projection.IsFailure) return projection.Error!;
 
-        var limit = take ?? _take;
+        var limit = _take == 0 ? 0 : take ?? _take;
         var statement = select with
         {
             Projection = projection.Value!.Columns,
@@ -148,7 +148,7 @@ public sealed class GroupedQuery<T, TKey>
             Having = having,
             OrderBy = order,
             Limit = limit is { } l ? new ParameterExpr(SqlParameterValue.Of((long)l)) : null,
-            Offset = _skip is > 0 ? new ParameterExpr(SqlParameterValue.Of((long)_skip.Value)) : null,
+            Offset = limit != 0 && _skip is > 0 ? new ParameterExpr(SqlParameterValue.Of((long)_skip.Value)) : null,
         };
         return await _source.Database.QueryProjectedAsync(statement, projection.Value.Materialize, table, DataTags.TableOnly(table), ct, _source.CachePolicy)
             .ConfigureAwait(false);

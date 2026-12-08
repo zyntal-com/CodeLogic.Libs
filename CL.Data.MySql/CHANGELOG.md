@@ -1,5 +1,14 @@
 # Changelog
 
+## 5.0 backup and query fixes
+
+- Insert-ignore honors the selected conflict key and reports collisions on other unique indexes. Logical backup and restore reject functional indexes.
+- First-use registration retains up to 1,024 formats per catalog. Additional formats still compile, and explicit scans remain available.
+
+## 5.0 SQL templates
+
+- Added opt-in startup discovery of `[CompileSQL]` constant strings and per-template `.Compile()` registration. Both reuse parameterized command text through the existing CL.Data execution pipeline.
+
 ## 5.0 audit fixes
 
 - Logical backup and restore detect prefix indexes before replacing a table. Backups with unsupported defaults fail before export.

@@ -23,6 +23,9 @@ public sealed class SqliteDdlGenerator(SqlDialect dialect) : DdlGenerator(dialec
     public override IReadOnlyList<string> SessionTeardown => ["PRAGMA foreign_keys = ON"];
 
     /// <inheritdoc />
+    public override bool DeferredRestoreForeignKeys => true;
+
+    /// <inheritdoc />
     public override string? IntegrityCheckSql => "PRAGMA foreign_key_check";
 
     /// <summary>The table's <c>sqlite_sequence</c> entry: the highest <c>AUTOINCREMENT</c> value it has handed out.</summary>
