@@ -33,4 +33,6 @@ Invalid explicit `DataCompression` values fail validation; supported names are `
 
 See [verified writer selection and replica catch-up](../docs/libs/data/replicas.md) for cluster prerequisites, configuration and recovery.
 
+CL.Data renders 64-bit counts with `COUNT_BIG`. UTC time buckets use floor division on both sides of the Unix epoch.
+
 Logical backup and restore reject filtered indexes whose predicate cannot be represented.

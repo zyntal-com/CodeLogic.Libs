@@ -366,11 +366,19 @@ public sealed class MySqlDataLibrary : ILibrary
     {
         var registered = DataProviderRegistry.Register(MySqlDataProvider.Instance);
         registered.ThrowIfFailure();
+        context.Configuration.Register<MySqlTemplateConfig>("data.mysql.templates");
         return Task.CompletedTask;
     }
 
     /// <inheritdoc />
-    public Task OnInitializeAsync(LibraryContext context) => Task.CompletedTask;
+    [System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage("Trimming", "IL2026",
+        Justification = "ScanOnStartup is opt-in. Trimmed hosts must preserve their attributed fields or register per query.")]
+    public Task OnInitializeAsync(LibraryContext context)
+    {
+        if (context.Configuration.Get<MySqlTemplateConfig>().ScanOnStartup)
+            MySqlSqlCatalog.Shared.Scan();
+        return Task.CompletedTask;
+    }
 
     /// <inheritdoc />
     public Task OnStartAsync(LibraryContext context) => Task.CompletedTask;

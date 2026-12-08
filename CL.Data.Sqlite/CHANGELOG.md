@@ -1,5 +1,9 @@
 # Changelog
 
+## 5.0 backup and query fixes
+
+- Logical backup and restore reject indexes the manifest cannot preserve. UTC time buckets round down for timestamps before 1970.
+
 ## 5.0 audit fixes
 
 - Database administration preserves same-named disk files when the configured database uses named memory storage.

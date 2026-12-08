@@ -85,7 +85,9 @@ public sealed class DataBackup
             definitions.Add(read.Value);
         }
 
-        var entries = DependencyOrder(definitions).Select((definition, index) =>
+        var ordered = DependencyOrder(definitions);
+        if (ordered.IsFailure) return ordered.Error!;
+        var entries = ordered.Value!.Select((definition, index) =>
             new BackupTable(definition.Name, definition.Schema, $"{index + 1:D3}-{SafeFileName(definition.Name)}.jsonl", 0, definition)).ToArray();
         var manifest = new BackupManifest(FormatVersion, _db.Provider.Name, _db.Options.Time.GetUtcNow(), entries);
         if (BackupValidator.Check(manifest, directory) is { } problem) return problem;
@@ -162,8 +164,12 @@ public sealed class DataBackup
         // Plan every table before the first one is dropped: its DDL, its rows file and the columns to insert.
         var ddl = _db.Provider.Ddl;
         List<RestoreTable> tables = [];
-        foreach (var entry in manifest.Tables)
+        var ordered = DependencyOrder(manifest.Tables.Select(t => t.Definition).ToList());
+        if (ordered.IsFailure) return ordered.Error!;
+        var entries = manifest.Tables.ToDictionary(t => t.Definition);
+        foreach (var definition in ordered.Value!)
         {
+            var entry = entries[definition];
             var planned = await PlanAsync(entry, Path.Combine(directory, entry.File), verifyRows: !ddl.TransactionalDdl, ct).ConfigureAwait(false);
             if (planned.IsFailure) return planned.Error!;
             tables.Add(planned.Value!);
@@ -267,42 +273,49 @@ public sealed class DataBackup
         var columns = string.Join(", ", table.Columns.Select(_db.Provider.Ddl.BackupColumn));
         var order = table.PrimaryKey.Count > 0 ? " ORDER BY " + string.Join(", ", table.PrimaryKey.Select(dialect.QuoteIdentifier)) : "";
         var spec = new CommandSpec($"SELECT {columns} FROM {dialect.QuoteTable(table.Name, table.Schema)}{order}", [], TimeSpan.FromHours(1));
-        return _db.Executor.ExecuteAsync(_db.Primary, spec, path, static async (cmd, file, token) =>
+        if (_db.Transaction is { } tx)
         {
-            var reader = await cmd.ExecuteReaderAsync(CommandBehavior.SequentialAccess, token).ConfigureAwait(false);
-            await using var readerLifetime = reader.ConfigureAwait(false);
-            var stream = File.Create(file);
-            await using var streamLifetime = stream.ConfigureAwait(false);
-            var json = new Utf8JsonWriter(stream, new JsonWriterOptions { SkipValidation = true });
-            await using var jsonLifetime = json.ConfigureAwait(false);
-            var newline = "\n"u8.ToArray();
+            var context = new CL.Data.Pipeline.CommandContext(_db, spec, CL.Data.Pipeline.CommandKind.Query, ct);
+            return tx.ExecuteAsync(spec, path, WriteFileAsync, ct, context);
+        }
+        return _db.Executor.ExecuteAsync(_db.Primary, spec, path, WriteFileAsync, null, null, ct);
+    }
 
-            json.WriteStartObject();
-            json.WriteStartArray("columns");
-            for (var i = 0; i < reader.FieldCount; i++) json.WriteStringValue(reader.GetName(i));
+    private static async ValueTask<long> WriteFileAsync(DbCommand cmd, string file, CancellationToken token)
+    {
+        var reader = await cmd.ExecuteReaderAsync(CommandBehavior.SequentialAccess, token).ConfigureAwait(false);
+        await using var readerLifetime = reader.ConfigureAwait(false);
+        var stream = File.Create(file);
+        await using var streamLifetime = stream.ConfigureAwait(false);
+        var json = new Utf8JsonWriter(stream, new JsonWriterOptions { SkipValidation = true });
+        await using var jsonLifetime = json.ConfigureAwait(false);
+        var newline = "\n"u8.ToArray();
+
+        json.WriteStartObject();
+        json.WriteStartArray("columns");
+        for (var i = 0; i < reader.FieldCount; i++) json.WriteStringValue(reader.GetName(i));
+        json.WriteEndArray();
+        var types = new string[reader.FieldCount];
+        json.WriteStartArray("types");
+        for (var i = 0; i < reader.FieldCount; i++) json.WriteStringValue(types[i] = TypeCode(reader.GetFieldType(i)));
+        json.WriteEndArray();
+        json.WriteEndObject();
+        await json.FlushAsync(token).ConfigureAwait(false);
+        stream.Write(newline);
+        json.Reset();
+
+        long rows = 0;
+        while (await reader.ReadAsync(token).ConfigureAwait(false))
+        {
+            json.WriteStartArray();
+            for (var i = 0; i < reader.FieldCount; i++) WriteCell(json, reader.GetValue(i), types[i]);   // each column read once (sequential access)
             json.WriteEndArray();
-            var types = new string[reader.FieldCount];
-            json.WriteStartArray("types");
-            for (var i = 0; i < reader.FieldCount; i++) json.WriteStringValue(types[i] = TypeCode(reader.GetFieldType(i)));
-            json.WriteEndArray();
-            json.WriteEndObject();
             await json.FlushAsync(token).ConfigureAwait(false);
             stream.Write(newline);
             json.Reset();
-
-            long rows = 0;
-            while (await reader.ReadAsync(token).ConfigureAwait(false))
-            {
-                json.WriteStartArray();
-                for (var i = 0; i < reader.FieldCount; i++) WriteCell(json, reader.GetValue(i), types[i]);   // each column read once (sequential access)
-                json.WriteEndArray();
-                await json.FlushAsync(token).ConfigureAwait(false);
-                stream.Write(newline);
-                json.Reset();
-                rows++;
-            }
-            return rows;
-        }, null, null, ct);
+            rows++;
+        }
+        return rows;
     }
 
     /// <summary>
@@ -602,7 +615,7 @@ public sealed class DataBackup
     // ── Helpers ─────────────────────────────────────────────────────────────
 
     /// <summary>Referenced tables first (foreign keys among the backed-up tables).</summary>
-    private static List<TableSchema> DependencyOrder(List<TableSchema> tables)
+    private Result<List<TableSchema>> DependencyOrder(List<TableSchema> tables)
     {
         // Tables are told apart by identity: names that differ only by case (PostgreSQL "Users" and users) or only by
         // schema are different tables.
@@ -616,16 +629,20 @@ public sealed class DataBackup
             return sameSchema.FirstOrDefault(t => string.Equals(t.Name, fk.ReferencedTable, StringComparison.Ordinal))
                 ?? (sameSchema.Where(t => string.Equals(t.Name, fk.ReferencedTable, StringComparison.OrdinalIgnoreCase)).ToList() is [var only] ? only : null);
         }
-        void Visit(TableSchema table)
+        bool Visit(TableSchema table)
         {
-            if (done.Contains(table) || !visiting.Add(table)) return;
+            if (done.Contains(table)) return true;
+            if (!visiting.Add(table)) return _db.Provider.Ddl.DeferredRestoreForeignKeys;
             foreach (var fk in table.ForeignKeys)
-                if (Referenced(table, fk) is { } referenced && !ReferenceEquals(referenced, table)) Visit(referenced);
+                if (Referenced(table, fk) is { } referenced && !Visit(referenced)) return false;
             visiting.Remove(table);
             done.Add(table);
             ordered.Add(table);
+            return true;
         }
-        foreach (var table in tables) Visit(table);
+        foreach (var table in tables)
+            if (!Visit(table))
+                return DataErrors.Unsupported($"Logical restore cannot load foreign-key cycles on {_db.Provider.Name} (table '{table.Name}'). Use a native backup.");
         return ordered;
     }
 

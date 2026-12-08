@@ -151,7 +151,9 @@ public sealed class DialectGoldenTests
             "INSERT INTO \"counters\" (\"Key\", \"Hits\") VALUES (@p0, @p1) ON CONFLICT (\"Key\") DO UPDATE SET \"Hits\" = \"counters\".\"Hits\" + EXCLUDED.\"Hits\"");
 
         var ignore = upsert with { IgnoreOnConflict = true };
-        Assert.EndsWith("ON DUPLICATE KEY UPDATE `counters`.`Key` = `counters`.`Key`", SqlWriter.Render(ignore, MySql).Text);
+        Assert.Equal("INSERT INTO `counters` (`Key`, `Hits`) SELECT `excluded`.`Key`, `excluded`.`Hits` FROM " +
+            "(SELECT @p0 AS `Key`, @p1 AS `Hits`) AS `excluded` WHERE NOT EXISTS " +
+            "(SELECT 1 FROM `counters` `cl_target` WHERE `cl_target`.`Key` = `excluded`.`Key` FOR UPDATE);\n", SqlWriter.Render(ignore, MySql).Text);
         Assert.StartsWith("INSERT INTO [counters]", SqlWriter.Render(ignore, Mssql).Text);
         Assert.Equal(2, SqlWriter.Render(ignore, Mssql).Parameters.Count);
     }

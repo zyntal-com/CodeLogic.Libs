@@ -443,7 +443,7 @@ public sealed class Repository<T>
 
         var select = ReadPlanner.Select(_db, map, where.Value, includeDeleted: false);
         if (select.IsFailure) return select.Error!;
-        var count = select.Value! with { Projection = [new ProjectionItem(new AggregateExpr(SqlAggregate.Count, null))] };
+        var count = select.Value! with { Projection = [new ProjectionItem(new AggregateExpr(SqlAggregate.LongCount, null))] };
         var result = await _db.ScalarAsync<long>(count, names.Table, DataTags.TableOnly(names.Table), ct).ConfigureAwait(false);
         return result.IsSuccess ? Result<long>.Success(result.Value) : result.Error!;
     }

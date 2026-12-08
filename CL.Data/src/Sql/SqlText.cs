@@ -109,6 +109,14 @@ public struct SqlText
 {
     private List<Segment>? _segments;
     private List<SqlParameterValue>? _parameters;
+    private readonly Func<SqlDialect, int, string>? _renderPrefix;
+
+    // A provider can bind a reusable SQL template and still use the ordinary raw-SQL and batch pipelines.
+    internal SqlText(Func<SqlDialect, int, string> renderPrefix, List<SqlParameterValue>? parameters)
+    {
+        _renderPrefix = renderPrefix;
+        _parameters = parameters;
+    }
 
     /// <summary>Creates the handler (called by the compiler).</summary>
     public SqlText(int literalLength, int formattedCount)
@@ -149,9 +157,11 @@ public struct SqlText
     /// <summary>Renders the SQL text with placeholders numbered from <paramref name="parameterOffset"/> (batches).</summary>
     public readonly string Render(SqlDialect dialect, int parameterOffset)
     {
-        if (_segments is null) return "";
-        if (_segments.Count == 1 && _segments[0].Literal is { } only) return only;
+        var prefix = _renderPrefix?.Invoke(dialect, parameterOffset);
+        if (_segments is null) return prefix ?? "";
+        if (prefix is null && _segments.Count == 1 && _segments[0].Literal is { } only) return only;
         var sb = new StringBuilder();
+        sb.Append(prefix);
         foreach (var segment in _segments)
         {
             if (segment.Literal is not null) sb.Append(segment.Literal);

@@ -102,7 +102,7 @@ internal sealed class JoinCore
             {
                 OrderBy = order,
                 Limit = State.Take is { } take ? new ParameterExpr(SqlParameterValue.Of((long)take)) : null,
-                Offset = State.Skip is > 0 ? new ParameterExpr(SqlParameterValue.Of((long)State.Skip.Value)) : null,
+                Offset = State.Take != 0 && State.Skip is > 0 ? new ParameterExpr(SqlParameterValue.Of((long)State.Skip.Value)) : null,
             };
         }
         return new JoinPlan(select, maps, (lambda) => Scope(lambda, maps));
@@ -150,7 +150,7 @@ internal sealed class JoinCore
         var plan = Plan(ignorePaging: true);
         if (plan.IsFailure) return plan.Error!;
         var table = plan.Value!.Maps[0].GetNames(_db.NamingPolicy).Table;
-        var statement = plan.Value.Select with { Projection = [new ProjectionItem(new AggregateExpr(SqlAggregate.Count, null))], OrderBy = [] };
+        var statement = plan.Value.Select with { Projection = [new ProjectionItem(new AggregateExpr(SqlAggregate.LongCount, null))], OrderBy = [] };
         var count = await _db.ScalarAsync<long>(statement, table, Tags(plan.Value.Maps), ct, State.Cache).ConfigureAwait(false);
         return count.IsSuccess ? Result<long>.Success(count.Value) : count.Error!;
     }

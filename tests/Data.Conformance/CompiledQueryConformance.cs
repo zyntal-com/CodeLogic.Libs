@@ -26,6 +26,19 @@ public abstract class CompiledQueryConformance(ProviderFixture fixture) : Confor
         CompiledQuery.For<Product, string>((q, sku) => q.Where(p => p.Sku == sku).WithCache());
 
     [SkippableFact]
+    public async Task Compiled_views_stay_bounded_and_rebind_evicted_tenants()
+    {
+        RequireProvider();
+        var note = (await Db.ForTenant(1).Repository<TenantNote>().InsertAsync(new TenantNote { Text = "first" })).ValueOrThrow();
+        var plan = CompiledQuery.For<TenantNote, Guid>((q, id) => q.Where(n => n.Id == id));
+        Assert.NotNull((await plan.FirstOrDefaultAsync(Db.ForTenant(1), note.Id)).ValueOrThrow());
+        for (var tenant = 2; tenant <= CompiledQuery<TenantNote, Guid>.MaxViewKeys + 1; tenant++)
+            Assert.Null((await plan.FirstOrDefaultAsync(Db.ForTenant(tenant), note.Id)).ValueOrThrow());
+        Assert.NotNull((await plan.FirstOrDefaultAsync(Db.ForTenant(1), note.Id)).ValueOrThrow());
+        Assert.Equal(CompiledQuery<TenantNote, Guid>.MaxViewKeys, plan.CachedViews(Db));
+    }
+
+    [SkippableFact]
     public async Task Compiled_queries_keep_their_cache_policy()
     {
         RequireProvider();

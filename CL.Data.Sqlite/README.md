@@ -26,3 +26,5 @@ For trusted troubleshooting, set `includeSensitiveErrorDetails: true` on the con
 Rebuild DDL requires live catalog metadata; use an introspected `TableSchema` (including copies made with `with`) or a migration/schema sync. Ordinary columns named `temp` or `temporary` do not retire pools; actual temporary-object creation and other state-changing operations do. The driver provides pool-wide clearing, not individual native-session eviction.
 
 Database administration preserves same-named disk files when the configured database uses named memory storage.
+
+Use a file snapshot for tables with partial, expression, generated-column or non-binary collated indexes. Logical backup and restore reject these indexes during preflight. UTC buckets include timestamps before the Unix epoch.

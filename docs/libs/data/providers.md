@@ -64,7 +64,7 @@ Pooled connection reset defaults to `WhenDirty` for performance. Choose `Always`
     connections early.
 - **Storage:** GUIDs are stored as `BINARY(16)`, and dates are UTC. `[MySqlTable]` sets the engine, charset, collation and row format per table; introspection reports the actual row format. Engine, charset, collation and row-format option names use ASCII letters, digits and underscores; `[MySqlColumn(Charset = "ascii", Collation = "ascii_bin")]` creates the requested per-column encoding and collation. Explicit encoding changes to existing columns require Full schema sync; verify existing data is representable in the new encoding.
 - **Bulk copy** needs a transactional table, `allowLoadLocalInfile`, and the server's `local_infile`. Otherwise CL.Data batches multi-row inserts. Warnings from native bulk copy fail and roll back the current chunk.
-- **Upserts** that update existing rows match the selected conflict key. Explicit update targets must match a mapped primary key or unique index and be present in the insert.
+- **Upserts** match the selected conflict key for updates and insert-ignore. A collision on another unique key fails the insert. Explicit conflict targets must match a mapped primary key or unique index and be present in the insert.
 - **Lag probe:** it needs the `REPLICATION CLIENT` privilege. Without it, the lag is unknown and the replica counts as usable. Returned replication channels use the largest reported lag, with MySQL and MariaDB status names supported.
 - **MySQL-only operations:**
 
@@ -74,6 +74,30 @@ var messages = (await db.MySql.OptimizeTableAsync<Product>()).ValueOrThrow();   
 await db.MySql.AnalyzeTableAsync<Product>();
 var check = (await db.MySql.CheckTableAsync<Product>()).ValueOrThrow();
 ```
+
+### MySQL SQL templates
+
+Use a constant SQL format when a command has fixed text and its scalar arguments change. Put numbered holes such as `{0}` where a parameter belongs, without SQL quotes. Pass each value to `Bind`. Double literal braces as `{{` and `}}`.
+
+```csharp
+using CL.Data.MySql;
+
+internal static class TicketSql
+{
+    [CompileSQL]
+    internal const string Title = "SELECT title FROM tickets WHERE tenant_id = {0} AND id = {1}";
+}
+
+// Inside a request handler
+var plan = TicketSql.Title.Compile();
+var rows = await db.SqlQueryAsync<string>(plan.Bind(tenantId, ticketId), ct);
+```
+
+In `Libraries/CL.Data.MySql/config.data.mysql.templates.json`, set `"scanOnStartup": true` to compile all marked constant fields in the entry assembly during CodeLogic initialization. The default is `false`. For declarations in class libraries or a host with a different entry assembly, call `MySqlSqlCatalog.Shared.Scan(typeof(TicketSql).Assembly, typeof(OtherQueries).Assembly)` during application initialization. Each scan publishes one frozen snapshot. Reflection discovery in a trimmed application requires preserving the marked fields.
+
+An unmarked constant also supports `.Compile()`. The first call registers its template. Later calls reuse it, and retaining the returned plan skips the catalog lookup. Newly registered templates are immediately readable. The catalog merges them into a new frozen dictionary once the pending set reaches 32 entries or the current frozen size, whichever is larger. Each catalog retains up to 1,024 first-use formats. After that, new formats compile on demand and callers can retain the returned template. Explicit startup registrations remain available independently of this limit. Use `.Compile(catalog)` with an application-owned `MySqlSqlCatalog` for a shorter lifetime.
+
+Supply trusted, fixed SQL at compilation and pass all request values to `Bind`. The catalog holds parameterized command text. Each execution reads current data through the usual raw-SQL routing, transaction and invalidation paths. Server-side preparation follows the connection's existing `prepareStatements` setting.
 
 ## PostgreSQL
 
