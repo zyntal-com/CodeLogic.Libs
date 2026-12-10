@@ -11,7 +11,7 @@
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <Authors>Zyntal.com</Authors>
     <Description>Z-Wave Serial API host with Security S2 for CodeLogic 5 applications</Description>
-    <!-- Early development: not part of the release set until the plan's phase 4 is done. -->
+    <!-- Early development: not part of the release set until the plan's tier G is done. -->
     <IsPackable>false</IsPackable>
   </PropertyGroup>
   <ItemGroup>

@@ -17,6 +17,12 @@ public static class ZwaveErrors
     /// <summary>A payload does not fit into one Serial API frame (at most 252 bytes). Kind: <see cref="ValidationError"/>.</summary>
     public const string PayloadTooLong = "zwave.payload_too_long";
 
+    /// <summary>A response, callback or command payload is shorter or otherwise different than its format requires. Kind: <see cref="ValidationError"/>.</summary>
+    public const string PayloadInvalid = "zwave.payload_invalid";
+
+    /// <summary>The controller does not support the Serial API function. Kind: <see cref="ValidationError"/>.</summary>
+    public const string NotSupported = "zwave.not_supported";
+
     /// <summary>The serial port is not open. Kind: <see cref="UnavailableError"/>.</summary>
     public const string NotConnected = "zwave.not_connected";
 
