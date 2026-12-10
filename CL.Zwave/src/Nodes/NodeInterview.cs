@@ -116,8 +116,7 @@ public sealed class NodeInterview(ZwaveDriver driver)
         foreach (var ep in node.EndpointIndexes)
         {
             await DetectSecurityAsync(node, ep, ct).ConfigureAwait(false);
-            if (node.GetVersion(CommandClasses.Version) >= 3 && node.Supports(CommandClasses.Version, ep))
-                await InterviewCcAsync(node, ep, CommandClasses.Version, ct).ConfigureAwait(false);
+            // Versions are asked on the root device only (zwave-js); endpoints use the root's versions.
             foreach (var cc in Order(node, ep).Where(c => c != CommandClasses.Version))
                 await InterviewCcAsync(node, ep, cc, ct).ConfigureAwait(false);
         }
