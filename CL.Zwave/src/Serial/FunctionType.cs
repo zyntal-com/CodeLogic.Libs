@@ -67,6 +67,8 @@ public enum FunctionType : byte
     AddNodeToNetwork = 0x4A,
     /// <summary>Start or stop exclusion.</summary>
     RemoveNodeFromNetwork = 0x4B,
+    /// <summary>Assign a priority return route from a node to another node.</summary>
+    AssignPriorityReturnRoute = 0x4F,
     /// <summary>Enter or leave learn mode (join another network).</summary>
     SetLearnMode = 0x50,
     /// <summary>Assign a return route from a node to the SUC.</summary>
@@ -77,6 +79,8 @@ public enum FunctionType : byte
     DeleteSucReturnRoute = 0x55,
     /// <summary>Node ID of the SUC, or 0.</summary>
     GetSucNodeId = 0x56,
+    /// <summary>Assign a priority return route from a node to the SUC.</summary>
+    AssignPrioritySucReturnRoute = 0x58,
     /// <summary>Request the node information frame of a node.</summary>
     RequestNodeInfo = 0x60,
     /// <summary>Remove a node the controller considers failed.</summary>

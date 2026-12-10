@@ -1,5 +1,6 @@
 using CL.Zwave.Core;
 using CL.Zwave.Serial.Api.Application;
+using CL.Zwave.Serial.Api.NetworkMgmt;
 using CL.Zwave.Serial.Host;
 using CodeLogic.Core.Results;
 
@@ -28,6 +29,19 @@ public static class MessageRegistry
                 FunctionType.BridgeApplicationCommand => BridgeApplicationCommandRequest.Parse(message, context),
                 FunctionType.ApplicationUpdateRequest => ApplicationUpdateRequest.Parse(message, context),
                 FunctionType.SerialApiStarted => SerialApiStartedRequest.Parse(message),
+                // Status reports of network management commands. Most arrive after the command finished (inclusion,
+                // exclusion, learn mode, replace failed node); the rest only when they come too late for their command.
+                FunctionType.AddNodeToNetwork => AddNodeStatusReport.Parse(message, context),
+                FunctionType.RemoveNodeFromNetwork => RemoveNodeStatusReport.Parse(message, context),
+                FunctionType.SetLearnMode => SetLearnModeCallback.Parse(message, context),
+                FunctionType.ReplaceFailedNode => ReplaceFailedNodeStatusReport.Parse(message),
+                FunctionType.RemoveFailedNode => RemoveFailedNodeStatusReport.Parse(message),
+                FunctionType.RequestNodeNeighborUpdate => NodeNeighborUpdateReport.Parse(message),
+                FunctionType.SetSucNodeId => SetSucNodeIdStatusReport.Parse(message),
+                FunctionType.HardReset => HardResetCallback.Parse(message),
+                FunctionType.AssignReturnRoute or FunctionType.DeleteReturnRoute or FunctionType.AssignSucReturnRoute
+                    or FunctionType.DeleteSucReturnRoute or FunctionType.AssignPriorityReturnRoute
+                    or FunctionType.AssignPrioritySucReturnRoute => RouteTransmitReport.Parse(message),
                 _ => new RawSerialApiMessage(message),
             };
         }
