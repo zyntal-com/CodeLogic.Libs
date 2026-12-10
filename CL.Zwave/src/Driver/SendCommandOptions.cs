@@ -32,6 +32,9 @@ public sealed record SendCommandOptions
     /// <summary>Transmit options.</summary>
     public TransmitOptions TransmitOptions { get; init; } = TransmitOptions.Default;
 
+    /// <summary>Send to a sleeping node without waiting for its wake-up (replies, No More Information).</summary>
+    public bool SendEvenIfAsleep { get; init; }
+
     /// <summary>Do not wait for a report even if the command expects one.</summary>
     public bool NoReport { get; init; }
 }
@@ -59,6 +62,9 @@ public sealed record ZwaveDriverOptions
 
     /// <summary>Wait between Transport Service segments before asking for a missing one.</summary>
     public TimeSpan TransportServiceSegmentTimeout { get; init; } = TimeSpan.FromMilliseconds(800);
+
+    /// <summary>How long a sleeping node must be idle after waking before it is sent back to sleep.</summary>
+    public TimeSpan SleepAfterIdle { get; init; } = TimeSpan.FromSeconds(1);
 
     /// <summary>Extra time a Working Supervision report may take beyond its announced duration.</summary>
     public TimeSpan SupervisionGrace { get; init; } = TimeSpan.FromSeconds(5);

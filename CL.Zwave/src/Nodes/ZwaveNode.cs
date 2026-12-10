@@ -35,6 +35,24 @@ public sealed class ZwaveNode(ushort id)
     /// <summary>Alive, dead, asleep or awake.</summary>
     public NodeStatus Status { get; set; } = NodeStatus.Unknown;
 
+    /// <summary>How far the interview got.</summary>
+    public InterviewStage InterviewStage { get; set; } = InterviewStage.None;
+
+    /// <summary>Whether the interview finished: the node is ready to use.</summary>
+    public bool IsReady => InterviewStage == InterviewStage.Complete;
+
+    /// <summary>
+    /// Whether the node sleeps (battery powered, neither listening nor FLiRS): commands wait for its Wake Up
+    /// Notification.
+    /// </summary>
+    public bool IsSleeping => Protocol is { IsListening: false, FrequentListening: FrequentListening.No };
+
+    /// <summary>Do not send the node back to sleep when its queue runs empty (zwave-js <c>keepAwake</c>).</summary>
+    public bool KeepAwake { get; set; }
+
+    /// <summary>Manufacturer, product type and product ID (from Manufacturer Specific), when known.</summary>
+    public (ushort Manufacturer, ushort ProductType, ushort ProductId)? ProductIds { get; set; }
+
     /// <summary>Whether the node is always listening (or FLiRS): it can be reached at any time.</summary>
     public bool CanBeReached => Protocol is null || Protocol.IsListening || Protocol.FrequentListening != FrequentListening.No;
 
@@ -142,6 +160,21 @@ public sealed class ZwaveNode(ushort id)
 
     /// <inheritdoc/>
     public override string ToString() => $"node {id}";
+}
+
+/// <summary>Interview progress (zwave-js <c>InterviewStage</c>, without the device-config stage).</summary>
+public enum InterviewStage
+{
+    /// <summary>Not started.</summary>
+    None,
+    /// <summary>Protocol info queried.</summary>
+    ProtocolInfo,
+    /// <summary>Node information frame received.</summary>
+    NodeInfo,
+    /// <summary>All CCs interviewed.</summary>
+    CommandClasses,
+    /// <summary>Done.</summary>
+    Complete,
 }
 
 /// <summary>Node status.</summary>

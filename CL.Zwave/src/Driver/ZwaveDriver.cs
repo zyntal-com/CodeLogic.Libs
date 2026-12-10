@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using CL.Zwave.Cc;
 using CL.Zwave.Cc.Encapsulation;
+using CL.Zwave.Cc.Management;
 using CL.Zwave.Controller;
 using CL.Zwave.Core;
 using CL.Zwave.Nodes;
@@ -33,7 +34,7 @@ public sealed record ReceivedCommand(ushort NodeId, CommandClass Command, Comman
 /// <c>maybeTransportServiceGenerator</c>). Generators are async methods here; a transaction holds the
 /// <see cref="PriorityGate"/> while protocol replies go out without it.
 /// </remarks>
-public sealed class ZwaveDriver : IAsyncDisposable
+public sealed partial class ZwaveDriver : IAsyncDisposable
 {
     private readonly ILogger _log;
     private readonly PriorityGate _gate = new();
@@ -180,17 +181,49 @@ public sealed class ZwaveDriver : IAsyncDisposable
         CancellationToken cancellationToken = default)
     {
         options ??= SendCommandOptions.Default;
-        IDisposable slot;
+        var node = GetOrAddNode(command.NodeId);
+        BeginActivity(node);
         try
         {
-            slot = await _gate.AcquireAsync(options.Priority, cancellationToken).ConfigureAwait(false);
+            // Sleeping nodes: wait for the Wake Up Notification (zwave-js wake-up queue).
+            if (node.IsSleeping && node.Status != NodeStatus.Awake && !options.SendEvenIfAsleep)
+            {
+                var awake = await WaitForWakeUpAsync(node, cancellationToken).ConfigureAwait(false);
+                if (awake.IsFailure) return awake.Error!;
+            }
+
+            IDisposable slot;
+            try
+            {
+                slot = await _gate.AcquireAsync(options.Priority, cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                return Error.Unavailable(ZwaveErrors.Cancelled, "The command was cancelled while queued.");
+            }
+            Result<CommandClass?> result;
+            using (slot)
+                result = await SendCoreAsync(command, options, cancellationToken).ConfigureAwait(false);
+
+            // A sleeping node that does not ACK has gone back to sleep: wait for the next wake-up and try once more.
+            if (result.IsFailure && result.Error!.Code == ZwaveErrors.CallbackFailed && node.IsSleeping && !options.SendEvenIfAsleep)
+            {
+                SetStatus(node, NodeStatus.Asleep);
+                var awake = await WaitForWakeUpAsync(node, cancellationToken).ConfigureAwait(false);
+                if (awake.IsFailure) return awake.Error!;
+                using (await _gate.AcquireAsync(options.Priority, cancellationToken).ConfigureAwait(false))
+                    result = await SendCoreAsync(command, options, cancellationToken).ConfigureAwait(false);
+            }
+            return result;
         }
         catch (OperationCanceledException)
         {
             return Error.Unavailable(ZwaveErrors.Cancelled, "The command was cancelled while queued.");
         }
-        using (slot)
-            return await SendCoreAsync(command, options, cancellationToken).ConfigureAwait(false);
+        finally
+        {
+            EndActivity(node);
+        }
     }
 
     /// <summary>Sends a Get and returns the typed report.</summary>
@@ -391,7 +424,7 @@ public sealed class ZwaveDriver : IAsyncDisposable
             var r = await Host.SendAsync(new SendDataRequest(node.Id, bytes, options.TransmitOptions), ct).ConfigureAwait(false);
             if (r.IsSuccess)
             {
-                if (node.Status == NodeStatus.Dead) node.Status = NodeStatus.Alive;
+                if (node.Status is NodeStatus.Dead or NodeStatus.Unknown) SetStatus(node, node.IsSleeping ? NodeStatus.Awake : NodeStatus.Alive);
                 return Result.Success();
             }
             last = r.Error;
@@ -403,7 +436,7 @@ public sealed class ZwaveDriver : IAsyncDisposable
                 catch (OperationCanceledException) { return Error.Unavailable(ZwaveErrors.Cancelled, "Cancelled."); }
             }
         }
-        if (last!.Code == ZwaveErrors.CallbackFailed && node.CanBeReached) node.Status = NodeStatus.Dead;
+        if (last!.Code == ZwaveErrors.CallbackFailed && node.CanBeReached) SetStatus(node, NodeStatus.Dead);
         return last;
     }
 
@@ -530,7 +563,7 @@ public sealed class ZwaveDriver : IAsyncDisposable
         if (status.FromForeignHomeId) return;
         FrameReceived?.Invoke(source, bytes);
         var node = GetOrAddNode(source);
-        if (node.Status is NodeStatus.Dead or NodeStatus.Unknown && node.CanBeReached) node.Status = NodeStatus.Alive;
+        if (node.Status is NodeStatus.Dead or NodeStatus.Unknown && node.CanBeReached) SetStatus(node, NodeStatus.Alive);
 
         var cc = CcRegistry.Parse(bytes, source, Context, 0, status.FrameType);
         await HandleCommandAsync(node, cc, status).ConfigureAwait(false);
@@ -594,6 +627,8 @@ public sealed class ZwaveDriver : IAsyncDisposable
         foreach (var command in commands)
         {
             if (command is Security2NonceGet) await AnswerS2NonceGetAsync(node).ConfigureAwait(false);
+            if (command is WakeUpNotification) OnWakeUp(node);
+            ApplyValues(node, command);
             Deliver(command, cc);
             CommandReceived?.Invoke(new ReceivedCommand(node.Id, command, cc, status));
         }

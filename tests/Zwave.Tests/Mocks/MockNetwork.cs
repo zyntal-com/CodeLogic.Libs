@@ -39,6 +39,36 @@ internal sealed class MockNetwork
 
     private Task HandleAsync(SerialMessage msg, FakeController c)
     {
+        if (msg.Function == FunctionType.GetNodeProtocolInfo)
+        {
+            var id = msg.Payload.Span[0];
+            if (_nodes.TryGetValue(id, out var n))
+            {
+                var dc = n.DeviceClass;
+                c.SendResponse(FunctionType.GetNodeProtocolInfo, [.. n.Protocol.Encode(), dc.Basic, dc.Generic, dc.Specific]);
+            }
+            else
+            {
+                c.SendResponse(FunctionType.GetNodeProtocolInfo, 0, 0, 0, 0, 0, 0);
+            }
+            return Task.CompletedTask;
+        }
+        if (msg.Function == FunctionType.RequestNodeInfo)
+        {
+            var id = msg.Payload.Span[0];
+            c.SendResponse(FunctionType.RequestNodeInfo, 0x01);
+            if (_nodes.TryGetValue(id, out var n) && (!n.IsSleeping || n.Awake))
+            {
+                var dc = n.DeviceClass;
+                byte[] info = [dc.Basic, dc.Generic, dc.Specific, .. n.Nif.Select(x => (byte)x)];
+                c.SendRequest(FunctionType.ApplicationUpdateRequest, [0x84, id, (byte)info.Length, .. info]);
+            }
+            else
+            {
+                c.SendRequest(FunctionType.ApplicationUpdateRequest, [0x81, 0x00]);
+            }
+            return Task.CompletedTask;
+        }
         if (msg.Function != FunctionType.SendData)
         {
             return Task.CompletedTask;
@@ -49,7 +79,7 @@ internal sealed class MockNetwork
         var bytes = p.Slice(2, len).ToArray();
         var callbackId = p[2 + len + 1];
         c.SendResponse(FunctionType.SendData, 0x01);
-        if (!_nodes.TryGetValue(nodeId, out var node) || !node.Acks)
+        if (!_nodes.TryGetValue(nodeId, out var node) || !node.Acks || (node.IsSleeping && !node.Awake))
         {
             c.SendRequest(FunctionType.SendData, callbackId, 0x01); // NoAck
             return Task.CompletedTask;
@@ -88,6 +118,28 @@ internal sealed class MockNode
 
     public ushort Id { get; }
     public SecurityClass? Granted { get; }
+
+    /// <summary>Protocol info the controller reports (default: listening, routing, 40k).</summary>
+    public NodeProtocolInfo Protocol { get; set; } = new() { IsListening = true, IsRouting = true, SupportedDataRates = DataRates.Rate40k, ProtocolVersion = 3, HasSpecificDeviceClass = true };
+
+    /// <summary>Device class (default: binary switch).</summary>
+    public DeviceClass DeviceClass { get; set; } = new(0x04, 0x10, 0x01);
+
+    /// <summary>CCs in the node information frame.</summary>
+    public List<CommandClasses> Nif { get; set; } = [];
+
+    /// <summary>Battery node that is neither listening nor FLiRS.</summary>
+    public bool IsSleeping => !Protocol.IsListening && Protocol.FrequentListening == FrequentListening.No;
+
+    /// <summary>A sleeping node accepts frames only while awake.</summary>
+    public bool Awake { get; set; }
+
+    /// <summary>Wakes the node: it sends a Wake Up Notification and stays awake until No More Information.</summary>
+    public void WakeUp()
+    {
+        Awake = true;
+        Send(new CL.Zwave.Cc.Management.WakeUpNotification());
+    }
     public CcContext Context { get; }
     public MockNetwork Network { get; set; } = null!;
 
@@ -142,6 +194,7 @@ internal sealed class MockNode
             current = inner;
         }
         lock (Received) Received.Add(current);
+        if (current is CL.Zwave.Cc.Management.WakeUpNoMoreInformation) Awake = false;
 
         var replies = Handler(current).ToList();
         if (supervision is not null) replies.Add(new SupervisionReport(supervision.SessionId, SupervisionStatus.Success));
