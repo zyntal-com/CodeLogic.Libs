@@ -31,7 +31,8 @@ public sealed partial class ZwaveDriver
     private readonly Lock _provisioningLock = new();
     private bool _smartStartListening;
     private ushort? _bootstrappingS2Node;
-    private volatile bool _deferredS2NonceGet;
+    private readonly Lock _bootstrapLock = new();
+    private bool _deferredS2NonceGet;
     private TaskCompletionSource<KexFailType>? _cancelBootstrapS2;
 
     /// <summary>The node being bootstrapped with S2, if any.</summary>
@@ -331,11 +332,16 @@ public sealed partial class ZwaveDriver
             return await AbortAsync(KexFailType.BootstrappingCanceled, SecurityBootstrapFailure.Unknown).ConfigureAwait(false);
         }
         var tempKeys = S2Kdf.DeriveTempKeys(S2Kdf.ComputePrk(shared, publicKey, nodePublicKey));
-        m.DeleteNonce(node.Id);
-        m.TempKeys[node.Id] = tempKeys;
-        if (_deferredS2NonceGet)
+        bool answerDeferred;
+        lock (_bootstrapLock)
         {
+            m.DeleteNonce(node.Id);
+            m.TempKeys[node.Id] = tempKeys;
+            answerDeferred = _deferredS2NonceGet;
             _deferredS2NonceGet = false;
+        }
+        if (answerDeferred)
+        {
             await SendReplyAsync(node.Id, new Security2NonceReport(true, false, m.GenerateNonce(node.Id)) { NodeId = node.Id }).ConfigureAwait(false);
         }
 

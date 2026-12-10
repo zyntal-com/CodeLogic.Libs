@@ -687,12 +687,18 @@ public sealed partial class ZwaveDriver : IAsyncDisposable
     {
         var m = Context.SecurityManager2For(node.Id);
         if (m is null) return;
-        if (_bootstrappingS2Node == node.Id && !m.TempKeys.ContainsKey(node.Id))
+        if (_bootstrappingS2Node == node.Id)
         {
-            // The joining node wants to send its KEX Set echo, which we cannot decrypt before the temporary key
-            // exists (the user may still be entering the PIN): answer once it does.
-            _deferredS2NonceGet = true;
-            return;
+            lock (_bootstrapLock)
+            {
+                // The joining node wants to send its KEX Set echo, which we cannot decrypt before the temporary key
+                // exists (the user may still be entering the PIN): answer once it does.
+                if (!m.TempKeys.ContainsKey(node.Id))
+                {
+                    _deferredS2NonceGet = true;
+                    return;
+                }
+            }
         }
         await SendReplyAsync(node.Id, new Security2NonceReport(true, false, m.GenerateNonce(node.Id)) { NodeId = node.Id }).ConfigureAwait(false);
     }
