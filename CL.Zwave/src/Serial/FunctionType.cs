@@ -119,4 +119,16 @@ public enum FunctionType : byte
     GetLongRangeChannel = 0xDB,
     /// <summary>Set the Long Range channel.</summary>
     SetLongRangeChannel = 0xDC,
+    /// <summary>Information about the external NVM (500 series).</summary>
+    GetNvmId = 0x29,
+    /// <summary>Read a buffer from the external NVM (500 series).</summary>
+    ExtNvmReadLongBuffer = 0x2A,
+    /// <summary>Write a buffer to the external NVM (500 series).</summary>
+    ExtNvmWriteLongBuffer = 0x2B,
+    /// <summary>Read a byte from the external NVM (500 series).</summary>
+    ExtNvmReadLongByte = 0x2C,
+    /// <summary>Write a byte to the external NVM (500 series; zwave-js calls it <c>ExtExtWriteLongByte</c>).</summary>
+    ExtNvmWriteLongByte = 0x2D,
+    /// <summary>Firmware update region of the NVM (500 series OTW update).</summary>
+    FirmwareUpdateNvm = 0x78,
 }

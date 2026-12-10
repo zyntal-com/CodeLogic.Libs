@@ -62,6 +62,13 @@ workarounds.
 - **DSK and QR codes:**
   - `Dsk`: format and parse, PIN, NWI and auth home IDs.
   - `QrCode.Parse` for S2/SmartStart codes (SHA-1 checksum, TLV blocks).
+- **Controller NVM and firmware:**
+  - NVM messages: `GetNVMId` and `ExtNVM*` (500 series), `NVMOperations` and `ExtendedNVMOperations` (700/800
+    series), `FirmwareUpdateNVM`.
+  - `ZwaveDriver.BackupNvmRawAsync` and `RestoreNvmRawAsync` (destructive), with chunked transfer and progress; the
+    radio is off meanwhile and the controller restarts afterwards. The low-level `ExternalNvm*` methods are public too.
+  - `ZwaveDriver.FirmwareUpdateOtw500Async`: OTW update of 500-series controllers. 700/800-series OTW through the
+    bootloader and NVM content conversion (zwave-js `nvmedit`) are not included.
 
 - **Network maintenance:**
   - `ZwaveDriver.RequestNodeNeighborUpdateAsync`, `GetNodeNeighborsAsync` and `RebuildNodeRoutesAsync`.
