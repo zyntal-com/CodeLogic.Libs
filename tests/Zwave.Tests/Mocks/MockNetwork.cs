@@ -26,6 +26,15 @@ internal sealed class MockNetwork
 
     public FakeController Controller { get; }
 
+    /// <summary>The node that joins at the next inclusion (null: nobody presses a button).</summary>
+    public MockNode? Joining { get; set; }
+
+    /// <summary>The node that leaves at the next exclusion (null: nobody presses a button).</summary>
+    public MockNode? Leaving { get; set; }
+
+    /// <summary>Node IDs the controller removes when asked to remove a failed node.</summary>
+    public HashSet<ushort> FailedNodes { get; } = [];
+
     public MockNode Add(MockNode node)
     {
         _nodes[node.Id] = node;
@@ -69,6 +78,26 @@ internal sealed class MockNetwork
             }
             return Task.CompletedTask;
         }
+        if (msg.Function == FunctionType.AddNodeToNetwork)
+        {
+            HandleAddNode(msg.Payload.Span, c);
+            return Task.CompletedTask;
+        }
+        if (msg.Function == FunctionType.RemoveNodeFromNetwork)
+        {
+            HandleRemoveNode(msg.Payload.Span, c);
+            return Task.CompletedTask;
+        }
+        if (msg.Function == FunctionType.RemoveFailedNode)
+        {
+            var failed = msg.Payload.Span[0];
+            var cb = msg.Payload.Span[1];
+            c.SendResponse(FunctionType.RemoveFailedNode, 0x00);
+            var removed = FailedNodes.Remove(failed);
+            if (removed) _nodes.Remove(failed);
+            c.SendRequest(FunctionType.RemoveFailedNode, cb, (byte)(removed ? 0x01 : 0x02));
+            return Task.CompletedTask;
+        }
         if (msg.Function != FunctionType.SendData)
         {
             return Task.CompletedTask;
@@ -88,6 +117,48 @@ internal sealed class MockNetwork
         node.Receive(bytes);
         return Task.CompletedTask;
     }
+
+    private byte _addCallback;
+
+    private void HandleAddNode(ReadOnlySpan<byte> p, FakeController c)
+    {
+        var mode = p[0] & 0x0F;
+        var cb = p[1];
+        if (mode == 0x05)
+        {
+            // Stop: Done for the node that just joined.
+            if (cb != 0) c.SendRequest(FunctionType.AddNodeToNetwork, cb, 0x06, 0x00, 0x00);
+            return;
+        }
+        _addCallback = cb;
+        c.SendRequest(FunctionType.AddNodeToNetwork, cb, 0x01, 0x00, 0x00); // Ready
+        if (Joining is not { } node) return;
+        Joining = null;
+        Add(node);
+        var dc = node.DeviceClass;
+        var info = new NodeUpdatePayload(node.Id, dc, new CommandClassList(node.Nif, [])).Encode(NodeIdType.Short);
+        c.SendRequest(FunctionType.AddNodeToNetwork, _addCallback, 0x02, 0x00, 0x00); // NodeFound
+        c.SendRequest(FunctionType.AddNodeToNetwork, [_addCallback, (byte)(node.Protocol.NodeType == NodeType.Controller ? 0x04 : 0x03), .. info]);
+        c.SendRequest(FunctionType.AddNodeToNetwork, _addCallback, 0x05, (byte)node.Id, 0x00); // ProtocolDone
+    }
+
+    private void HandleRemoveNode(ReadOnlySpan<byte> p, FakeController c)
+    {
+        var mode = p[0] & 0x0F;
+        var cb = p[1];
+        if (mode == 0x05)
+        {
+            if (cb != 0) c.SendRequest(FunctionType.RemoveNodeFromNetwork, cb, 0x06, 0x00, 0x00);
+            return;
+        }
+        c.SendRequest(FunctionType.RemoveNodeFromNetwork, cb, 0x01, 0x00, 0x00); // Ready
+        if (Leaving is not { } node) return;
+        Leaving = null;
+        _nodes.Remove(node.Id);
+        c.SendRequest(FunctionType.RemoveNodeFromNetwork, cb, 0x02, 0x00, 0x00); // NodeFound
+        c.SendRequest(FunctionType.RemoveNodeFromNetwork, cb, 0x03, (byte)node.Id, 0x00); // RemovingEndNode
+        c.SendRequest(FunctionType.RemoveNodeFromNetwork, cb, 0x06, (byte)node.Id, 0x00); // Done
+    }
 }
 
 /// <summary>A simulated node.</summary>
@@ -104,8 +175,8 @@ internal sealed class MockNode
             HomeId = MockNetwork.HomeId,
             OwnNodeId = id,
             GetSupportedVersion = (_, _, cc) => CcRegistry.ImplementedVersion(cc),
-            GetHighestSecurityClass = _ => granted,
-            HasSecurityClass = (_, c) => granted is null ? false : c == granted,
+            GetHighestSecurityClass = _ => Granted,
+            HasSecurityClass = (_, c) => Granted is null ? false : c == Granted,
         };
         if (keys is not null)
         {
@@ -117,10 +188,27 @@ internal sealed class MockNode
     }
 
     public ushort Id { get; }
-    public SecurityClass? Granted { get; }
+    public SecurityClass? Granted { get; set; }
+
+    /// <summary>Sets up empty security managers for a node that joins and receives its keys during the test.</summary>
+    public void PrepareForBootstrapping()
+    {
+        Context.SecurityManager2 ??= new SecurityManager2();
+        Context.SecurityManagerS0 ??= new SecurityManagerS0(new byte[16], Id, TimeSpan.FromSeconds(10));
+    }
+
+    private readonly Queue<(CommandClass Cc, SecurityClass? Class)> _pendingS2 = new();
+
+    /// <summary>Sends an S2 frame after a fresh nonce exchange (as a joining node does between key changes).</summary>
+    public void SendS2(CommandClass cc, SecurityClass? securityClass = null)
+    {
+        lock (_pendingS2) _pendingS2.Enqueue((cc, securityClass));
+        Context.SecurityManager2!.DeleteNonce(MockNetwork.ControllerId);
+        Send(new Security2NonceGet());
+    }
 
     /// <summary>Protocol info the controller reports (default: listening, routing, 40k).</summary>
-    public NodeProtocolInfo Protocol { get; set; } = new() { IsListening = true, IsRouting = true, SupportedDataRates = DataRates.Rate40k, ProtocolVersion = 3, HasSpecificDeviceClass = true };
+    public NodeProtocolInfo Protocol { get; set; } = new() { IsListening = true, IsRouting = true, SupportedDataRates = DataRates.Rate40k, ProtocolVersion = 3, HasSpecificDeviceClass = true, NodeType = NodeType.EndNode };
 
     /// <summary>Device class (default: binary switch).</summary>
     public DeviceClass DeviceClass { get; set; } = new(0x04, 0x10, 0x01);
@@ -172,6 +260,13 @@ internal sealed class MockNode
                 Send(new Security2NonceReport(true, false, Context.SecurityManager2!.GenerateNonce(MockNetwork.ControllerId)));
                 return;
             case Security2NonceReport:
+                (CommandClass Cc, SecurityClass? Class) next;
+                lock (_pendingS2)
+                {
+                    if (!_pendingS2.TryDequeue(out next)) return;
+                }
+                next.Cc.NodeId = MockNetwork.ControllerId;
+                Send(new Security2MessageEncapsulation(next.Cc, next.Class));
                 return;
             case SecurityNonceGet:
                 Send(new SecurityNonceReport(Context.SecurityManagerS0!.GenerateNonce(MockNetwork.ControllerId)!));

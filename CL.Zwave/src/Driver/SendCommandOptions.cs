@@ -37,6 +37,12 @@ public sealed record SendCommandOptions
 
     /// <summary>Do not wait for a report even if the command expects one.</summary>
     public bool NoReport { get; init; }
+
+    /// <summary>
+    /// Encrypts S0 with this key instead of the network key: the all-zero temporary key while S0 bootstrapping sends
+    /// the network key.
+    /// </summary>
+    public byte[]? S0NetworkKeyOverride { get; init; }
 }
 
 /// <summary>Driver settings.</summary>
@@ -68,4 +74,16 @@ public sealed record ZwaveDriverOptions
 
     /// <summary>Extra time a Working Supervision report may take beyond its announced duration.</summary>
     public TimeSpan SupervisionGrace { get; init; } = TimeSpan.FromSeconds(5);
+
+    /// <summary>Timeout of each S2 key exchange step (TA1–TA5).</summary>
+    public TimeSpan KexTimeout { get; init; } = TimeSpan.FromSeconds(10);
+
+    /// <summary>How long the user has to grant classes and to enter the PIN (TAI1, TAI2).</summary>
+    public TimeSpan KexUserTimeout { get; init; } = TimeSpan.FromSeconds(240);
+
+    /// <summary>Timeout of each S0 bootstrapping step.</summary>
+    public TimeSpan S0BootstrapTimeout { get; init; } = TimeSpan.FromSeconds(10);
+
+    /// <summary>Default callbacks for S2 inclusion when <see cref="Controller.InclusionOptions.UserCallbacks"/> is not set.</summary>
+    public Controller.InclusionUserCallbacks? InclusionUserCallbacks { get; init; }
 }

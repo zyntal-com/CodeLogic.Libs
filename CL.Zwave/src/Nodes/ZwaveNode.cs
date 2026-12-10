@@ -100,6 +100,9 @@ public sealed class ZwaveNode(ushort id)
     /// <summary>Records whether a class is granted.</summary>
     public void SetSecurityClass(SecurityClass securityClass, bool granted) => _securityClasses[securityClass] = granted;
 
+    /// <summary>Forgets whether a class is granted (back to not known).</summary>
+    public void ForgetSecurityClass(SecurityClass securityClass) => _securityClasses.TryRemove(securityClass, out _);
+
     /// <summary>
     /// The highest granted class; <see cref="SecurityClass.None"/> when every class is known not to be granted, null when
     /// not known yet.

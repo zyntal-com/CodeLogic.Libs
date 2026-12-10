@@ -79,4 +79,16 @@ public static class ZwaveErrors
 
     /// <summary>A string is not a valid Z-Wave S2/SmartStart QR code (format, checksum or required fields). Kind: <see cref="ValidationError"/>.</summary>
     public const string QrCodeInvalid = "zwave.qr_code_invalid";
+
+    /// <summary>Inclusion failed or timed out. Kind: <see cref="ConflictError"/> or <see cref="TimeoutError"/>.</summary>
+    public const string InclusionFailed = "zwave.inclusion_failed";
+
+    /// <summary>Exclusion failed or timed out. Kind: <see cref="ConflictError"/> or <see cref="TimeoutError"/>.</summary>
+    public const string ExclusionFailed = "zwave.exclusion_failed";
+
+    /// <summary>Another inclusion, exclusion or network operation is running. Kind: <see cref="ConflictError"/>.</summary>
+    public const string NetworkBusy = "zwave.network_busy";
+
+    /// <summary>The controller did not remove the failed node. Kind: <see cref="ConflictError"/>.</summary>
+    public const string RemoveFailedNodeFailed = "zwave.remove_failed_node_failed";
 }

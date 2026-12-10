@@ -39,22 +39,24 @@ public sealed class Security2DecodeException(Security2DecodeError error, string 
 /// <summary>KEX fail reasons.</summary>
 public enum KexFailType : byte
 {
-    /// <summary>No KEX scheme in common.</summary>
-    NoSupportedScheme = 0x01,
-    /// <summary>No ECDH curve in common.</summary>
-    NoSupportedCurve = 0x02,
+    /// <summary>No requested key can be granted (KEX_KEY).</summary>
+    NoKeyMatch = 0x01,
+    /// <summary>No KEX scheme in common (KEX_SCHEME).</summary>
+    NoSupportedScheme = 0x02,
+    /// <summary>No ECDH curve in common (KEX_CURVES).</summary>
+    NoSupportedCurve = 0x03,
     /// <summary>Decryption failed.</summary>
     Decrypt = 0x05,
-    /// <summary>The joining node cancelled.</summary>
+    /// <summary>Bootstrapping was cancelled (CANCEL).</summary>
     BootstrappingCanceled = 0x06,
-    /// <summary>The echoed KEX frame differs.</summary>
-    WrongEcho = 0x07,
-    /// <summary>A key was requested that was not granted.</summary>
-    DifferentKey = 0x08,
-    /// <summary>A key could not be verified.</summary>
-    KeyNotGranted = 0x09,
-    /// <summary>No keys were granted.</summary>
-    NoKeyMatch = 0x0A,
+    /// <summary>The echoed KEX frame differs or used the wrong security level (AUTH).</summary>
+    WrongSecurityLevel = 0x07,
+    /// <summary>A key was requested that was not granted (GET).</summary>
+    KeyNotGranted = 0x08,
+    /// <summary>A key could not be verified (VERIFY).</summary>
+    NoVerify = 0x09,
+    /// <summary>The key report differs (REPORT).</summary>
+    DifferentKey = 0x0A,
 }
 
 /// <summary>S2 extension types.</summary>
@@ -593,7 +595,8 @@ public sealed class Security2MessageEncapsulation : CommandClass, IEncapsulating
             : SecurityClasses.Order.Where(c => context.HasSecurityClass(source, c) != false);
         foreach (var cls in candidates)
         {
-            if (!SecurityClasses.IsS2(cls) || !m.HasKeysFor(cls)) continue;
+            // While bootstrapping, the node verifies each granted key (S0 included) with S2 under that key.
+            if (!(SecurityClasses.IsS2(cls) || (bootstrapping && cls == global::CL.Zwave.Core.SecurityClass.S0Legacy)) || !m.HasKeysFor(cls)) continue;
             m.InitializeSpan(source, cls, senderEi, receiverEi);
             if (TryWith(m.NextNonce(source)) is { } pt)
             {

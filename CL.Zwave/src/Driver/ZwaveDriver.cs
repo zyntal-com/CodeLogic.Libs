@@ -159,6 +159,8 @@ public sealed partial class ZwaveDriver : IAsyncDisposable
         {
             var m = new SecurityManager2();
             foreach (var (c, k) in keys.Where(k => SecurityClasses.IsS2(k.Key))) m.SetKey(c, k);
+            // During S2 bootstrapping the joining node verifies a granted S0 key with S2 encryption under that key.
+            if (keys.TryGetValue(SecurityClass.S0Legacy, out var s0Key)) m.SetKey(SecurityClass.S0Legacy, s0Key);
             Context.SecurityManager2 = m;
         }
         if (Options.LongRangeNetworkKeys.Count > 0)
@@ -381,7 +383,7 @@ public sealed partial class ZwaveDriver : IAsyncDisposable
         }
 
         using var waiter = isAnswer is null ? null : Arm((inner, _) => inner.NodeId == node.Id && isAnswer(inner));
-        var sent = await SendFrameAsync(node, new SecurityCommandEncapsulation(payload, nonce), options, ct).ConfigureAwait(false);
+        var sent = await SendFrameAsync(node, new SecurityCommandEncapsulation(payload, nonce, alternativeNetworkKey: options.S0NetworkKeyOverride), options, ct).ConfigureAwait(false);
         if (sent.IsFailure) return sent.Error!;
         if (waiter is null) return (CommandClass?)null;
         return await waiter.WaitAsync(options.ReportTimeout ?? Options.ReportTimeout, ct).ConfigureAwait(false);
@@ -555,6 +557,7 @@ public sealed partial class ZwaveDriver : IAsyncDisposable
             await HandleCommandBytesAsync(rc.SourceNodeId, rc.CommandBytes, rc.Status).ConfigureAwait(false);
             return;
         }
+        if (parsed.Value is ApplicationUpdateSmartStartHomeId smartStart) OnSmartStartRequest(smartStart);
         MessageReceived?.Invoke(parsed.Value!);
     }
 
@@ -652,6 +655,23 @@ public sealed partial class ZwaveDriver : IAsyncDisposable
         if (m is null) return;
         switch (error.Error)
         {
+            case Security2DecodeError.NoSpan or Security2DecodeError.CannotDecode when _bootstrappingS2Node == node.Id:
+                // zwave-js: before the temporary key exists the frame is ignored; with it, a first failure without a
+                // SPAN gets a nonce and a repeated one means the PIN was wrong.
+                if (!m.TempKeys.ContainsKey(node.Id))
+                {
+                    _log.Debug($"Z-Wave: ignoring an S2 frame from node {node.Id}: its DSK is not verified yet");
+                }
+                else if (m.GetSpanState(node.Id) == SpanState.None)
+                {
+                    await SendReplyAsync(node.Id, new Security2NonceReport(true, false, m.GenerateNonce(node.Id)) { NodeId = node.Id }).ConfigureAwait(false);
+                }
+                else
+                {
+                    _log.Warning($"Z-Wave: cannot decode S2 from node {node.Id} during bootstrapping; the PIN is probably wrong");
+                    _cancelBootstrapS2?.TrySetResult(KexFailType.BootstrappingCanceled);
+                }
+                break;
             case Security2DecodeError.NoSpan or Security2DecodeError.CannotDecode:
                 // Resync: hand out a new receiver EI.
                 _log.Debug($"Z-Wave: cannot decode S2 from node {node.Id} ({error.Error}); sending a nonce");
@@ -667,6 +687,13 @@ public sealed partial class ZwaveDriver : IAsyncDisposable
     {
         var m = Context.SecurityManager2For(node.Id);
         if (m is null) return;
+        if (_bootstrappingS2Node == node.Id && !m.TempKeys.ContainsKey(node.Id))
+        {
+            // The joining node wants to send its KEX Set echo, which we cannot decrypt before the temporary key
+            // exists (the user may still be entering the PIN): answer once it does.
+            _deferredS2NonceGet = true;
+            return;
+        }
         await SendReplyAsync(node.Id, new Security2NonceReport(true, false, m.GenerateNonce(node.Id)) { NodeId = node.Id }).ConfigureAwait(false);
     }
 
