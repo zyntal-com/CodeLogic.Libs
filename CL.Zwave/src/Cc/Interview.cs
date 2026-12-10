@@ -39,7 +39,7 @@ public interface ICcInterviewContext
     bool Supports(CommandClasses cc);
 
     /// <summary>The CCs the endpoint supports.</summary>
-    IReadOnlyCollection<CommandClasses> SupportedCommandClasses { get; }
+    IReadOnlyCollection<CommandClasses> SupportedCommandClasses => [];
 
     /// <summary>Whether the endpoint controls a CC.</summary>
     bool Controls(CommandClasses cc);
