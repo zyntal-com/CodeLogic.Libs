@@ -5,8 +5,9 @@
 `CL.Zwave` connects a CodeLogic application to one or more Z-Wave networks, each through a USB controller stick
 (500, 700 and 800 series) or a serial-over-TCP bridge (ser2net, ESPHome). It is a port of
 [zwave-js](https://github.com/zwave-js/zwave-js) without its device configuration database. Every device is handled
-generically, as the Z-Wave specification describes it, and there are no per-device workarounds. Failures you should
-expect return `Result` / `Result<T>` with one of the `ZwaveErrors` codes. Exceptions are only for bugs.
+generically, as the Z-Wave specification describes it. Device knowledge, such as parameter names, quirks, keypad
+workflows and views for applications, comes from [device files](#device-files) that the application supplies. Failures
+you should expect return `Result` / `Result<T>` with one of the `ZwaveErrors` codes. Exceptions are only for bugs.
 
 | | |
 |---|---|
@@ -64,6 +65,7 @@ name of its folder in the data directory.
 {
   "enabled": true,
   "defaultController": "House",
+  "deviceFolders": [ "my-devices", "devices" ],
   "controllers": [
     { "name": "House", "port": "COM3" },
     { "name": "Garage", "tcpHost": "192.168.1.20", "tcpPort": 6638, "interviewOnStart": false },
@@ -76,6 +78,7 @@ name of its folder in the data directory.
 |---|---|---|
 | `enabled` | `true` | Master switch for every controller. |
 | `defaultController` | `""` | The controller `Controller()` and the library shortcuts use. Empty: the first enabled one. |
+| `deviceFolders` | `[]` | Folders with [device files](#device-files), relative to the application's base directory. The first folder wins. |
 | `controllers` | one `Default` entry | The controllers, as an array. |
 
 Each entry in `controllers`:
@@ -106,7 +109,8 @@ Validation rejects duplicate names (ignoring case), two enabled controllers on t
 | `Controllers` | Every started controller by name. |
 | `SetValueAsync`, `PollValueAsync` | Shortcuts to the default controller. |
 | `InclusionUserCallbacks` | Default S2 callbacks for inclusions that do not pass their own, on every controller. Set them before Start. |
-| `Devices` | Your [device handlers](#device-handlers), checked before the built-in ones. Add them before Start. |
+| `DeviceRepository` | The [device files](#device-files) of every controller: the `deviceFolders`, after anything the application added first. |
+| `Devices` | [Device handlers](#device-handlers) written in code; checked before device files. Add them before Start. |
 | `HealthCheckAsync()` | The worst status of all controllers, with a summary of each. |
 
 `ZwaveController`, one per stick:
@@ -118,6 +122,8 @@ Validation rejects duplicate names (ignoring case), two enabled controllers on t
 | `IsConnected`, `LastError` | Connection state. |
 | `SetValueAsync(node, valueId, value)` | Writes a value (see [Values](#values)). |
 | `PollValueAsync(node, valueId)` | Reads a value from the node. |
+| `GetViews(node)` | The node's views for an application: from its app file, or generic (see [Views](#views)). |
+| `InvokeAsync(node, action)` | Runs a widget action: a value write or read, or a feature action. |
 | `SaveCacheAsync()` | Saves the network cache now. |
 | `Health()` | `Healthy` when connected; `Degraded` when nodes are dead or the queue is long; `Unhealthy` when not connected. |
 
@@ -235,50 +241,104 @@ Interview results are saved as JSON in `<name>/zwave-<homeid>.json`:
 The cache is written after each node becomes ready and at stop. A cache from another network (different home ID) is
 ignored.
 
+## Device files
+
+The library contains no device data, only the engine that reads it. Device knowledge lives in JSON files that the
+application supplies. There are two per device, in a folder per manufacturer:
+
+| File | Read by | Contains |
+|---|---|---|
+| `<manufacturer>/<device>.json` | the driver | products it matches, interview adjustments, parameters, associations, value overrides, wake-up queries, features |
+| `<manufacturer>/<device>.app.json` | applications | views made of generic widgets |
+
+- **Starting collection:** the repository's `CL.Zwave/devices` folder. Its `README.md` describes the format, and
+  `schema/` holds JSON Schemas for editors.
+- **Loading folders:** through `deviceFolders`, or in code:
+
+```csharp
+var repo = DeviceRepository.Load("my-devices", "devices");       // the first folder wins
+var driver = new ZwaveDriver(host, new ZwaveDriverOptions { DeviceRepository = repo });
+// with the library: zwave.DeviceRepository.AddFolder(...) before Start, or "deviceFolders" in the config
+foreach (var e in repo.Errors) logger.Warning(e.ToString()); // a bad file is skipped, with its field path
+```
+
+- **When a file is attached:** once Manufacturer Specific is known, during the interview or from the cache. The
+  driver picks the file from the earliest folder, then the most specific match. Firmware ranges are checked when the
+  version is known.
+- **What it changes:** the node gets a `DeviceFileHandler`, which applies:
+  - `interview.skip`: CCs left out of the interview.
+  - `interview.userCodes`: first interview leaves the codes (`leave`, the default), reads them (`query`) or deletes them
+    (`clear`). zwave-js deletes them; CL.Zwave only does so when asked here or with
+    `UserCodeCc.ClearUserCodesOnFirstInterview`.
+  - `associations` with `lifeline: true`: the controller is added to these groups, also on devices without Z-Wave
+    Plus.
+  - `parameters`: label, range, default, unit and options as value metadata.
+    - Bit-mask partials and firmware ranges are supported.
+    - With `interview.readParameters` (the default), the values are read after the interview. Configuration CC v1
+      and v2 cannot list their parameters themselves.
+  - `values`: metadata overrides (such as a setpoint range), and presets that an interviewer trusts instead of
+    probing (such as the supported setpoint types).
+  - `queryOnWakeup`: values read at every wake-up.
+  - `features`: device workflows, each a generic type.
+- **Node API:** `node.DeviceFile`, `node.AppFile`, `node.GetFeature<T>(id)`.
+
+### Features
+
+A feature type is generic code that any device file can use with its own settings. The library registers
+`credentialSlots`; applications add their own types with `FeatureRegistry.Register`.
+
+**`credentialSlots`:** User Code slots that hold tags or codes, optionally learned from what the device reads. It
+covers keypads such as the Wintop/Zipato Mini Keypad RFID:
+
+- When someone presses **Home** and swipes a tag, the keypad reports the raw bytes as user 0.
+- Writing those exact bytes into slot 1–10 makes it accept the tag. This is the Jeedom/OpenZWave flow.
+- The keypad sleeps, so writes go out at its next wake-up (**Home**, **1**, **Enter**).
+
+```json
+"features": [ { "type": "credentialSlots", "id": "slots", "learnFrom": { "userId": 0 },
+                "slots": { "from": 1, "to": 10 }, "codeLength": 10, "raw": true, "clear": "zeros", "unique": true } ]
+```
+
+```csharp
+var slots = driver.Nodes[12].GetFeature<CredentialSlotsFeature>("slots")!;
+var learned = await slots.LearnAsync(slot: 3);           // then: Home + swipe, then Home, 1, Enter
+await slots.StoreAsync(4, Convert.FromHexString("0102030405060708090A")); // e.g. tags exported from Jeedom
+await slots.ClearAsync(5);
+slots.CredentialRead += bytes => logger.Info($"read {Convert.ToHexString(bytes)}");
+```
+
+The same actions are available to applications as `learn`, `store`, `clear` and `refresh` through
+`InvokeAsync(node, new WidgetAction(WidgetActionKind.Feature, Feature: "slots", Action: "learn", Argument: ...))`.
+
+### Views
+
+`ViewBuilder.Build(node)` (or `controller.GetViews(node)`) returns a `NodeView`: the views of the node's app file,
+resolved against its values.
+
+- **Each widget comes with:** its current value and metadata (unit, range, states, writeable), the value it writes
+  to, its actions, and any feature state. Widgets for values the node does not have are left out.
+- **Nodes without an app file** get a generic view:
+  - switches, dimmers and thermostats;
+  - sensors, meters and notification states;
+  - the battery;
+  - a settings view with every configuration parameter.
+- **Widget types:** `switch`, `slider`, `sensor`, `binarySensor`, `meter`, `thermostat`, `battery`, `select`,
+  `parameter`, `parameters`, `button`, `event`, `info`, `section` and `credentialSlots`.
+- **Writes, reads and feature actions** go through `controller.InvokeAsync(node, WidgetAction)`.
+- **Demo:** `CL.Zwave/demoapp` is a small ASP.NET Core app that draws these views in a browser. It is read-only unless
+  started with `--allow-writes`.
+
 ## Device handlers
 
-Most devices work from the specification alone. Some need device-specific code, for example a keypad that stores raw
-RFID tag bytes instead of the ASCII user codes the specification describes. That code lives in a **device handler**:
-a class that the driver attaches to every node whose manufacturer, product type and product ID match.
-
-A handler can:
+For the rare case that a file cannot express, a **device handler** is device-specific C# code, attached to nodes by
+manufacturer and product ID. Code handlers are checked before device files. A handler can:
 
 - leave a CC out of the interview (`SkipInterview`);
 - run extra queries or settings once the interview is done (`OnInterviewCompleteAsync`);
 - take over received commands that the device sends in a non-standard way (`OnCommandReceived`, return `true` to skip
   the generic value handling);
 - react to wake-ups (`OnWakeUp`);
-- offer operations of its own, such as learning a tag into a keypad slot.
-
-The handler is attached once Manufacturer Specific is known: during the interview, or when the node comes from the
-cache. Get it with `node.GetDevice<T>()` or `node.Device`.
-
-### Built-in handlers
-
-| Device | IDs | Handler |
-|---|---|---|
-| Wintop / Zipato / Vision Mini Keypad RFID | `0x0097`:`0x6131`:`0x4101`, `0x4501`, `0x5501` | `MiniKeypadRfid` |
-
-**Mini Keypad RFID:** ten memory slots, each holding a tag or a code. When someone presses **Home** and swipes a tag
-(or types a code and presses **Enter**), the keypad reports the raw bytes it read. The handler writes those exact bytes
-into a slot. The keypad sleeps, so writes go out the next time it wakes up: press **Home**, **1**, **Enter**.
-
-```csharp
-var keypad = driver.Nodes[12].GetDevice<MiniKeypadRfid>()!;
-
-var learned = await keypad.LearnAsync(slot: 3);           // then: Home + swipe, then Home, 1, Enter
-await keypad.StoreAsync(4, Convert.FromHexString("0102030405060708090A")); // e.g. tags exported from Jeedom
-await keypad.ClearAsync(5);
-foreach (var s in keypad.Slots) logger.Info($"slot {s.Slot}: {(s.IsOccupied ? "in use" : "free")}");
-keypad.CredentialRead += bytes => logger.Info($"read {Convert.ToHexString(bytes)}");
-```
-
-The same tag or code cannot be stored in two slots; `StoreAsync` refuses it.
-
-### Your own handlers
-
-Derive from `DeviceHandler` and register a `DeviceDefinition`. Application handlers are checked before the built-in
-ones, so they can also replace one.
+- supply interview overrides (`LifelineGroups`, `UserCodes`, `IsPreset`).
 
 ```csharp
 public sealed class MySwitch : DeviceHandler
@@ -290,10 +350,14 @@ zwave.Devices.Add(new DeviceDefinition("My switch", [new DeviceMatch(0x0123, 0x0
 // or, without the library: new ZwaveDriverOptions { Devices = [ ... ] }
 ```
 
+Get a node's handler with `node.Device` or `node.GetDevice<T>()`.
+
 ## What is not included
 
-- **No device configuration database:** parameter descriptions, labels and the zwave-js compat flags are not part of
-  the library. Device-specific behaviour goes into [device handlers](#device-handlers) instead.
+- **No built-in device database:** the library ships no device files. The `CL.Zwave/devices` collection covers a few
+  devices, converted from the zwave-js database. Of the zwave-js compat flags, only the ones device files can express
+  are supported: lifeline groups, wake-up queries, preset query results and metadata overrides. Others, such as
+  Basic Set mapping or a fixed float encoding, are not.
 - **Joining another network:** joining as a secondary controller with S2 is not supported.
 
 ## Credits

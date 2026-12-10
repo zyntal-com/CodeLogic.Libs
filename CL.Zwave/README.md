@@ -9,8 +9,8 @@ of `config.zwave.json`. It covers:
 - **Network management:** inclusion, exclusion and failed nodes.
 
 The protocol logic is a port of [zwave-js](https://github.com/zwave-js/zwave-js). Like zwave-js, it covers devices
-generically from the Z-Wave specification. Unlike zwave-js, it has no device configuration database and no
-per-device workarounds. No third-party Z-Wave code is used:
+generically from the Z-Wave specification. Unlike zwave-js, it has no built-in device database: device knowledge comes
+from JSON device files that the application loads (see below). No third-party Z-Wave code is used:
 
 - the serial port is `System.IO.Ports`;
 - AES and AES-CCM come from .NET;
@@ -56,18 +56,22 @@ var result = await driver.IncludeNodeAsync(new InclusionOptions
 if (result.IsSuccess) logger.Info($"added node {result.Value!.Node.Id} with {result.Value.Node.HighestSecurityClass}");
 ```
 
-## Device-specific code
+## Device files
 
-Devices that need more than the specification get a **device handler**: a class in the library that is attached to
-nodes by manufacturer and product ID. It can tweak the interview, take over non-standard reports and add operations
-of its own. The first one is the Wintop/Zipato Mini Keypad RFID, which learns RFID tags into its ten slots:
+Device knowledge lives in JSON files outside the library, two per device:
+- `<device>.json` tells the driver how to treat the device: parameters, lifeline, interview tweaks, wake-up queries,
+  and features such as keypad credential slots.
+- `<device>.app.json` describes what an application shows: views of generic widgets.
+
+Load them through `deviceFolders` in `config.zwave.json`, or with `DeviceRepository.Load(...)`. The repository's
+`CL.Zwave/devices` folder is a starting collection, with the format guide and JSON Schemas. `CL.Zwave/demoapp` draws
+the views in a browser.
 
 ```csharp
-var keypad = driver.Nodes[12].GetDevice<MiniKeypadRfid>()!;
-await keypad.LearnAsync(slot: 3);   // press Home and swipe the tag; then Home, 1, Enter to wake the keypad
+var slots = driver.Nodes[12].GetFeature<CredentialSlotsFeature>("slots")!; // Mini Keypad RFID
+await slots.LearnAsync(slot: 3);   // press Home and swipe the tag; then Home, 1, Enter to wake the keypad
+var view = ViewBuilder.Build(driver.Nodes[12]);                             // what an application shows
 ```
-
-Applications add their own with `zwave.Devices.Add(new DeviceDefinition(...))`. See the docs page for details.
 
 ## Credits
 

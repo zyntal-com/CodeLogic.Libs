@@ -6,8 +6,8 @@ All notable changes to **CodeLogic.Zwave** are documented here. Versions follow
 ## 5.0 (unreleased)
 
 First release. Targets **.NET 11** (`net11.0`) and **CodeLogic 5.0**. The protocol logic is ported from
-[zwave-js](https://github.com/zwave-js/zwave-js) (MIT), without its device configuration database or per-device
-workarounds.
+[zwave-js](https://github.com/zwave-js/zwave-js) (MIT), without its device configuration database. Device knowledge
+comes from JSON device files that the application supplies.
 
 ### Added
 
@@ -97,13 +97,37 @@ workarounds.
     `Get/SetPowerlevelAsync`, `Get/SetMaxLongRangePowerlevelAsync`, `Get/SetRFRegionAsync`,
     `GetSupportedRFRegionsAsync` and `GetRFRegionInfoAsync`.
 
-- **Device handlers:**
-  - `DeviceHandler`, `DeviceDefinition`, `DeviceMatch` and `DeviceId`: device-specific code attached to nodes by
-    manufacturer and product ID. Hooks: interview skip, after-interview step, command interception and wake-up.
-    Applications register their own via `ZwaveLibrary.Devices` or `ZwaveDriverOptions.Devices`.
-  - Built-in `MiniKeypadRfid` (Wintop/Zipato/Vision Mini Keypad RFID): learn a tag or code into a slot, store imported
-    credentials, clear slots, read the ten slots.
-  - User Code CC: `UserCodeReport.RawCode` (bytes as received) and `UserCodeSet.Raw` (a Set with exact bytes).
+- **Device files:**
+  - **Two JSON formats:**
+    - `<device>.json` for the driver: product match with firmware ranges, interview skip, user code handling,
+      lifeline groups, parameters (partials, firmware ranges), value metadata overrides and presets, wake-up
+      queries, features.
+    - `<device>.app.json` for applications: views of generic widgets.
+  - **Loading:**
+    - `DeviceFileReader` validates both formats and reports every problem with its JSON path.
+    - `DeviceRepository` loads application folders: the first folder wins, then the most specific match.
+    - Configured with `deviceFolders`, or through `ZwaveLibrary.DeviceRepository` and
+      `ZwaveDriverOptions.DeviceRepository`.
+  - **Applying a file:** `DeviceFileHandler` applies it to matching nodes. Interviewers read its overrides through
+    `ICcInterviewContext.Device` (`IDeviceInterviewOverrides`).
+  - **Features:** generic types in `FeatureRegistry`, which applications can extend. The first is `credentialSlots`,
+    User Code slots for tags or codes, including the Mini Keypad RFID learn flow with raw bytes.
+  - **Views:**
+    - `ViewBuilder` resolves app files against node values; `GenericViewBuilder` covers nodes without one.
+    - `WidgetActions` routes writes, reads and feature actions.
+    - Controller access: `ZwaveController.GetViews` and `InvokeAsync`.
+  - **Collection and demo (repository only, not in the package):**
+    - `CL.Zwave/devices` holds the files for six devices, converted from the zwave-js database, plus JSON Schemas
+      and a format guide.
+    - `CL.Zwave/demoapp` draws the views in a browser, read-only by default.
+- **Device handlers:** `DeviceHandler`, `DeviceDefinition`, `DeviceMatch` and `DeviceId` are for device-specific C#
+  code, checked before device files.
+  - Hooks: interview skip, after-interview step, command interception, wake-up and interview overrides.
+  - Registered through `ZwaveLibrary.Devices` or `ZwaveDriverOptions.Devices`.
+- **User Code CC:**
+  - `UserCodeReport.RawCode` holds the bytes as received; `UserCodeSet.Raw` sends a Set with exact bytes.
+  - A first interview no longer deletes all user codes, unlike zwave-js. Turn that on with
+    `UserCodeCc.ClearUserCodesOnFirstInterview`, or with `interview.userCodes: "clear"` in a device file.
 
 ### Fixed during development
 
