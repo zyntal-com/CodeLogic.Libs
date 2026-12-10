@@ -150,6 +150,13 @@ comes from JSON device files that the application supplies.
 
 ### Fixed during development
 
+- **Configuration writes:**
+  - Parameters were sent with the smallest size that holds the value, not their real size (e.g. 600 in 2 bytes for
+    a 4-byte parameter); devices ignore such Sets. The size and format come from the device or the device file now.
+  - Partial (bit field) parameters could not be written. They are written as the whole parameter, combined with the
+    stored values of the other fields; when a field was never read, the write is refused instead of zeroing it.
+  - Reports of parameters with bit fields are stored as their fields, as in zwave-js.
+
 - **Wake-up interval:** it could only be read. It is now writeable like other values (Wake Up Interval Set with the
   controller as the node to notify).
 - **Basic mapping:** Basic commands were mapped onto the first supported CC that takes Basic values, so a sensor

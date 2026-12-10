@@ -285,6 +285,13 @@ public sealed class DeviceFileHandler : DeviceHandler
         var results = await Task.WhenAll(groups.Select(async g =>
         {
             var done = new List<RecommendedResult>();
+            // Bit fields are written as part of the whole parameter: read it first when a field is not known yet.
+            if (g.First().Parameter is { } number && g.Any(r => r.Value.PropertyKey is not null)
+                && Parameters.Any(p => p.Number == number && p.BitMask is not null && Node.GetValue(p.ValueId) is null))
+            {
+                var read = await Driver.PollValueAsync(Node.Id, ConfigurationCc.ParamValue(number), cancellationToken).ConfigureAwait(false);
+                if (read.IsFailure) return [.. g.Select(r => new RecommendedResult(r.Value, r.Label, false, $"Parameter {number} could not be read first: {read.Error!.Message}"))];
+            }
             foreach (var r in g)
             {
                 var set = await Driver.SetValueAsync(Node.Id, r.Value, r.Recommended, null, cancellationToken).ConfigureAwait(false);

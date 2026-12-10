@@ -212,7 +212,8 @@ public sealed partial class ZwaveDriver
         {
             IReadOnlyList<ValueUpdate>? mapped = null;
             RunDeviceHook(node, d => (mapped = d.MapValues(command)) is not null);
-            updates = mapped ?? MapBasic(node, command) ?? command.GetValues().ToList();
+            updates = mapped ?? MapBasic(node, command)
+                ?? (command is Cc.Application.ConfigurationReport cr ? cr.GetValues(node.GetValue).ToList() : command.GetValues().ToList());
         }
         catch (Exception ex) when (ex is InvalidOperationException or ArgumentException or KeyNotFoundException)
         {
@@ -292,7 +293,7 @@ public sealed partial class ZwaveDriver
         CommandClass? command;
         try
         {
-            command = definition.SetValue(id, value, options ?? ValueSetOptions.None);
+            command = definition.SetValue(id, value, (options ?? ValueSetOptions.None) with { StoredValues = node.Values });
         }
         catch (Exception ex) when (ex is ArgumentException or InvalidCastException or FormatException or OverflowException)
         {

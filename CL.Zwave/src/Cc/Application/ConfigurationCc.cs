@@ -111,19 +111,51 @@ public static class ConfigurationCc
     })
     {
         Interviewer = new ConfigurationInterviewer(),
-        SetValue = (id, value, _) =>
+        // zwave-js ConfigurationCCAPI setValue: the parameter's known value size and format are used, and a partial
+        // value is combined with the stored values of the parameter's other bit fields.
+        SetValue = (id, value, options) =>
         {
             if (ParseParameter(id) is not { } parameter) return null;
-            if (id.PropertyKey is not null) return null; // partial parameters need the other partials' values
             var number = Cch.ToNumber(value);
             if (number != Math.Floor(number)) throw new ArgumentException($"The value {number} is not valid for configuration parameters!");
-            var target = (long)number;
-            var size = MinIntegerSize(target, signed: true)
+            var stored = options.StoredValues;
+            var info = (stored?.GetValueOrDefault(ParameterInfoValue(id.Endpoint)) as IReadOnlyDictionary<int, ConfigurationParameterInfo>)?.GetValueOrDefault(parameter);
+            var format = info?.Format ?? ConfigValueFormat.SignedInteger;
+            long target;
+            if (id.PropertyKey is { } key)
+            {
+                var mask = long.Parse(key, System.Globalization.CultureInfo.InvariantCulture);
+                var max = mask >> System.Numerics.BitOperations.TrailingZeroCount(mask);
+                if (number < 0 || number > max) throw new ArgumentException($"The value {number} does not fit the bit field 0x{mask:x} of parameter {parameter}.");
+                var others = (info?.BitMasks ?? []).Concat(stored?.Keys
+                        .Where(k => k.CommandClass == CommandClasses.Configuration && k.Endpoint == id.Endpoint && k.Property == id.Property && k.PropertyKey is not null)
+                        .Select(k => long.Parse(k.PropertyKey!, System.Globalization.CultureInfo.InvariantCulture)) ?? [])
+                    .Where(m => m != mask).Distinct();
+                target = 0;
+                foreach (var other in others)
+                {
+                    // Unknown bits would be written as 0: refuse instead of changing settings nobody asked to change.
+                    if (stored?.GetValueOrDefault(ParamValue(parameter, other, id.Endpoint)) is not { } otherValue)
+                        throw new ArgumentException($"Read parameter {parameter} first: its other bit fields are not known and would be overwritten.");
+                    target = EncodePartial(target, Convert.ToInt64(otherValue, System.Globalization.CultureInfo.InvariantCulture), other);
+                }
+                target = EncodePartial(target, (long)number, mask);
+                format = ConfigValueFormat.UnsignedInteger; // partial parameters are unsigned (zwave-js)
+            }
+            else
+            {
+                target = (long)number;
+            }
+            var signed = format == ConfigValueFormat.SignedInteger;
+            var size = info?.ValueSize is (1 or 2 or 4) and var known ? known : MinIntegerSize(target, signed)
                 ?? throw new ArgumentException($"The value {target} is not valid for configuration parameters!");
+            var (lo, hi) = IntegerLimits(size, signed);
+            if (target < lo || target > hi)
+                throw new ArgumentException($"The value {target} does not fit parameter {parameter} ({size} byte(s), {(signed ? "signed" : "unsigned")}).");
             // Parameters above 255 can only be set with Bulk Set
             return parameter > 255
-                ? new ConfigurationBulkSet([parameter], [target], size, ConfigValueFormat.SignedInteger, handshake: true)
-                : new ConfigurationSet(parameter, target, size);
+                ? new ConfigurationBulkSet([parameter], [target], size, format, handshake: true)
+                : new ConfigurationSet(parameter, target, size, format);
         },
         PollValue = id =>
         {
@@ -569,6 +601,22 @@ public sealed class ConfigurationReport(int parameter, long value, int valueSize
             meta = new ValueMetadata { Kind = ValueKind.Number, Writeable = true, Min = min, Max = max };
         }
         yield return new ValueUpdate(ConfigurationCc.ParamValue(parameter, null, EndpointIndex), value, meta);
+    }
+
+    /// <summary>
+    /// The values, with access to stored values (zwave-js <c>ConfigurationCCReport.persistValues</c>): with a known
+    /// format the value is read unsigned where it should be, and a parameter with bit fields is stored as its partial
+    /// values.
+    /// </summary>
+    /// <param name="storedValue">Reads a stored value of the node.</param>
+    public IEnumerable<ValueUpdate> GetValues(Func<ValueId, object?> storedValue)
+    {
+        ArgumentNullException.ThrowIfNull(storedValue);
+        if ((storedValue(ConfigurationCc.ParameterInfoValue(EndpointIndex)) as IReadOnlyDictionary<int, ConfigurationParameterInfo>)?.GetValueOrDefault(parameter) is not { } info)
+            return GetValues();
+        var v = info.Format == ConfigValueFormat.SignedInteger ? value : ConfigurationCc.ToUnsigned(value, valueSize);
+        if (info.BitMasks.Count == 0) return [new ValueUpdate(ConfigurationCc.ParamValue(parameter, null, EndpointIndex), v)];
+        return [.. info.BitMasks.Select(mask => new ValueUpdate(ConfigurationCc.ParamValue(parameter, mask, EndpointIndex), ConfigurationCc.ParsePartial(v, mask, signed: false)))];
     }
 
     internal static ConfigurationReport Parse(CcFrame frame, CcContext context)

@@ -106,10 +106,54 @@ public class RecommendationTests
             Assert.Equal([16, 101, 102], sets.Select(s => s.Parameter).Order());
             Assert.Equal(10, sets.Single(s => s.Parameter == 16).Value);
             Assert.Equal(300, sets.Single(s => s.Parameter == 101).Value);
+            Assert.Equal(4, sets.Single(s => s.Parameter == 101).ValueSize); // the parameter's size, not the smallest
+            Assert.Equal(2, sets.Single(s => s.Parameter == 16).ValueSize);
         }
         var after = ViewBuilder.Build(node).Views[0].Widgets[0];
         Assert.Empty(after.Actions);
         Assert.All(Assert.IsAssignableFrom<IReadOnlyList<RecommendedSetting>>(after.State), s => Assert.True(s.Applied));
+    }
+
+    [Fact]
+    public async Task The_MultiSensor_bit_fields_are_read_first_and_written_into_the_whole_parameter()
+    {
+        long p101 = 0x00; // all timed reports off
+        var sets = new List<ConfigurationSet>();
+        await using var rig = await StartAsync();
+        var mock = rig.Network.Add(new MockNode(5)
+        {
+            Nif = [CommandClasses.ManufacturerSpecific, CommandClasses.Configuration],
+            Handler = cc => cc switch
+            {
+                ManufacturerSpecificGet => [new ManufacturerSpecificReport(0x0086, 0x0102, 0x0064)],
+                ConfigurationGet { Parameter: 101 } => [new ConfigurationReport(101, p101, 4)],
+                ConfigurationGet g => [new ConfigurationReport(g.Parameter, 0, 1)],
+                ConfigurationSet s => Keep(s),
+                _ => [],
+            },
+        });
+
+        IEnumerable<CommandClass> Keep(ConfigurationSet s)
+        {
+            lock (sets) sets.Add(s);
+            if (s.Parameter == 101) p101 = s.Value!.Value;
+            return [];
+        }
+
+        mock.Context.GetSupportedVersion = (_, _, _) => 1;
+        (await rig.Driver.InterviewNodeAsync(5)).ThrowIfFailure();
+        var node = rig.Driver.Nodes[5];
+        var handler = (DeviceFileHandler)node.Device!;
+        // As on a network interviewed before device files existed: the bit fields were never read.
+        foreach (var mask in new long[] { 0x01, 0x10, 0x20, 0x40, 0x80 }) node.SetValue(ConfigurationCc.ParamValue(101, mask), null);
+        lock (mock.Received) mock.Received.Clear();
+
+        var results = await handler.ApplyRecommendedAsync();
+        Assert.All(results, r => Assert.True(r.Success, r.Error));
+        Assert.Equal(0xF1, p101); // battery, UV, temperature, humidity and light
+        lock (mock.Received) Assert.Contains(mock.Received, c => c is ConfigurationGet { Parameter: 101 }); // read first
+        lock (sets) Assert.All(sets.Where(s => s.Parameter is 101 or 111), s => Assert.Equal(4, s.ValueSize));
+        Assert.All(handler.Recommendations.Where(r => r.Parameter == 101), r => Assert.True(r.Applied));
     }
 
     [Fact]

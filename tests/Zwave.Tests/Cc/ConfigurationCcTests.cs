@@ -204,6 +204,57 @@ public class ConfigurationCcTests
     }
 
     [Fact]
+    public void Set_value_uses_the_known_size_and_combines_bit_fields_with_the_stored_ones()
+    {
+        var def = CcRegistry.Get(CommandClasses.Configuration)!;
+        var infos = new Dictionary<int, ConfigurationParameterInfo>
+        {
+            [101] = new(101, 4, ConfigValueFormat.UnsignedInteger, null, null, null, [0x01, 0x10, 0x20]),
+            [111] = new(111, 4, ConfigValueFormat.UnsignedInteger, null, null, null, []),
+        };
+        var stored = new Dictionary<ValueId, object?>
+        {
+            [ConfigurationCc.ParameterInfoValue()] = infos,
+            [ConfigurationCc.ParamValue(101, 0x01)] = 1L,
+            [ConfigurationCc.ParamValue(101, 0x10)] = 0L,
+            [ConfigurationCc.ParamValue(101, 0x20)] = 1L,
+        };
+        var options = ValueSetOptions.None with { StoredValues = stored };
+
+        // A whole parameter goes with its real size, not the smallest that fits.
+        var whole = Assert.IsType<ConfigurationSet>(def.SetValue!(ConfigurationCc.ParamValue(111), 600, options));
+        Assert.Equal(4, whole.ValueSize);
+        Assert.Equal("70046F0400000258", CcTest.Hex(whole));
+
+        // A bit field is written as the whole parameter, with the other fields as stored.
+        var partial = Assert.IsType<ConfigurationSet>(def.SetValue(ConfigurationCc.ParamValue(101, 0x10), 1, options));
+        Assert.Equal(0x31L, partial.Value);
+        Assert.Equal("7004650400000031", CcTest.Hex(partial));
+        Assert.Throws<ArgumentException>(() => def.SetValue(ConfigurationCc.ParamValue(101, 0x10), 2, options)); // does not fit one bit
+
+        // A sibling that was never read would be overwritten with 0: refused.
+        stored.Remove(ConfigurationCc.ParamValue(101, 0x20));
+        var e = Assert.Throws<ArgumentException>(() => def.SetValue(ConfigurationCc.ParamValue(101, 0x10), 1, options));
+        Assert.Contains("Read parameter 101 first", e.Message);
+
+        // A value that does not fit the known size is refused.
+        infos[5] = new(5, 1, ConfigValueFormat.UnsignedInteger, null, null, null, []);
+        Assert.Throws<ArgumentException>(() => def.SetValue(ConfigurationCc.ParamValue(5), 300, options));
+    }
+
+    [Fact]
+    public void A_report_of_a_parameter_with_bit_fields_is_stored_as_its_fields()
+    {
+        var infos = new Dictionary<int, ConfigurationParameterInfo> { [101] = new(101, 4, ConfigValueFormat.UnsignedInteger, null, null, null, [0x01, 0x10, 0x80]) };
+        var report = new ConfigurationReport(101, 0xF1, 4);
+        var values = report.GetValues(id => id == ConfigurationCc.ParameterInfoValue() ? infos : null).ToDictionary(u => u.Id, u => u.Value);
+        Assert.Equal(1L, values[ConfigurationCc.ParamValue(101, 0x01)]);
+        Assert.Equal(1L, values[ConfigurationCc.ParamValue(101, 0x10)]);
+        Assert.Equal(1L, values[ConfigurationCc.ParamValue(101, 0x80)]);
+        Assert.False(values.ContainsKey(ConfigurationCc.ParamValue(101)));
+    }
+
+    [Fact]
     public void Set_value_and_poll_hooks()
     {
         var def = CcRegistry.Get(CommandClasses.Configuration)!;
@@ -215,7 +266,8 @@ public class ConfigurationCcTests
         var bulk = Assert.IsType<ConfigurationBulkSet>(def.SetValue(ConfigurationCc.ParamValue(300), -5, ValueSetOptions.None));
         Assert.True(bulk.Handshake);
         Assert.Equal("7007012C0141FB", CcTest.Hex(bulk));
-        Assert.Null(def.SetValue(ConfigurationCc.ParamValue(3, 0x01), 1, ValueSetOptions.None)); // partial
+        var lone = Assert.IsType<ConfigurationSet>(def.SetValue(ConfigurationCc.ParamValue(3, 0x01), 1, ValueSetOptions.None)); // a partial without known siblings
+        Assert.Equal((1L, 1, ConfigValueFormat.UnsignedInteger), (lone.Value!.Value, lone.ValueSize!.Value, lone.ValueFormat!.Value));
         Assert.Null(def.SetValue(ConfigurationCc.ParameterInfoValue(), 1, ValueSetOptions.None));
         Assert.Throws<ArgumentException>(() => def.SetValue(ConfigurationCc.ParamValue(3), "x", ValueSetOptions.None));
         Assert.Throws<ArgumentException>(() => def.SetValue(ConfigurationCc.ParamValue(3), 1.5, ValueSetOptions.None));

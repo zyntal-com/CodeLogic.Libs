@@ -54,6 +54,12 @@ public sealed record ValueSetOptions
 
     /// <summary>Volume for Sound Switch and similar.</summary>
     public int? Volume { get; init; }
+
+    /// <summary>
+    /// The node's stored values, for CCs whose Set depends on them (Configuration: the value size and format of a
+    /// parameter, and the other bit fields of a partial parameter). Set by the driver.
+    /// </summary>
+    public IReadOnlyDictionary<ValueId, object?>? StoredValues { get; init; }
 }
 
 /// <summary>
