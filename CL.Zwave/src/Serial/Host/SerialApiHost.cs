@@ -154,6 +154,8 @@ public sealed class SerialApiHost : IAsyncDisposable
     {
         ArgumentNullException.ThrowIfNull(request);
         if (!_running) return NotConnected();
+        if (!Context.Supports(request.Function))
+            return Error.Validation(ZwaveErrors.NotSupported, $"The controller does not support {request.Function}.");
         try
         {
             await _commandLock.WaitAsync(cancellationToken).ConfigureAwait(false);

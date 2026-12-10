@@ -15,7 +15,9 @@ Owner decisions (2026-12-10):
 - **Long Range is part of the basic tiers.**
 - **Full generic interview:** node model, interview, value store and events. No device database.
 
-**Status:** framing and S2 crypto done (39 tests). Tier A in progress.
+**Status:** framing, S2 crypto, transports, Serial API host and the Tier A typed messages done (80 tests).
+Read-only identify (`ControllerIdentity.QueryAsync`) verified on a 500-series stick. Next: transaction queues,
+waiters, recovery and the full start-up sequence (soft reset, node ID type).
 
 ## Architecture (namespaces = folders under `CL.Zwave/src/`)
 
