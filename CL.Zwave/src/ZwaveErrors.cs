@@ -91,4 +91,16 @@ public static class ZwaveErrors
 
     /// <summary>The controller did not remove the failed node. Kind: <see cref="ConflictError"/>.</summary>
     public const string RemoveFailedNodeFailed = "zwave.remove_failed_node_failed";
+
+    /// <summary>The controller reported that an NVM open, read, write or close failed. Kind: <see cref="ConflictError"/>.</summary>
+    public const string NvmFailed = "zwave.nvm_failed";
+
+    /// <summary>NVM data to restore does not match the controller's NVM size. Kind: <see cref="ValidationError"/>.</summary>
+    public const string NvmSizeMismatch = "zwave.nvm_size_mismatch";
+
+    /// <summary>A controller firmware update (OTW) failed, e.g. the written image has an invalid CRC. Kind: <see cref="ConflictError"/>.</summary>
+    public const string OtwFailed = "zwave.otw_failed";
+
+    /// <summary>The controller did not come back after a soft reset. Kind: <see cref="UnavailableError"/>.</summary>
+    public const string ControllerRestartFailed = "zwave.controller_restart_failed";
 }
