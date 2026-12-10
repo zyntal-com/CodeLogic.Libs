@@ -23,10 +23,10 @@ Owner decisions (2026-12-10):
 | B: CC framework, encapsulation, core CCs | done |
 | C: S2/S0 runtime | done; S2 verified live (node 11, S2 Unauthenticated) |
 | D: node model, interview, cache | done; Association/AGI lifeline, Version/Battery/Wake Up interviewers |
-| E: network management | inclusion, exclusion, S2/S0 bootstrapping, SmartStart, failed-node removal done (mock-tested); route/SUC/learn-mode APIs in progress |
-| F: application CCs | done, except Inclusion Controller (in progress) |
-| G: library, docs, packaging | done: `ZwaveLibrary`, key store, docs page, packable, in release/docs workflows |
-| H: special and advanced | specialized CCs done; firmware update and diagnostics in progress; NVM, Zniffer, bootloader not started |
+| E: network management | done (mock-tested): inclusion, exclusion, S2/S0 bootstrapping, SmartStart, failed-node removal and replace, neighbor updates, routes, SUC, hard reset, learn mode (joining without keys) |
+| F: application CCs | done; Z-Wave Protocol CC skipped (needs `SendProtocolData`), Long Range CC has no commands |
+| G: library, docs, packaging | done: `ZwaveLibrary` with a `controllers` array (several sticks), per-controller key store, docs page, packable, in release/docs workflows |
+| H: special and advanced | done: specialized CCs, OTA firmware update, diagnostics/RF region/powerlevel, raw NVM backup/restore (500/700/Ext), 500-series OTW. Open: 700/800 OTW via bootloader, NVM content conversion, Zniffer, watchdog, LR channel/shadow IDs |
 Read-only identify (`ControllerIdentity.QueryAsync`) verified on a 500-series stick. Next: transaction queues,
 waiters, recovery and the full start-up sequence (soft reset, node ID type).
 
@@ -229,8 +229,8 @@ Node Naming, Language, Alarm Sensor, Lock, Powerlevel, Inclusion Controller, Z-W
 - Specialized CCs: Door Lock (+ Logging), User Code, User Credential, Schedule Entry Lock, Entry Control, Barrier
   Operator, Color Switch, Sound Switch, Window Covering, Basic Window Covering, Thermostat*, Climate Control
   Schedule, Humidity Control*, Irrigation, Energy Production, Scene*.
-- Firmware Update Meta Data (OTA) and controller OTW. **OTA done** (CC v8, `UpdateFirmwareAsync`, `FirmwareFile`); OTW open.
-- NVM (`nvm/` folder: backup and restore).
+- Firmware Update Meta Data (OTA) and controller OTW. **OTA done** (CC v8, `UpdateFirmwareAsync`, `FirmwareFile`); OTW done for 500 series (`FirmwareUpdateOtw500Async`), 700/800 bootloader open.
+- NVM (`nvm/` folder: backup and restore). **Raw backup/restore done** (`ZwaveDriver.Nvm.cs`); content conversion (`nvmedit`) open.
 - Diagnostics: `GetBackgroundRssi`, `SendTestFrame`, `SetRFReceiveMode`. **Done** (`ZwaveDriver.Diagnostics.cs`).
 - Power and region: powerlevel sub-commands, region info. **Done** (8/16-bit TX power, LR max TX power, supported regions, region info, set region without the soft reset).
 - LR extras: Set LR channel, max TX power, shadow node IDs.
