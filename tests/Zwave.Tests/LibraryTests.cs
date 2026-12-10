@@ -35,6 +35,7 @@ public sealed class LibraryTests : IDisposable
         Assert.False(With(new ZwaveControllerConfig { Name = "A", Port = "COM3" }, new ZwaveControllerConfig { Name = "B", Port = "com3" }).Validate().IsValid);   // same port
         Assert.False(With(new ZwaveControllerConfig { Name = "../x", Port = "COM3" }).Validate().IsValid);                                     // folder-unsafe
         Assert.False(new ZwaveConfig { DefaultController = "Nope", Controllers = [new() { Name = "A", Port = "COM3" }] }.Validate().IsValid);
+        Assert.False(new ZwaveConfig { DeviceFolders = [" "] }.Validate().IsValid);
         // A disabled entry may share a port with an enabled one.
         Assert.True(With(new ZwaveControllerConfig { Name = "A", Port = "COM3" }, new ZwaveControllerConfig { Name = "B", Port = "COM3", Enabled = false }).Validate().IsValid);
     }
@@ -64,6 +65,29 @@ public sealed class LibraryTests : IDisposable
 
         File.WriteAllText(path, """{ "S2Unauthenticated": "0001" }""");
         Assert.Equal(ZwaveErrors.KeysInvalid, ZwaveKeyStore.LoadOrCreate(path).Error!.Code);
+    }
+
+    [Fact]
+    public async Task Device_folders_from_the_config_are_loaded_and_controllers_report_views_when_connected_only()
+    {
+        var json = $$"""
+            { "enabled": true, "deviceFolders": [ {{System.Text.Json.JsonSerializer.Serialize(DeviceFileTests.CollectionFolder)}}, "no-such-folder" ],
+              "controllers": [ { "name": "House", "port": "COM_DOES_NOT_EXIST_96", "reconnectSeconds": 1 } ] }
+            """;
+        File.WriteAllText(Path.Combine(_root, "config.zwave.json"), json);
+        var context = Context();
+        var library = new ZwaveLibrary();
+        library.DeviceRepository.Add("""{ "id": "app/keypad", "manufacturer": "App", "name": "Own keypad", "match": [ { "manufacturerId": "0x0097", "productType": "0x6131", "productId": "0x4501" } ] }""");
+        await library.OnConfigureAsync(context);
+        await context.Configuration.LoadAllAsync();
+        await library.OnInitializeAsync(context);
+
+        Assert.Equal(7, library.DeviceRepository.Devices.Count);
+        Assert.Equal("app/keypad", library.DeviceRepository.Find(new CL.Zwave.Devices.DeviceId(0x0097, 0x6131, 0x4501))!.Device.Id); // added in code first: wins
+        Assert.Single(library.DeviceRepository.Errors); // the missing folder
+        var house = library.Controller("House").ValueOrThrow();
+        Assert.Equal(ZwaveErrors.NotConnected, house.GetViews(2).Error!.Code);
+        await library.OnStopAsync();
     }
 
     [Fact]

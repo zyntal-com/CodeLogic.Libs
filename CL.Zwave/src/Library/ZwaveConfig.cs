@@ -13,6 +13,7 @@ namespace CL.Zwave.Library;
 /// {
 ///   "enabled": true,
 ///   "defaultController": "House",
+///   "deviceFolders": [ "devices" ],
 ///   "controllers": [
 ///     { "name": "House",  "port": "COM3" },
 ///     { "name": "Garage", "tcpHost": "192.168.1.20", "tcpPort": 6638 }
@@ -34,6 +35,13 @@ public sealed partial class ZwaveConfig : ConfigModelBase
     /// <summary>The controllers. Each is its own Z-Wave network with its own keys and cache.</summary>
     [ConfigField(Label = "Controllers", Group = "Controllers", Order = 10)]
     public List<ZwaveControllerConfig> Controllers { get; set; } = [new() { Name = "Default" }];
+
+    /// <summary>
+    /// Folders with device files (<c>&lt;manufacturer&gt;/&lt;device&gt;.json</c> + <c>.app.json</c>), relative to the
+    /// application's base directory; the first folder wins. Empty: no device files.
+    /// </summary>
+    [ConfigField(Label = "Device folders", Description = "Folders with device files, first wins (relative to the application).", Group = "General", Order = 2)]
+    public List<string> DeviceFolders { get; set; } = [];
 
     /// <summary>Enabled controllers (none when the library is disabled).</summary>
     public IEnumerable<ZwaveControllerConfig> EnabledControllers => Enabled ? Controllers.Where(c => c is { Enabled: true }) : [];
@@ -62,6 +70,10 @@ public sealed partial class ZwaveConfig : ConfigModelBase
             errors.AddRange(c.Validate(path));
             if (c.Endpoint is { } ep && !endpoints.Add(ep))
                 errors.Add(new(path, $"Two controllers use {ep}."));
+        }
+        for (var i = 0; i < DeviceFolders.Count; i++)
+        {
+            if (string.IsNullOrWhiteSpace(DeviceFolders[i])) errors.Add(new($"deviceFolders[{i}]", "The folder is empty."));
         }
         if (!string.IsNullOrWhiteSpace(DefaultController) && !names.Contains(DefaultController))
             errors.Add(new("defaultController", $"Default controller '{DefaultController}' is not configured."));

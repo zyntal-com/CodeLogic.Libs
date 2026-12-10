@@ -28,6 +28,7 @@ public sealed class ZwaveController : IAsyncDisposable
     private readonly IEventBus? _events;
     private readonly Func<InclusionUserCallbacks?> _callbacks;
     private readonly Func<IReadOnlyList<DeviceDefinition>> _devices;
+    private readonly Devices.Files.DeviceRepository _repository;
     private SerialApiHost? _host;
     private ZwaveDriver? _driver;
     private CancellationTokenSource? _cts;
@@ -42,8 +43,10 @@ public sealed class ZwaveController : IAsyncDisposable
     /// <param name="events">Event bus for the published events, or null.</param>
     /// <param name="inclusionCallbacks">Supplies default S2 inclusion callbacks when the driver is created.</param>
     /// <param name="devices">Supplies the application's device handlers when the driver is created.</param>
+    /// <param name="repository">The device files, or null for none.</param>
     public ZwaveController(ZwaveControllerConfig config, ZwaveKeyStore keys, string dataDirectory, ILogger? logger = null, IEventBus? events = null,
-        Func<InclusionUserCallbacks?>? inclusionCallbacks = null, Func<IReadOnlyList<DeviceDefinition>>? devices = null)
+        Func<InclusionUserCallbacks?>? inclusionCallbacks = null, Func<IReadOnlyList<DeviceDefinition>>? devices = null,
+        Devices.Files.DeviceRepository? repository = null)
     {
         ArgumentNullException.ThrowIfNull(config);
         ArgumentNullException.ThrowIfNull(keys);
@@ -54,6 +57,7 @@ public sealed class ZwaveController : IAsyncDisposable
         _events = events;
         _callbacks = inclusionCallbacks ?? (() => null);
         _devices = devices ?? (() => []);
+        _repository = repository ?? Devices.Files.DeviceRepository.Empty;
     }
 
     /// <summary>The name from the configuration.</summary>
@@ -134,6 +138,22 @@ public sealed class ZwaveController : IAsyncDisposable
     public Task<Result<object?>> PollValueAsync(ushort nodeId, ValueId valueId, CancellationToken cancellationToken = default) =>
         _driver is { } d ? d.PollValueAsync(nodeId, valueId, cancellationToken) : Task.FromResult<Result<object?>>(NotConnected());
 
+    /// <summary>
+    /// What an application shows for a node: the views of its app file resolved against its values, or a generic view
+    /// (see <see cref="Devices.Views.ViewBuilder"/>).
+    /// </summary>
+    public Result<Devices.Views.NodeView> GetViews(ushort nodeId)
+    {
+        if (_driver is not { } d) return NotConnected();
+        return d.Nodes.TryGetValue(nodeId, out var node)
+            ? Devices.Views.ViewBuilder.Build(node)
+            : Error.NotFound(ZwaveErrors.PayloadInvalid, $"Node {nodeId} is not in the network of '{Name}'.");
+    }
+
+    /// <summary>Runs a widget action: a value write or read, or a feature action (see <see cref="Devices.Views.WidgetActions"/>).</summary>
+    public Task<Result<object?>> InvokeAsync(ushort nodeId, Devices.Views.WidgetAction action, CancellationToken cancellationToken = default) =>
+        _driver is { } d ? Devices.Views.WidgetActions.InvokeAsync(d, nodeId, action, cancellationToken) : Task.FromResult<Result<object?>>(NotConnected());
+
     /// <summary>Saves the network cache now.</summary>
     public async Task<Result> SaveCacheAsync(CancellationToken cancellationToken = default) =>
         _driver is { } d ? await d.SaveCacheAsync(CachePath(d), cancellationToken).ConfigureAwait(false) : NotConnected();
@@ -167,6 +187,7 @@ public sealed class ZwaveController : IAsyncDisposable
                 MaxSendAttempts = Config.SendAttempts,
                 InclusionUserCallbacks = _callbacks(),
                 Devices = _devices(),
+                DeviceRepository = _repository,
             }, _log);
             var identity = await driver.StartAsync(ct).ConfigureAwait(false);
             if (identity.IsFailure)

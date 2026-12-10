@@ -57,6 +57,12 @@ public sealed class ZwaveLibrary : ILibrary, IAsyncDisposable
     /// </summary>
     public List<DeviceDefinition> Devices { get; } = [];
 
+    /// <summary>
+    /// The device files used by every controller. Folders from <see cref="ZwaveConfig.DeviceFolders"/> are added
+    /// during initialization; folders or files the application adds before that come first and so win.
+    /// </summary>
+    public Devices.Files.DeviceRepository DeviceRepository { get; } = new();
+
     /// <summary>The default controller (<see cref="ZwaveConfig.DefaultController"/>, else the first enabled one).</summary>
     public Result<ZwaveController> Controller() =>
         _defaultName is not null && _controllers.TryGetValue(_defaultName, out var c)
@@ -99,6 +105,15 @@ public sealed class ZwaveLibrary : ILibrary, IAsyncDisposable
         if (!validation.IsValid)
             throw new InvalidOperationException($"{Manifest.Name} configuration is invalid: {string.Join("; ", validation.Errors)}");
 
+        foreach (var folder in config.DeviceFolders)
+        {
+            var full = Path.GetFullPath(folder, AppContext.BaseDirectory);
+            var added = DeviceRepository.AddFolder(full);
+            context.Logger.Info($"{Manifest.Name}: {added} device file(s) from {full}");
+        }
+        foreach (var error in DeviceRepository.Errors)
+            context.Logger.Warning($"{Manifest.Name}: device file skipped: {error}");
+
         foreach (var c in config.EnabledControllers)
         {
             if (!c.IsConfigured)
@@ -109,7 +124,7 @@ public sealed class ZwaveLibrary : ILibrary, IAsyncDisposable
             var folder = Path.Combine(context.DataDirectory, c.Name);
             var keys = ZwaveKeyStore.LoadOrCreate(Path.Combine(folder, ZwaveKeyStore.FileName));
             if (keys.IsFailure) throw new InvalidOperationException($"{Manifest.Name} ({c.Name}): {keys.Error!.Message}");
-            _controllers[c.Name] = new ZwaveController(c, keys.Value!, folder, context.Logger, context.Events, () => InclusionUserCallbacks, () => [.. Devices]);
+            _controllers[c.Name] = new ZwaveController(c, keys.Value!, folder, context.Logger, context.Events, () => InclusionUserCallbacks, () => [.. Devices], DeviceRepository);
             context.Logger.Info($"{Manifest.Name}: controller '{c.Name}' on {c.Endpoint}");
         }
         _defaultName = !string.IsNullOrWhiteSpace(config.DefaultController) ? config.DefaultController : _controllers.Keys.FirstOrDefault();
