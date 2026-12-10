@@ -41,7 +41,7 @@ await Libraries.LoadAsync<ZwaveLibrary>();
 await ConfigureAsync();
 var zwave = Libraries.Get<ZwaveLibrary>()!;
 
-// Live log: every controller's log lines (Debug included) go to a ring buffer and to the open /api/logs streams.
+// Live log: every controller's log lines (Debug included) go to a ring buffer and to the open /api/stream streams.
 // Attached before Start, so the start-up lines are included.
 var liveLog = new LiveFeed<LogLine>(1000);
 zwave.LogWritten += e => liveLog.Add(new LogLine(e.Time, e.Controller, e.Level.ToString(), e.Message, e.Exception));
@@ -116,23 +116,27 @@ app.MapPost("/api/nodes/{controller}/{id:int}/invoke", async (string controller,
         : Results.Json(new { error = r.Error!.Message, code = r.Error.Code }, statusCode: 400);
 });
 
-// Server-Sent Events: one line per Z-Wave event, so the page refreshes the node it shows.
-app.MapGet("/api/events", async (HttpContext http, CancellationToken ct) =>
+// Server-Sent Events, one stream per page: "event" (a Z-Wave event, so the page refreshes the node it shows),
+// "log" (a live log line) and "serial" (a serial trace line). One stream, because a browser opens at most six
+// connections to a host over HTTP/1.1: three streams per tab used them all up with two tabs open.
+app.MapGet("/api/stream", async (HttpContext http, CancellationToken ct) =>
 {
     http.Response.Headers.ContentType = "text/event-stream";
     http.Response.Headers.CacheControl = "no-cache";
-    var channel = Channel.CreateBounded<object>(new BoundedChannelOptions(500) { FullMode = BoundedChannelFullMode.DropOldest });
+    var channel = Channel.CreateBounded<(string Kind, object Data)>(new BoundedChannelOptions(5000) { FullMode = BoundedChannelFullMode.DropOldest });
     var bus = GetEventBus();
     IEventSubscription[] subscriptions =
     [
-        bus.Subscribe<ZwaveValueChangedEvent>(e => channel.Writer.TryWrite(new { type = "value", controller = e.Controller, nodeId = e.NodeId, valueId = e.ValueId.ToString(), commandClass = e.ValueId.CommandClass.ToString(), property = e.ValueId.Property, key = e.ValueId.PropertyKey, value = e.Value, time = DateTimeOffset.Now })),
-        bus.Subscribe<ZwaveNodeStatusEvent>(e => channel.Writer.TryWrite(new { type = "status", controller = e.Controller, nodeId = e.NodeId, status = e.Status.ToString() })),
-        bus.Subscribe<ZwaveNodeReadyEvent>(e => channel.Writer.TryWrite(new { type = "ready", controller = e.Controller, nodeId = e.NodeId })),
-        bus.Subscribe<ZwaveFeatureEvent>(e => channel.Writer.TryWrite(new { type = "feature", controller = e.Controller, nodeId = e.NodeId, feature = e.Feature, name = e.Name, data = e.Data, time = DateTimeOffset.Now })),
-        bus.Subscribe<ZwaveValueNotificationEvent>(e => channel.Writer.TryWrite(new { type = "notification", controller = e.Controller, nodeId = e.NodeId, commandClass = e.ValueId.CommandClass.ToString(), property = e.ValueId.Property, key = e.ValueId.PropertyKey, value = e.Value, time = DateTimeOffset.Now })),
-        bus.Subscribe<ZwaveControllerReadyEvent>(e => channel.Writer.TryWrite(new { type = "controller", controller = e.Controller })),
-        bus.Subscribe<ZwaveControllerLostEvent>(e => channel.Writer.TryWrite(new { type = "controller", controller = e.Controller })),
+        bus.Subscribe<ZwaveValueChangedEvent>(e => channel.Writer.TryWrite(("event", new { type = "value", controller = e.Controller, nodeId = e.NodeId, valueId = e.ValueId.ToString(), commandClass = e.ValueId.CommandClass.ToString(), property = e.ValueId.Property, key = e.ValueId.PropertyKey, value = e.Value, time = DateTimeOffset.Now }))),
+        bus.Subscribe<ZwaveNodeStatusEvent>(e => channel.Writer.TryWrite(("event", new { type = "status", controller = e.Controller, nodeId = e.NodeId, status = e.Status.ToString() }))),
+        bus.Subscribe<ZwaveNodeReadyEvent>(e => channel.Writer.TryWrite(("event", new { type = "ready", controller = e.Controller, nodeId = e.NodeId }))),
+        bus.Subscribe<ZwaveFeatureEvent>(e => channel.Writer.TryWrite(("event", new { type = "feature", controller = e.Controller, nodeId = e.NodeId, feature = e.Feature, name = e.Name, data = e.Data, time = DateTimeOffset.Now }))),
+        bus.Subscribe<ZwaveValueNotificationEvent>(e => channel.Writer.TryWrite(("event", new { type = "notification", controller = e.Controller, nodeId = e.NodeId, commandClass = e.ValueId.CommandClass.ToString(), property = e.ValueId.Property, key = e.ValueId.PropertyKey, value = e.Value, time = DateTimeOffset.Now }))),
+        bus.Subscribe<ZwaveControllerReadyEvent>(e => channel.Writer.TryWrite(("event", new { type = "controller", controller = e.Controller }))),
+        bus.Subscribe<ZwaveControllerLostEvent>(e => channel.Writer.TryWrite(("event", new { type = "controller", controller = e.Controller }))),
     ];
+    var unsubscribeLog = liveLog.Subscribe(line => channel.Writer.TryWrite(("log", line!)));
+    var unsubscribeSerial = serialFeed.Subscribe(line => channel.Writer.TryWrite(("serial", line!)));
     try
     {
         await http.Response.WriteAsync(": connected\n\n", ct);
@@ -142,13 +146,13 @@ app.MapGet("/api/events", async (HttpContext http, CancellationToken ct) =>
             string data;
             try
             {
-                data = JsonSerializer.Serialize(e, json);
+                data = JsonSerializer.Serialize(e.Data, json);
             }
             catch (Exception ex) when (ex is NotSupportedException or JsonException or InvalidOperationException)
             {
                 continue; // a value the serializer cannot write; the page reloads the view anyway
             }
-            await http.Response.WriteAsync($"data: {data}\n\n", ct);
+            await http.Response.WriteAsync($"event: {e.Kind}\ndata: {data}\n\n", ct);
             await http.Response.Body.FlushAsync(ct);
         }
     }
@@ -159,44 +163,18 @@ app.MapGet("/api/events", async (HttpContext http, CancellationToken ct) =>
     finally
     {
         foreach (var s in subscriptions) s.Dispose();
+        unsubscribeLog();
+        unsubscribeSerial();
     }
 });
 
 app.MapGet("/api/logs/recent", () => liveLog.Snapshot());
-app.MapGet("/api/logs", (HttpContext http, CancellationToken ct) => Stream(http, liveLog, ct));
 app.MapGet("/api/serial/recent", () => serialFeed.Snapshot());
-app.MapGet("/api/serial", (HttpContext http, CancellationToken ct) => Stream(http, serialFeed, ct));
 
 Console.WriteLine(allowWrites ? "Writes are ALLOWED (--allow-writes)." : "Read-only: writes and actions are refused (start with --allow-writes to allow them).");
 await app.RunAsync();
 await StopAsync();
 return 0;
-
-// Server-Sent Events from a live feed until the browser goes away.
-async Task Stream<T>(HttpContext http, LiveFeed<T> feed, CancellationToken ct)
-{
-    http.Response.Headers.ContentType = "text/event-stream";
-    http.Response.Headers.CacheControl = "no-cache";
-    var reader = feed.Subscribe(out var unsubscribe);
-    try
-    {
-        await http.Response.WriteAsync(": connected\n\n", ct);
-        await http.Response.Body.FlushAsync(ct);
-        await foreach (var item in reader.ReadAllAsync(ct))
-        {
-            await http.Response.WriteAsync($"data: {JsonSerializer.Serialize(item, json)}\n\n", ct);
-            await http.Response.Body.FlushAsync(ct);
-        }
-    }
-    catch (OperationCanceledException)
-    {
-        // The browser went away.
-    }
-    finally
-    {
-        unsubscribe();
-    }
-}
 
 string? ArgValue(string name)
 {
@@ -214,7 +192,7 @@ internal sealed record SerialLine(DateTimeOffset Time, string Controller, TraceD
 internal sealed class LiveFeed<T>(int capacity)
 {
     private readonly Queue<T> _recent = new();
-    private readonly List<Channel<T>> _streams = [];
+    private readonly List<Action<T>> _listeners = [];
     private readonly Lock _lock = new();
 
     public void Add(T item)
@@ -223,7 +201,7 @@ internal sealed class LiveFeed<T>(int capacity)
         {
             _recent.Enqueue(item);
             while (_recent.Count > capacity) _recent.Dequeue();
-            foreach (var s in _streams) s.Writer.TryWrite(item);
+            foreach (var listener in _listeners) listener(item);
         }
     }
 
@@ -232,14 +210,12 @@ internal sealed class LiveFeed<T>(int capacity)
         lock (_lock) return [.. _recent];
     }
 
-    public ChannelReader<T> Subscribe(out Action unsubscribe)
+    public Action Subscribe(Action<T> onItem)
     {
-        var channel = Channel.CreateBounded<T>(new BoundedChannelOptions(5000) { FullMode = BoundedChannelFullMode.DropOldest });
-        lock (_lock) _streams.Add(channel);
-        unsubscribe = () =>
+        lock (_lock) _listeners.Add(onItem);
+        return () =>
         {
-            lock (_lock) _streams.Remove(channel);
+            lock (_lock) _listeners.Remove(onItem);
         };
-        return channel.Reader;
     }
 }

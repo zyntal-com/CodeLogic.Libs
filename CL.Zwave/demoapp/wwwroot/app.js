@@ -722,11 +722,10 @@ async function startLog() {
   };
   for (const id of ["#log-level", "#log-node", "#log-filter", "#log-pause"]) $(id).addEventListener("input", redrawLog);
   $("#log-clear").onclick = () => { log.lines = []; $("#log-count").textContent = 0; redrawLog(); };
-  new EventSource("/api/logs").onmessage = (m) => addLog(JSON.parse(m.data));
 }
 
 // ── Serial monitor ────────────────────────────────────────────────────────
-// Every frame on the wire (/api/serial) and every node command the driver decoded, newest at the bottom.
+// Every frame on the wire (the "serial" events of /api/stream) and every node command the driver decoded, newest at the bottom.
 
 const serial = { lines: [], max: 5000, shown: 1000, nodes: new Set() };
 const serialVisible = () => !$("#page-serial").hidden;
@@ -790,7 +789,6 @@ async function startSerial() {
     if (!serial.paused) redrawSerial();
   };
   $("#serial-clear").onclick = () => { serial.lines = []; $("#serial-count").textContent = "0 lines"; redrawSerial(); };
-  new EventSource("/api/serial").onmessage = (m) => addSerial(JSON.parse(m.data));
 }
 
 function showPage(name) {
@@ -825,17 +823,24 @@ async function start() {
   mode.className = `badge ${state.info.allowWrites ? "theme-warning" : "badge-subtle theme-secondary"}`;
   if (state.info.deviceFileErrors.length) toast(`Device file problems: ${state.info.deviceFileErrors.join("; ")}`);
   await loadNodes();
-  startLog().catch((e) => toast(`Live log: ${e.message}`));
-  startSerial().catch((e) => toast(`Serial monitor: ${e.message}`));
+  await Promise.all([
+    startLog().catch((e) => toast(`Live log: ${e.message}`)),
+    startSerial().catch((e) => toast(`Serial monitor: ${e.message}`)),
+  ]);
   $("#serial-file").textContent = state.info.serialLogs?.length
     ? `Also written to ${state.info.serialLogs.join(", ")}`
     : "Not written to a file (set serialLog: true on the controller to keep a log).";
-  new EventSource("/api/events").onmessage = (m) => {
+  // One stream for everything: a browser opens at most six connections to a host, shared by all its tabs.
+  const stream = new EventSource("/api/stream");
+  stream.addEventListener("log", (m) => addLog(JSON.parse(m.data)));
+  stream.addEventListener("serial", (m) => addSerial(JSON.parse(m.data)));
+  stream.addEventListener("event", (m) => {
     const e = JSON.parse(m.data);
     remember(e);
     const c = state.current;
     scheduleRefresh(c && e.controller === c.controller && e.nodeId === c.id);
-  };
+  });
+  addEventListener("pagehide", () => stream.close());
 }
 
 start().catch((e) => toast(e.message));
