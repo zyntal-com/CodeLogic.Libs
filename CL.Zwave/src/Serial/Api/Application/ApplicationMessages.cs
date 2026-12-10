@@ -162,6 +162,7 @@ public abstract record ApplicationUpdateRequest(SerialMessage Raw, ApplicationUp
                 new ApplicationUpdateNodeId(message, type, new PayloadReader(rest).ReadNodeId(context.NodeIdType)),
             ApplicationUpdateType.SmartStartHomeIdReceived or ApplicationUpdateType.SmartStartLongRangeHomeIdReceived =>
                 ApplicationUpdateSmartStartHomeId.ParseBody(message, type, rest, context),
+            ApplicationUpdateType.SmartStartNodeInfoReceived => ApplicationUpdateSmartStartIncludedNodeInfo.ParseBody(message, rest, context),
             _ => new ApplicationUpdateOther(message, type),
         };
     }
@@ -190,28 +191,62 @@ public sealed record ApplicationUpdateNodeInfoRequestFailed(SerialMessage Raw)
 public sealed record ApplicationUpdateNodeId(SerialMessage Raw, ApplicationUpdateType UpdateType, ushort NodeId)
     : ApplicationUpdateRequest(Raw, UpdateType);
 
-/// <summary>A SmartStart node asks to be included.</summary>
+/// <summary>
+/// A SmartStart node asks to be included (0x85 classic, 0x87 Long Range): <c>node, RX status, NWI home ID (4), length,
+/// basic, generic, specific, CCs</c>. Match <see cref="NwiHomeId"/> against <c>Dsk.NwiHomeId</c> of the provisioning
+/// entries, then include with <c>AddNodeDskToNetworkRequest</c>.
+/// </summary>
+/// <remarks>Ported from zwave-js <c>ApplicationUpdateRequestSmartStartHomeIDReceived</c> and <c>…LongRangeHomeIDReceived</c>.</remarks>
 /// <param name="Raw">The frame.</param>
 /// <param name="UpdateType">Classic or Long Range.</param>
 /// <param name="RemoteNodeId">Node ID field (usually 0).</param>
 /// <param name="NwiHomeId">The node's network-wide-inclusion home ID (derived from its DSK).</param>
 /// <param name="DeviceClass">Its device class.</param>
 /// <param name="SupportedCommandClasses">Its supported CCs.</param>
+/// <param name="ReceiveStatus">Receive status of the request frame.</param>
 public sealed record ApplicationUpdateSmartStartHomeId(SerialMessage Raw, ApplicationUpdateType UpdateType, ushort RemoteNodeId,
-    byte[] NwiHomeId, DeviceClass DeviceClass, IReadOnlyList<CommandClasses> SupportedCommandClasses)
+    byte[] NwiHomeId, DeviceClass DeviceClass, IReadOnlyList<CommandClasses> SupportedCommandClasses, ReceiveStatus ReceiveStatus = default)
     : ApplicationUpdateRequest(Raw, UpdateType)
 {
+    /// <summary>Whether the node asks for Long Range inclusion (0x87).</summary>
+    public bool IsLongRange => UpdateType == ApplicationUpdateType.SmartStartLongRangeHomeIdReceived;
+
     internal static ApplicationUpdateSmartStartHomeId ParseBody(SerialMessage message, ApplicationUpdateType type, ReadOnlySpan<byte> data,
         SerialApiContext context)
     {
         var reader = new PayloadReader(data);
         var nodeId = reader.ReadNodeId(context.NodeIdType);
-        reader.ReadByte(); // rxStatus
+        var rxStatus = ReceiveStatus.Parse(reader.ReadByte());
         var homeId = reader.ReadBytes(4).ToArray();
         var ccLength = reader.ReadByte();
         var deviceClass = new DeviceClass(reader.ReadByte(), reader.ReadByte(), reader.ReadByte());
         var ccs = reader.ReadBytes(Math.Min(ccLength, reader.Remaining));
-        return new ApplicationUpdateSmartStartHomeId(message, type, nodeId, homeId, deviceClass, CommandClassList.Parse(ccs).Supported);
+        return new ApplicationUpdateSmartStartHomeId(message, type, nodeId, homeId, deviceClass, CommandClassList.Parse(ccs).Supported, rxStatus);
+    }
+}
+
+/// <summary>
+/// An included SmartStart node powered up and sent its "included node information frame" (0x86): <c>node, RX status,
+/// NWI home ID (4)</c>.
+/// </summary>
+/// <remarks>
+/// zwave-js names the type (<c>SmartStart_NodeInfo_Received</c>) but does not parse it; the layout follows the Z-Wave
+/// Host API specification. Fields the controller leaves out are null.
+/// </remarks>
+/// <param name="Raw">The frame.</param>
+/// <param name="RemoteNodeId">Node ID field.</param>
+/// <param name="ReceiveStatus">Receive status, when present.</param>
+/// <param name="NwiHomeId">The node's NWI home ID, when present.</param>
+public sealed record ApplicationUpdateSmartStartIncludedNodeInfo(SerialMessage Raw, ushort RemoteNodeId, ReceiveStatus? ReceiveStatus, byte[]? NwiHomeId)
+    : ApplicationUpdateRequest(Raw, ApplicationUpdateType.SmartStartNodeInfoReceived)
+{
+    internal static ApplicationUpdateSmartStartIncludedNodeInfo ParseBody(SerialMessage message, ReadOnlySpan<byte> data, SerialApiContext context)
+    {
+        var reader = new PayloadReader(data);
+        var nodeId = reader.ReadNodeId(context.NodeIdType);
+        ReceiveStatus? rxStatus = reader.HasMore ? Application.ReceiveStatus.Parse(reader.ReadByte()) : null;
+        var homeId = reader.Remaining >= 4 ? reader.ReadBytes(4).ToArray() : null;
+        return new ApplicationUpdateSmartStartIncludedNodeInfo(message, nodeId, rxStatus, homeId);
     }
 }
 

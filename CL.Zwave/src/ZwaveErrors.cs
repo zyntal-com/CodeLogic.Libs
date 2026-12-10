@@ -73,4 +73,10 @@ public static class ZwaveErrors
 
     /// <summary>An S2 frame repeats a sequence number already seen from that node. Kind: <see cref="ConflictError"/>.</summary>
     public const string DuplicateFrame = "zwave.duplicate_frame";
+
+    /// <summary>A DSK or PIN string is not in the form <c>12345-12345-…</c> (8 groups of 5 digits, each at most 65535). Kind: <see cref="ValidationError"/>.</summary>
+    public const string DskInvalid = "zwave.dsk_invalid";
+
+    /// <summary>A string is not a valid Z-Wave S2/SmartStart QR code (format, checksum or required fields). Kind: <see cref="ValidationError"/>.</summary>
+    public const string QrCodeInvalid = "zwave.qr_code_invalid";
 }
