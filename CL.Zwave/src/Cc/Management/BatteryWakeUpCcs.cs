@@ -1,9 +1,10 @@
 using CL.Zwave.Core;
+using CodeLogic.Core.Results;
 
 namespace CL.Zwave.Cc.Management;
 
-// Ported from zwave-js cc/src/cc/BatteryCC.ts (implemented version 3) and WakeUpCC.ts (implemented version 3).
-// The interviewers follow with the node interview (Tier D).
+// Ported from zwave-js cc/src/cc/BatteryCC.ts (implemented version 3) and WakeUpCC.ts (implemented version 3),
+// including the interview / refreshValues logic of both.
 
 /// <summary>Battery CC (0x80).</summary>
 public static class BatteryCc
@@ -26,8 +27,33 @@ public static class BatteryCc
         [HealthReport] = BatteryHealthReport.Parse,
     })
     {
+        Interviewer = new RefreshOnlyInterviewer(RefreshAsync),
         PollValue = id => id.Property is "level" or "isLow" ? new BatteryGet() : null,
     };
+
+    // zwave-js BatteryCC.refreshValues: the status, and on version 2 always the health.
+    private static async Task<Result> RefreshAsync(ICcInterviewContext ctx, CancellationToken ct)
+    {
+        ctx.Log("querying battery status...");
+        var status = await ctx.GetAsync(new BatteryGet(), ct).ConfigureAwait(false);
+        if (status.IsSuccess)
+        {
+            var s = status.Value!;
+            ctx.Log("received response for battery information: "
+                + (s.Disconnected == true ? "is disconnected" : $"level {(s.IsLow ? "low" : $"{s.Level} %")}")
+                + (s.ChargingStatus is { } cs ? $", status {cs}, rechargeable {s.Rechargeable}, is backup {s.Backup}, "
+                    + $"is overheating {s.Overheating}, fluid is low {s.LowFluid}, needs to be replaced or charged {s.RechargeOrReplace}, "
+                    + $"is low temperature {s.LowTemperatureStatus}" : ""));
+        }
+        if (ctx.Version >= 2)
+        {
+            ctx.Log("querying battery health...");
+            var health = await ctx.GetAsync(new BatteryHealthGet(), ct).ConfigureAwait(false);
+            if (health.IsSuccess)
+                ctx.Log($"received response for battery health: max. capacity {health.Value!.MaximumCapacity} %, temperature {health.Value.Temperature}");
+        }
+        return Result.Success();
+    }
 }
 
 /// <summary>Charging status (version 2).</summary>
@@ -247,6 +273,87 @@ public static class WakeUpCc
     /// <summary>"wakeUpInterval".</summary>
     public static ValueId WakeUpInterval => new(CommandClasses.WakeUp, 0, "wakeUpInterval");
 
+    /// <summary>"controllerNodeId": the node that receives Wake Up Notifications.</summary>
+    public static ValueId ControllerNodeId => new(CommandClasses.WakeUp, 0, "controllerNodeId");
+
+    /// <summary>The interval assumed when the node does not report one: 6 hours (zwave-js interview default).</summary>
+    public const uint DefaultInterval = 3600 * 6;
+
+    /// <summary>
+    /// Interview of Wake Up CC (zwave-js <c>WakeUpCC.interview</c>): reads the capabilities (version 2) and the current
+    /// interval, and points the Wake Up Notifications at us when they go to another node, keeping the interval (limited
+    /// to the allowed range, but a 0 "never wake up" interval is kept). Skipped on endpoints, for the controller itself
+    /// and for listening/FLiRS nodes.
+    /// </summary>
+    private sealed class WakeUpInterviewer : ICcInterviewer
+    {
+        public async Task<Result> InterviewAsync(ICcInterviewContext ctx, CancellationToken ct)
+        {
+            ctx.Log($"Interviewing {ctx.CommandClass}...");
+            if (ctx.EndpointIndex != 0)
+            {
+                ctx.Log("skipping wakeup configuration on an endpoint");
+                return Result.Success();
+            }
+            if (ctx.NodeId == ctx.CcContext.OwnNodeId)
+            {
+                ctx.Log("skipping wakeup configuration for the controller");
+                return Result.Success();
+            }
+            // zwave-js skips frequent listening (FLiRS) devices; the context only says listening-or-FLiRS.
+            if (ctx.IsListeningOrFlirs)
+            {
+                ctx.Log("skipping wakeup configuration for frequent listening device");
+                return Result.Success();
+            }
+
+            uint? minInterval = null, maxInterval = null;
+            if (ctx.Version >= 2)
+            {
+                ctx.Log("retrieving wakeup capabilities from the device...");
+                var caps = await ctx.GetAsync(new WakeUpIntervalCapabilitiesGet(), ct).ConfigureAwait(false);
+                if (caps.IsSuccess)
+                {
+                    var c = caps.Value!;
+                    ctx.Log($"received wakeup capabilities: default {c.DefaultInterval} s, minimum {c.MinimumInterval} s, "
+                        + $"maximum {c.MaximumInterval} s, steps {c.IntervalSteps} s, wakeup on demand supported: {c.WakeUpOnDemandSupported}");
+                    minInterval = c.MinimumInterval;
+                    maxInterval = c.MaximumInterval;
+                }
+            }
+
+            // SDS14223 prescribes an Interval Set followed by a check. The interval is kept; only the destination is set.
+            ctx.Log("retrieving wakeup interval from the device...");
+            var current = await ctx.GetAsync(new WakeUpIntervalGet(), ct).ConfigureAwait(false);
+            uint desiredInterval;
+            int currentControllerNodeId;
+            if (current.IsSuccess)
+            {
+                desiredInterval = current.Value!.WakeUpInterval;
+                currentControllerNodeId = current.Value.ControllerNodeId;
+                ctx.Log($"received wakeup configuration: wakeup interval {desiredInterval} seconds, controller node {currentControllerNodeId}");
+            }
+            else
+            {
+                desiredInterval = DefaultInterval;
+                currentControllerNodeId = 0; // assume not set
+            }
+
+            var ownNodeId = ctx.CcContext.OwnNodeId;
+            if (currentControllerNodeId != ownNodeId)
+            {
+                // Limit to the allowed range, but keep a "never wake up" configuration (zwave-js #6367).
+                if (desiredInterval != 0 && minInterval is { } min && maxInterval is { } max)
+                    desiredInterval = Math.Clamp(desiredInterval, min, Math.Max(min, max));
+                ctx.Log("configuring wakeup destination node");
+                await ctx.SendAsync(new WakeUpIntervalSet(desiredInterval, (byte)ownNodeId), ct).ConfigureAwait(false);
+                ctx.SetValue(ControllerNodeId, (int)ownNodeId);
+                ctx.Log("wakeup destination node changed!");
+            }
+            return Result.Success();
+        }
+    }
+
     /// <summary>The definition.</summary>
     public static CcDefinition Definition { get; } = new(CommandClasses.WakeUp, 3, new Dictionary<byte, CcParser>
     {
@@ -259,6 +366,7 @@ public static class WakeUpCc
         [IntervalCapabilitiesReport] = WakeUpIntervalCapabilitiesReport.Parse,
     })
     {
+        Interviewer = new WakeUpInterviewer(),
         PollValue = id => id.Property is "wakeUpInterval" or "controllerNodeId" ? new WakeUpIntervalGet() : null,
     };
 }

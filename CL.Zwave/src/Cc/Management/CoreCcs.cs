@@ -210,7 +210,133 @@ public static class VersionCc
         [CapabilitiesReport] = VersionCapabilitiesReport.Parse,
         [ZwaveSoftwareGet] = (_, _) => new VersionZwaveSoftwareGet(),
         [ZwaveSoftwareReport] = VersionZwaveSoftwareReport.Parse,
-    });
+    })
+    {
+        Interviewer = new VersionInterviewer(),
+    };
+
+    /// <summary>
+    /// Interview of Version CC (zwave-js <c>VersionCC.interview</c>): on the root the Version CC version and the node
+    /// versions, then the version of every supported CC (recorded with <see cref="ICcInterviewContext.SetVersion"/>;
+    /// version 0 marks the CC unsupported), then on version 3 the capabilities and Z-Wave software versions.
+    /// </summary>
+    /// <remarks>
+    /// zwave-js sends all queries through the root device's API, also when interviewing an endpoint; the interview
+    /// context decides how commands of an endpoint interview are addressed. Controlled-only CCs are not queried: the
+    /// context only lists supported CCs.
+    /// </remarks>
+    private sealed class VersionInterviewer : ICcInterviewer
+    {
+        // zwave-js: Version is the second CC after Manufacturer Specific.
+        public IReadOnlyList<CommandClasses> DependsOn { get; } = [CommandClasses.ManufacturerSpecific];
+
+        public async Task<Result> InterviewAsync(ICcInterviewContext ctx, CancellationToken ct)
+        {
+            ctx.Log($"Interviewing {ctx.CommandClass}...");
+            var versionCcVersion = ctx.Version;
+
+            // Version information only changes with firmware updates and is only relevant on the root.
+            if (ctx.EndpointIndex == 0)
+            {
+                if (await QueryCcVersionAsync(ctx, CommandClasses.Version, ct).ConfigureAwait(false) is { } vv)
+                    versionCcVersion = Math.Min(vv, Definition.ImplementedVersion);
+
+                ctx.Log("querying node versions...");
+                var versions = await ctx.GetAsync(new VersionGet(), ct).ConfigureAwait(false);
+                if (versions.IsSuccess)
+                {
+                    var r = versions.Value!;
+                    ctx.Log($"received response for node versions: library type {r.LibraryType}, protocol version {r.ProtocolVersion}, "
+                        + $"firmware versions {string.Join(", ", r.FirmwareVersions)}"
+                        + (r.HardwareVersion is { } hw ? $", hardware version {hw}" : ""));
+                }
+            }
+
+            ctx.Log("querying CC versions...");
+            List<CommandClasses> toQuery = [];
+            // Basic CC is not in the NIF: query it on the root, or on an endpoint when the root does not support it.
+            if (ctx.EndpointIndex == 0 || ctx.CcContext.GetSupportedVersion(ctx.NodeId, 0, CommandClasses.Basic) == 0)
+                toQuery.Add(CommandClasses.Basic);
+            foreach (var cc in ctx.SupportedCommandClasses.ToList())
+            {
+                if (cc is CommandClasses.Version or CommandClasses.Basic) continue;
+                // Skip endpoint CCs that the root device also supports.
+                if (ctx.EndpointIndex > 0 && ctx.CcContext.GetSupportedVersion(ctx.NodeId, 0, cc) > 0) continue;
+                toQuery.Add(cc);
+            }
+            foreach (var cc in toQuery) await QueryCcVersionAsync(ctx, cc, ct).ConfigureAwait(false);
+
+            // Capabilities (root only, version 3).
+            if (ctx.EndpointIndex == 0 && versionCcVersion >= 3)
+            {
+                ctx.Log("querying if Z-Wave Software Get is supported...");
+                var caps = await ctx.GetAsync(new VersionCapabilitiesGet(), ct).ConfigureAwait(false);
+                if (caps.IsSuccess)
+                {
+                    var supported = caps.Value!.SupportsZwaveSoftwareGet;
+                    ctx.Log($"Z-Wave Software Get is{(supported ? "" : " not")} supported");
+                    if (supported)
+                    {
+                        ctx.Log("querying Z-Wave software versions...");
+                        await ctx.GetAsync(new VersionZwaveSoftwareGet(), ct).ConfigureAwait(false);
+                        ctx.Log("received Z-Wave software versions");
+                    }
+                }
+            }
+            return Result.Success();
+        }
+
+        /// <summary>Queries and records the version of one CC; returns the recorded version (null: skipped).</summary>
+        private static async Task<byte?> QueryCcVersionAsync(ICcInterviewContext ctx, CommandClasses cc, CancellationToken ct)
+        {
+            var what = ctx.EndpointIndex == 0 ? "node" : "endpoint";
+            // Only query CCs we implement.
+            if (CcRegistry.ImplementedVersion(cc) == 0)
+            {
+                ctx.Log($"  skipping query for {cc} ({Hex(cc)}) because max implemented version is 0");
+                return null;
+            }
+            ctx.Log($"  querying the CC version for {cc}...");
+            var resp = await ctx.GetAsync(new VersionCommandClassGet(cc), ct).ConfigureAwait(false);
+            if (resp.IsFailure)
+            {
+                ctx.Log($"CC version query for {cc} timed out - assuming the {what} supports version 1...");
+                ctx.SetVersion(cc, 1);
+                return 1;
+            }
+            var v = resp.Value!.CcVersion;
+            if (v > 0)
+            {
+                ctx.SetVersion(cc, v);
+                // Basic CC support is decided later (Basic interview); controlled-only CCs stay controlled.
+                if (cc != CommandClasses.Basic && !(ctx.Controls(cc) && !ctx.Supports(cc))) ctx.SetSupported(cc, true);
+                ctx.Log($"  supports CC {cc} ({Hex(cc)}) in version {v}");
+                return v;
+            }
+            // We were lied to: the NIF said this CC is supported. Critical CCs are assumed to be version 1.
+            if (cc is CommandClasses.Version or CommandClasses.ManufacturerSpecific)
+            {
+                ctx.Log($"  claims NOT to support CC {cc} ({Hex(cc)}), but it must. Assuming the {what} supports version 1...");
+                ctx.SetVersion(cc, 1);
+                return 1;
+            }
+            if ((cc == CommandClasses.Security && ctx.CcContext.HasSecurityClass(ctx.NodeId, SecurityClass.S0Legacy) == true)
+                || (cc == CommandClasses.Security2
+                    && SecurityClasses.Order.Any(sc => sc.IsS2() && ctx.CcContext.HasSecurityClass(ctx.NodeId, sc) == true)))
+            {
+                ctx.Log($"  claims NOT to support CC {cc} ({Hex(cc)}), but it is known to support it. Assuming the {what} supports version 1...");
+                ctx.SetVersion(cc, 1);
+                return 1;
+            }
+            ctx.Log($"  does NOT support CC {cc} ({Hex(cc)})");
+            ctx.SetVersion(cc, 0);
+            ctx.SetSupported(cc, false);
+            return 0;
+        }
+
+        private static string Hex(CommandClasses cc) =>
+            "0x" + ((ushort)cc).ToString((ushort)cc >= 0xF100 ? "x4" : "x2", System.Globalization.CultureInfo.InvariantCulture);
+    }
 }
 
 /// <summary>Asks for library, protocol and firmware versions.</summary>
