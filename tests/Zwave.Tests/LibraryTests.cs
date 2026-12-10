@@ -20,15 +20,23 @@ public sealed class LibraryTests : IDisposable
         catch (IOException) { }
     }
 
+    private static ZwaveConfig With(params ZwaveControllerConfig[] controllers) => new() { Controllers = [.. controllers] };
+
     [Fact]
-    public void Config_requires_a_port_or_tcp_host()
+    public void Config_validates_the_controller_array()
     {
         Assert.True(new ZwaveConfig().Validate().IsValid);
-        Assert.False(new ZwaveConfig().IsConfigured);
-        Assert.True(new ZwaveConfig { Port = "COM3" }.Validate().IsValid);
-        Assert.True(new ZwaveConfig { TcpHost = "10.0.0.2" }.Validate().IsValid);
-        Assert.True(new ZwaveConfig { Enabled = false }.Validate().IsValid);
-        Assert.False(new ZwaveConfig { Port = "COM3", SendAttempts = 0 }.Validate().IsValid);
+        Assert.False(new ZwaveConfig().Controllers.Single().IsConfigured);
+        Assert.True(With(new ZwaveControllerConfig { Name = "House", Port = "COM3" }, new ZwaveControllerConfig { Name = "Garage", TcpHost = "10.0.0.2" }).Validate().IsValid);
+        Assert.True(new ZwaveConfig { Enabled = false, Controllers = [new() { Name = "" }] }.Validate().IsValid);
+
+        Assert.False(With(new ZwaveControllerConfig { Name = "A", Port = "COM3", SendAttempts = 0 }).Validate().IsValid);
+        Assert.False(With(new ZwaveControllerConfig { Name = "A", Port = "COM3" }, new ZwaveControllerConfig { Name = "a", Port = "COM4" }).Validate().IsValid);   // duplicate name
+        Assert.False(With(new ZwaveControllerConfig { Name = "A", Port = "COM3" }, new ZwaveControllerConfig { Name = "B", Port = "com3" }).Validate().IsValid);   // same port
+        Assert.False(With(new ZwaveControllerConfig { Name = "../x", Port = "COM3" }).Validate().IsValid);                                     // folder-unsafe
+        Assert.False(new ZwaveConfig { DefaultController = "Nope", Controllers = [new() { Name = "A", Port = "COM3" }] }.Validate().IsValid);
+        // A disabled entry may share a port with an enabled one.
+        Assert.True(With(new ZwaveControllerConfig { Name = "A", Port = "COM3" }, new ZwaveControllerConfig { Name = "B", Port = "COM3", Enabled = false }).Validate().IsValid);
     }
 
     [Fact]
@@ -59,21 +67,37 @@ public sealed class LibraryTests : IDisposable
     }
 
     [Fact]
-    public async Task Missing_controller_does_not_fail_start_and_reports_unhealthy()
+    public async Task Missing_controllers_do_not_fail_start_and_each_gets_its_own_keys()
     {
-        File.WriteAllText(Path.Combine(_root, "config.zwave.json"), """{ "enabled": true, "port": "COM_DOES_NOT_EXIST_99", "reconnectSeconds": 1 }""");
+        File.WriteAllText(Path.Combine(_root, "config.zwave.json"), """
+            { "enabled": true, "defaultController": "Garage", "controllers": [
+                { "name": "House", "port": "COM_DOES_NOT_EXIST_98", "reconnectSeconds": 1 },
+                { "name": "Garage", "port": "COM_DOES_NOT_EXIST_99", "reconnectSeconds": 1 },
+                { "name": "Off", "port": "COM_DOES_NOT_EXIST_97", "enabled": false } ] }
+            """);
         var context = Context();
         var library = new ZwaveLibrary();
         await library.OnConfigureAsync(context);
         await context.Configuration.LoadAllAsync();
         await library.OnInitializeAsync(context);
-        Assert.True(File.Exists(Path.Combine(_root, ZwaveKeyStore.FileName)));
+
+        Assert.Equal(["House", "Garage"], library.Controllers.Keys);
+        var house = ZwaveKeyStore.LoadOrCreate(Path.Combine(_root, "House", ZwaveKeyStore.FileName)).ValueOrThrow();
+        var garage = ZwaveKeyStore.LoadOrCreate(Path.Combine(_root, "Garage", ZwaveKeyStore.FileName)).ValueOrThrow();
+        Assert.NotEqual(house.NetworkKeys[SecurityClass.S2Unauthenticated], garage.NetworkKeys[SecurityClass.S2Unauthenticated]);
+        Assert.False(Directory.Exists(Path.Combine(_root, "Off")));
+
+        Assert.Equal("Garage", library.Controller().ValueOrThrow().Name);
+        Assert.Equal("House", library.Controller("house").ValueOrThrow().Name);
+        Assert.Equal(ZwaveErrors.ControllerNotFound, library.Controller("Off").Error!.Code);
 
         await library.OnStartAsync(context);
-        Assert.False(library.IsConnected);
+        Assert.All(library.Controllers.Values, c => Assert.False(c.IsConnected));
         var health = await library.HealthCheckAsync();
-        Assert.Contains("not connected", health.Message, StringComparison.OrdinalIgnoreCase);
-        Assert.Equal(ZwaveErrors.NotConnected, (await library.SetValueAsync(2, new CL.Zwave.Cc.ValueId(CommandClasses.BinarySwitch, 0, "targetValue"), true)).Error!.Code);
+        Assert.True(health.IsUnhealthy);
+        Assert.Contains("House: not connected", health.Message, StringComparison.Ordinal);
+        Assert.Contains("Garage: not connected", health.Message, StringComparison.Ordinal);
+        Assert.Equal(ZwaveErrors.NotConnected, (await library.SetValueAsync(2, CL.Zwave.Cc.Application.BinarySwitchCc.TargetValue(), true)).Error!.Code);
 
         await library.OnStopAsync();
     }
@@ -89,14 +113,16 @@ public sealed class LibraryTests : IDisposable
         await library.OnStartAsync(context);
         var health = await library.HealthCheckAsync();
         Assert.Contains("No Z-Wave controller configured", health.Message, StringComparison.Ordinal);
-        Assert.False(File.Exists(Path.Combine(_root, ZwaveKeyStore.FileName)));
+        Assert.Empty(library.Controllers);
+        Assert.Equal(ZwaveErrors.ControllerNotFound, library.Controller().Error!.Code);
+        Assert.False(Directory.Exists(Path.Combine(_root, "Default")));
         await library.OnStopAsync();
     }
 
     [Fact]
     public async Task Disabled_library_does_nothing()
     {
-        File.WriteAllText(Path.Combine(_root, "config.zwave.json"), """{ "enabled": false }""");
+        File.WriteAllText(Path.Combine(_root, "config.zwave.json"), """{ "enabled": false, "controllers": [ { "name": "A", "port": "COM_DOES_NOT_EXIST_99" } ] }""");
         var context = Context();
         var library = new ZwaveLibrary();
         await library.OnConfigureAsync(context);
@@ -105,7 +131,7 @@ public sealed class LibraryTests : IDisposable
         await library.OnStartAsync(context);
         Assert.Contains("disabled", (await library.HealthCheckAsync()).Message, StringComparison.OrdinalIgnoreCase);
         await library.OnStopAsync();
-        Assert.False(File.Exists(Path.Combine(_root, ZwaveKeyStore.FileName)));
+        Assert.False(Directory.Exists(Path.Combine(_root, "A")));
     }
 
     private LibraryContext Context() => new()

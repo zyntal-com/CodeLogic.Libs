@@ -1,0 +1,274 @@
+using CL.Zwave.Cc;
+using CL.Zwave.Controller;
+using CL.Zwave.Driver;
+using CL.Zwave.Nodes;
+using CL.Zwave.Serial.Host;
+using CL.Zwave.Transport;
+using CodeLogic.Core.Events;
+using CodeLogic.Core.Logging;
+using CodeLogic.Core.Results;
+using CodeLogic.Framework.Libraries;
+
+namespace CL.Zwave.Library;
+
+/// <summary>
+/// One configured Z-Wave controller (stick or serial-over-TCP bridge) and its network: it connects, keeps
+/// reconnecting while the controller is missing, restores and saves the network cache, interviews nodes and publishes
+/// the driver's events on the CodeLogic event bus with its <see cref="Name"/>.
+/// </summary>
+/// <remarks>
+/// Each controller has its own folder in the library's data directory (<c>&lt;name&gt;/keys.json</c> and the network
+/// cache), because each one is a separate network with its own keys.
+/// </remarks>
+public sealed class ZwaveController : IAsyncDisposable
+{
+    private readonly SemaphoreSlim _connectLock = new(1, 1);
+    private readonly ILogger _log;
+    private readonly IEventBus? _events;
+    private readonly Func<InclusionUserCallbacks?> _callbacks;
+    private SerialApiHost? _host;
+    private ZwaveDriver? _driver;
+    private CancellationTokenSource? _cts;
+    private Task? _background;
+    private string? _lastError;
+
+    /// <summary>Creates the controller service. Nothing connects before <see cref="StartAsync"/>.</summary>
+    /// <param name="config">Its settings.</param>
+    /// <param name="keys">Its network keys.</param>
+    /// <param name="dataDirectory">Its own folder for the network cache.</param>
+    /// <param name="logger">Logger.</param>
+    /// <param name="events">Event bus for the published events, or null.</param>
+    /// <param name="inclusionCallbacks">Supplies default S2 inclusion callbacks when the driver is created.</param>
+    public ZwaveController(ZwaveControllerConfig config, ZwaveKeyStore keys, string dataDirectory, ILogger? logger = null, IEventBus? events = null,
+        Func<InclusionUserCallbacks?>? inclusionCallbacks = null)
+    {
+        ArgumentNullException.ThrowIfNull(config);
+        ArgumentNullException.ThrowIfNull(keys);
+        Config = config;
+        Keys = keys;
+        DataDirectory = dataDirectory;
+        _log = logger ?? NullLogger.Instance;
+        _events = events;
+        _callbacks = inclusionCallbacks ?? (() => null);
+    }
+
+    /// <summary>The name from the configuration.</summary>
+    public string Name => Config.Name;
+
+    /// <summary>Its settings.</summary>
+    public ZwaveControllerConfig Config { get; }
+
+    /// <summary>Its network keys.</summary>
+    public ZwaveKeyStore Keys { get; }
+
+    /// <summary>Its folder for the network cache.</summary>
+    public string DataDirectory { get; }
+
+    /// <summary>The driver while the controller is connected, else null.</summary>
+    public ZwaveDriver? Driver => _driver;
+
+    /// <summary>Whether the controller is connected and started.</summary>
+    public bool IsConnected => _driver is not null && _host is not null;
+
+    /// <summary>The last connection error, if any.</summary>
+    public string? LastError => _lastError;
+
+    /// <summary>
+    /// Connects (one attempt) and starts the background supervision that reconnects. A missing controller is not an
+    /// error here: the result says why it is not connected yet, and it keeps trying.
+    /// </summary>
+    public async Task<Result> StartAsync(CancellationToken cancellationToken = default)
+    {
+        if (!Config.IsConfigured) return Error.Validation(ZwaveErrors.NotConnected, $"Controller '{Name}' has no port or TCP host.");
+        if (_cts is not null) return Result.Success();
+        _cts = new CancellationTokenSource();
+        var connected = await ConnectAsync(_cts.Token).ConfigureAwait(false);
+        _background = Task.Run(() => SuperviseAsync(_cts.Token), CancellationToken.None);
+        return connected;
+    }
+
+    /// <summary>Stops the supervision, saves the network cache and closes the controller.</summary>
+    public async Task StopAsync()
+    {
+        if (_cts is not null)
+        {
+            await _cts.CancelAsync().ConfigureAwait(false);
+            if (_background is not null)
+            {
+                try { await _background.ConfigureAwait(false); }
+                catch (OperationCanceledException) { }
+            }
+            _cts.Dispose();
+            _cts = null;
+            _background = null;
+        }
+        await DisconnectAsync(saveCache: true).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc/>
+    public async ValueTask DisposeAsync() => await StopAsync().ConfigureAwait(false);
+
+    /// <summary>Healthy when connected; Degraded with dead nodes or a long queue; Unhealthy when not connected.</summary>
+    public HealthStatus Health()
+    {
+        if (!Config.IsConfigured) return HealthStatus.Degraded($"{Name}: no port or TCP host configured");
+        var driver = _driver;
+        if (driver is null) return HealthStatus.Unhealthy($"{Name}: not connected: {_lastError ?? "starting"}");
+        var nodes = driver.Nodes.Values.Where(n => n.Id != driver.Context.OwnNodeId).ToList();
+        var dead = nodes.Where(n => n.Status == NodeStatus.Dead).Select(n => n.Id).ToList();
+        var summary = $"{Name}: home {driver.Context.HomeId:X8}, {nodes.Count} node(s), {nodes.Count(n => n.IsReady)} ready";
+        if (driver.QueueLength > 50) return HealthStatus.Degraded($"{summary}; {driver.QueueLength} commands queued");
+        if (dead.Count > 0) return HealthStatus.Degraded($"{summary}; dead: {string.Join(", ", dead)}");
+        return HealthStatus.Healthy(summary);
+    }
+
+    /// <summary>Sets a writeable value of a node (see <see cref="ZwaveDriver.SetValueAsync"/>).</summary>
+    public Task<Result> SetValueAsync(ushort nodeId, ValueId valueId, object? value, ValueSetOptions? options = null, CancellationToken cancellationToken = default) =>
+        _driver is { } d ? d.SetValueAsync(nodeId, valueId, value, options, cancellationToken) : Task.FromResult<Result>(NotConnected());
+
+    /// <summary>Refreshes a value from the node (see <see cref="ZwaveDriver.PollValueAsync"/>).</summary>
+    public Task<Result<object?>> PollValueAsync(ushort nodeId, ValueId valueId, CancellationToken cancellationToken = default) =>
+        _driver is { } d ? d.PollValueAsync(nodeId, valueId, cancellationToken) : Task.FromResult<Result<object?>>(NotConnected());
+
+    /// <summary>Saves the network cache now.</summary>
+    public async Task<Result> SaveCacheAsync(CancellationToken cancellationToken = default) =>
+        _driver is { } d ? await d.SaveCacheAsync(CachePath(d), cancellationToken).ConfigureAwait(false) : NotConnected();
+
+    private Error NotConnected() => Error.Unavailable(ZwaveErrors.NotConnected, $"Z-Wave controller '{Name}' is not connected.");
+
+    private string CachePath(ZwaveDriver d) => Path.Combine(DataDirectory, NetworkCache.FileName(d.Context.HomeId));
+
+    private async Task<Result> ConnectAsync(CancellationToken ct)
+    {
+        await _connectLock.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            if (_driver is not null) return Result.Success();
+            IZwaveTransport transport = string.IsNullOrWhiteSpace(Config.Port)
+                ? new TcpTransport(Config.TcpHost.Trim(), Config.TcpPort)
+                : new SerialPortTransport(Config.Port.Trim());
+            var host = new SerialApiHost(transport, logger: _log);
+            var started = await host.StartAsync(ct).ConfigureAwait(false);
+            if (started.IsFailure)
+            {
+                await host.DisposeAsync().ConfigureAwait(false);
+                _lastError = started.Error!.Message;
+                return started;
+            }
+            var driver = new ZwaveDriver(host, new ZwaveDriverOptions
+            {
+                NetworkKeys = Keys.NetworkKeys,
+                LongRangeNetworkKeys = Keys.LongRangeKeys,
+                ReportTimeout = TimeSpan.FromMilliseconds(Config.ReportTimeoutMs),
+                MaxSendAttempts = Config.SendAttempts,
+                InclusionUserCallbacks = _callbacks(),
+            }, _log);
+            var identity = await driver.StartAsync(ct).ConfigureAwait(false);
+            if (identity.IsFailure)
+            {
+                await driver.DisposeAsync().ConfigureAwait(false);
+                await host.DisposeAsync().ConfigureAwait(false);
+                _lastError = identity.Error!.Message;
+                return identity;
+            }
+            Wire(driver);
+            _host = host;
+            _driver = driver;
+            _lastError = null;
+            if (Config.UseCache)
+            {
+                var cache = await driver.LoadCacheAsync(CachePath(driver), ct).ConfigureAwait(false);
+                if (cache.IsFailure) _log.Warning($"Z-Wave {Name}: network cache ignored: {cache.Error!.Message}");
+            }
+            var count = driver.Identity!.AllNodeIds.Count();
+            _log.Info($"Z-Wave {Name}: controller ready, home {driver.Context.HomeId:X8}, node {driver.Context.OwnNodeId}, {count} node(s)");
+            _events?.Publish(new ZwaveControllerReadyEvent(Name, driver.Context.HomeId, driver.Context.OwnNodeId, count));
+            if (Config.InterviewOnStart) _ = Task.Run(() => InterviewAsync(driver, ct), CancellationToken.None);
+            return Result.Success();
+        }
+        finally
+        {
+            _connectLock.Release();
+        }
+    }
+
+    private void Wire(ZwaveDriver driver)
+    {
+        if (_events is not { } events) return;
+        driver.ValueChanged += e => events.Publish(new ZwaveValueChangedEvent(Name, e.Node.Id, e.Id, e.PreviousValue, e.Value));
+        driver.ValueNotification += e => events.Publish(new ZwaveValueNotificationEvent(Name, e.Node.Id, e.Id, e.Value));
+        driver.NodeStatusChanged += (n, s) => events.Publish(new ZwaveNodeStatusEvent(Name, n.Id, s));
+        driver.NodeAdded += r => events.Publish(new ZwaveNodeAddedEvent(Name, r.Node.Id, r.LowSecurity));
+        driver.NodeRemoved += id => events.Publish(new ZwaveNodeRemovedEvent(Name, id));
+        driver.NodeReady += n =>
+        {
+            events.Publish(new ZwaveNodeReadyEvent(Name, n.Id));
+            if (Config.UseCache) _ = SaveCacheAsync();
+        };
+    }
+
+    private async Task InterviewAsync(ZwaveDriver driver, CancellationToken ct)
+    {
+        try
+        {
+            await driver.InterviewAllAsync(ct).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            _log.Error($"Z-Wave {Name}: interview failed", ex);
+        }
+    }
+
+    /// <summary>Reconnects when the controller is missing or the connection broke.</summary>
+    private async Task SuperviseAsync(CancellationToken ct)
+    {
+        var interval = TimeSpan.FromSeconds(Config.ReconnectSeconds);
+        try
+        {
+            while (!ct.IsCancellationRequested)
+            {
+                await Task.Delay(interval, ct).ConfigureAwait(false);
+                if (_host is { IsRunning: false })
+                {
+                    _lastError = "connection to the controller lost";
+                    _log.Warning($"Z-Wave {Name}: {_lastError}; reconnecting");
+                    _events?.Publish(new ZwaveControllerLostEvent(Name, _lastError));
+                    await DisconnectAsync(saveCache: true).ConfigureAwait(false);
+                }
+                if (_driver is null)
+                {
+                    var r = await ConnectAsync(ct).ConfigureAwait(false);
+                    if (r.IsFailure) _log.Debug($"Z-Wave {Name}: controller still not available: {r.Error!.Message}");
+                }
+            }
+        }
+        catch (OperationCanceledException) { }
+    }
+
+    private async Task DisconnectAsync(bool saveCache)
+    {
+        await _connectLock.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            var driver = _driver;
+            var host = _host;
+            _driver = null;
+            _host = null;
+            if (driver is not null)
+            {
+                if (saveCache && Config.UseCache)
+                {
+                    var saved = await driver.SaveCacheAsync(CachePath(driver)).ConfigureAwait(false);
+                    if (saved.IsFailure) _log.Warning($"Z-Wave {Name}: {saved.Error!.Message}");
+                }
+                await driver.DisposeAsync().ConfigureAwait(false);
+            }
+            if (host is not null) await host.DisposeAsync().ConfigureAwait(false);
+        }
+        finally
+        {
+            _connectLock.Release();
+        }
+    }
+}

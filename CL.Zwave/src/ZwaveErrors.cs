@@ -91,4 +91,7 @@ public static class ZwaveErrors
 
     /// <summary>The controller did not remove the failed node. Kind: <see cref="ConflictError"/>.</summary>
     public const string RemoveFailedNodeFailed = "zwave.remove_failed_node_failed";
+
+    /// <summary>No controller with that name is configured and enabled. Kind: <see cref="NotFoundError"/>.</summary>
+    public const string ControllerNotFound = "zwave.controller_not_found";
 }

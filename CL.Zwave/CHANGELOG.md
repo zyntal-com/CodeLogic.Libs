@@ -12,12 +12,15 @@ workarounds.
 ### Added
 
 - **Library:**
-  - `ZwaveLibrary` with `config.zwave.json` (serial port or serial-over-TCP bridge).
-  - Network keys in `keys.json`, created on first start.
-  - Background reconnect, network cache and health check.
-  - Events on the CodeLogic event bus: `ZwaveControllerReadyEvent`, `ZwaveControllerLostEvent`,
-    `ZwaveNodeReadyEvent`, `ZwaveNodeStatusEvent`, `ZwaveValueChangedEvent` and `ZwaveValueNotificationEvent`.
-  - Without a configured port, the library stays idle and reports `Degraded`.
+  - `ZwaveLibrary` with any number of controllers, configured as the `controllers` array in `config.zwave.json`.
+    Each entry is a serial port or a serial-over-TCP bridge and is reached with `Controller(name)` or
+    `Controller()` (the default).
+  - `ZwaveController` per stick: network keys in `<name>/keys.json` (created on first start), its own network
+    cache, background reconnect and health.
+  - Events on the CodeLogic event bus, each carrying the controller's name: `ZwaveControllerReadyEvent`,
+    `ZwaveControllerLostEvent`, `ZwaveNodeReadyEvent`, `ZwaveNodeStatusEvent`, `ZwaveValueChangedEvent`,
+    `ZwaveValueNotificationEvent`, `ZwaveNodeAddedEvent` and `ZwaveNodeRemovedEvent`.
+  - A controller without a configured port stays idle and reports `Degraded`.
 - **Transport and Serial API:**
   - `SerialPortTransport` and `TcpTransport`.
   - `SerialFrameParser` and `SerialMessage`, including the 700-series ACK workaround.

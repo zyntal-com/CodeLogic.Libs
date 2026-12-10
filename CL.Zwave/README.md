@@ -1,7 +1,8 @@
 # CL.Zwave
 
-A Z-Wave controller for CodeLogic 5 applications. It talks to a Z-Wave USB stick (500, 700 and 800 series) over the
-Serial API, or to a serial-over-TCP bridge, and covers:
+Z-Wave for CodeLogic 5 applications. It runs one or more Z-Wave controllers: USB sticks (500, 700 and 800 series)
+over the Serial API, or serial-over-TCP bridges. Each controller is configured as an entry in the `controllers` array
+of `config.zwave.json`. It covers:
 
 - **Security S2 and S0:** both directions, including inclusion with the S2 PIN and SmartStart.
 - **Nodes:** a generic node interview, a value store, and events.
@@ -21,23 +22,29 @@ per-device workarounds. No third-party Z-Wave code is used:
 using CL.Zwave.Library;
 
 await Libraries.LoadAsync<ZwaveLibrary>();
-await CodeLogic.ConfigureAsync();        // first run writes config.zwave.json: set "port" (e.g. "COM3")
+await CodeLogic.ConfigureAsync();        // first run writes config.zwave.json: set the controller's "port" (e.g. "COM3")
 await CodeLogic.StartAsync();
 
 var zwave = Libraries.Get<ZwaveLibrary>();
-events.Subscribe<ZwaveValueChangedEvent>(e => logger.Info($"node {e.NodeId}: {e.ValueId} = {e.Value}"));
+events.Subscribe<ZwaveValueChangedEvent>(e => logger.Info($"{e.Controller} node {e.NodeId}: {e.ValueId} = {e.Value}"));
 
-// Switch node 5 on (Supervision is used when the node supports it).
+// Switch node 5 on, on the default controller (Supervision is used when the node supports it).
 await zwave.SetValueAsync(5, BinarySwitchCc.TargetValue(), true);
+// Another stick by name.
+await zwave.Controller("Garage").ValueOrThrow().SetValueAsync(3, BinarySwitchCc.TargetValue(), false);
 ```
 
-On first start the library creates `keys.json` in its data directory with random network keys for every security
-class. Back that file up: devices included with these keys cannot be controlled without them.
+```json
+{ "controllers": [ { "name": "House", "port": "COM3" }, { "name": "Garage", "tcpHost": "192.168.1.20" } ] }
+```
+
+On first start, each controller gets `<name>/keys.json` in the library's data directory, with random network keys
+for every security class. Back these files up: devices included with these keys cannot be controlled without them.
 
 ## Including a device
 
 ```csharp
-var driver = zwave.Driver!;
+var driver = zwave.Controller().ValueOrThrow().Driver!;
 var result = await driver.IncludeNodeAsync(new InclusionOptions
 {
     UserCallbacks = new InclusionUserCallbacks
