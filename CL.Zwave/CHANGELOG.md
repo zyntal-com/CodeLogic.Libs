@@ -122,6 +122,11 @@ comes from JSON device files that the application supplies.
       `overrideFloatEncoding`).
     - `supervision: false`: no Supervision for devices that answer it wrongly.
     - Used by the MultiSensor 6 (`basicSet: binarySensor`) and the AC301 (`floatEncoding`, `supervision: false`) files.
+  - **Optimized settings:** `recommended { value, reason }` on parameters and values.
+    - `DeviceFileHandler.Recommendations` and `ApplyRecommendedAsync` (writes only what differs).
+    - The `recommendations` widget, added to every device page that has some, and `WidgetActionKind.Recommended`.
+    - The six files got descriptions for every parameter, and recommendations for the MultiSensor 6, TZWP-102,
+      AC301 and LC-13.
   - **Features:** generic types in `FeatureRegistry`, which applications can extend. Features report events through
     `ZwaveDriver.FeatureEvent`. The first is `credentialSlots`,
     User Code slots for tags or codes, including the Mini Keypad RFID learn flow with raw bytes.
@@ -145,6 +150,8 @@ comes from JSON device files that the application supplies.
 
 ### Fixed during development
 
+- **Wake-up interval:** it could only be read. It is now writeable like other values (Wake Up Interval Set with the
+  controller as the node to notify).
 - **Basic mapping:** Basic commands were mapped onto the first supported CC that takes Basic values, so a sensor
   with Binary Sensor support had any Basic Set stored as its sensor state. They are now read as zwave-js reads them:
   a Basic Report is mapped onto the CC the device class stands for, and a Basic Set is the Basic current value.

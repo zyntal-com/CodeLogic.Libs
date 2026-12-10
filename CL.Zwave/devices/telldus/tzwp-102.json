@@ -20,14 +20,20 @@
     {
       "number": 2,
       "label": "State After Power Failure",
+      "description": "State of the switch when the power comes back.",
       "size": 1,
       "default": 0,
       "allowManualEntry": false,
-      "options": [{"value": 0, "label": "Previous state"}, {"value": 1, "label": "Always on"}, {"value": 2, "label": "Always off"}]
+      "options": [
+        {"value": 0, "label": "Previous state"},
+        {"value": 1, "label": "Always on"},
+        {"value": 2, "label": "Always off"}
+      ]
     },
     {
       "number": 3,
       "label": "Send Status When Load Changes",
+      "description": "Send the switch state to the controller when it changes, also when switched by hand.",
       "size": 1,
       "default": 1,
       "allowManualEntry": false,
@@ -35,11 +41,16 @@
         {"value": 0, "label": "Disabled"},
         {"value": 1, "label": "Send Basic Report"},
         {"value": 2, "label": "Basic Report when load status not changed by Z-Wave"}
-      ]
+      ],
+      "recommended": {
+        "value": 1,
+        "reason": "Without status reports the switch state in CL.Zwave only changes when it is read."
+      }
     },
     {
       "number": 4,
       "label": "Configure LED Mode",
+      "description": "What the LED shows.",
       "size": 1,
       "default": 0,
       "allowManualEntry": false,
@@ -51,16 +62,19 @@
     {
       "number": 16,
       "label": "Power Consumption Reports: Change Threshold",
+      "description": "Send a power report when the power changes by this many watts (0: off).",
       "size": 2,
       "min": 0,
       "max": 2500,
       "default": 50,
       "unit": "W",
-      "options": [{"value": 0, "label": "Disabled"}]
+      "options": [{"value": 0, "label": "Disabled"}],
+      "recommended": {"value": 10, "reason": "The power follows the load within 10 W."}
     },
     {
       "number": 17,
       "label": "Power Consumption Reports: Relative Change Threshold",
+      "description": "Send a power report when the power changes by this percentage (0: off).",
       "size": 1,
       "min": 0,
       "max": 100,
@@ -71,22 +85,27 @@
     {
       "number": 101,
       "label": "Power (W) Report Interval",
+      "description": "Seconds between power (W) reports (0: off).",
       "size": 4,
       "default": 600,
       "unit": "seconds",
-      "options": [{"value": 0, "label": "Disabled"}]
+      "options": [{"value": 0, "label": "Disabled"}],
+      "recommended": {"value": 300, "reason": "The power is at most 5 minutes old, besides the change reports."}
     },
     {
       "number": 102,
       "label": "Energy (kWh) Report Interval",
+      "description": "Seconds between energy (kWh) reports (0: off).",
       "size": 4,
       "default": 3600,
       "unit": "seconds",
-      "options": [{"value": 0, "label": "Disabled"}]
+      "options": [{"value": 0, "label": "Disabled"}],
+      "recommended": {"value": 600, "reason": "The energy meter is at most 10 minutes old."}
     },
     {
       "number": 103,
       "label": "Voltage (V) Report Interval",
+      "description": "Seconds between voltage (V) reports (0: off).",
       "size": 4,
       "default": 0,
       "unit": "seconds",
@@ -95,6 +114,7 @@
     {
       "number": 104,
       "label": "Current (A) Report Interval",
+      "description": "Seconds between current (A) reports (0: off).",
       "size": 4,
       "default": 0,
       "unit": "seconds",

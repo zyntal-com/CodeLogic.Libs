@@ -15,7 +15,7 @@
       "properties": {
         "type": {
           "enum": ["switch", "slider", "sensor", "binarySensor", "meter", "thermostat", "battery", "select", "parameter",
-                   "parameters", "button", "event", "info", "section", "credentialSlots"]
+                   "parameters", "button", "event", "info", "section", "credentialSlots", "recommendations"]
         },
         "label": {"type": "string"},
         "value": {"$ref": "#/$defs/valueRef"},

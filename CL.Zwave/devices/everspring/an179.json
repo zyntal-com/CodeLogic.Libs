@@ -14,6 +14,7 @@
     {
       "number": 1,
       "label": "Basic Set Command Value",
+      "description": "Value sent to associated devices when the switch turns on.",
       "size": 2,
       "default": 255,
       "unsigned": true,
@@ -32,6 +33,7 @@
     {
       "number": 3,
       "label": "Restore State After Power Loss",
+      "description": "Return to the state from before a power cut.",
       "size": 1,
       "default": 1,
       "unsigned": true,

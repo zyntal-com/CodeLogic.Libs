@@ -7,6 +7,13 @@
   "required": ["id", "manufacturer", "name", "match"],
   "additionalProperties": false,
   "$defs": {
+    "recommended": {
+      "type": "object",
+      "description": "The value recommended with CL.Zwave, and why (shown with the setting; applied by 'load optimized settings').",
+      "required": ["value", "reason"],
+      "additionalProperties": false,
+      "properties": {"value": {}, "reason": {"type": "string"}}
+    },
     "hex16": {
       "description": "A 16-bit ID: \"0x0097\" or a number.",
       "oneOf": [
@@ -116,7 +123,8 @@
               "properties": {"value": {"$ref": "#/$defs/integer"}, "label": {"type": "string"}}
             }
           },
-          "firmware": {"$ref": "#/$defs/firmware"}
+          "firmware": {"$ref": "#/$defs/firmware"},
+          "recommended": {"$ref": "#/$defs/recommended"}
         }
       }
     },
@@ -141,7 +149,8 @@
               "states": {"type": "object", "additionalProperties": {"type": "string"}}
             }
           },
-          "preset": {"description": "Stored before the interview; the interviewer trusts it instead of asking the device."}
+          "preset": {"description": "Stored before the interview; the interviewer trusts it instead of asking the device."},
+          "recommended": {"$ref": "#/$defs/recommended"}
         }
       }
     },

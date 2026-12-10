@@ -14,6 +14,10 @@ Values update live through Server-Sent Events. The page also has:
   store it (sent at the keypad's next wake-up, Home 1 Enter, and read back to check), then test it with a normal
   swipe. The test passes when the keypad's Access Control event names the slot.
 
+- **optimized settings** on every device page that has recommendations in its device file: what each setting is now,
+  the optimized value and why. **Load optimized settings** writes the ones that differ, and **Read current values**
+  reads them (sleeping devices answer at their next wake-up). Parameter cards show the optimized value with a
+  **Use** button.
 - **a serial monitor** (top menu): every frame on the wire and every decoded node command, live, with filters per
   kind and node, a text filter and the raw bytes. The demo's config turns on `serialLog`, so the same lines go to
   `CodeLogic/Libraries/CL.Zwave/logs/zwave-serial-default.log`.

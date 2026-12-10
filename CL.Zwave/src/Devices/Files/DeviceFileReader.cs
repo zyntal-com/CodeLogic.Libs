@@ -204,7 +204,7 @@ public static class DeviceFileReader
     {
         if (!r.IsObject(e, path)) return null;
         r.KnownFields(e, path, "number", "bitMask", "label", "description", "size", "min", "max", "default", "unit", "unsigned",
-            "readOnly", "writeOnly", "advanced", "allowManualEntry", "options", "firmware");
+            "readOnly", "writeOnly", "advanced", "allowManualEntry", "options", "firmware", "recommended");
         var number = r.RequiredLong(e, path, "number");
         if (number is < 1 or > 65535) r.Error(path + ".number", "The parameter number must be 1 to 65535.");
         var size = r.OptionalLong(e, path, "size") ?? 1;
@@ -243,6 +243,7 @@ public static class DeviceFileReader
                 var l = rr.RequiredString(o, op, "label");
                 return v is null || l is null ? null : new ParameterOption(v.Value, l);
             }),
+            Recommended = ReadRecommendation(r, e, path),
         };
         if (p.Min is { } min && p.Max is { } max && min > max) r.Error(path, "min is above max.");
         if (p.ReadOnly && p.WriteOnly) r.Error(path, "A parameter cannot be both readOnly and writeOnly.");
@@ -255,7 +256,31 @@ public static class DeviceFileReader
                 if (value is { } v && (v < lo || v > hi)) r.Error($"{path}.{name}", $"{v} does not fit {size} byte(s) {(p.Unsigned ? "unsigned" : "signed")}.");
             }
         }
+        if (p.Recommended is { } rec)
+        {
+            var rp = path + ".recommended.value";
+            if (rec.Value.ValueKind != JsonValueKind.Number || !rec.Value.TryGetInt64(out var v)) r.Error(rp, "A parameter's recommended value is a whole number.");
+            else if (p.ReadOnly) r.Error(path + ".recommended", "A read-only parameter cannot have a recommended value.");
+            else if (p.Min is { } lo2 && v < lo2 || p.Max is { } hi2 && v > hi2) r.Error(rp, $"{v} is outside min/max.");
+            else if (p.BitMask is { } mask && mask > 0 && (v < 0 || v > mask >> System.Numerics.BitOperations.TrailingZeroCount(mask))) r.Error(rp, $"{v} does not fit the bit mask.");
+            else if (!p.AllowManualEntry && p.Options.All(o => o.Value != v)) r.Error(rp, $"{v} is not one of the options.");
+        }
         return p;
+    }
+
+    private static Recommendation? ReadRecommendation(Reader r, JsonElement e, string path)
+    {
+        if (!e.TryGetProperty("recommended", out var re)) return null;
+        var rp = path + ".recommended";
+        if (!r.IsObject(re, rp)) return null;
+        r.KnownFields(re, rp, "value", "reason");
+        var reason = r.RequiredString(re, rp, "reason");
+        if (!re.TryGetProperty("value", out var value))
+        {
+            r.Error(rp + ".value", "Required.");
+            return null;
+        }
+        return reason is null ? null : new Recommendation(value.Clone(), reason);
     }
 
     /// <summary>The value range of a parameter size.</summary>
@@ -266,7 +291,7 @@ public static class DeviceFileReader
     private static DeviceValueOverride? ReadValueOverride(Reader r, JsonElement e, string path)
     {
         if (!r.IsObject(e, path)) return null;
-        r.KnownFields(e, path, "value", "metadata", "preset");
+        r.KnownFields(e, path, "value", "metadata", "preset", "recommended");
         if (!e.TryGetProperty("value", out var ve))
         {
             r.Error(path + ".value", "Required.");
@@ -301,8 +326,9 @@ public static class DeviceFileReader
             };
         }
         JsonElement? preset = e.TryGetProperty("preset", out var pe) ? pe.Clone() : null;
-        if (metadata is null && preset is null) r.Error(path, "Give metadata, a preset, or both.");
-        return id is null ? null : new DeviceValueOverride(id.Value, metadata, preset);
+        var recommended = ReadRecommendation(r, e, path);
+        if (metadata is null && preset is null && recommended is null) r.Error(path, "Give metadata, a preset or a recommended value.");
+        return id is null ? null : new DeviceValueOverride(id.Value, metadata, preset, recommended);
     }
 
     private static DeviceFeatureConfig? ReadFeature(Reader r, JsonElement e, string path)

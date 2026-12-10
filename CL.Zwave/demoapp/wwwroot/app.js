@@ -75,9 +75,9 @@ const valueBlock = (bound, unit) =>
 const toolbar = (...items) => el("div", { class: "d-flex flex-wrap align-items-center gap-3" }, ...items);
 const hint = (text) => (text ? el("small", { class: "fg-3" }, text) : null);
 
-// A widget card. Wide widgets (sections) take the whole row.
+// A widget card. Wide widgets (sections, optimized settings) take the whole row.
 function card(w, ...content) {
-  const wide = w.type === "section";
+  const wide = w.type === "section" || w.type === "recommendations";
   return el("section", { class: `card h-100 ${wide ? "g-col-12" : "g-col-12 md:g-col-6 xl:g-col-4"}` },
     el("div", { class: "card-body" },
       el("h3", { class: "fs-sm fw-semibold fg-3 mb-0" }, w.label),
@@ -99,12 +99,52 @@ async function invoke(action) {
 }
 
 const setValue = (target, value) => invoke({ kind: "set", value: target, argument: value });
+
+// Reads the current values of the optimized settings (read only). Sleeping devices answer at their next wake-up.
+async function readSettings(btn, settings) {
+  const n = state.current;
+  const abort = new AbortController();
+  const cancel = quietButton("Cancel", () => abort.abort());
+  btn.disabled = true;
+  btn.replaceChildren(el("span", { class: "spinner-border spinner-sm me-2", "aria-hidden": "true" }), "Reading… (waiting for the device)");
+  btn.after(cancel);
+  let failed = 0;
+  try {
+    await Promise.all(settings.map((s) => post(n.controller, n.id, { kind: "refresh", value: s.value }, abort.signal).catch(() => { failed++; })));
+    toast(abort.signal.aborted ? "Cancelled." : failed ? `${failed} setting(s) could not be read.` : "Current values read.");
+  } finally {
+    await loadView();
+  }
+}
+
+// "Load optimized settings": writes what differs; a sleeping device takes them at its next wake-up, so the request
+// can wait a long time. Cancel drops the commands that were not sent yet.
+async function loadOptimized(btn) {
+  const n = state.current;
+  const abort = new AbortController();
+  const bar = btn.parentElement;
+  const cancel = quietButton("Cancel", () => abort.abort());
+  btn.disabled = true;
+  btn.replaceChildren(el("span", { class: "spinner-border spinner-sm me-2", "aria-hidden": "true" }), "Loading… (waiting for the device)");
+  bar.append(cancel);
+  try {
+    const r = await post(n.controller, n.id, { kind: "recommended" }, abort.signal);
+    const count = Array.isArray(r?.result) ? r.result.length : 0;
+    toast(count ? `Optimized settings loaded: ${count} written.` : "Everything was already in place.");
+  } catch (e) {
+    toast(abort.signal.aborted ? "Cancelled: settings not sent yet were dropped." : e.message);
+  } finally {
+    await loadView();
+  }
+}
 const featureAction = (feature, action, argument) => invoke({ kind: "feature", feature, action, argument });
 const setButton = (onclick, text = "Set") => button("btn-solid theme-primary btn-sm", text, onclick);
 const quietButton = (text, onclick, extra) => button("btn-outline theme-secondary btn-sm", text, onclick, extra);
 
 function statesSelect(states, current) {
+  const known = current !== null && current !== undefined && states[String(current)] !== undefined;
   return el("select", { class: "form-control form-control-sm w-auto", "aria-label": "Value" },
+    known ? null : el("option", { value: "", selected: true, disabled: true }, "Choose…"),
     Object.entries(states).map(([k, label]) => el("option", { value: k, selected: String(current) === k }, label)));
 }
 
@@ -121,7 +161,7 @@ const renderers = {
     const m = w.value?.metadata ?? {};
     const input = el("input", { type: "range", class: "form-range-input", min: m.min ?? 0, max: m.max ?? 99, step: "any", value: w.value?.current ?? 0, "aria-label": w.label });
     return card(w, valueBlock(w.value, w.unit),
-      w.target ? toolbar(el("div", { class: "form-range flex-grow-1" }, input), setButton(() => setValue(w.target, Number(input.value)))) : null);
+      w.target ? toolbar(el("div", { class: "form-range flex-grow-1" }, input), setButton(() => (input.value === "" ? toast("Choose a value first.") : setValue(w.target, Number(input.value))))) : null);
   },
   sensor: (w) => card(w, valueBlock(w.value, w.unit)),
   meter: (w) => card(w, valueBlock(w.value, w.unit)),
@@ -149,7 +189,46 @@ const renderers = {
         b.temperature ? el("div", { class: "d-flex gap-3" }, el("dt", { class: "fw-normal fg-3" }, "Room"), el("dd", { class: "mb-0" }, `${fmt(b.temperature)} ${b.temperature.metadata?.unit ?? "°C"}`)) : null,
         b.mode ? el("div", { class: "d-flex gap-3" }, el("dt", { class: "fw-normal fg-3" }, "Mode"), el("dd", { class: "mb-0" }, fmt(b.mode))) : null),
       m.min !== undefined ? hint(`Range ${m.min}–${m.max} ${w.unit ?? ""}`) : null,
-      w.target ? toolbar(input, setButton(() => setValue(w.target, Number(input.value)))) : null);
+      w.target ? toolbar(input, setButton(() => (input.value === "" ? toast("Choose a value first.") : setValue(w.target, Number(input.value))))) : null);
+  },
+  recommendations(w) {
+    const settings = w.state ?? [];
+    const pending = settings.filter((s) => !s.applied).length;
+    // Labels and units come from the parameter widgets of the same values, when the view has them.
+    const all = (state.view?.views ?? []).flatMap((v) => v.widgets.flatMap((x) => [x, ...(x.widgets ?? [])]));
+    const meta = (id) => all.find((x) => x.value && JSON.stringify(x.value.id) === JSON.stringify(id))?.value?.metadata ?? {};
+    const show = (value, id) => {
+      if (value === null || value === undefined) return "not read yet";
+      const m = meta(id);
+      return m.states?.[String(value)] ?? `${value}${m.unit ? " " + m.unit : ""}`;
+    };
+    const status = el("div", { class: "d-flex flex-wrap align-items-center gap-3" },
+      el("span", { class: `badge ${pending ? "theme-warning" : "theme-success"}` }, pending ? `${pending} to load` : "All in place"),
+      hint(`${settings.length - pending} of ${settings.length} settings match the recommendation.`));
+    const loadButton = button("btn-solid theme-primary btn-sm", "Load optimized settings", () => loadOptimized(loadButton));
+    if (!pending || !w.actions.includes("apply")) loadButton.disabled = true;
+    const unread = settings.filter((s) => s.current === null || s.current === undefined);
+    const readButton = quietButton(unread.length ? `Read current values (${unread.length} not read)` : "Read current values",
+      () => readSettings(readButton, settings), { title: "Ask the device for these settings (read only)" });
+    return el("section", { class: "card g-col-12" },
+      el("div", { class: "card-body vstack gap-5" },
+        el("div", { class: "d-flex flex-wrap justify-content-between align-items-start gap-5" },
+          el("div", { class: "vstack gap-1" },
+            el("h3", { class: "fs-lg fw-semibold mb-0" }, w.label),
+            hint(w.text?.replace(/ \d+ of \d+ in place\.$/, ""))),
+          toolbar(readButton, loadButton)),
+        status,
+        el("div", { class: "table-responsive" }, el("table", { class: "table table-sm mb-0 align-middle" },
+          el("thead", {}, el("tr", {},
+            el("th", { scope: "col" }, "Setting"), el("th", { scope: "col" }, "Now"), el("th", { scope: "col" }, "Optimized"),
+            el("th", { scope: "col" }, "Why"), el("th", { scope: "col" }, el("span", { class: "visually-hidden" }, "State")))),
+          el("tbody", {}, settings.map((s) => el("tr", {},
+            el("td", {}, s.parameter ? el("span", { class: "badge badge-outline theme-secondary me-2" }, `#${s.parameter}`) : null, s.label),
+            el("td", { class: "text-nowrap" }, show(s.current, s.value)),
+            el("td", { class: "text-nowrap fw-semibold" }, show(s.recommended, s.value)),
+            el("td", { class: "fg-3 fs-sm" }, s.reason),
+            el("td", { class: "text-nowrap" }, el("span", { class: `badge badge-subtle ${s.applied ? "theme-success" : "theme-warning"}` }, s.applied ? "in place" : "differs"))))))),
+        hint("Only settings that differ are written. A sleeping device gets them at its next wake-up: keep this page open, or wake the device.")));
   },
   parameter(w) {
     const m = w.value?.metadata ?? {};
@@ -157,16 +236,21 @@ const renderers = {
     const input = Object.keys(states).length
       ? statesSelect(states, w.value?.current)
       : el("input", { type: "number", class: "form-control form-control-sm input-num", min: m.min, max: m.max, value: w.value?.current ?? "", "aria-label": w.label });
-    const range = m.min !== undefined && m.max !== undefined ? `${m.min}–${m.max}` : "";
+    const range = m.min !== undefined && m.max !== undefined && !Object.keys(states).length ? `${m.min}–${m.max}` : "";
     const key = w.value?.id?.propertyKey ? ` [${Number(w.value.id.propertyKey).toString(16)}]` : "";
     return el("section", { class: "card h-100 g-col-12 md:g-col-6 xl:g-col-4" },
       el("div", { class: "card-body" },
         el("h3", { class: "fs-sm fw-semibold fg-3 mb-0" }, el("span", { class: "badge badge-outline theme-secondary me-2" }, `#${w.parameter}${key}`), w.label),
         valueBlock(w.value, w.unit),
-        hint([range, m.default !== undefined ? `default ${m.default}` : ""].filter(Boolean).join(" · ")),
+        hint([range, m.default !== undefined ? `default ${states[String(m.default)] ?? m.default}` : ""].filter(Boolean).join(" · ")),
         hint(w.text),
+        w.recommended ? el("div", { class: `recommended ${w.recommended.applied ? "ok" : ""}` },
+          el("span", { class: `badge badge-subtle ${w.recommended.applied ? "theme-success" : "theme-warning"}` },
+            `Optimized: ${states[String(w.recommended.value)] ?? w.recommended.value}${w.recommended.applied ? " ✓" : ""}`),
+          !w.recommended.applied && w.target ? quietButton("Use", () => setValue(w.target, w.recommended.value), { title: "Write the optimized value" }) : null,
+          el("small", { class: "fg-3 w-100" }, w.recommended.reason)) : null,
         w.target ? toolbar(input,
-          setButton(() => setValue(w.target, Number(input.value))),
+          setButton(() => (input.value === "" ? toast("Choose a value first.") : setValue(w.target, Number(input.value)))),
           quietButton("Read", () => invoke({ kind: "refresh", value: w.value.id }), { title: "Read from the device" })) : null));
   },
   button(w) {

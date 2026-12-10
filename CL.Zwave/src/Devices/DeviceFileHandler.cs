@@ -219,6 +219,82 @@ public sealed class DeviceFileHandler : DeviceHandler
     }
 
     /// <summary>Converts a preset from JSON to the value types the interviewers store.</summary>
+    /// <summary>
+    /// The settings the file recommends for this node (parameters for its firmware, and values of CCs it supports),
+    /// each with its current value and whether it is in place.
+    /// </summary>
+    public IReadOnlyList<RecommendedSetting> Recommendations
+    {
+        get
+        {
+            var list = new List<RecommendedSetting>();
+            foreach (var p in Parameters.Where(p => p.Recommended is not null))
+                list.Add(Setting(p.ValueId, p.Label, p.Recommended!, p.Number));
+            foreach (var v in File.Values.Where(v => v.Recommended is not null && Node.Supports(v.Value.CommandClass, v.Value.Endpoint)))
+                list.Add(Setting(v.Value, Node.GetMetadata(v.Value)?.Label ?? Words(v.Value.Property), v.Recommended!, null));
+            return list;
+        }
+    }
+
+    /// <summary>"wakeUpInterval" → "Wake up interval", for values without a label.</summary>
+    private static string Words(string property)
+    {
+        var sb = new System.Text.StringBuilder();
+        foreach (var c in property)
+        {
+            if (char.IsUpper(c) && sb.Length > 0) sb.Append(' ').Append(char.ToLowerInvariant(c));
+            else sb.Append(sb.Length == 0 ? char.ToUpperInvariant(c) : c);
+        }
+        return sb.ToString();
+    }
+
+    private RecommendedSetting Setting(ValueId id, string label, Recommendation r, int? parameter)
+    {
+        var current = Node.GetValue(id);
+        var recommended = ToValue(r.Value);
+        return new RecommendedSetting(id, label, parameter, current, recommended, r.Reason, Same(current, recommended));
+    }
+
+    private static bool Same(object? a, object? b)
+    {
+        if (a is null || b is null) return a is null && b is null;
+        if (a is IConvertible && b is IConvertible && a is not string && b is not string && a is not bool && b is not bool)
+        {
+            try
+            {
+                return Convert.ToDouble(a, System.Globalization.CultureInfo.InvariantCulture) == Convert.ToDouble(b, System.Globalization.CultureInfo.InvariantCulture);
+            }
+            catch (FormatException)
+            {
+                return false;
+            }
+        }
+        return Equals(a, b);
+    }
+
+    /// <summary>
+    /// Writes every recommended setting that is not in place yet. Partial parameters of one number are written one
+    /// after the other; the rest at once, so a sleeping device gets them all at its next wake-up.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels waiting (commands not sent yet are dropped).</param>
+    /// <returns>One result per setting written (none when everything is in place).</returns>
+    public async Task<IReadOnlyList<RecommendedResult>> ApplyRecommendedAsync(CancellationToken cancellationToken = default)
+    {
+        var pending = Recommendations.Where(r => !r.Applied).ToList();
+        var groups = pending.GroupBy(r => r.Parameter is { } n ? $"p{n}" : r.Value.ToString());
+        var results = await Task.WhenAll(groups.Select(async g =>
+        {
+            var done = new List<RecommendedResult>();
+            foreach (var r in g)
+            {
+                var set = await Driver.SetValueAsync(Node.Id, r.Value, r.Recommended, null, cancellationToken).ConfigureAwait(false);
+                done.Add(new RecommendedResult(r.Value, r.Label, set.IsSuccess, set.Error?.Message));
+            }
+            return done;
+        })).ConfigureAwait(false);
+        return [.. results.SelectMany(x => x)];
+    }
+
     internal static object? ToValue(JsonElement e) => e.ValueKind switch
     {
         JsonValueKind.True => true,
@@ -233,3 +309,20 @@ public sealed class DeviceFileHandler : DeviceHandler
         _ => null,
     };
 }
+
+/// <summary>A recommended setting of a node and its state.</summary>
+/// <param name="Value">The value.</param>
+/// <param name="Label">Label.</param>
+/// <param name="Parameter">Configuration parameter number, or null for other values.</param>
+/// <param name="Current">The node's current value, or null when not known.</param>
+/// <param name="Recommended">The recommended value.</param>
+/// <param name="Reason">Why.</param>
+/// <param name="Applied">Whether the current value is the recommended one.</param>
+public sealed record RecommendedSetting(ValueId Value, string Label, int? Parameter, object? Current, object? Recommended, string Reason, bool Applied);
+
+/// <summary>The outcome of writing one recommended setting.</summary>
+/// <param name="Value">The value.</param>
+/// <param name="Label">Label.</param>
+/// <param name="Success">Whether the device took it.</param>
+/// <param name="Error">The error message, when it failed.</param>
+public sealed record RecommendedResult(ValueId Value, string Label, bool Success, string? Error);

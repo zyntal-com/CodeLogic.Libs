@@ -33,6 +33,9 @@ kbd { font-family: var(--bs-font-mono, ui-monospace, monospace); padding: 0.1rem
 .log-lines .Warning { color: var(--bs-warning-fg, #b45309); }
 .log-lines .Error, .log-lines .Critical { color: var(--bs-danger-fg, #dc2626); }
 
+/* Recommended value on a parameter card */
+.recommended { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; padding-top: 0.25rem; }
+
 /* Serial monitor */
 .serial-box { max-height: calc(100vh - 19rem); overflow: auto; }
 .serial-table { font: 12px/1.45 var(--bs-font-mono, ui-monospace, Consolas, monospace); }

@@ -28,10 +28,39 @@ public static class ViewBuilder
                 .Select(v => new ViewModel(v.Id, v.Title, Resolve(node, handler, v.Widgets)))
                 .Where(v => v.Widgets.Count > 0)
                 .ToList();
-            if (views.Count > 0) return new NodeView(node.Id, handler.File.Id, name, app.Icon, app.Category, false, views);
+            if (views.Count > 0) return WithRecommendations(new NodeView(node.Id, handler.File.Id, name, app.Icon, app.Category, false, views), node, handler);
         }
         var generic = GenericViewBuilder.Build(node);
-        return generic with { DeviceId = handler?.File.Id, Name = name };
+        return WithRecommendations(generic with { DeviceId = handler?.File.Id, Name = name }, node, handler);
+    }
+
+    /// <summary>
+    /// Every device whose file recommends settings gets the "Optimized settings" widget: at the top of its first view,
+    /// unless the app file places it itself.
+    /// </summary>
+    private static NodeView WithRecommendations(NodeView view, ZwaveNode node, DeviceFileHandler? handler)
+    {
+        if (handler is null || view.Views.Count == 0 || Flatten(view.Views.SelectMany(v => v.Widgets)).Any(w => w.Type == WidgetType.Recommendations)) return view;
+        if (RecommendationsWidget(node, handler, null) is not { } widget) return view;
+        var first = view.Views[0];
+        return view with { Views = [first with { Widgets = [widget, .. first.Widgets] }, .. view.Views.Skip(1)] };
+    }
+
+    private static IEnumerable<WidgetModel> Flatten(IEnumerable<WidgetModel> widgets) =>
+        widgets.SelectMany(w => w.Widgets.Count > 0 ? Flatten(w.Widgets).Prepend(w) : [w]);
+
+    private static WidgetModel? RecommendationsWidget(ZwaveNode node, DeviceFileHandler handler, string? label)
+    {
+        var settings = handler.Recommendations;
+        if (settings.Count == 0) return null;
+        return new WidgetModel
+        {
+            Type = WidgetType.Recommendations,
+            Label = label ?? "Optimized settings",
+            Text = $"Settings that make the {handler.File.Name} report reliably with CL.Zwave. {settings.Count(s => s.Applied)} of {settings.Count} in place.",
+            State = settings,
+            Actions = settings.All(s => s.Applied) ? [] : ["apply"],
+        };
     }
 
     /// <summary>Resolves widget definitions against a node; widgets that do not apply are left out.</summary>
@@ -70,6 +99,8 @@ public static class ViewBuilder
                 return ParameterWidget(node, w.Parameter!.Value, w.Label);
             case WidgetType.Parameters:
                 return ParameterNumbers(node, handler).SelectMany(n => ParameterWidget(node, n, null));
+            case WidgetType.Recommendations:
+                return handler is not null && RecommendationsWidget(node, handler, w.Label) is { } rw ? [rw] : [];
             case WidgetType.Button:
                 return ButtonWidget(node, handler, w);
             case WidgetType.Info:
@@ -163,9 +194,11 @@ public static class ViewBuilder
             .Where(k => k.CommandClass == CommandClasses.Configuration && k.Endpoint == 0 && k.Property == whole.Property && k.PropertyKey is not null)
             .Distinct().OrderBy(k => long.Parse(k.PropertyKey!, CultureInfo.InvariantCulture)).ToList();
         var ids = partials.Count > 0 ? partials : Exists(node, whole) ? [whole] : [];
+        var recommended = (node.Device as DeviceFileHandler)?.Recommendations.ToDictionary(r => r.Value);
         return ids.Select(id =>
         {
             var bound = Bind(node, id);
+            var rec = recommended?.GetValueOrDefault(id);
             return new WidgetModel
             {
                 Type = WidgetType.Parameter,
@@ -175,6 +208,7 @@ public static class ViewBuilder
                 Unit = bound.Metadata?.Unit,
                 Parameter = number,
                 Text = bound.Metadata?.Description,
+                Recommended = rec is null ? null : new WidgetRecommendation(rec.Recommended, rec.Reason, rec.Applied),
             };
         });
     }

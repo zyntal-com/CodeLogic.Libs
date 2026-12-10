@@ -15,6 +15,8 @@ public enum WidgetActionKind
     Refresh,
     /// <summary>Run <see cref="WidgetAction.Action"/> of <see cref="WidgetAction.Feature"/> with <see cref="WidgetAction.Argument"/>.</summary>
     Feature,
+    /// <summary>Write every setting the device file recommends that is not in place yet ("load optimized settings").</summary>
+    Recommended,
 }
 
 /// <summary>A write or action from an application widget.</summary>
@@ -29,7 +31,10 @@ public sealed record WidgetAction(WidgetActionKind Kind, ValueId? Value = null, 
 public static class WidgetActions
 {
     /// <summary>Runs an action on a node.</summary>
-    /// <returns>For reads the value, for feature actions their <see cref="FeatureActionResult"/>, else null.</returns>
+    /// <returns>
+    /// For reads the value, for feature actions their <see cref="FeatureActionResult"/>, for recommended settings the
+    /// <see cref="RecommendedResult"/> list, else null.
+    /// </returns>
     public static async Task<Result<object?>> InvokeAsync(ZwaveDriver driver, ushort nodeId, WidgetAction action, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(driver);
@@ -49,6 +54,13 @@ public static class WidgetActions
                     return Error.NotFound(ZwaveErrors.PayloadInvalid, $"Node {nodeId} has no feature '{featureId}'.");
                 var r = await feature.InvokeAsync(name, action.Argument, cancellationToken).ConfigureAwait(false);
                 return r.IsFailure ? r.Error! : Result<object?>.Success(r.Value);
+            case WidgetActionKind.Recommended:
+                if (node.Device is not DeviceFileHandler handler)
+                    return Error.NotFound(ZwaveErrors.PayloadInvalid, $"Node {nodeId} has no device file.");
+                var results = await handler.ApplyRecommendedAsync(cancellationToken).ConfigureAwait(false);
+                return results.Any(x => !x.Success)
+                    ? Error.Conflict(ZwaveErrors.PayloadInvalid, "Not every setting was taken: " + string.Join("; ", results.Where(x => !x.Success).Select(x => $"{x.Label}: {x.Error}")))
+                    : Result<object?>.Success(results);
             default:
                 return Error.Validation(ZwaveErrors.PayloadInvalid, "The action needs a value (set, refresh) or a feature and an action.");
         }

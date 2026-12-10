@@ -7,16 +7,20 @@
   "credits": "Parameters from the zwave-js device database (0x0060/ac301.json), MIT license",
   "match": [{"manufacturerId": "0x0060", "productType": "0x0015", "productId": "0x0001"}],
   "associations": [{"group": 1, "label": "Lifeline", "maxNodes": 1, "lifeline": true}],
-  "compat": {"floatEncoding": {"precision": 1, "size": 2}, "supervision": false},
   "parameters": [
     {
       "number": 1,
       "label": "Temperature Auto Report Period Setting",
+      "description": "Minutes between temperature reports.",
       "size": 2,
       "min": 1,
       "max": 255,
       "default": 120,
-      "unit": "minutes"
+      "unit": "minutes",
+      "recommended": {
+        "value": 30,
+        "reason": "The room temperature is at most 30 minutes old (factory setting: 2 hours). Shorter periods cost battery."
+      }
     },
     {
       "number": 2,
@@ -28,12 +32,40 @@
       "default": 0,
       "unit": "1/10 °C"
     },
-    {"number": 3, "label": "Maximum Set Point Value", "size": 1, "min": 5, "max": 35, "default": 35, "unit": "°C"},
-    {"number": 4, "label": "Minimum Set Point Value", "size": 1, "min": 5, "max": 35, "default": 5, "unit": "°C"},
-    {"number": 5, "label": "Frost Protection Temperature", "size": 1, "min": 5, "max": 15, "default": 5, "unit": "°C"},
+    {
+      "number": 3,
+      "label": "Maximum Set Point Value",
+      "description": "Highest setpoint that can be set.",
+      "size": 1,
+      "min": 5,
+      "max": 35,
+      "default": 35,
+      "unit": "°C"
+    },
+    {
+      "number": 4,
+      "label": "Minimum Set Point Value",
+      "description": "Lowest setpoint that can be set.",
+      "size": 1,
+      "min": 5,
+      "max": 35,
+      "default": 5,
+      "unit": "°C"
+    },
+    {
+      "number": 5,
+      "label": "Frost Protection Temperature",
+      "description": "Setpoint used in frost protection.",
+      "size": 1,
+      "min": 5,
+      "max": 15,
+      "default": 5,
+      "unit": "°C"
+    },
     {
       "number": 6,
       "label": "Open Window Detect Function",
+      "description": "Turn the heating off when a fast temperature drop shows an open window.",
       "size": 1,
       "default": 0,
       "unsigned": true,
@@ -43,6 +75,7 @@
     {
       "number": 7,
       "label": "Open Window Detect Time Period",
+      "description": "Time in which the temperature drop of parameter 8 must happen to count as an open window.",
       "size": 1,
       "min": 2,
       "max": 30,
@@ -52,6 +85,7 @@
     {
       "number": 8,
       "label": "Open Window Detect Temperature Drop Setting",
+      "description": "Temperature drop within the time of parameter 7 that counts as an open window.",
       "size": 1,
       "default": 4,
       "allowManualEntry": false,
@@ -66,6 +100,7 @@
     {
       "number": 9,
       "label": "Open Window Detect Delay Time Select",
+      "description": "How long the heating stays off after an open window was detected.",
       "size": 1,
       "min": 10,
       "max": 60,
@@ -75,6 +110,7 @@
     {
       "number": 10,
       "label": "Manual Override Duration",
+      "description": "How long a setpoint changed on the valve itself lasts, in steps of 30 minutes.",
       "size": 1,
       "min": 1,
       "max": 48,
@@ -82,7 +118,9 @@
       "unit": "30 minutes"
     }
   ],
+  "compat": {"floatEncoding": {"precision": 1, "size": 2}, "supervision": false},
   "notes": [
-    "Only accepts setpoints encoded with precision 1 in two bytes, and answers Supervision wrongly (zwave-js overrideFloatEncoding and removed Supervision); compat covers both."
+    "Only accepts setpoints encoded with precision 1 in two bytes, and answers Supervision wrongly (zwave-js overrideFloatEncoding and removed Supervision); compat covers both.",
+    "The valve is a FLiRS device (it listens every second): commands reach it at once, without waiting for a wake-up."
   ]
 }

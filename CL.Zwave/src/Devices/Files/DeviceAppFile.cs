@@ -64,6 +64,8 @@ public enum WidgetType
     Section,
     /// <summary>The slots of a <c>credentialSlots</c> feature.</summary>
     CredentialSlots,
+    /// <summary>The settings the device file recommends, how many are in place, and an action to apply them.</summary>
+    Recommendations,
 }
 
 /// <summary>A widget as written in the app file.</summary>

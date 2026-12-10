@@ -298,6 +298,7 @@ foreach (var e in repo.Errors) logger.Warning(e.ToString()); // a bad file is sk
     probing (such as the supported setpoint types).
   - `queryOnWakeup`: values read at every wake-up.
   - `compat`: fixes for devices that do not follow the specification (see below).
+  - `recommended { value, reason }` on parameters and values: the optimized settings (see below).
   - `features`: device workflows, each a generic type.
 - **Node API:** `node.DeviceFile`, `node.AppFile`, `node.GetFeature<T>(id)`.
 
@@ -315,6 +316,20 @@ and every device that makes the same mistake uses the same option. They correspo
 
 Without `compat`, Basic commands are read as zwave-js reads them: a Basic Report is mapped onto the CC the device
 class stands for (Binary Sensor, Binary Switch, Multilevel Switch), and a Basic Set is the Basic current value.
+
+### Optimized settings
+
+A device file can recommend settings that make the device report reliably with CL.Zwave, each with its reason. The
+files in `CL.Zwave/devices` do this for the MultiSensor 6 (motion as Binary Sensor reports, all readings in the
+timed reports), the TZWP-102 (status and power reports), the AC301 (temperature report period) and the LC-13
+(wake-up interval).
+
+- `DeviceFileHandler.Recommendations` lists them for a node, with the current value and whether it is in place.
+- `ApplyRecommendedAsync` writes the ones that differ. A sleeping device gets them all at its next wake-up.
+- Views: every such device gets a `recommendations` widget ("Optimized settings") at the top of its first view, and
+  parameter widgets carry `Recommended`. `WidgetActionKind.Recommended` runs the apply from an application.
+- The wake-up interval can now be written like any value (`WakeUpCc.WakeUpInterval`); the controller is set as the
+  node to notify.
 
 ### Features
 
@@ -363,7 +378,7 @@ resolved against its values.
   - the battery;
   - a settings view with every configuration parameter.
 - **Widget types:** `switch`, `slider`, `sensor`, `binarySensor`, `meter`, `thermostat`, `battery`, `select`,
-  `parameter`, `parameters`, `button`, `event`, `info`, `section` and `credentialSlots`.
+  `parameter`, `parameters`, `button`, `event`, `info`, `section`, `credentialSlots` and `recommendations`.
 - **Writes, reads and feature actions** go through `controller.InvokeAsync(node, WidgetAction)`.
 - **Demo:** `CL.Zwave/demoapp` is a small ASP.NET Core app that draws these views in a browser. It is read-only unless
   started with `--allow-writes`.

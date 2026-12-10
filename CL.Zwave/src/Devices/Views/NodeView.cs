@@ -67,9 +67,18 @@ public sealed record WidgetModel
     /// <summary>Static text or a hint.</summary>
     public string? Text { get; init; }
 
+    /// <summary>The value the device file recommends for this setting, or null.</summary>
+    public WidgetRecommendation? Recommended { get; init; }
+
     /// <summary>Feature state (e.g. the credential slots).</summary>
     public object? State { get; init; }
 
     /// <summary>Child widgets of a section.</summary>
     public IReadOnlyList<WidgetModel> Widgets { get; init; } = [];
 }
+
+/// <summary>A recommended value shown with a setting.</summary>
+/// <param name="Value">The recommended value.</param>
+/// <param name="Reason">Why.</param>
+/// <param name="Applied">Whether the current value is the recommended one.</param>
+public sealed record WidgetRecommendation(object? Value, string Reason, bool Applied);

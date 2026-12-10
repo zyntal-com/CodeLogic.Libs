@@ -59,6 +59,11 @@ files.
   - `size` is 1, 2 or 4 bytes; 3 for the few devices that use it.
   - `firmware: { "min", "max" }` limits a definition to firmware versions. Two definitions of one parameter must not
     overlap.
+- **`recommended: { "value", "reason" }`** on a parameter, or on a `values` entry (e.g. the wake-up interval): the
+  setting that makes the device work well with CL.Zwave, and why. Leave it out where the default is fine.
+  - Applications show it with the setting, and every device with recommendations gets an "Optimized settings" widget
+    that writes the ones that differ ("load optimized settings").
+  - The value must fit the parameter: within `min`/`max`, the bit mask, and the options when manual entry is off.
 - **`values`** adjust single values:
   - `metadata` overrides label, range, unit, states or `writeable`, e.g. a setpoint range the device cannot report.
   - `preset` stores a value before the interview, and the interviewer trusts it. Example: the supported setpoint
@@ -123,6 +128,7 @@ Applications can add their own types with `FeatureRegistry.Register` before load
 | `event` | the last value(s) of a property, e.g. all variables of a notification type | `value` (without `key`: every key) |
 | `info` | text or a value | `text` or `value` |
 | `section` | a group of widgets | `widgets` |
+| `recommendations` | the "Optimized settings": each recommended setting with its current value, and the action that loads them. Added at the top of the first view when the app file does not place it | — |
 | `credentialSlots` | the slots of a `credentialSlots` feature | `feature`, optionally `actions` |
 
 `ViewBuilder.Build(node)` resolves an app file against the node's values. Widgets for values the node does not have

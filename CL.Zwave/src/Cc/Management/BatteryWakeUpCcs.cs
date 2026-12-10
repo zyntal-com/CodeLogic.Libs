@@ -374,12 +374,16 @@ public static class WakeUpCc
     {
         Interviewer = new WakeUpInterviewer(),
         PollValue = id => id.Property is "wakeUpInterval" or "controllerNodeId" ? new WakeUpIntervalGet() : null,
+        // zwave-js WakeUpCCAPI setValue: the interval is set with the controller as the node to notify.
+        SetValue = (id, value, _) => id.Property == "wakeUpInterval"
+            ? new WakeUpIntervalSet((uint)Math.Clamp(Cch.ToInt(value), 0, 0xFFFFFF), 0)
+            : null,
     };
 }
 
 /// <summary>Sets the wake-up interval and the node to notify.</summary>
 /// <param name="wakeUpInterval">Seconds (24 bits).</param>
-/// <param name="controllerNodeId">Node to send Wake Up Notifications to.</param>
+/// <param name="controllerNodeId">Node to send Wake Up Notifications to; 0 for our own node.</param>
 public sealed class WakeUpIntervalSet(uint wakeUpInterval, byte controllerNodeId) : CommandClass
 {
     /// <summary>Seconds.</summary>
@@ -395,7 +399,8 @@ public sealed class WakeUpIntervalSet(uint wakeUpInterval, byte controllerNodeId
     public override byte Command => WakeUpCc.IntervalSet;
 
     /// <inheritdoc/>
-    protected override void WritePayload(PayloadWriter writer, CcContext context) => writer.UInt24(wakeUpInterval).Byte(controllerNodeId);
+    protected override void WritePayload(PayloadWriter writer, CcContext context) =>
+        writer.UInt24(wakeUpInterval).Byte(controllerNodeId != 0 ? controllerNodeId : (byte)context.OwnNodeId);
 
     internal static WakeUpIntervalSet Parse(CcFrame frame, CcContext context)
     {

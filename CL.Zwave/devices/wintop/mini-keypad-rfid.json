@@ -56,6 +56,7 @@
     {
       "number": 5,
       "label": "Operating Mode",
+      "description": "Normal (1): the keypad sleeps between key presses. 3 keeps the radio on, which drains the batteries fast.",
       "size": 1,
       "default": 1,
       "allowManualEntry": false,

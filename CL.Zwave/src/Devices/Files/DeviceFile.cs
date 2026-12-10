@@ -154,6 +154,9 @@ public sealed record DeviceParameter
     /// <summary>Named values.</summary>
     public IReadOnlyList<ParameterOption> Options { get; init; } = [];
 
+    /// <summary>The value recommended with CL.Zwave, and why; null when the default is fine.</summary>
+    public Recommendation? Recommended { get; init; }
+
     /// <summary>Lowest firmware the definition applies to, or null.</summary>
     public Version? FirmwareMin { get; init; }
 
@@ -172,11 +175,17 @@ public sealed record DeviceParameter
     public ValueId ValueId => Cc.Application.ConfigurationCc.ParamValue(Number, BitMask);
 }
 
-/// <summary>A metadata override or preset for one value.</summary>
+/// <summary>A metadata override, preset or recommendation for one value.</summary>
 /// <param name="Value">The value.</param>
 /// <param name="Metadata">Fields to override (null fields keep the interview's metadata).</param>
 /// <param name="Preset">A value set before the interview; the interviewer then trusts it instead of probing.</param>
-public sealed record DeviceValueOverride(ValueId Value, ValueMetadataOverride? Metadata, JsonElement? Preset);
+/// <param name="Recommended">The value recommended with CL.Zwave (e.g. a wake-up interval), and why.</param>
+public sealed record DeviceValueOverride(ValueId Value, ValueMetadataOverride? Metadata, JsonElement? Preset, Recommendation? Recommended = null);
+
+/// <summary>A setting recommended for a device with CL.Zwave.</summary>
+/// <param name="Value">The recommended value.</param>
+/// <param name="Reason">Why, for people (shown next to the setting).</param>
+public sealed record Recommendation(JsonElement Value, string Reason);
 
 /// <summary>Metadata fields a device file can override.</summary>
 public sealed record ValueMetadataOverride
