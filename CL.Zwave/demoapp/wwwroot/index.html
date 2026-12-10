@@ -16,12 +16,16 @@
   <nav class="navbar bg-1 border-bottom">
     <div class="container-fluid d-flex flex-wrap align-items-center gap-5">
       <span class="navbar-brand fw-semibold">CL.Zwave</span>
+      <div class="nav nav-pills" role="tablist" aria-label="Pages">
+        <button type="button" class="nav-link active" id="go-devices" role="tab" aria-selected="true">Devices</button>
+        <button type="button" class="nav-link" id="go-serial" role="tab" aria-selected="false">Serial monitor</button>
+      </div>
       <span id="mode" class="badge badge-subtle theme-secondary"></span>
       <span id="controllers" class="fs-sm fg-3"></span>
     </div>
   </nav>
 
-  <main class="container-fluid app-main">
+  <main class="container-fluid app-main" id="page-devices">
     <div class="row g-7">
       <div class="col-12 md:col-4 lg:col-3">
         <h2 class="fs-sm fw-semibold fg-3 mb-3">Nodes</h2>
@@ -30,6 +34,41 @@
       <section id="node" class="col-12 md:col-8 lg:col-9" aria-live="polite">
         <p class="fg-3">Pick a node.</p>
       </section>
+    </div>
+  </main>
+
+  <main class="container-fluid app-main" id="page-serial" hidden>
+    <div class="vstack gap-5">
+      <div class="d-flex flex-wrap justify-content-between align-items-center gap-5">
+        <div class="vstack gap-1">
+          <h1 class="fs-2xl mb-0">Serial monitor</h1>
+          <small class="fg-3" id="serial-file"></small>
+        </div>
+        <div class="d-flex flex-wrap align-items-center gap-3">
+          <span class="badge badge-subtle theme-secondary" id="serial-count">0</span>
+          <button type="button" class="btn-outline theme-secondary btn-sm" id="serial-pause">Pause</button>
+          <button type="button" class="btn-outline theme-secondary btn-sm" id="serial-clear">Clear</button>
+        </div>
+      </div>
+      <div class="d-flex flex-wrap align-items-center gap-5 fs-sm">
+        <label class="d-flex align-items-center gap-3"><input type="checkbox" class="check" id="serial-commands" checked> Decoded commands</label>
+        <label class="d-flex align-items-center gap-3"><input type="checkbox" class="check" id="serial-frames" checked> Frames</label>
+        <label class="d-flex align-items-center gap-3"><input type="checkbox" class="check" id="serial-handshakes"> ACK / NAK / CAN</label>
+        <label class="d-flex align-items-center gap-3"><input type="checkbox" class="check" id="serial-hex"> Show bytes</label>
+        <label class="d-flex align-items-center gap-3">Node
+          <select class="form-control form-control-sm w-auto" id="serial-node"><option value="">All</option></select>
+        </label>
+        <input type="search" class="form-control form-control-sm w-auto" id="serial-filter" placeholder="Filter text" aria-label="Filter text">
+      </div>
+      <div class="card">
+        <div class="serial-box" id="serial-box">
+          <table class="table table-sm mb-0 serial-table">
+            <thead><tr><th scope="col">Time</th><th scope="col"><span class="visually-hidden">Direction</span></th><th scope="col">Kind</th><th scope="col">Node</th><th scope="col" class="what-col">What</th><th scope="col" class="hex-col">Bytes</th></tr></thead>
+            <tbody id="serial-rows"></tbody>
+          </table>
+        </div>
+      </div>
+      <small class="fg-3">« from the stick or a node · » to the stick or a node. Decoded commands are what the driver understood after decryption; frames are the raw Serial API traffic. Encrypted frames are only named here: their content shows as the decoded command next to them.</small>
     </div>
   </main>
 

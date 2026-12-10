@@ -44,9 +44,10 @@ public sealed class ZwaveController : IAsyncDisposable
     /// <param name="inclusionCallbacks">Supplies default S2 inclusion callbacks when the driver is created.</param>
     /// <param name="devices">Supplies the application's device handlers when the driver is created.</param>
     /// <param name="repository">The device files, or null for none.</param>
+    /// <param name="logsDirectory">Where the serial log file goes when <see cref="ZwaveControllerConfig.SerialLog"/> is on; null for no file.</param>
     public ZwaveController(ZwaveControllerConfig config, ZwaveKeyStore keys, string dataDirectory, ILogger? logger = null, IEventBus? events = null,
         Func<InclusionUserCallbacks?>? inclusionCallbacks = null, Func<IReadOnlyList<DeviceDefinition>>? devices = null,
-        Devices.Files.DeviceRepository? repository = null)
+        Devices.Files.DeviceRepository? repository = null, string? logsDirectory = null)
     {
         ArgumentNullException.ThrowIfNull(config);
         ArgumentNullException.ThrowIfNull(keys);
@@ -58,6 +59,34 @@ public sealed class ZwaveController : IAsyncDisposable
         _callbacks = inclusionCallbacks ?? (() => null);
         _devices = devices ?? (() => []);
         _repository = repository ?? Devices.Files.DeviceRepository.Empty;
+        if (config.SerialLog && logsDirectory is not null)
+        {
+            _serialLog = new CodeLogic.Core.Logging.Logger($"zwave-serial-{config.Name}", logsDirectory, LogLevel.Trace,
+                new LoggingOptions { Mode = LoggingMode.SingleFile, GlobalLevel = LogLevel.Trace, MaxFileSizeMb = 10, MaxRolledFiles = 5, IncludeMachineName = false });
+        }
+    }
+
+    private readonly CodeLogic.Core.Logging.Logger? _serialLog;
+    private Action<SerialTraceEntry>? _serialForward;
+    private Func<bool>? _serialForwardActive;
+
+    /// <summary>
+    /// Every frame on the wire and every node command (decoded, after decryption), as it happens: the live serial
+    /// monitor. With <see cref="ZwaveControllerConfig.SerialLog"/> the same lines also go to the serial log file.
+    /// </summary>
+    public event Action<SerialTraceEntry>? SerialTraced;
+
+    internal void ForwardSerial(Action<SerialTraceEntry> sink, Func<bool> active)
+    {
+        _serialForward = sink;
+        _serialForwardActive = active;
+    }
+
+    private void OnSerialTrace(SerialTraceEntry entry)
+    {
+        _serialLog?.Info(entry.ToString());
+        SerialTraced?.Invoke(entry);
+        if (_serialForwardActive?.Invoke() == true) _serialForward?.Invoke(entry);
     }
 
     /// <summary>
@@ -188,6 +217,7 @@ public sealed class ZwaveController : IAsyncDisposable
                 ? new TcpTransport(Config.TcpHost.Trim(), Config.TcpPort)
                 : new SerialPortTransport(Config.Port.Trim());
             var host = new SerialApiHost(transport, logger: _log);
+            host.FrameTraced += OnSerialTrace;
             var started = await host.StartAsync(ct).ConfigureAwait(false);
             if (started.IsFailure)
             {
@@ -205,6 +235,7 @@ public sealed class ZwaveController : IAsyncDisposable
                 Devices = _devices(),
                 DeviceRepository = _repository,
             }, _log);
+            driver.CommandTraced += OnSerialTrace;
             var identity = await driver.StartAsync(ct).ConfigureAwait(false);
             if (identity.IsFailure)
             {

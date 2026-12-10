@@ -240,8 +240,34 @@ public sealed partial class ZwaveDriver : IAsyncDisposable
             : Error.Timeout(ZwaveErrors.NodeTimeout, $"Node {get.NodeId} did not send a {typeof(TReport).Name}.");
     }
 
+    /// <summary>
+    /// Every node command as the driver sees it: received commands after decryption and unwrapping, and commands
+    /// before they are encapsulated and sent. Together with <see cref="SerialApiHost.FrameTraced"/> this is the serial
+    /// monitor. Commands are also logged at Trace level.
+    /// </summary>
+    public event Action<SerialTraceEntry>? CommandTraced;
+
+    private void TraceCommand(TraceDirection direction, CommandClass command)
+    {
+        var handler = CommandTraced;
+        var log = _log.IsEnabled(LogLevel.Trace);
+        if (handler is null && !log) return;
+        var entry = SerialTraceDecoder.Command(direction, command, Host.Time.GetUtcNow());
+        if (log) _log.Trace($"Z-Wave {entry}");
+        if (handler is null) return;
+        try
+        {
+            handler(entry);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            _log.Debug($"Z-Wave: a CommandTraced handler threw: {ex.Message}");
+        }
+    }
+
     private async Task<Result<CommandClass?>> SendCoreAsync(CommandClass command, SendCommandOptions options, CancellationToken ct)
     {
+        TraceCommand(TraceDirection.Out, command);
         var node = GetOrAddNode(command.NodeId);
         var payload = command;
         var endpoint = command.EndpointIndex;
@@ -635,6 +661,7 @@ public sealed partial class ZwaveDriver : IAsyncDisposable
             if (!RunDeviceHook(node, d => d.OnCommandReceived(command))) ApplyValues(node, command);
             Deliver(command, cc);
             CommandReceived?.Invoke(new ReceivedCommand(node.Id, command, cc, status));
+            TraceCommand(TraceDirection.In, command);
         }
 
         if (supervision is not null && status.FrameType == FrameType.Singlecast)

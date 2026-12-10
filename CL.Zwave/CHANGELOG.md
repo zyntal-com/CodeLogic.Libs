@@ -21,6 +21,11 @@ comes from JSON device files that the application supplies.
     `ZwaveControllerLostEvent`, `ZwaveNodeReadyEvent`, `ZwaveNodeStatusEvent`, `ZwaveValueChangedEvent`,
     `ZwaveValueNotificationEvent`, `ZwaveNodeAddedEvent`, `ZwaveNodeRemovedEvent` and `ZwaveFeatureEvent`.
   - `ZwaveLibrary.LogWritten` and `ZwaveController.LogWritten`: every log line of a controller, for live log views.
+  - **Serial trace:**
+    - One decoded line per frame (`SerialApiHost.FrameTraced`) and per node command after decryption
+      (`ZwaveDriver.CommandTraced`), through `SerialTraceDecoder`.
+    - Live through `ZwaveLibrary.SerialTraced` / `ZwaveController.SerialTraced`.
+    - Written to `logs/zwave-serial-<name>.log` with the controller option `serialLog`.
   - A controller without a configured port stays idle and reports `Degraded`.
 - **Transport and Serial API:**
   - `SerialPortTransport` and `TcpTransport`.

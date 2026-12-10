@@ -641,6 +641,88 @@ async function startLog() {
   new EventSource("/api/logs").onmessage = (m) => addLog(JSON.parse(m.data));
 }
 
+// ── Serial monitor ────────────────────────────────────────────────────────
+// Every frame on the wire (/api/serial) and every node command the driver decoded, newest at the bottom.
+
+const serial = { lines: [], max: 5000, shown: 1000, nodes: new Set() };
+const serialVisible = () => !$("#page-serial").hidden;
+
+function serialMatches(line) {
+  if (line.kind === "handshake" && !$("#serial-handshakes").checked) return false;
+  if (line.kind === "command" && !$("#serial-commands").checked) return false;
+  if ((line.kind === "frame" || line.kind === "discarded") && !$("#serial-frames").checked) return false;
+  const node = $("#serial-node").value;
+  if (node && String(line.nodeId ?? "") !== node) return false;
+  const f = $("#serial-filter").value.trim().toLowerCase();
+  return !f || line.summary.toLowerCase().includes(f) || line.hex.toLowerCase().includes(f);
+}
+
+function serialRow(line) {
+  const t = new Date(line.time);
+  const inbound = line.direction === "in";
+  return el("tr", { class: `k-${line.kind}` },
+    el("td", {}, t.toLocaleTimeString([], { hour12: false }) + "." + String(t.getMilliseconds()).padStart(3, "0")),
+    el("td", { class: inbound ? "dir-in" : "dir-out", title: inbound ? "in" : "out" }, inbound ? "«" : "»"),
+    el("td", {}, el("span", { class: `badge ${line.kind === "command" ? "theme-info" : line.kind === "discarded" ? "theme-danger" : "badge-subtle theme-secondary"}` }, line.kind)),
+    el("td", {}, line.nodeId ?? ""),
+    el("td", { class: "what" }, line.summary),
+    el("td", { class: "hex" }, line.hex));
+}
+
+function redrawSerial() {
+  if (!serialVisible()) return;
+  $(".serial-table").classList.toggle("with-hex", $("#serial-hex").checked);
+  $("#serial-rows").replaceChildren(...serial.lines.filter(serialMatches).slice(-serial.shown).map(serialRow));
+  const box = $("#serial-box");
+  box.scrollTop = box.scrollHeight;
+}
+
+function addSerial(line) {
+  serial.lines.push(line);
+  if (serial.lines.length > serial.max) serial.lines.splice(0, serial.lines.length - serial.max);
+  $("#serial-count").textContent = `${serial.lines.length} lines`;
+  if (line.nodeId != null && !serial.nodes.has(line.nodeId)) {
+    serial.nodes.add(line.nodeId);
+    const select = $("#serial-node");
+    const options = [...serial.nodes].sort((a, b) => a - b).map((id) => el("option", { value: id, selected: select.value === String(id) }, `Node ${id}`));
+    select.replaceChildren(el("option", { value: "" }, "All"), ...options);
+  }
+  if (serial.paused || !serialVisible() || !serialMatches(line)) return;
+  const box = $("#serial-box");
+  const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
+  const rows = $("#serial-rows");
+  rows.append(serialRow(line));
+  while (rows.childElementCount > serial.shown) rows.firstChild.remove();
+  if (atBottom) box.scrollTop = box.scrollHeight;
+}
+
+async function startSerial() {
+  for (const line of await api("/api/serial/recent")) addSerial(line);
+  for (const id of ["#serial-commands", "#serial-frames", "#serial-handshakes", "#serial-hex", "#serial-node", "#serial-filter"])
+    $(id).addEventListener("input", redrawSerial);
+  $("#serial-pause").onclick = () => {
+    serial.paused = !serial.paused;
+    $("#serial-pause").textContent = serial.paused ? "Resume" : "Pause";
+    if (!serial.paused) redrawSerial();
+  };
+  $("#serial-clear").onclick = () => { serial.lines = []; $("#serial-count").textContent = "0 lines"; redrawSerial(); };
+  new EventSource("/api/serial").onmessage = (m) => addSerial(JSON.parse(m.data));
+}
+
+function showPage(name) {
+  const serialPage = name === "serial";
+  $("#page-devices").hidden = serialPage;
+  $("#page-serial").hidden = !serialPage;
+  for (const [id, active] of [["#go-devices", !serialPage], ["#go-serial", serialPage]]) {
+    $(id).classList.toggle("active", active);
+    $(id).setAttribute("aria-selected", String(active));
+  }
+  if (serialPage) redrawSerial();
+}
+
+$("#go-devices").addEventListener("click", () => showPage("devices"));
+$("#go-serial").addEventListener("click", () => showPage("serial"));
+
 // ── Start ─────────────────────────────────────────────────────────────────
 
 let refreshTimer = null;
@@ -660,6 +742,10 @@ async function start() {
   if (state.info.deviceFileErrors.length) toast(`Device file problems: ${state.info.deviceFileErrors.join("; ")}`);
   await loadNodes();
   startLog().catch((e) => toast(`Live log: ${e.message}`));
+  startSerial().catch((e) => toast(`Serial monitor: ${e.message}`));
+  $("#serial-file").textContent = state.info.serialLogs?.length
+    ? `Also written to ${state.info.serialLogs.join(", ")}`
+    : "Not written to a file (set serialLog: true on the controller to keep a log).";
   new EventSource("/api/events").onmessage = (m) => {
     const e = JSON.parse(m.data);
     remember(e);

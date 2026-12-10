@@ -3,6 +3,7 @@ using System.Text.Json.Serialization;
 using System.Threading.Channels;
 using CL.Zwave.Devices.Views;
 using CL.Zwave.Library;
+using CL.Zwave.Serial.Host;
 using CodeLogic;
 using CodeLogic.Core.Events;
 using static CodeLogic.CodeLogic;
@@ -28,7 +29,7 @@ if (!File.Exists(configPath))
     {
         enabled = true,
         deviceFolders = new[] { "devices" },
-        controllers = new[] { new { name = "Default", port = port ?? "", interviewOnStart = false, useCache = true } },
+        controllers = new[] { new { name = "Default", port = port ?? "", interviewOnStart = false, useCache = true, serialLog = true } },
     }, new JsonSerializerOptions { WriteIndented = true }));
     Console.WriteLine($"Wrote {configPath}");
 }
@@ -42,8 +43,11 @@ var zwave = Libraries.Get<ZwaveLibrary>()!;
 
 // Live log: every controller's log lines (Debug included) go to a ring buffer and to the open /api/logs streams.
 // Attached before Start, so the start-up lines are included.
-var liveLog = new LiveLog(1000);
+var liveLog = new LiveFeed<LogLine>(1000);
 zwave.LogWritten += e => liveLog.Add(new LogLine(e.Time, e.Controller, e.Level.ToString(), e.Message, e.Exception));
+// Serial monitor: every frame on the wire and every decoded node command.
+var serialFeed = new LiveFeed<SerialLine>(3000);
+zwave.SerialTraced += (controller, e) => serialFeed.Add(new SerialLine(e.Time, controller, e.Direction, e.Kind, e.Summary, e.Hex, e.NodeId, e.Function));
 await StartAsync();
 
 var json = new JsonSerializerOptions(JsonSerializerDefaults.Web)
@@ -71,6 +75,8 @@ app.MapGet("/api/info", () => new
     allowWrites,
     deviceFiles = zwave.DeviceRepository.Devices.Count,
     deviceFileErrors = zwave.DeviceRepository.Errors.Select(e => e.ToString()),
+    serialLogs = zwave.Controllers.Values.Where(c => c.Config.SerialLog)
+        .Select(c => Path.Combine(libraryDir, "logs", $"zwave-serial-{c.Name.ToLowerInvariant()}.log")),
 });
 
 app.MapGet("/api/controllers", () => zwave.Controllers.Values.Select(c => new
@@ -157,19 +163,28 @@ app.MapGet("/api/events", async (HttpContext http, CancellationToken ct) =>
 });
 
 app.MapGet("/api/logs/recent", () => liveLog.Snapshot());
+app.MapGet("/api/logs", (HttpContext http, CancellationToken ct) => Stream(http, liveLog, ct));
+app.MapGet("/api/serial/recent", () => serialFeed.Snapshot());
+app.MapGet("/api/serial", (HttpContext http, CancellationToken ct) => Stream(http, serialFeed, ct));
 
-app.MapGet("/api/logs", async (HttpContext http, CancellationToken ct) =>
+Console.WriteLine(allowWrites ? "Writes are ALLOWED (--allow-writes)." : "Read-only: writes and actions are refused (start with --allow-writes to allow them).");
+await app.RunAsync();
+await StopAsync();
+return 0;
+
+// Server-Sent Events from a live feed until the browser goes away.
+async Task Stream<T>(HttpContext http, LiveFeed<T> feed, CancellationToken ct)
 {
     http.Response.Headers.ContentType = "text/event-stream";
     http.Response.Headers.CacheControl = "no-cache";
-    var reader = liveLog.Subscribe(out var unsubscribe);
+    var reader = feed.Subscribe(out var unsubscribe);
     try
     {
         await http.Response.WriteAsync(": connected\n\n", ct);
         await http.Response.Body.FlushAsync(ct);
-        await foreach (var line in reader.ReadAllAsync(ct))
+        await foreach (var item in reader.ReadAllAsync(ct))
         {
-            await http.Response.WriteAsync($"data: {JsonSerializer.Serialize(line, json)}\n\n", ct);
+            await http.Response.WriteAsync($"data: {JsonSerializer.Serialize(item, json)}\n\n", ct);
             await http.Response.Body.FlushAsync(ct);
         }
     }
@@ -181,12 +196,7 @@ app.MapGet("/api/logs", async (HttpContext http, CancellationToken ct) =>
     {
         unsubscribe();
     }
-});
-
-Console.WriteLine(allowWrites ? "Writes are ALLOWED (--allow-writes)." : "Read-only: writes and actions are refused (start with --allow-writes to allow them).");
-await app.RunAsync();
-await StopAsync();
-return 0;
+}
 
 string? ArgValue(string name)
 {
@@ -197,31 +207,34 @@ string? ArgValue(string name)
 /// <summary>A log line for the browser.</summary>
 internal sealed record LogLine(DateTimeOffset Time, string Controller, string Level, string Message, string? Exception);
 
-/// <summary>Keeps the last log lines and hands new ones to every open log stream.</summary>
-internal sealed class LiveLog(int capacity)
+/// <summary>A serial monitor line for the browser.</summary>
+internal sealed record SerialLine(DateTimeOffset Time, string Controller, TraceDirection Direction, TraceKind Kind, string Summary, string Hex, ushort? NodeId, string? Function);
+
+/// <summary>Keeps the last items and hands new ones to every open stream.</summary>
+internal sealed class LiveFeed<T>(int capacity)
 {
-    private readonly Queue<LogLine> _recent = new();
-    private readonly List<Channel<LogLine>> _streams = [];
+    private readonly Queue<T> _recent = new();
+    private readonly List<Channel<T>> _streams = [];
     private readonly Lock _lock = new();
 
-    public void Add(LogLine line)
+    public void Add(T item)
     {
         lock (_lock)
         {
-            _recent.Enqueue(line);
+            _recent.Enqueue(item);
             while (_recent.Count > capacity) _recent.Dequeue();
-            foreach (var s in _streams) s.Writer.TryWrite(line);
+            foreach (var s in _streams) s.Writer.TryWrite(item);
         }
     }
 
-    public LogLine[] Snapshot()
+    public T[] Snapshot()
     {
         lock (_lock) return [.. _recent];
     }
 
-    public ChannelReader<LogLine> Subscribe(out Action unsubscribe)
+    public ChannelReader<T> Subscribe(out Action unsubscribe)
     {
-        var channel = Channel.CreateBounded<LogLine>(new BoundedChannelOptions(2000) { FullMode = BoundedChannelFullMode.DropOldest });
+        var channel = Channel.CreateBounded<T>(new BoundedChannelOptions(5000) { FullMode = BoundedChannelFullMode.DropOldest });
         lock (_lock) _streams.Add(channel);
         unsubscribe = () =>
         {

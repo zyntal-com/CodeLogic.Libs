@@ -94,6 +94,7 @@ Each entry in `controllers`:
 | `reportTimeoutMs` | 1000 | How long to wait for a node's report. |
 | `sendAttempts` | 3 | Attempts when a node does not acknowledge. |
 | `reconnectSeconds` | 10 | Retry interval while the controller is missing. |
+| `serialLog` | `false` | Write every frame and decoded node command to `logs/zwave-serial-<name>.log` (10 MB files, 5 kept). It holds user codes and tags in clear text. |
 
 Validation rejects duplicate names (ignoring case), two enabled controllers on the same port or host, and a
 `defaultController` that is not in the list.
@@ -242,6 +243,21 @@ Interview results are saved as JSON in `<name>/zwave-<homeid>.json`:
 
 The cache is written after each node becomes ready and at stop. A cache from another network (different home ID) is
 ignored.
+
+## Serial trace
+
+Each frame on the wire is described in one line, for example `» REQ SendData node 12 · WakeUp 0x08 · cb 0x0A | 01 09 00 13 …`.
+Next to the frames, the driver traces each node command as it understood it, after decryption and unwrapping, for
+example `« node 12 UserCodeReport userId=0 userIdStatus=Enabled rawCode=…`. Encrypted frames are only named on the
+frame line; their content shows on the command line.
+
+- **Log files:** with `serialLog: true` on a controller, both kinds go to a file of their own through the CodeLogic
+  logger. Frames are also logged at Trace level in the library log.
+- **Live:** `ZwaveLibrary.SerialTraced` (controller name and `SerialTraceEntry`), `ZwaveController.SerialTraced`, or
+  without the library `SerialApiHost.FrameTraced` and `ZwaveDriver.CommandTraced`. Attach before Start to see the
+  start-up frames.
+- **Decoding:** `SerialTraceDecoder.Frame` and `.Command`. Decoding is read-only and best effort; it never touches
+  security state.
 
 ## Device files
 

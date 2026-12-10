@@ -14,6 +14,10 @@ Values update live through Server-Sent Events. The page also has:
   store it (sent at the keypad's next wake-up, Home 1 Enter, and read back to check), then test it with a normal
   swipe. The test passes when the keypad's Access Control event names the slot.
 
+- **a serial monitor** (top menu): every frame on the wire and every decoded node command, live, with filters per
+  kind and node, a text filter and the raw bytes. The demo's config turns on `serialLog`, so the same lines go to
+  `CodeLogic/Libraries/CL.Zwave/logs/zwave-serial-default.log`.
+
 The page uses Bootstrap 6 (alpha), served from `wwwroot/lib/bootstrap` (MIT, see its LICENSE): no CDN.
 
 ```bash

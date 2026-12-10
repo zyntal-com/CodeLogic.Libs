@@ -91,6 +91,30 @@ public sealed class SerialApiHost : IAsyncDisposable
     public event Action<Error>? ConnectionLost;
 
     /// <summary>
+    /// Every frame on the wire, one entry per frame (ACK/NAK/CAN, data frames, discarded bytes), decoded for reading.
+    /// Raised on the read loop or the writer: keep handlers short. Frames are also logged at Trace level.
+    /// </summary>
+    public event Action<SerialTraceEntry>? FrameTraced;
+
+    private void TraceFrame(TraceDirection direction, ReadOnlySpan<byte> bytes, bool discarded = false)
+    {
+        var handler = FrameTraced;
+        var log = _log.IsEnabled(LogLevel.Trace);
+        if (handler is null && !log) return;
+        var entry = SerialTraceDecoder.Frame(direction, bytes, Time.GetUtcNow(), discarded);
+        if (log) _log.Trace($"Z-Wave {entry}");
+        if (handler is null) return;
+        try
+        {
+            handler(entry);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            _log.Debug($"Z-Wave: a FrameTraced handler threw: {ex.Message}");
+        }
+    }
+
+    /// <summary>
     /// Accept one ACK whose high nibble is corrupted. Set after a soft reset of 700/800-series controllers
     /// (SDK 7.19 and later); the parser clears it on the next ACK.
     /// </summary>
@@ -453,7 +477,6 @@ public sealed class SerialApiHost : IAsyncDisposable
             {
                 var read = await _transport.ReadAsync(buffer, ct).ConfigureAwait(false);
                 if (read == 0) break;
-                if (_log.IsEnabled(LogLevel.Trace)) _log.Trace($"Z-Wave « {Convert.ToHexString(buffer, 0, read)}");
                 foreach (var frame in _parser.Push(buffer.AsSpan(0, read)))
                     await HandleFrameAsync(frame, ct).ConfigureAwait(false);
             }
@@ -477,6 +500,7 @@ public sealed class SerialApiHost : IAsyncDisposable
 
     private async Task HandleFrameAsync(SerialFrame frame, CancellationToken ct)
     {
+        TraceFrame(TraceDirection.In, frame.Bytes.Span, frame.Kind == SerialFrameKind.Discarded);
         switch (frame.Kind)
         {
             case SerialFrameKind.Ack:
@@ -561,7 +585,7 @@ public sealed class SerialApiHost : IAsyncDisposable
         }
         try
         {
-            if (_log.IsEnabled(LogLevel.Trace)) _log.Trace($"Z-Wave » {Convert.ToHexString(data.Span)}");
+            TraceFrame(TraceDirection.Out, data.Span);
             await _transport.WriteAsync(data, ct).ConfigureAwait(false);
             return Result.Success();
         }

@@ -1,3 +1,4 @@
+using CL.Zwave.Serial.Host;
 using CL.Zwave.Cc;
 using CL.Zwave.Controller;
 using CL.Zwave.Devices;
@@ -57,6 +58,12 @@ public sealed class ZwaveLibrary : ILibrary, IAsyncDisposable
     /// keeps them out of the files.
     /// </summary>
     public event Action<ZwaveLogEntry>? LogWritten;
+
+    /// <summary>
+    /// Every serial frame and decoded node command of every controller, for live serial monitors: the entry and the
+    /// controller's name. Attach before Start to also get the start-up frames.
+    /// </summary>
+    public event Action<string, SerialTraceEntry>? SerialTraced;
 
     /// <summary>
     /// The application's device handlers written in code, checked before device files.
@@ -131,7 +138,9 @@ public sealed class ZwaveLibrary : ILibrary, IAsyncDisposable
             var folder = Path.Combine(context.DataDirectory, c.Name);
             var keys = ZwaveKeyStore.LoadOrCreate(Path.Combine(folder, ZwaveKeyStore.FileName));
             if (keys.IsFailure) throw new InvalidOperationException($"{Manifest.Name} ({c.Name}): {keys.Error!.Message}");
-            var controller = new ZwaveController(c, keys.Value!, folder, context.Logger, context.Events, () => InclusionUserCallbacks, () => [.. Devices], DeviceRepository);
+            var controller = new ZwaveController(c, keys.Value!, folder, context.Logger, context.Events, () => InclusionUserCallbacks, () => [.. Devices], DeviceRepository, context.LogsDirectory);
+            var name = c.Name;
+            controller.ForwardSerial(e => SerialTraced?.Invoke(name, e), () => SerialTraced is not null);
             controller.ForwardLog(e => LogWritten?.Invoke(e), () => LogWritten is not null);
             _controllers[c.Name] = controller;
             context.Logger.Info($"{Manifest.Name}: controller '{c.Name}' on {c.Endpoint}");

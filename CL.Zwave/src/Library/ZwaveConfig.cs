@@ -127,6 +127,14 @@ public sealed class ZwaveControllerConfig
     [ConfigField(Label = "Reconnect interval (s)", Group = "Timeouts", Order = 32)]
     public int ReconnectSeconds { get; set; } = 10;
 
+    /// <summary>
+    /// Write every serial frame and node command, decoded, to <c>zwave-serial-&lt;name&gt;.log</c> in the library's
+    /// logs folder (10 MB per file, 5 rolled files). For diagnosing devices; the log holds user codes and tags in
+    /// clear text.
+    /// </summary>
+    [ConfigField(Label = "Serial log file", Group = "Diagnostics", Order = 40)]
+    public bool SerialLog { get; set; }
+
     /// <summary>Whether a serial port or a TCP host is set.</summary>
     public bool IsConfigured => !string.IsNullOrWhiteSpace(Port) || !string.IsNullOrWhiteSpace(TcpHost);
 
