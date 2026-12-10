@@ -58,6 +58,14 @@ public static class ZwaveErrors
 
     /// <summary>An S2 frame could not be authenticated or decrypted. Kind: <see cref="ValidationError"/>.</summary>
     public const string DecryptFailed = "zwave.decrypt_failed";
+    /// <summary>A node did not answer in time.</summary>
+    public const string NodeTimeout = "zwave.node_timeout";
+    /// <summary>A node did not send a nonce.</summary>
+    public const string NoNonce = "zwave.no_nonce";
+    /// <summary>A supervised command failed on the node.</summary>
+    public const string SupervisionFailed = "zwave.supervision_failed";
+    /// <summary>The node does not support the supervised command.</summary>
+    public const string SupervisionNoSupport = "zwave.supervision_no_support";
 
     /// <summary>An S2 frame repeats a sequence number already seen from that node. Kind: <see cref="ConflictError"/>.</summary>
     public const string DuplicateFrame = "zwave.duplicate_frame";
