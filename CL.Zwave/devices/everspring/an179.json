@@ -14,8 +14,10 @@
     {
       "number": 1,
       "label": "Basic Set Command Value",
-      "description": "Value sent to associated devices when the switch turns on.",
+      "description": "Value sent to associated devices when the switch turns on: a level of 0 to 99, or 255 (on / previous state).",
       "size": 2,
+      "min": 0,
+      "max": 255,
       "default": 255,
       "unsigned": true,
       "options": [{"value": 0, "label": "Off"}, {"value": 255, "label": "On / Previous state"}]

@@ -57,6 +57,12 @@ public sealed record ValueMetadata
     /// <summary>Lowest value.</summary>
     public double? Min { get; init; }
 
+    /// <summary>
+    /// Whether values other than the <see cref="States"/> may be entered (between <see cref="Min"/> and
+    /// <see cref="Max"/>); null when not stated. Set for Configuration parameters, as in zwave-js.
+    /// </summary>
+    public bool? AllowManualEntry { get; init; }
+
     /// <summary>Highest value.</summary>
     public double? Max { get; init; }
 

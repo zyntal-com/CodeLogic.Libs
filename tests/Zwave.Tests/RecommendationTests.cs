@@ -39,6 +39,18 @@ public class RecommendationTests
         Assert.Empty(missing);
     }
 
+    [Fact]
+    public void Parameters_with_options_and_manual_entry_tell_the_page_both()
+    {
+        var plug = DeviceFileTests.Collection.Devices.Single(d => d.Id == "telldus/tzwp-102");
+        var voltage = DeviceFileHandler.MetadataOf(plug.Parameters.Single(p => p.Number == 103));
+        Assert.True(voltage.AllowManualEntry);
+        Assert.Equal("Disabled", voltage.States![0]);
+        Assert.Equal((0d, 2678400d), (voltage.Min, voltage.Max));
+        var only = DeviceFileHandler.MetadataOf(new DeviceParameter { Number = 1, Label = "X", AllowManualEntry = false, Options = [new ParameterOption(0, "a")] });
+        Assert.False(only.AllowManualEntry);
+    }
+
     [Theory]
     [InlineData("""{ "number": 1, "label": "X", "min": 1, "max": 10, "recommended": { "value": 20, "reason": "r" } }""", "$.parameters[0].recommended.value")]
     [InlineData("""{ "number": 1, "label": "X", "allowManualEntry": false, "options": [ { "value": 0, "label": "a" } ], "recommended": { "value": 1, "reason": "r" } }""", "$.parameters[0].recommended.value")]

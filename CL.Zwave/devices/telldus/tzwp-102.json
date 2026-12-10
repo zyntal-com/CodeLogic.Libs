@@ -85,8 +85,10 @@
     {
       "number": 101,
       "label": "Power (W) Report Interval",
-      "description": "Seconds between power (W) reports (0: off).",
+      "description": "Seconds between power (W) reports: 5 to 2678400 (31 days), or 0 (off).",
       "size": 4,
+      "min": 0,
+      "max": 2678400,
       "default": 600,
       "unit": "seconds",
       "options": [{"value": 0, "label": "Disabled"}],
@@ -95,8 +97,10 @@
     {
       "number": 102,
       "label": "Energy (kWh) Report Interval",
-      "description": "Seconds between energy (kWh) reports (0: off).",
+      "description": "Seconds between energy (kWh) reports: 5 to 2678400 (31 days), or 0 (off).",
       "size": 4,
+      "min": 0,
+      "max": 2678400,
       "default": 3600,
       "unit": "seconds",
       "options": [{"value": 0, "label": "Disabled"}],
@@ -105,8 +109,10 @@
     {
       "number": 103,
       "label": "Voltage (V) Report Interval",
-      "description": "Seconds between voltage (V) reports (0: off).",
+      "description": "Seconds between voltage (V) reports: 5 to 2678400 (31 days), or 0 (off).",
       "size": 4,
+      "min": 0,
+      "max": 2678400,
       "default": 0,
       "unit": "seconds",
       "options": [{"value": 0, "label": "Disabled"}]
@@ -114,8 +120,10 @@
     {
       "number": 104,
       "label": "Current (A) Report Interval",
-      "description": "Seconds between current (A) reports (0: off).",
+      "description": "Seconds between current (A) reports: 5 to 2678400 (31 days), or 0 (off).",
       "size": 4,
+      "min": 0,
+      "max": 2678400,
       "default": 0,
       "unit": "seconds",
       "options": [{"value": 0, "label": "Disabled"}]

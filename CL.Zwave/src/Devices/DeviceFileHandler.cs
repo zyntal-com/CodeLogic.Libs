@@ -185,6 +185,7 @@ public sealed class DeviceFileHandler : DeviceHandler
             Max = p.Max ?? (p.BitMask is null ? hi : null),
             Unit = p.Unit,
             States = p.Options.Count == 0 ? null : p.Options.ToDictionary(o => o.Value, o => o.Label),
+            AllowManualEntry = !p.ReadOnly && p.AllowManualEntry,
             Default = p.Default,
         };
     }

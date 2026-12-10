@@ -148,6 +148,28 @@ function statesSelect(states, current) {
     Object.entries(states).map(([k, label]) => el("option", { value: k, selected: String(current) === k }, label)));
 }
 
+// A parameter's input: a number, its named values, or both when other values may be entered too
+// ("Value…" shows the number field). The returned element's .value is what Set writes ("" when nothing is chosen).
+function parameterInput(m, current, label) {
+  const states = m.states ?? {};
+  const number = () => el("input", { type: "number", class: "form-control form-control-sm input-num", min: m.min, max: m.max, value: current ?? "", "aria-label": label });
+  if (!Object.keys(states).length) return number();
+  if (!m.allowManualEntry) return statesSelect(states, current);
+  const known = current !== null && current !== undefined && states[String(current)] !== undefined;
+  const select = el("select", { class: "form-control form-control-sm w-auto", "aria-label": label },
+    Object.entries(states).map(([k, text]) => el("option", { value: k, selected: known && String(current) === k }, text)),
+    el("option", { value: "custom", selected: !known }, "Value…"));
+  const input = number();
+  input.hidden = known;
+  select.addEventListener("change", () => {
+    input.hidden = select.value !== "custom";
+    if (!input.hidden) input.focus();
+  });
+  const box = el("div", { class: "hstack gap-3 align-items-center" }, select, input);
+  Object.defineProperty(box, "value", { get: () => (select.value === "custom" ? input.value : select.value) });
+  return box;
+}
+
 // ── Widget renderers ──────────────────────────────────────────────────────
 
 const renderers = {
@@ -233,10 +255,9 @@ const renderers = {
   parameter(w) {
     const m = w.value?.metadata ?? {};
     const states = m.states ?? {};
-    const input = Object.keys(states).length
-      ? statesSelect(states, w.value?.current)
-      : el("input", { type: "number", class: "form-control form-control-sm input-num", min: m.min, max: m.max, value: w.value?.current ?? "", "aria-label": w.label });
-    const range = m.min !== undefined && m.max !== undefined && !Object.keys(states).length ? `${m.min}–${m.max}` : "";
+    const input = parameterInput(m, w.value?.current, w.label);
+    const manual = !Object.keys(states).length || m.allowManualEntry;
+    const range = manual && m.min != null && m.max != null ? `${m.min}–${m.max}` : "";
     const key = w.value?.id?.propertyKey ? ` [${Number(w.value.id.propertyKey).toString(16)}]` : "";
     return el("section", { class: "card h-100 g-col-12 md:g-col-6 xl:g-col-4" },
       el("div", { class: "card-body" },
