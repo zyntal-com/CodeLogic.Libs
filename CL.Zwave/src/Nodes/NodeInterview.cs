@@ -69,6 +69,15 @@ public sealed class NodeInterview(ZwaveDriver driver)
         }
     }
 
+    /// <summary>
+    /// Reads the protocol info from the controller if the node has none yet (it never waits for the node), so the caller
+    /// knows whether the node sleeps before it starts the interview.
+    /// </summary>
+    public Task<Result> EnsureProtocolInfoAsync(ZwaveNode node, CancellationToken cancellationToken = default) =>
+        node.InterviewStage >= InterviewStage.ProtocolInfo || node.Id == driver.Context.OwnNodeId
+            ? Task.FromResult(Result.Success())
+            : QueryProtocolInfoAsync(node, cancellationToken);
+
     private async Task<Result> QueryProtocolInfoAsync(ZwaveNode node, CancellationToken ct)
     {
         var info = await driver.Host.SendAsync(new GetNodeProtocolInfoRequest(node.Id), ct).ConfigureAwait(false);

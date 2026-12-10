@@ -260,9 +260,15 @@ public sealed partial class ZwaveDriver
         var sleeping = new List<Task>();
         foreach (var node in pending)
         {
-            if (node.InterviewStage < InterviewStage.ProtocolInfo || !node.IsSleeping)
+            // Protocol info comes from the controller, so it never waits for the node; it tells whether the node sleeps.
+            var info = await interview.EnsureProtocolInfoAsync(node, cancellationToken).ConfigureAwait(false);
+            if (info.IsFailure)
             {
-                // Protocol info comes from the controller, so it never waits for the node.
+                _log.Info($"Z-Wave: node {node.Id} interview stopped: {info.Error!.Message}");
+                continue;
+            }
+            if (!node.IsSleeping)
+            {
                 var r = await interview.InterviewAsync(node, cancellationToken).ConfigureAwait(false);
                 if (r.IsFailure) _log.Info($"Z-Wave: node {node.Id} interview stopped: {r.Error!.Message}");
                 continue;

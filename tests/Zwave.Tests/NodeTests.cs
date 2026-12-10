@@ -195,6 +195,36 @@ public class NodeTests
     }
 
     [Fact]
+    public async Task A_sleeping_node_does_not_hold_up_the_listening_nodes_after_it()
+    {
+        await using var rig = await StartAsync();
+        var sleeper = rig.Network.Add(new MockNode(3)
+        {
+            Protocol = new NodeProtocolInfo { IsListening = false, IsRouting = true, SupportedDataRates = DataRates.Rate40k, HasSpecificDeviceClass = true },
+            DeviceClass = new DeviceClass(0x04, 0x07, 0x01),
+            Nif = [CommandClasses.Battery, CommandClasses.WakeUp],
+            Handler = cc => cc switch
+            {
+                BatteryGet => [new BatteryReport(80)],
+                WakeUpIntervalGet => [new WakeUpIntervalReport(3600, 1)],
+                _ => [],
+            },
+        });
+        rig.Network.Add(SwitchNode(4));
+        rig.Driver.GetOrAddNode(3);
+        rig.Driver.GetOrAddNode(4);
+
+        var all = rig.Driver.InterviewAllAsync();
+        await WaitUntilAsync(() => rig.Driver.Nodes[4].IsReady);
+        Assert.False(all.IsCompleted);
+        Assert.False(rig.Driver.Nodes[3].IsReady);
+
+        sleeper.WakeUp();
+        await all.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.True(rig.Driver.Nodes[3].IsReady);
+    }
+
+    [Fact]
     public async Task Interview_order_follows_dependencies()
     {
         var node = new ZwaveNode(2);
