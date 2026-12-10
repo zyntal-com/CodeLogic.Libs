@@ -33,8 +33,10 @@ public class LiveDriverTests(ITestOutputHelper output)
     private static readonly string? S0Key = Environment.GetEnvironmentVariable("CL_ZWAVE_TEST_S0_KEY");
     private static readonly string? Setpoint = Environment.GetEnvironmentVariable("CL_ZWAVE_TEST_SETPOINT");
     private static readonly string? WakeMinutes = Environment.GetEnvironmentVariable("CL_ZWAVE_TEST_WAKE_MINUTES");
+    private static readonly string? OnlyNodes = Environment.GetEnvironmentVariable("CL_ZWAVE_TEST_NODES");
+    private static readonly bool Trace = Environment.GetEnvironmentVariable("CL_ZWAVE_TEST_TRACE") == "1";
 
-    private static readonly SendCommandOptions Quick = new() { ReportTimeout = TimeSpan.FromSeconds(3) };
+    private static readonly SendCommandOptions Quick = new() { ReportTimeout = TimeSpan.FromSeconds(5) };
 
     private void Log(string line) => output.WriteLine($"{DateTime.Now:HH:mm:ss} {line}");
 
@@ -61,13 +63,20 @@ public class LiveDriverTests(ITestOutputHelper output)
         var id = driver.Identity!;
         Log($"controller node {id.OwnNodeId}, nodes {string.Join(", ", id.AllNodeIds)}; setpoint {(setpoint is null ? "read only" : $"{setpoint} °C")}");
 
-        driver.CommandReceived += r =>
+        if (Trace)
         {
-            if (r.Command is not WakeUpNotification) Log($"  <- node {r.NodeId}: {Describe(r.Command)}");
-        };
+            driver.FrameReceived += (n, b) => Log($"  <- node {n} raw {Convert.ToHexString(b.Span)}");
+            driver.CommandDropped += (n, u) => Log($"  dropped from node {n}: {u.Reason} {u.Error?.Message}");
+            driver.CommandReceived += r =>
+            {
+                if (r.Received is SecurityCommandEncapsulation { DecryptedCcBytes: { } d }) Log($"  <- node {r.NodeId} S0 decrypted {Convert.ToHexString(d)}");
+                Log($"  <- node {r.NodeId}: {Describe(r.Command)}");
+            };
+        }
+        var only = (OnlyNodes ?? "").Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).Select(ushort.Parse).ToHashSet();
 
         var sleeping = new List<ushort>();
-        foreach (var nodeId in id.AllNodeIds.Where(n => n != id.OwnNodeId))
+        foreach (var nodeId in id.AllNodeIds.Where(n => n != id.OwnNodeId && (only.Count == 0 || only.Contains(n))))
         {
             var node = driver.GetOrAddNode(nodeId);
             var info = (await host.SendAsync(new GetNodeProtocolInfoRequest(nodeId))).ValueOrThrow();
@@ -170,10 +179,24 @@ public class LiveDriverTests(ITestOutputHelper output)
         {
             const byte heating = 1;
             await ReadAsync(driver, new ThermostatSetpointGet(heating) { NodeId = node.Id });
+            if (node.Supports(CommandClasses.ThermostatMode)) await ReadAsync(driver, new ThermostatModeGet { NodeId = node.Id });
+            if (node.Supports(CommandClasses.Protection)) await ReadAsync(driver, new ProtectionGet { NodeId = node.Id });
+            await ReadAsync(driver, new ThermostatSetpointCapabilitiesGet(heating) { NodeId = node.Id });
             if (setpoint is { } value)
             {
-                var set = await driver.SendCommandAsync(new ThermostatSetpointSet(heating, value, 0) { NodeId = node.Id });
-                Log(set.IsSuccess ? $"  set heating setpoint to {value} °C" : $"  setting the setpoint failed: {set.Error!.Message}");
+                // Minimal encoding first (as zwave-js); if the device rejects it, retry with one decimal, the format
+                // most thermostats report in.
+                foreach (int? precision in new int?[] { null, 1 })
+                {
+                    var cmd = new ThermostatSetpointSet(heating, value, 0, precision) { NodeId = node.Id };
+                    if (Trace) Log($"  -> set bytes {Convert.ToHexString(cmd.Serialize(driver.Context))}");
+                    var set = await driver.SendCommandAsync(cmd, new SendCommandOptions { UseSupervision = true, ReportTimeout = TimeSpan.FromSeconds(5) });
+                    var status = set.Value is SupervisionReport sr ? $" (supervision: {sr.Status})" : "";
+                    Log(set.IsSuccess ? $"  set heating setpoint to {value} °C{status}" : $"  setting the setpoint failed: {set.Error!.Message}");
+                    if (set.IsSuccess) break;
+                }
+                await ReadAsync(driver, new ThermostatSetpointGet(heating) { NodeId = node.Id });
+                await Task.Delay(TimeSpan.FromSeconds(5));
                 await ReadAsync(driver, new ThermostatSetpointGet(heating) { NodeId = node.Id });
             }
         }
@@ -181,8 +204,8 @@ public class LiveDriverTests(ITestOutputHelper output)
 
     private async Task DetectSecurityAsync(ZwaveDriver driver, ZwaveNode node, IReadOnlyCollection<CommandClasses> ccs)
     {
-        foreach (var c in SecurityClasses.Order) node.SetSecurityClass(c, false);
-
+        // Classes stay unknown while probing (the reply is decrypted with any class not known to be missing), and are
+        // marked as not granted once a probe fails, as the zwave-js Security 2 interview does.
         if (ccs.Contains(CommandClasses.Security2) && driver.Context.SecurityManager2 is { } m)
         {
             foreach (var c in SecurityClasses.Order.Where(c => SecurityClasses.IsS2(c) && m.HasKeysFor(c)))
@@ -195,8 +218,10 @@ public class LiveDriverTests(ITestOutputHelper output)
                     node.SetSecurityClass(c, true);
                     foreach (var cc in report.SupportedCommandClasses) node.SetCc(cc, new CcSupport(true, Secure: true));
                     Log($"  S2 works with {c}; secure CCs {string.Join(" ", report.SupportedCommandClasses.Select(x => $"{(ushort)x:X2}"))}");
+                    foreach (var other in SecurityClasses.Order.Where(o => o != c)) node.SetSecurityClass(other, false);
                     return;
                 }
+                node.SetSecurityClass(c, false);
             }
             m.DeleteNonce(node.Id);
         }
@@ -209,10 +234,12 @@ public class LiveDriverTests(ITestOutputHelper output)
             {
                 node.SetSecurityClass(SecurityClass.S0Legacy, true);
                 foreach (var cc in report.CommandClasses.Supported) node.SetCc(cc, new CcSupport(true, Secure: true));
+                foreach (var other in SecurityClasses.Order.Where(o => o != SecurityClass.S0Legacy)) node.SetSecurityClass(other, false);
                 Log($"  S0 works; secure CCs {string.Join(" ", report.CommandClasses.Supported.Select(x => $"{(ushort)x:X2}"))}");
                 return;
             }
         }
+        foreach (var c in SecurityClasses.Order) node.SetSecurityClass(c, false);
         Log("  not securely included (or no matching key)");
     }
 
@@ -232,6 +259,9 @@ public class LiveDriverTests(ITestOutputHelper output)
             MeterReport m => $"{MeterTypes.GetName(m.MeterType)} meter: {m.Reading.ToString(CultureInfo.InvariantCulture)} {(MeterTypes.GetScale(m.MeterType, m.ValueScale)?.Unit ?? $"scale {m.ValueScale}")}{sec}",
             BinarySwitchReport b => $"switch {(b.CurrentValue is { } v ? v ? "on" : "off" : "unknown")}{sec}",
             ThermostatSetpointReport t => $"setpoint type {t.Type}: {t.SetpointValue.ToString(CultureInfo.InvariantCulture)} {(t.Scale == 0 ? "°C" : "°F")}{sec}",
+            ProtectionReport p => $"protection local {p.Local}, rf {p.Rf?.ToString() ?? "-"}{sec}",
+            ThermostatSetpointCapabilitiesReport c => $"setpoint range {c.MinValue.ToString(CultureInfo.InvariantCulture)}..{c.MaxValue.ToString(CultureInfo.InvariantCulture)}{sec}",
+            ThermostatModeReport m => $"thermostat mode {m.Mode}{sec}",
             WakeUpIntervalReport w => $"wake-up interval {w.WakeUpInterval} s → node {w.ControllerNodeId}{sec}",
             _ => $"{cc.GetType().Name}{sec}",
         };

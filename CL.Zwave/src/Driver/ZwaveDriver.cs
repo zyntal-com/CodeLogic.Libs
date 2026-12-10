@@ -88,6 +88,9 @@ public sealed class ZwaveDriver : IAsyncDisposable
     /// <summary>Another unsolicited Serial API message arrived (node info, SerialApiStarted, ...).</summary>
     public event Action<ISerialApiMessage>? MessageReceived;
 
+    /// <summary>Raw CC bytes as received from a node, before decryption or unwrapping (diagnostics).</summary>
+    public event Action<ushort, ReadOnlyMemory<byte>>? FrameReceived;
+
     /// <summary>A received frame could not be used (decryption failure, unknown command).</summary>
     public event Action<ushort, UnknownCommand>? CommandDropped;
 
@@ -525,6 +528,7 @@ public sealed class ZwaveDriver : IAsyncDisposable
     private async Task HandleCommandBytesAsync(ushort source, ReadOnlyMemory<byte> bytes, ReceiveStatus status)
     {
         if (status.FromForeignHomeId) return;
+        FrameReceived?.Invoke(source, bytes);
         var node = GetOrAddNode(source);
         if (node.Status is NodeStatus.Dead or NodeStatus.Unknown && node.CanBeReached) node.Status = NodeStatus.Alive;
 
