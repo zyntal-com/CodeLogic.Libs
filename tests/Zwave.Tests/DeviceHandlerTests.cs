@@ -202,6 +202,33 @@ public class DeviceHandlerTests
     }
 
     [Fact]
+    public async Task A_known_tag_is_reported_as_used_from_the_access_control_event()
+    {
+        await using var rig = await StartAsync();
+        var memory = new Dictionary<int, (UserIdStatus, byte[])>();
+        var mock = rig.Network.Add(Keypad(7, memory));
+        await InterviewKeypadAsync(rig, mock);
+        var events = new System.Collections.Concurrent.ConcurrentQueue<FeatureEventArgs>();
+        rig.Driver.FeatureEvent += events.Enqueue;
+
+        // What a real Mini Keypad RFID sends for a tag it knows (Home + swipe): 71 05 00 00 00 FF 06 06 01 02.
+        mock.Send(new CL.Zwave.Cc.Application.NotificationReport(0, 0, 6, 6, 0xFF, [2]));
+        // An embedded User Code Report as parameters, and a user outside the slots (ignored).
+        mock.Send(new CL.Zwave.Cc.Application.NotificationReport(0, 0, 6, 5, 0xFF, [0x63, 0x03, 4, 0x01]));
+        mock.Send(new CL.Zwave.Cc.Application.NotificationReport(0, 0, 6, 6, 0xFF, [40]));
+        await WaitUntilAsync(() => events.Count >= 2);
+        await Task.Delay(200);
+
+        var used = events.Where(e => e.Name == "credentialUsed").Select(e => System.Text.Json.JsonSerializer.Serialize(e.Data)).ToArray();
+        Assert.Equal(2, used.Length);
+        Assert.Contains("\"slot\":2", used[0], StringComparison.Ordinal);
+        Assert.Contains($"\"credential\":\"{Convert.ToHexString(StoredTag)}\"", used[0], StringComparison.Ordinal); // slot 2 was read in the interview
+        Assert.Contains("\"event\":6", used[0], StringComparison.Ordinal);
+        Assert.Contains("\"slot\":4", used[1], StringComparison.Ordinal);
+        Assert.Contains("\"credential\":null", used[1], StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task Storing_a_known_credential_twice_is_refused_and_clearing_writes_ten_zero_bytes()
     {
         await using var rig = await StartAsync();

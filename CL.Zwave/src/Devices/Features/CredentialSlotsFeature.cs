@@ -1,5 +1,6 @@
 using System.Text.Json;
 using CL.Zwave.Cc;
+using CL.Zwave.Cc.Application;
 using CL.Zwave.Cc.Specialized;
 using CL.Zwave.Devices.Files;
 using CodeLogic.Core.Results;
@@ -90,7 +91,10 @@ public sealed class CredentialSlotsFeature : DeviceFeature
 
     /// <summary>
     /// Raised with the bytes when the device reads a tag or code; also reported as the feature event
-    /// <c>credentialRead</c> (data: <c>credential</c> as text, <c>learning</c>, and <c>slot</c>: the slot that holds it, or null). Writes and reads of slots report
+    /// <c>credentialRead</c> (data: <c>credential</c> as text, <c>learning</c>, and <c>slot</c>: the slot that holds it, or null).
+    /// A credential the device already knows is not read out: the device reports an Access Control event with the
+    /// user ID instead, reported as <c>credentialUsed</c> (data: <c>slot</c>, <c>event</c>, <c>credential</c> if
+    /// the slot has been read). Writes and reads of slots report
     /// <c>slotsChanged</c>.
     /// </summary>
     public event Action<byte[]>? CredentialRead;
@@ -105,6 +109,16 @@ public sealed class CredentialSlotsFeature : DeviceFeature
     /// <inheritdoc/>
     public override object? State => new { slots = Slots.Select(s => new { slot = s.Slot, occupied = s.IsOccupied, text = s.Text }), lastCredential = LastCredential is { } c ? Format(c) : null, raw = Raw, codeLength = CodeLength };
 
+    private const byte AccessControl = 6;
+
+    // The user ID in Access Control event parameters: one byte, or an embedded User Code Report (0x63 0x03 id ...).
+    private static int? UserIdOf(byte[]? p) => p switch
+    {
+        [var id] => id,
+        [0x63, 0x03, var id, ..] => id,
+        _ => null,
+    };
+
     /// <summary>Reads the slots while the device is still awake from its interview.</summary>
     public override async Task OnInterviewCompleteAsync(CancellationToken cancellationToken) =>
         await RefreshAsync(cancellationToken).ConfigureAwait(false);
@@ -112,6 +126,14 @@ public sealed class CredentialSlotsFeature : DeviceFeature
     /// <inheritdoc/>
     public override bool OnCommandReceived(CommandClass command)
     {
+        // A stored credential was used: the device names the user (= slot) in an Access Control event, e.g.
+        // "Keypad unlock operation, user 1". It does not send the raw bytes for credentials it knows.
+        if (command is NotificationReport { NotificationType: AccessControl } n && UserIdOf(n.RawEventParameters) is { } user && user >= From && user <= To)
+        {
+            var held = StoredCredential(user);
+            RaiseEvent("credentialUsed", new { slot = user, @event = (int?)n.NotificationEvent, credential = held is null ? null : Format(held) });
+            return false; // the generic notification handling still runs
+        }
         if (LearnUserId is not { } learnId || command is not UserCodeReport report || report.UserId != learnId) return false;
         var credential = Normalize(report.RawCode ?? UserCodes.ToBytes(report.UserCode));
         if (IsEmpty(credential)) return true;

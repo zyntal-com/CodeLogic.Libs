@@ -195,18 +195,23 @@ const renderers = {
     const slotSelect = el("select", { class: "form-control form-control-sm w-auto", "aria-label": "Slot" },
       s.slots.map((x) => el("option", { value: x.slot }, `Slot ${x.slot}${x.occupied ? " (replace)" : ""}`)));
 
+    const scanText = (x) => (x.used
+      ? `slot ${x.data?.slot} used${x.data?.credential ? ` (${x.data.credential})` : ""}`
+      : `${x.data?.credential}${x.data?.slot ? ` (slot ${x.data.slot})` : ""}`);
     const scanPanel = last
       ? el("div", { class: `alert ${last.data?.slot ? "theme-success" : "theme-info"} ${fresh(last)}`, role: "status" },
           el("div", { class: "vstack gap-3" },
-            el("small", {}, `Scanned ${clock(last.time)}${last.data?.learning ? " · taken by a running learn" : ""}`),
-            el("div", { class: "scan-tag" }, last.data?.credential ?? "?"),
+            el("small", {}, `${last.used ? "Recognised" : "Scanned"} ${clock(last.time)}${last.data?.learning ? " · taken by a running learn" : ""}`),
+            el("div", { class: "scan-tag" }, last.used ? `Slot ${last.data?.slot}` : last.data?.credential ?? "?"),
             toolbar(
-              el("span", {}, last.data?.slot ? `Known: stored in slot ${last.data.slot}.` : "Not stored in any slot."),
-              !last.data?.slot && free && can("store")
+              el("span", {}, last.used
+                ? `The keypad knows this tag or code and reported it as user ${last.data?.slot}${last.data?.credential ? `: ${last.data.credential}` : " (read the slots to see its bytes)"}.`
+                : last.data?.slot ? `Known: stored in slot ${last.data.slot}.` : "Not stored in any slot."),
+              !last.used && !last.data?.slot && free && can("store")
                 ? quietButton(`Store in slot ${free.slot}`, () => featureAction(w.feature, "store", { slot: free.slot, code: last.data.credential, verify: true }))
                 : null),
             scans.length > 1
-              ? el("ul", { class: "fs-sm mb-0" }, scans.slice(1, 6).map((x) => el("li", {}, `${clock(x.time)} `, el("span", { class: "code" }, x.data?.credential), x.data?.slot ? ` (slot ${x.data.slot})` : "")))
+              ? el("ul", { class: "fs-sm mb-0" }, scans.slice(1, 6).map((x) => el("li", {}, el("span", { class: "t" }, clock(x.time)), el("span", { class: "code" }, scanText(x)))))
               : null))
       : hint("Waiting for a scan: press Home and swipe a tag, or type a code and press Enter.");
 
@@ -286,7 +291,7 @@ function go(step) {
   cancelPending();
   wiz.step = step;
   wiz.error = null;
-  if (step === 1) { wiz.credential = null; wiz.known = null; }
+  if (step === 1) { wiz.credential = null; wiz.known = null; wiz.usedSlot = null; wiz.usedCredential = null; }
   if (step === 3) wiz.test = { events: [], result: null };
   drawWizard();
   if (step === 2) runStore();
@@ -332,6 +337,21 @@ const wakeUpHint = () =>
 // Called for every event: feeds the scan and test steps.
 function wizardEvent(e) {
   if (!wiz || e.controller !== wiz.controller || e.nodeId !== wiz.nodeId) return;
+  if (e.type === "feature" && e.feature === wiz.feature && e.name === "credentialUsed") {
+    const slot = e.data?.slot;
+    if (wiz.step === 1 && !wiz.credential && !wiz.usedSlot) {
+      wiz.usedSlot = slot;
+      wiz.usedCredential = e.data?.credential ?? null;
+      drawWizard();
+    } else if (wiz.step === 3 && wiz.test && !wiz.test.result) {
+      wiz.test.events.unshift({ time: e.time, text: `recognised as user ${slot}` });
+      wiz.test.result = slot === wiz.slot
+        ? { ok: true, text: `The keypad recognised the tag as slot ${wiz.slot}.` }
+        : { ok: false, text: `The keypad recognised it as slot ${slot}, not slot ${wiz.slot}.` };
+      drawWizard();
+    }
+    return;
+  }
   if (e.type === "feature" && e.feature === wiz.feature && e.name === "credentialRead") {
     if (wiz.step === 1 && !wiz.credential) {
       wiz.credential = e.data?.credential;
@@ -393,8 +413,18 @@ function drawWizard() {
     body.push(el("ol", { class: "vstack gap-3 mb-0" },
       el("li", {}, "Press ", kbd("Home"), " on the keypad."),
       el("li", {}, "Swipe the tag over the reader, or type a code and press ", kbd("Enter"), ".")));
-    if (!wiz.credential) {
-      body.push(spinner("Waiting for the keypad to report the tag…"));
+    if (wiz.usedSlot) {
+      body.push(alertBox("info",
+        el("p", {}, el("strong", {}, `The keypad already knows this tag: it is stored in slot ${wiz.usedSlot}.`),
+          " A known tag is not read out again; the keypad reported it as user ", String(wiz.usedSlot), " instead."),
+        el("p", { class: "mb-0" }, wiz.usedCredential
+          ? ["Its bytes: ", el("span", { class: "code" }, wiz.usedCredential), "."]
+          : `The slot list here shows it as empty only because the slots have not been read from the keypad yet.`)));
+      footer.push(back(0), button("btn-outline theme-secondary", "Scan another tag", () => go(1)),
+        button("btn-solid theme-primary", `Test slot ${wiz.usedSlot}`, () => { wiz.slot = wiz.usedSlot; go(3); }));
+    } else if (!wiz.credential) {
+      body.push(spinner("Waiting for the keypad to report the tag…"),
+        hint("A new tag is reported with its bytes. A tag the keypad already knows is reported as its slot."));
       footer.push(back(0), cancel);
     } else {
       body.push(el("div", { class: "card card-subtle" }, el("div", { class: "card-body" },
@@ -550,11 +580,13 @@ function remember(e) {
   const text = describe(e);
   if (text) (state.activity[key] ??= []).unshift({ time: e.time ?? new Date().toISOString(), at: Date.now(), text });
   if (state.activity[key]?.length > 50) state.activity[key].length = 50;
-  if (e.type === "feature" && e.name === "credentialRead") {
-    (state.scans[key] ??= []).unshift({ feature: e.feature, time: e.time, at: Date.now(), data: e.data });
+  if (e.type === "feature" && (e.name === "credentialRead" || e.name === "credentialUsed")) {
+    const used = e.name === "credentialUsed";
+    (state.scans[key] ??= []).unshift({ feature: e.feature, time: e.time, at: Date.now(), data: e.data, used });
     const n = state.nodes.find((x) => x.controller === e.controller && x.id === e.nodeId);
     const c = state.current;
-    if (!wiz && (!c || nodeKey(c.controller, c.id) !== key)) toast(`${n?.name ?? "Node " + e.nodeId}: scanned ${e.data?.credential}`);
+    if (!wiz && (!c || nodeKey(c.controller, c.id) !== key))
+      toast(`${n?.name ?? "Node " + e.nodeId}: ${used ? `slot ${e.data?.slot} used` : `scanned ${e.data?.credential}`}`);
   }
   wizardEvent(e);
 }

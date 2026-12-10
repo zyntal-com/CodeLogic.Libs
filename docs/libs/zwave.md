@@ -311,7 +311,9 @@ slots.CredentialRead += bytes => logger.Info($"read {Convert.ToHexString(bytes)}
 
 Every read is also reported as the feature event `credentialRead` (`driver.FeatureEvent`, or `ZwaveFeatureEvent` on
 the event bus). Its data holds the credential as text, `learning`, and `slot`: the slot that already holds it, or
-null. Writes and reads of slots report `slotsChanged`.
+null. A credential the device already knows is not read out: the Mini Keypad RFID reports an Access Control event
+("Keypad unlock operation", user N) instead, which the feature reports as `credentialUsed` with the `slot`. Writes and
+reads of slots report `slotsChanged`.
 
 The same actions are available to applications as `learn`, `store`, `clear`, `read` (one slot) and `refresh` (all) through
 `InvokeAsync(node, new WidgetAction(WidgetActionKind.Feature, Feature: "slots", Action: "learn", Argument: ...))`.
