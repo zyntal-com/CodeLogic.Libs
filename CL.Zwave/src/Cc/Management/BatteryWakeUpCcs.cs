@@ -18,6 +18,12 @@ public static class BatteryCc
     /// <summary>Health Report (version 2).</summary>
     public const byte HealthReport = 0x05;
 
+    /// <summary>"level": battery level in percent.</summary>
+    public static ValueId Level(byte endpoint = 0) => new(CommandClasses.Battery, endpoint, "level");
+
+    /// <summary>"isLow": the battery needs replacing.</summary>
+    public static ValueId IsLow(byte endpoint = 0) => new(CommandClasses.Battery, endpoint, "isLow");
+
     /// <summary>The definition.</summary>
     public static CcDefinition Definition { get; } = new(CommandClasses.Battery, 3, new Dictionary<byte, CcParser>
     {

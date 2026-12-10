@@ -10,9 +10,7 @@
     <PackageTags>zwave;z-wave;s2;serial-api;iot;home-automation</PackageTags>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <Authors>Zyntal.com</Authors>
-    <Description>Z-Wave Serial API host with Security S2 for CodeLogic 5 applications</Description>
-    <!-- Early development: not part of the release set until the plan's tier G is done. -->
-    <IsPackable>false</IsPackable>
+    <Description>Z-Wave controller for CodeLogic 5 applications: Serial API host, Security S2 and S0, node interview, values, events, inclusion and SmartStart (ported from zwave-js)</Description>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="System.IO.Ports" Version="11.0.0" />

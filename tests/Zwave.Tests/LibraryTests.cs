@@ -23,7 +23,8 @@ public sealed class LibraryTests : IDisposable
     [Fact]
     public void Config_requires_a_port_or_tcp_host()
     {
-        Assert.False(new ZwaveConfig().Validate().IsValid);
+        Assert.True(new ZwaveConfig().Validate().IsValid);
+        Assert.False(new ZwaveConfig().IsConfigured);
         Assert.True(new ZwaveConfig { Port = "COM3" }.Validate().IsValid);
         Assert.True(new ZwaveConfig { TcpHost = "10.0.0.2" }.Validate().IsValid);
         Assert.True(new ZwaveConfig { Enabled = false }.Validate().IsValid);
@@ -74,6 +75,21 @@ public sealed class LibraryTests : IDisposable
         Assert.Contains("not connected", health.Message, StringComparison.OrdinalIgnoreCase);
         Assert.Equal(ZwaveErrors.NotConnected, (await library.SetValueAsync(2, new CL.Zwave.Cc.ValueId(CommandClasses.BinarySwitch, 0, "targetValue"), true)).Error!.Code);
 
+        await library.OnStopAsync();
+    }
+
+    [Fact]
+    public async Task An_unconfigured_library_stays_idle_and_reports_degraded()
+    {
+        var context = Context();
+        var library = new ZwaveLibrary();
+        await library.OnConfigureAsync(context);
+        await context.Configuration.LoadAllAsync();
+        await library.OnInitializeAsync(context);
+        await library.OnStartAsync(context);
+        var health = await library.HealthCheckAsync();
+        Assert.Contains("No Z-Wave controller configured", health.Message, StringComparison.Ordinal);
+        Assert.False(File.Exists(Path.Combine(_root, ZwaveKeyStore.FileName)));
         await library.OnStopAsync();
     }
 

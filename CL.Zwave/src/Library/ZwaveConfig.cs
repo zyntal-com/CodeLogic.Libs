@@ -51,14 +51,16 @@ public sealed class ZwaveConfig : ConfigModelBase
     [ConfigField(Label = "Reconnect interval (s)", Group = "Timeouts", Order = 32)]
     public int ReconnectSeconds { get; set; } = 10;
 
+    /// <summary>Whether a serial port or a TCP host is set.</summary>
+    public bool IsConfigured => !string.IsNullOrWhiteSpace(Port) || !string.IsNullOrWhiteSpace(TcpHost);
+
     /// <summary>Checks the settings.</summary>
     public override ConfigValidationResult Validate()
     {
         if (!Enabled) return ConfigValidationResult.Valid();
         List<ConfigFieldError> errors = [];
-        if (string.IsNullOrWhiteSpace(Port) && string.IsNullOrWhiteSpace(TcpHost))
-            errors.Add(new("port", "Set the serial port of the Z-Wave controller, or a TCP host."));
-        if (string.IsNullOrWhiteSpace(Port) && TcpPort is < 1 or > 65535)
+        // No port and no host is allowed: the library then stays idle until one is configured.
+        if (string.IsNullOrWhiteSpace(Port) && !string.IsNullOrWhiteSpace(TcpHost) && TcpPort is < 1 or > 65535)
             errors.Add(new("tcpPort", "The TCP port must be between 1 and 65535."));
         if (ReportTimeoutMs is < 100 or > 60_000) errors.Add(new("reportTimeoutMs", "The report timeout must be between 100 and 60000 ms."));
         if (SendAttempts is < 1 or > 5) errors.Add(new("sendAttempts", "Send attempts must be between 1 and 5."));

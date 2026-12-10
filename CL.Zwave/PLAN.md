@@ -15,7 +15,18 @@ Owner decisions (2026-12-10):
 - **Long Range is part of the basic tiers.**
 - **Full generic interview:** node model, interview, value store and events. No device database.
 
-**Status:** framing, S2 crypto, transports, Serial API host and the Tier A typed messages done (80 tests).
+**Status (2026-12-10):**
+
+| Tier | State |
+|---|---|
+| A: communication core | done; live start-up verified on a 500-series stick |
+| B: CC framework, encapsulation, core CCs | done |
+| C: S2/S0 runtime | done; S2 verified live (node 11, S2 Unauthenticated) |
+| D: node model, interview, cache | done; Association/AGI lifeline, Version/Battery/Wake Up interviewers |
+| E: network management | inclusion, exclusion, S2/S0 bootstrapping, SmartStart, failed-node removal done (mock-tested); route/SUC/learn-mode APIs in progress |
+| F: application CCs | done, except Inclusion Controller (in progress) |
+| G: library, docs, packaging | done: `ZwaveLibrary`, key store, docs page, packable, in release/docs workflows |
+| H: special and advanced | specialized CCs done; firmware update and diagnostics in progress; NVM, Zniffer, bootloader not started |
 Read-only identify (`ControllerIdentity.QueryAsync`) verified on a 500-series stick. Next: transaction queues,
 waiters, recovery and the full start-up sequence (soft reset, node ID type).
 

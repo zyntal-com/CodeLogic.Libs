@@ -55,6 +55,12 @@ public sealed class ZwaveLibrary : ILibrary, IAsyncDisposable
     /// <summary>Whether the controller is connected and started.</summary>
     public bool IsConnected => _driver is not null && _host is not null;
 
+    /// <summary>
+    /// Callbacks for S2 inclusion (grant classes, enter the PIN), used when an inclusion does not pass its own. Set them
+    /// before Start.
+    /// </summary>
+    public Controller.InclusionUserCallbacks? InclusionUserCallbacks { get; set; }
+
     /// <summary>The last connection error, if any.</summary>
     public string? LastError => _lastError;
 
@@ -88,6 +94,11 @@ public sealed class ZwaveLibrary : ILibrary, IAsyncDisposable
         if (!validation.IsValid)
             throw new InvalidOperationException($"{Manifest.Name} configuration is invalid: {string.Join("; ", validation.Errors)}");
 
+        if (!config.IsConfigured)
+        {
+            context.Logger.Warning($"{Manifest.Name}: no serial port or TCP host in config.zwave.json — the controller stays off until one is set.");
+            return Task.CompletedTask;
+        }
         var keys = ZwaveKeyStore.LoadOrCreate(Path.Combine(context.DataDirectory, ZwaveKeyStore.FileName));
         if (keys.IsFailure) throw new InvalidOperationException($"{Manifest.Name}: {keys.Error!.Message}");
         _keys = keys.Value;
@@ -102,7 +113,7 @@ public sealed class ZwaveLibrary : ILibrary, IAsyncDisposable
     {
         ArgumentNullException.ThrowIfNull(context);
         _context = context;
-        if (_config is not { Enabled: true }) return;
+        if (_config is not { Enabled: true } || !_config.IsConfigured) return;
         _cts = new CancellationTokenSource();
         var connected = await ConnectAsync(_cts.Token).ConfigureAwait(false);
         if (connected.IsFailure)
@@ -151,6 +162,7 @@ public sealed class ZwaveLibrary : ILibrary, IAsyncDisposable
     public Task<HealthStatus> HealthCheckAsync()
     {
         if (_config is not { Enabled: true }) return Task.FromResult(HealthStatus.Healthy($"{Manifest.Name} is disabled"));
+        if (!_config.IsConfigured) return Task.FromResult(HealthStatus.Degraded("No Z-Wave controller configured (port or tcpHost)."));
         var driver = _driver;
         if (driver is null) return Task.FromResult(HealthStatus.Unhealthy($"Z-Wave controller not connected: {_lastError ?? "starting"}"));
         var nodes = driver.Nodes.Values.Where(n => n.Id != driver.Context.OwnNodeId).ToList();
@@ -213,6 +225,7 @@ public sealed class ZwaveLibrary : ILibrary, IAsyncDisposable
                 LongRangeNetworkKeys = _keys.LongRangeKeys,
                 ReportTimeout = TimeSpan.FromMilliseconds(config.ReportTimeoutMs),
                 MaxSendAttempts = config.SendAttempts,
+                InclusionUserCallbacks = InclusionUserCallbacks,
             }, log);
             var identity = await driver.StartAsync(ct).ConfigureAwait(false);
             if (identity.IsFailure)

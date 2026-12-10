@@ -9,6 +9,7 @@
             "CL.Imaging/CL.Imaging.csproj",
             "CL.Mail/CL.Mail.csproj",
             "CL.Mqtt/CL.Mqtt.csproj",
+            "CL.Zwave/CL.Zwave.csproj",
             "CL.Data/CL.Data.csproj",
             "CL.Data.Design/CL.Data.Design.csproj",
             "CL.Data.MySql/CL.Data.MySql.csproj",
