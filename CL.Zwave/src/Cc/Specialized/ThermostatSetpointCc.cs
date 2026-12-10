@@ -95,6 +95,13 @@ public static class ThermostatSetpointCc
     {
         public async Task<Result> InterviewAsync(ICcInterviewContext ctx, CancellationToken ct)
         {
+            // A device file may preset the supported types for devices that cannot report them correctly
+            // (zwave-js compat "overrideQueries").
+            if (ctx.Device?.IsPreset(SupportedSetpointTypes(ctx.EndpointIndex)) == true)
+            {
+                ctx.Log("supported setpoint types preset by the device file");
+                return await RefreshValuesAsync(ctx, ct).ConfigureAwait(false);
+            }
             if (ctx.Version <= 2)
             {
                 // Versions 1 and 2 use two non-interoperable interpretations of the supported-types bitmask. The spec

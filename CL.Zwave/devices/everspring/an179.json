@@ -1,0 +1,51 @@
+{
+  "$schema": "../schema/device.schema.json",
+  "id": "everspring/an179",
+  "manufacturer": "Everspring",
+  "name": "AN179 / HAN02 in-wall switch",
+  "description": "In-wall on/off switch module",
+  "credits": "Parameters from the zwave-js device database (0x0060/an179.json), MIT license",
+  "match": [
+    {"manufacturerId": "0x0060", "productType": "0x0004", "productId": "0x0008"},
+    {"manufacturerId": "0x0060", "productType": "0x0011", "productId": "0x0001"},
+    {"manufacturerId": "0x0060", "productType": "0x0011", "productId": "0x0002"}
+  ],
+  "parameters": [
+    {
+      "number": 1,
+      "label": "Basic Set Command Value",
+      "size": 2,
+      "default": 255,
+      "unsigned": true,
+      "options": [{"value": 0, "label": "Off"}, {"value": 255, "label": "On / Previous state"}]
+    },
+    {
+      "number": 2,
+      "label": "Group 1: Report Delay",
+      "description": "Delaying time to report to group 1",
+      "size": 1,
+      "min": 3,
+      "max": 25,
+      "default": 3,
+      "unit": "seconds"
+    },
+    {
+      "number": 3,
+      "label": "Restore State After Power Loss",
+      "size": 1,
+      "default": 1,
+      "unsigned": true,
+      "allowManualEntry": false,
+      "options": [{"value": 0, "label": "Disable"}, {"value": 1, "label": "Enable"}]
+    },
+    {
+      "number": 4,
+      "label": "Switching Type",
+      "description": "Edge or toggle switch mode.",
+      "size": 1,
+      "default": 0,
+      "allowManualEntry": false,
+      "options": [{"value": 0, "label": "Edge mode"}, {"value": 1, "label": "Toggle mode"}]
+    }
+  ]
+}

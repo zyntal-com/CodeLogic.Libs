@@ -271,13 +271,21 @@ public class UserCodeCcTests
         CcRegistry.Get(CommandClasses.UserCode)!.Interviewer!.InterviewAsync(ctx, CancellationToken.None);
 
     [Fact]
-    public async Task V1_initial_interview_clears_all_codes()
+    public async Task V1_initial_interview_leaves_the_codes_and_clears_them_only_when_asked()
     {
         var ctx = new SpecializedGroup1InterviewContext(CommandClasses.UserCode, 1, cc => cc is UserCodeUsersNumberGet ? "630503" : null);
         await Interview(ctx);
         Assert.Equal(3, ctx.Values[UserCodeCc.SupportedUsers()]);
         Assert.Equal("User ID status (2)", ctx.Metadata[UserCodeCc.UserIdStatusValue(2)].Label);
         Assert.Equal(3, ctx.Metadata[UserCodeCc.UserIdStatusValue(2)].States!.Count);
+        Assert.DoesNotContain(ctx.Sent, c => c is UserCodeSet or UserCodeGet); // CL.Zwave default: codes stay on the device
+
+        // zwave-js behaviour, when a device file asks for it.
+        ctx = new SpecializedGroup1InterviewContext(CommandClasses.UserCode, 1, cc => cc is UserCodeUsersNumberGet ? "630503" : null)
+        {
+            Device = new Overrides(UserCodeAction.Clear),
+        };
+        await Interview(ctx);
         var clear = Assert.IsType<UserCodeSet>(ctx.Sent.Last());
         Assert.Equal(0, clear.UserId);
         Assert.Equal(UserIdStatus.Available, clear.UserIdStatus);
@@ -320,7 +328,7 @@ public class UserCodeCcTests
     }
 
     [Fact]
-    public async Task V2_initial_interview_clears_unless_query_all_is_set()
+    public async Task V2_initial_interview_clears_when_asked_unless_query_all_is_set()
     {
         static SpecializedGroup1InterviewContext Create() => new(CommandClasses.UserCode, 2, cc => cc switch
         {
@@ -333,6 +341,11 @@ public class UserCodeCcTests
         });
 
         var ctx = Create();
+        await Interview(ctx);
+        Assert.DoesNotContain(ctx.Sent, c => c is UserCodeExtendedUserCodeSet); // default: left alone
+
+        ctx = Create();
+        ctx.Device = new Overrides(UserCodeAction.Clear);
         await Interview(ctx);
         var clear = Assert.IsType<UserCodeExtendedUserCodeSet>(ctx.Sent.Last());
         Assert.Equal(0, clear.UserCodes.Single().UserId);
@@ -351,6 +364,11 @@ public class UserCodeCcTests
         {
             UserCodeCc.QueryAllUserCodes = false;
         }
+    }
+
+    private sealed class Overrides(UserCodeAction action) : IDeviceInterviewOverrides
+    {
+        public UserCodeAction? UserCodes => action;
     }
 
     [Fact]

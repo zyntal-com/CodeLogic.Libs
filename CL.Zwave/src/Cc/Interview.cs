@@ -17,9 +17,39 @@ public interface ICcInterviewer
     Task<Result> RefreshValuesAsync(ICcInterviewContext context, CancellationToken cancellationToken) => Task.FromResult(Result.Success());
 }
 
+/// <summary>What the first interview does with the user codes stored on a lock or keypad.</summary>
+public enum UserCodeAction
+{
+    /// <summary>Leave the codes on the device and do not read them.</summary>
+    Leave,
+    /// <summary>Read every code.</summary>
+    Query,
+    /// <summary>Delete every code (zwave-js behaviour without <c>queryAllUserCodes</c>).</summary>
+    Clear,
+}
+
+/// <summary>
+/// Device knowledge an interviewer may use instead of its spec defaults, supplied by the node's device file
+/// (zwave-js uses its device config for the same purposes). Every member may answer "unknown".
+/// </summary>
+public interface IDeviceInterviewOverrides
+{
+    /// <summary>The lifeline association groups, or null when the device file does not say.</summary>
+    IReadOnlyList<int>? LifelineGroups => null;
+
+    /// <summary>What to do with user codes on the first interview, or null for the global setting.</summary>
+    UserCodeAction? UserCodes => null;
+
+    /// <summary>Whether the value was preset by the device file, so the interviewer must not probe it.</summary>
+    bool IsPreset(ValueId id) => false;
+}
+
 /// <summary>What a CC interview can do: talk to the endpoint and read or write its values.</summary>
 public interface ICcInterviewContext
 {
+    /// <summary>Overrides from the node's device file, or null.</summary>
+    IDeviceInterviewOverrides? Device => null;
+
     /// <summary>The node.</summary>
     ushort NodeId { get; }
 

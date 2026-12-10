@@ -279,6 +279,7 @@ public sealed class NodeInterview(ZwaveDriver driver)
 internal sealed class NodeInterviewContext(ZwaveDriver driver, ZwaveNode node, byte endpoint, CommandClasses cc) : ICcInterviewContext
 {
     public ushort NodeId => node.Id;
+    public IDeviceInterviewOverrides? Device => node.Device;
     public byte EndpointIndex => endpoint;
     public CommandClasses CommandClass => cc;
     public byte Version => VersionOf(cc);

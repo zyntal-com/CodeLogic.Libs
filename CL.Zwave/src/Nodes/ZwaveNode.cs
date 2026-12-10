@@ -30,13 +30,24 @@ public sealed class ZwaveNode(ushort id)
     public NodeProtocolInfo? Protocol { get; set; }
 
     /// <summary>
-    /// The device-specific handler, when one matches this node's manufacturer and product IDs (see
-    /// <see cref="Devices.DeviceDefinitions"/>); attached once Manufacturer Specific is known.
+    /// The device-specific handler, when one matches this node's manufacturer and product IDs (a code handler from
+    /// <c>ZwaveDriverOptions.Devices</c>, else a <see cref="Devices.DeviceFileHandler"/> for a device file); attached
+    /// once Manufacturer Specific is known.
     /// </summary>
     public Devices.DeviceHandler? Device { get; internal set; }
 
     /// <summary>The device handler as <typeparamref name="T"/>, or null when the node has another or none.</summary>
     public T? GetDevice<T>() where T : Devices.DeviceHandler => Device as T;
+
+    /// <summary>The device file applied to this node, or null.</summary>
+    public Devices.Files.DeviceFile? DeviceFile => (Device as Devices.DeviceFileHandler)?.File;
+
+    /// <summary>The app file of this node's device file, or null.</summary>
+    public Devices.Files.DeviceAppFile? AppFile => (Device as Devices.DeviceFileHandler)?.Entry.App;
+
+    /// <summary>A feature of the device file as <typeparamref name="T"/>, or null.</summary>
+    /// <param name="id">The feature ID from the device file.</param>
+    public T? GetFeature<T>(string id) where T : Devices.Features.DeviceFeature => (Device as Devices.DeviceFileHandler)?.GetFeature<T>(id);
 
     /// <summary>Device class.</summary>
     public DeviceClass? DeviceClass { get; set; }

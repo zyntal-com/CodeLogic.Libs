@@ -56,15 +56,24 @@ public sealed record DeviceDefinition(string Name, IReadOnlyList<DeviceMatch> De
 
 /// <summary>
 /// Base class for device-specific code: interview tweaks, handling of non-standard reports, and extra operations that
-/// only make sense for that device (see <see cref="Wintop.MiniKeypadRfid"/>). Everything is optional: override what the
+/// only make sense for that device (device files cover most needs: see <see cref="DeviceFileHandler"/>). Everything is optional: override what the
 /// device needs. Get a node's handler with <see cref="ZwaveNode.Device"/> or <see cref="ZwaveNode.GetDevice{T}"/>.
 /// </summary>
 /// <remarks>
 /// zwave-js keeps such knowledge as data (device configuration files with compat flags). Here it is code, so a device
 /// can also get its own workflow, like learning RFID tags into keypad slots.
 /// </remarks>
-public abstract class DeviceHandler
+public abstract class DeviceHandler : IDeviceInterviewOverrides
 {
+    /// <inheritdoc/>
+    public virtual IReadOnlyList<int>? LifelineGroups => null;
+
+    /// <inheritdoc/>
+    public virtual UserCodeAction? UserCodes => null;
+
+    /// <inheritdoc/>
+    public virtual bool IsPreset(ValueId id) => false;
+
     private ZwaveDriver? _driver;
     private ZwaveNode? _node;
 

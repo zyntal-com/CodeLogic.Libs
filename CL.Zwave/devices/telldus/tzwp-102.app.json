@@ -1,0 +1,24 @@
+{
+  "$schema": "../schema/device.app.schema.json",
+  "device": "telldus/tzwp-102",
+  "icon": "plug",
+  "category": "energy",
+  "views": [
+    {
+      "id": "main",
+      "title": "Plug",
+      "widgets": [
+        {"type": "switch", "label": "Power"},
+        {"type": "meter", "label": "Power", "value": {"cc": "Meter", "property": "value", "key": 66049}, "unit": "W"},
+        {"type": "meter", "label": "Energy", "value": {"cc": "Meter", "property": "value", "key": 65537}, "unit": "kWh"},
+        {"type": "meter", "label": "Current", "value": {"cc": "Meter", "property": "value", "key": 66817}, "unit": "A"},
+        {"type": "button", "label": "Reset energy counter", "target": {"cc": "Meter", "property": "reset"}, "press": true}
+      ]
+    },
+    {
+      "id": "settings",
+      "title": "Settings",
+      "widgets": [{"type": "parameters"}]
+    }
+  ]
+}

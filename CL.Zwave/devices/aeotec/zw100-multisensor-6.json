@@ -1,0 +1,834 @@
+{
+  "$schema": "../schema/device.schema.json",
+  "id": "aeotec/zw100-multisensor-6",
+  "manufacturer": "Aeotec",
+  "name": "MultiSensor 6 (ZW100)",
+  "description": "Motion, temperature, humidity, light, UV and vibration sensor",
+  "credits": "Parameters from the zwave-js device database (0x0086/zw100.json), MIT license",
+  "match": [
+    {"manufacturerId": "0x0086", "productType": "0x0002", "productId": "0x0064"},
+    {"manufacturerId": "0x0086", "productType": "0x0102", "productId": "0x0064"},
+    {"manufacturerId": "0x0086", "productType": "0x0202", "productId": "0x0064"},
+    {"manufacturerId": "0x0086", "productType": "0x0302", "productId": "0x0064"},
+    {"manufacturerId": "0x0086", "productType": "0x1a02", "productId": "0x0064"}
+  ],
+  "associations": [
+    {"group": 1, "label": "Lifeline", "maxNodes": 5, "lifeline": true},
+    {"group": 2, "label": "Group 2", "maxNodes": 5},
+    {"group": 3, "label": "Group 3", "maxNodes": 5}
+  ],
+  "parameters": [
+    {
+      "number": 2,
+      "label": "Wake Device for 10 minutes After Power On",
+      "size": 1,
+      "default": 0,
+      "unsigned": true,
+      "allowManualEntry": false,
+      "options": [{"value": 0, "label": "Disable"}, {"value": 1, "label": "Enable"}]
+    },
+    {"number": 3, "label": "PIR Sensor Timeout", "size": 2, "min": 10, "max": 3600, "default": 240},
+    {"number": 4, "label": "PIR Sensitivity", "size": 1, "min": 0, "max": 5, "default": 5},
+    {
+      "number": 5,
+      "label": "Motion Sensor Report Type to Send",
+      "size": 1,
+      "default": 1,
+      "unsigned": true,
+      "allowManualEntry": false,
+      "options": [{"value": 1, "label": "Basic CC Report"}, {"value": 2, "label": "Binary Sensor CC Report"}]
+    },
+    {
+      "number": 8,
+      "label": "Wake Up Timeout",
+      "size": 1,
+      "min": 8,
+      "max": 127,
+      "default": 15,
+      "unit": "seconds",
+      "unsigned": true,
+      "firmware": {"min": "1.8"}
+    },
+    {
+      "number": 9,
+      "bitMask": "0xff00",
+      "label": "Current Power Mode",
+      "size": 2,
+      "default": 0,
+      "unsigned": true,
+      "readOnly": true,
+      "allowManualEntry": false,
+      "options": [{"value": 0, "label": "USB Power"}, {"value": 1, "label": "Battery"}]
+    },
+    {
+      "number": 9,
+      "bitMask": "0xff",
+      "label": "Sleep State",
+      "size": 2,
+      "default": 0,
+      "readOnly": true,
+      "allowManualEntry": false,
+      "options": [
+        {"value": 0, "label": "Asleep"},
+        {"value": 1, "label": "Awake"},
+        {"value": 2, "label": "Always awake on USB power"}
+      ]
+    },
+    {
+      "number": 39,
+      "label": "Low Battery Threshold",
+      "size": 1,
+      "min": 10,
+      "max": 50,
+      "default": 20,
+      "unit": "%",
+      "unsigned": true
+    },
+    {
+      "number": 40,
+      "label": "Selective Reporting",
+      "description": "Report only when the defined threshold is exceeded",
+      "size": 1,
+      "default": 0,
+      "unsigned": true,
+      "allowManualEntry": false,
+      "options": [{"value": 0, "label": "Disable"}, {"value": 1, "label": "Enable"}]
+    },
+    {
+      "number": 41,
+      "bitMask": "0xffff",
+      "label": "Temperature Change Threshold",
+      "size": 2,
+      "min": 10,
+      "max": 2120,
+      "default": 200,
+      "firmware": {"max": "1.6"}
+    },
+    {
+      "number": 41,
+      "bitMask": "0x0f",
+      "label": "Temperature Threshold Unit",
+      "size": 3,
+      "default": 1,
+      "allowManualEntry": false,
+      "options": [{"value": 1, "label": "Celsius"}, {"value": 2, "label": "Fahrenheit"}],
+      "firmware": {"min": "1.7", "max": "1.9"}
+    },
+    {
+      "number": 41,
+      "bitMask": "0xffff00",
+      "label": "Temperature Change Threshold",
+      "size": 3,
+      "min": 10,
+      "max": 2120,
+      "default": 20,
+      "unit": "0.1 °C/°F",
+      "firmware": {"min": "1.7", "max": "1.9"}
+    },
+    {
+      "number": 41,
+      "bitMask": "0x0f00",
+      "label": "Temperature Threshold Unit",
+      "size": 4,
+      "default": 1,
+      "allowManualEntry": false,
+      "options": [{"value": 1, "label": "Celsius"}, {"value": 2, "label": "Fahrenheit"}],
+      "firmware": {"min": "1.10"}
+    },
+    {
+      "number": 41,
+      "bitMask": "0xffff0000",
+      "label": "Temperature Change Threshold",
+      "size": 4,
+      "min": 10,
+      "max": 2120,
+      "default": 20,
+      "unit": "0.1 °C/°F",
+      "firmware": {"min": "1.10"}
+    },
+    {
+      "number": 42,
+      "label": "Humidity Change Threshold",
+      "size": 1,
+      "min": 1,
+      "max": 100,
+      "default": 10,
+      "unit": "%",
+      "unsigned": true
+    },
+    {
+      "number": 43,
+      "label": "Luminance Change Threshold",
+      "size": 2,
+      "min": 1,
+      "max": 1000,
+      "default": 100,
+      "unit": "lux"
+    },
+    {
+      "number": 44,
+      "label": "Battery Level Threshold",
+      "size": 1,
+      "min": 1,
+      "max": 100,
+      "default": 10,
+      "unit": "%",
+      "unsigned": true
+    },
+    {"number": 45, "label": "Ultraviolet Change Threshold", "size": 1, "min": 1, "max": 11, "default": 2},
+    {
+      "number": 46,
+      "label": "Low Temperature Alarm (-15 °C)",
+      "size": 1,
+      "default": 0,
+      "unsigned": true,
+      "allowManualEntry": false,
+      "options": [{"value": 0, "label": "Disable"}, {"value": 1, "label": "Enable"}]
+    },
+    {
+      "number": 48,
+      "bitMask": "0x01",
+      "label": "Report Below Temperature Threshold",
+      "size": 1,
+      "default": 0,
+      "unsigned": true,
+      "allowManualEntry": false,
+      "options": [{"value": 0, "label": "Disable"}, {"value": 1, "label": "Enable"}]
+    },
+    {
+      "number": 48,
+      "bitMask": "0x02",
+      "label": "Report Below Humidity Threshold",
+      "size": 1,
+      "default": 0,
+      "unsigned": true,
+      "allowManualEntry": false,
+      "options": [{"value": 0, "label": "Disable"}, {"value": 1, "label": "Enable"}]
+    },
+    {
+      "number": 48,
+      "bitMask": "0x04",
+      "label": "Report Below Luminance Threshold",
+      "size": 1,
+      "default": 0,
+      "unsigned": true,
+      "allowManualEntry": false,
+      "options": [{"value": 0, "label": "Disable"}, {"value": 1, "label": "Enable"}]
+    },
+    {
+      "number": 48,
+      "bitMask": "0x08",
+      "label": "Report Below Ultraviolet Threshold",
+      "size": 1,
+      "default": 0,
+      "unsigned": true,
+      "allowManualEntry": false,
+      "options": [{"value": 0, "label": "Disable"}, {"value": 1, "label": "Enable"}]
+    },
+    {
+      "number": 48,
+      "bitMask": "0x10",
+      "label": "Report Above Temperature Threshold",
+      "size": 1,
+      "default": 0,
+      "unsigned": true,
+      "allowManualEntry": false,
+      "options": [{"value": 0, "label": "Disable"}, {"value": 1, "label": "Enable"}]
+    },
+    {
+      "number": 48,
+      "bitMask": "0x20",
+      "label": "Report Above Humidity Threshold",
+      "size": 1,
+      "default": 0,
+      "unsigned": true,
+      "allowManualEntry": false,
+      "options": [{"value": 0, "label": "Disable"}, {"value": 1, "label": "Enable"}]
+    },
+    {
+      "number": 48,
+      "bitMask": "0x40",
+      "label": "Report Above Luminance Threshold",
+      "size": 1,
+      "default": 0,
+      "unsigned": true,
+      "allowManualEntry": false,
+      "options": [{"value": 0, "label": "Disable"}, {"value": 1, "label": "Enable"}]
+    },
+    {
+      "number": 48,
+      "bitMask": "0x80",
+      "label": "Report Above Ultraviolet Threshold",
+      "size": 1,
+      "default": 0,
+      "unsigned": true,
+      "allowManualEntry": false,
+      "options": [{"value": 0, "label": "Disable"}, {"value": 1, "label": "Enable"}]
+    },
+    {
+      "number": 49,
+      "bitMask": "0xff",
+      "label": "Upper Temperature Limit Unit",
+      "size": 3,
+      "default": 1,
+      "allowManualEntry": false,
+      "options": [{"value": 1, "label": "Celsius"}, {"value": 2, "label": "Fahrenheit"}],
+      "firmware": {"max": "1.9"}
+    },
+    {
+      "number": 49,
+      "bitMask": "0xffff00",
+      "label": "Upper Temperature Limit",
+      "size": 3,
+      "min": -400,
+      "max": 2120,
+      "default": 280,
+      "unit": "0.1 °C/°F",
+      "firmware": {"max": "1.9"}
+    },
+    {
+      "number": 49,
+      "bitMask": "0x0f00",
+      "label": "Upper Temperature Limit Unit",
+      "size": 4,
+      "default": 1,
+      "allowManualEntry": false,
+      "options": [{"value": 1, "label": "Celsius"}, {"value": 2, "label": "Fahrenheit"}],
+      "firmware": {"min": "1.10"}
+    },
+    {
+      "number": 49,
+      "bitMask": "0xffff0000",
+      "label": "Upper Temperature Limit",
+      "size": 4,
+      "min": -400,
+      "max": 2120,
+      "default": 280,
+      "unit": "0.1 °C/°F",
+      "firmware": {"min": "1.10"}
+    },
+    {
+      "number": 50,
+      "bitMask": "0xff",
+      "label": "Lower Temperature Limit Unit",
+      "size": 3,
+      "default": 1,
+      "allowManualEntry": false,
+      "options": [{"value": 1, "label": "Celsius"}, {"value": 2, "label": "Fahrenheit"}],
+      "firmware": {"max": "1.9"}
+    },
+    {
+      "number": 50,
+      "bitMask": "0xffff00",
+      "label": "Lower Temperature Limit",
+      "size": 3,
+      "min": -400,
+      "max": 2120,
+      "default": 0,
+      "unit": "0.1 °C/°F",
+      "firmware": {"max": "1.9"}
+    },
+    {
+      "number": 50,
+      "bitMask": "0xf00",
+      "label": "Lower Temperature Limit Unit",
+      "size": 4,
+      "default": 1,
+      "allowManualEntry": false,
+      "options": [{"value": 1, "label": "Celsius"}, {"value": 2, "label": "Fahrenheit"}],
+      "firmware": {"min": "1.10"}
+    },
+    {
+      "number": 50,
+      "bitMask": "0xffff0000",
+      "label": "Lower Temperature Limit",
+      "size": 4,
+      "min": -400,
+      "max": 2120,
+      "default": 0,
+      "unit": "0.1 °C/°F",
+      "firmware": {"min": "1.10"}
+    },
+    {
+      "number": 51,
+      "label": "Upper Humidity Limit",
+      "size": 1,
+      "min": 0,
+      "max": 100,
+      "default": 60,
+      "unit": "%",
+      "unsigned": true
+    },
+    {
+      "number": 52,
+      "label": "Lower Humidity Limit",
+      "size": 1,
+      "min": 0,
+      "max": 100,
+      "default": 50,
+      "unit": "%",
+      "unsigned": true
+    },
+    {"number": 53, "label": "Upper Lighting Limit", "size": 2, "min": 0, "max": 30000, "default": 1000, "unit": "lux"},
+    {"number": 54, "label": "Lower Lighting Limit", "size": 2, "min": 0, "max": 30000, "default": 100, "unit": "lux"},
+    {"number": 55, "label": "Upper Ultraviolet Limit", "size": 1, "min": 0, "max": 11, "default": 8},
+    {"number": 56, "label": "Lower Ultraviolet Limit", "size": 1, "min": 0, "max": 11, "default": 4},
+    {
+      "number": 57,
+      "bitMask": "0xff00",
+      "label": "Temperature Recover Limit",
+      "description": "Defines the difference below or above the upper/lower limit after which the limit is reenabled",
+      "size": 2,
+      "min": 1,
+      "max": 255,
+      "default": 20,
+      "unsigned": true
+    },
+    {
+      "number": 57,
+      "bitMask": "0xff",
+      "label": "Recover Limit Temperature Unit",
+      "size": 2,
+      "default": 0,
+      "allowManualEntry": false,
+      "options": [{"value": 0, "label": "Celsius"}, {"value": 1, "label": "Fahrenheit"}]
+    },
+    {
+      "number": 58,
+      "label": "Humidity Recover Limit",
+      "size": 1,
+      "min": 1,
+      "max": 50,
+      "default": 5,
+      "unit": "%",
+      "unsigned": true
+    },
+    {
+      "number": 59,
+      "label": "Lighting Recover Limit",
+      "size": 1,
+      "min": 10,
+      "max": 255,
+      "default": 100,
+      "unit": "lux",
+      "unsigned": true
+    },
+    {"number": 60, "label": "Ultraviolet Recover Limit", "size": 1, "min": 1, "max": 5, "default": 2, "unsigned": true},
+    {
+      "number": 61,
+      "bitMask": "0x01",
+      "label": "Temperature: Below Lower Limit",
+      "size": 1,
+      "default": 0,
+      "unsigned": true,
+      "readOnly": true,
+      "allowManualEntry": false,
+      "options": [{"value": 0, "label": "False"}, {"value": 1, "label": "True"}]
+    },
+    {
+      "number": 61,
+      "bitMask": "0x10",
+      "label": "Temperature: Above Lower Limit",
+      "size": 1,
+      "default": 0,
+      "unsigned": true,
+      "readOnly": true,
+      "allowManualEntry": false,
+      "options": [{"value": 0, "label": "False"}, {"value": 1, "label": "True"}]
+    },
+    {
+      "number": 61,
+      "bitMask": "0x02",
+      "label": "Humidity: Below Lower Limit",
+      "size": 1,
+      "default": 0,
+      "unsigned": true,
+      "readOnly": true,
+      "allowManualEntry": false,
+      "options": [{"value": 0, "label": "False"}, {"value": 1, "label": "True"}]
+    },
+    {
+      "number": 61,
+      "bitMask": "0x20",
+      "label": "Humidity: Above Lower Limit",
+      "size": 1,
+      "default": 0,
+      "unsigned": true,
+      "readOnly": true,
+      "allowManualEntry": false,
+      "options": [{"value": 0, "label": "False"}, {"value": 1, "label": "True"}]
+    },
+    {
+      "number": 61,
+      "bitMask": "0x04",
+      "label": "Luminance: Below Lower Limit",
+      "size": 1,
+      "default": 0,
+      "unsigned": true,
+      "readOnly": true,
+      "allowManualEntry": false,
+      "options": [{"value": 0, "label": "False"}, {"value": 1, "label": "True"}]
+    },
+    {
+      "number": 61,
+      "bitMask": "0x40",
+      "label": "Luminance: Above Lower Limit",
+      "size": 1,
+      "default": 0,
+      "unsigned": true,
+      "readOnly": true,
+      "allowManualEntry": false,
+      "options": [{"value": 0, "label": "False"}, {"value": 1, "label": "True"}]
+    },
+    {
+      "number": 61,
+      "bitMask": "0x08",
+      "label": "Ultraviolet: Below Lower Limit",
+      "size": 1,
+      "default": 0,
+      "unsigned": true,
+      "readOnly": true,
+      "allowManualEntry": false,
+      "options": [{"value": 0, "label": "False"}, {"value": 1, "label": "True"}]
+    },
+    {
+      "number": 61,
+      "bitMask": "0x80",
+      "label": "Ultraviolet: Above Lower Limit",
+      "size": 1,
+      "default": 0,
+      "unsigned": true,
+      "readOnly": true,
+      "allowManualEntry": false,
+      "options": [{"value": 0, "label": "False"}, {"value": 1, "label": "True"}]
+    },
+    {
+      "number": 81,
+      "label": "LED Blinking",
+      "size": 1,
+      "default": 0,
+      "unsigned": true,
+      "allowManualEntry": false,
+      "options": [{"value": 0, "label": "Enable"}, {"value": 1, "label": "Disable"}],
+      "firmware": {"min": "1.8", "max": "1.8"}
+    },
+    {
+      "number": 81,
+      "label": "LED Blinking",
+      "size": 1,
+      "default": 0,
+      "unsigned": true,
+      "allowManualEntry": false,
+      "options": [{"value": 0, "label": "Enable"}, {"value": 1, "label": "Disable"}],
+      "firmware": {"min": "1.9", "max": "1.9"}
+    },
+    {
+      "number": 81,
+      "label": "LED Blinking",
+      "size": 1,
+      "default": 0,
+      "unsigned": true,
+      "allowManualEntry": false,
+      "options": [{"value": 0, "label": "Enable"}, {"value": 1, "label": "Disable"}],
+      "firmware": {"min": "1.13"}
+    },
+    {
+      "number": 81,
+      "label": "LED Blinking",
+      "size": 1,
+      "default": 1,
+      "allowManualEntry": false,
+      "options": [
+        {"value": 0, "label": "Enable"},
+        {"value": 1, "label": "Disable (Only when PIR is triggered)"},
+        {"value": 2, "label": "Disable completely"}
+      ],
+      "firmware": {"min": "1.10", "max": "1.12"}
+    },
+    {
+      "number": 101,
+      "bitMask": "0x01",
+      "label": "Automatic Report: Group 1 - Battery",
+      "size": 4,
+      "default": 0,
+      "unsigned": true,
+      "allowManualEntry": false,
+      "options": [{"value": 0, "label": "Disable"}, {"value": 1, "label": "Enable"}]
+    },
+    {
+      "number": 101,
+      "bitMask": "0x10",
+      "label": "Automatic Report: Group 1 - Ultraviolet",
+      "size": 4,
+      "default": 0,
+      "unsigned": true,
+      "allowManualEntry": false,
+      "options": [{"value": 0, "label": "Disable"}, {"value": 1, "label": "Enable"}]
+    },
+    {
+      "number": 101,
+      "bitMask": "0x20",
+      "label": "Automatic Report: Group 1 - Temperature",
+      "size": 4,
+      "default": 0,
+      "unsigned": true,
+      "allowManualEntry": false,
+      "options": [{"value": 0, "label": "Disable"}, {"value": 1, "label": "Enable"}]
+    },
+    {
+      "number": 101,
+      "bitMask": "0x40",
+      "label": "Automatic Report: Group 1 - Humidity",
+      "size": 4,
+      "default": 0,
+      "unsigned": true,
+      "allowManualEntry": false,
+      "options": [{"value": 0, "label": "Disable"}, {"value": 1, "label": "Enable"}]
+    },
+    {
+      "number": 101,
+      "bitMask": "0x80",
+      "label": "Automatic Report: Group 1 - Luminance",
+      "size": 4,
+      "default": 0,
+      "unsigned": true,
+      "allowManualEntry": false,
+      "options": [{"value": 0, "label": "Disable"}, {"value": 1, "label": "Enable"}]
+    },
+    {
+      "number": 102,
+      "bitMask": "0x01",
+      "label": "Automatic Report: Group 2 - Battery",
+      "size": 4,
+      "default": 0,
+      "unsigned": true,
+      "allowManualEntry": false,
+      "options": [{"value": 0, "label": "Disable"}, {"value": 1, "label": "Enable"}]
+    },
+    {
+      "number": 102,
+      "bitMask": "0x10",
+      "label": "Automatic Report: Group 2 - Ultraviolet",
+      "size": 4,
+      "default": 0,
+      "unsigned": true,
+      "allowManualEntry": false,
+      "options": [{"value": 0, "label": "Disable"}, {"value": 1, "label": "Enable"}]
+    },
+    {
+      "number": 102,
+      "bitMask": "0x20",
+      "label": "Automatic Report: Group 2 - Temperature",
+      "size": 4,
+      "default": 0,
+      "unsigned": true,
+      "allowManualEntry": false,
+      "options": [{"value": 0, "label": "Disable"}, {"value": 1, "label": "Enable"}]
+    },
+    {
+      "number": 102,
+      "bitMask": "0x40",
+      "label": "Automatic Report: Group 2 - Humidity",
+      "size": 4,
+      "default": 0,
+      "unsigned": true,
+      "allowManualEntry": false,
+      "options": [{"value": 0, "label": "Disable"}, {"value": 1, "label": "Enable"}]
+    },
+    {
+      "number": 102,
+      "bitMask": "0x80",
+      "label": "Automatic Report: Group 2 - Luminance",
+      "size": 4,
+      "default": 0,
+      "unsigned": true,
+      "allowManualEntry": false,
+      "options": [{"value": 0, "label": "Disable"}, {"value": 1, "label": "Enable"}]
+    },
+    {
+      "number": 103,
+      "bitMask": "0x01",
+      "label": "Automatic Report: Group 3 - Battery",
+      "size": 4,
+      "default": 0,
+      "unsigned": true,
+      "allowManualEntry": false,
+      "options": [{"value": 0, "label": "Disable"}, {"value": 1, "label": "Enable"}]
+    },
+    {
+      "number": 103,
+      "bitMask": "0x10",
+      "label": "Automatic Report: Group 3 - Ultraviolet",
+      "size": 4,
+      "default": 0,
+      "unsigned": true,
+      "allowManualEntry": false,
+      "options": [{"value": 0, "label": "Disable"}, {"value": 1, "label": "Enable"}]
+    },
+    {
+      "number": 103,
+      "bitMask": "0x20",
+      "label": "Automatic Report: Group 3 - Temperature",
+      "size": 4,
+      "default": 0,
+      "unsigned": true,
+      "allowManualEntry": false,
+      "options": [{"value": 0, "label": "Disable"}, {"value": 1, "label": "Enable"}]
+    },
+    {
+      "number": 103,
+      "bitMask": "0x40",
+      "label": "Automatic Report: Group 3 - Humidity",
+      "size": 4,
+      "default": 0,
+      "unsigned": true,
+      "allowManualEntry": false,
+      "options": [{"value": 0, "label": "Disable"}, {"value": 1, "label": "Enable"}]
+    },
+    {
+      "number": 103,
+      "bitMask": "0x80",
+      "label": "Automatic Report: Group 3 - Luminance",
+      "size": 4,
+      "default": 0,
+      "unsigned": true,
+      "allowManualEntry": false,
+      "options": [{"value": 0, "label": "Disable"}, {"value": 1, "label": "Enable"}]
+    },
+    {
+      "number": 64,
+      "label": "Automatic Temperature Reporting Unit",
+      "size": 1,
+      "default": 1,
+      "allowManualEntry": false,
+      "options": [{"value": 1, "label": "Celsius"}, {"value": 2, "label": "Fahrenheit"}]
+    },
+    {
+      "number": 100,
+      "label": "Reset Parameters 101-103 to Default Values",
+      "size": 1,
+      "default": 0,
+      "unsigned": true,
+      "writeOnly": true,
+      "allowManualEntry": false,
+      "options": [{"value": 0, "label": "Normal Operation"}, {"value": 1, "label": "Reset"}]
+    },
+    {
+      "number": 111,
+      "label": "Automatic Reporting Interval: Group 1",
+      "size": 4,
+      "min": 1,
+      "max": 2678400,
+      "default": 600,
+      "unit": "seconds",
+      "unsigned": true
+    },
+    {
+      "number": 112,
+      "label": "Automatic Reporting Interval: Group 2",
+      "size": 4,
+      "min": 1,
+      "max": 2678400,
+      "default": 600,
+      "unit": "seconds",
+      "unsigned": true
+    },
+    {
+      "number": 113,
+      "label": "Automatic Reporting Interval: Group 3",
+      "size": 4,
+      "min": 1,
+      "max": 2678400,
+      "default": 600,
+      "unit": "seconds",
+      "unsigned": true
+    },
+    {
+      "number": 110,
+      "label": "Reset Parameters 111-113 to Default Values",
+      "size": 1,
+      "default": 0,
+      "unsigned": true,
+      "writeOnly": true,
+      "allowManualEntry": false,
+      "options": [{"value": 0, "label": "Normal Operation"}, {"value": 1, "label": "Reset"}]
+    },
+    {
+      "number": 201,
+      "bitMask": "0xff",
+      "label": "Temperature Calibration Unit",
+      "size": 2,
+      "default": 1,
+      "allowManualEntry": false,
+      "options": [{"value": 1, "label": "Celsius"}, {"value": 2, "label": "Fahrenheit"}],
+      "firmware": {"min": "1.6"}
+    },
+    {
+      "number": 201,
+      "bitMask": "0xff00",
+      "label": "Temperature Calibration Offset",
+      "size": 2,
+      "min": -128,
+      "max": 127,
+      "default": 0,
+      "unit": "0.1 °C/°F",
+      "firmware": {"min": "1.6"}
+    },
+    {
+      "number": 202,
+      "label": "Humidity Sensor Calibration",
+      "size": 1,
+      "min": -50,
+      "max": 50,
+      "default": 0,
+      "unit": "% rH",
+      "firmware": {"min": "1.6"}
+    },
+    {
+      "number": 203,
+      "label": "Luminance Sensor Calibration",
+      "size": 2,
+      "min": -1000,
+      "max": 1000,
+      "default": 0,
+      "unit": "lux",
+      "firmware": {"min": "1.6"}
+    },
+    {
+      "number": 204,
+      "label": "Ultraviolet Sensor Calibration",
+      "size": 1,
+      "min": -10,
+      "max": 10,
+      "default": 0,
+      "firmware": {"min": "1.6"}
+    },
+    {
+      "number": 252,
+      "label": "Lock Configuration",
+      "size": 1,
+      "default": 0,
+      "unsigned": true,
+      "allowManualEntry": false,
+      "options": [{"value": 0, "label": "Disable"}, {"value": 1, "label": "Enable"}]
+    },
+    {
+      "number": 255,
+      "label": "Reset to Factory Default Setting",
+      "size": 4,
+      "default": 0,
+      "unsigned": true,
+      "writeOnly": true,
+      "allowManualEntry": false,
+      "options": [
+        {"value": 0, "label": "Normal Operation"},
+        {"value": 1431655765, "label": "Reset the product to factory default setting and exclude from Z-Wave network"},
+        {"value": 1, "label": "Resets all configuration parameters to default setting"}
+      ]
+    }
+  ],
+  "notes": [
+    "In its default configuration the sensor sends Basic Set for motion instead of Binary Sensor reports (zwave-js mapBasicSet); parameter 5 selects the report type.",
+    "Some queries take up to 2 s when reports are disabled (zwave-js reportTimeout 2000)."
+  ]
+}

@@ -13,6 +13,8 @@ internal sealed class SpecializedGroup1InterviewContext(CommandClasses cc, byte 
 {
     public Func<CL.Zwave.Cc.CommandClass, string?> Respond { get; } = respond;
 
+    public IDeviceInterviewOverrides? Device { get; set; }
+
     public List<CL.Zwave.Cc.CommandClass> Sent { get; } = [];
 
     public Dictionary<ValueId, object?> Values { get; } = [];

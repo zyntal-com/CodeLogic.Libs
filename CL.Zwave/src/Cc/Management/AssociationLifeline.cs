@@ -17,12 +17,13 @@ namespace CL.Zwave.Cc.Management;
 public static class AssociationLifeline
 {
     /// <summary>
-    /// The lifeline groups by spec defaults: group 1 when the node supports Z-Wave Plus Info (zwave-js
-    /// <c>getLifelineGroupIds</c> without device config).
+    /// The lifeline groups: those of the node's device file, else by spec defaults: group 1 when the node supports
+    /// Z-Wave Plus Info (zwave-js <c>getLifelineGroupIds</c>).
     /// </summary>
     public static IReadOnlyList<int> LifelineGroupIds(ICcInterviewContext ctx)
     {
         ArgumentNullException.ThrowIfNull(ctx);
+        if (ctx.Device?.LifelineGroups is { Count: > 0 } fromFile) return fromFile;
         return ctx.Supports(CommandClasses.ZwavePlusInfo) ? [1] : [];
     }
 

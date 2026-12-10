@@ -52,7 +52,7 @@ public sealed class ZwaveLibrary : ILibrary, IAsyncDisposable
     public InclusionUserCallbacks? InclusionUserCallbacks { get; set; }
 
     /// <summary>
-    /// The application's device handlers, checked before the built-in ones (<see cref="DeviceDefinitions.BuiltIn"/>).
+    /// The application's device handlers written in code, checked before device files.
     /// Add them before Start; they apply to every controller.
     /// </summary>
     public List<DeviceDefinition> Devices { get; } = [];

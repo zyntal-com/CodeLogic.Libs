@@ -1,0 +1,30 @@
+{
+  "$schema": "../schema/device.app.schema.json",
+  "device": "everspring/ac301",
+  "icon": "radiator",
+  "category": "climate",
+  "views": [
+    {
+      "id": "main",
+      "title": "Radiator",
+      "widgets": [
+        {
+          "type": "thermostat",
+          "label": "Heating",
+          "bindings": {
+            "setpoint": {"cc": "ThermostatSetpoint", "property": "setpoint", "key": 1},
+            "mode": {"cc": "ThermostatMode", "property": "mode"},
+            "temperature": {"cc": "MultilevelSensor", "property": "Air temperature"}
+          }
+        },
+        {"type": "slider", "label": "Energy save setpoint", "value": {"cc": "ThermostatSetpoint", "property": "setpoint", "key": 11}},
+        {"type": "battery"}
+      ]
+    },
+    {
+      "id": "settings",
+      "title": "Settings",
+      "widgets": [{"type": "parameters"}]
+    }
+  ]
+}

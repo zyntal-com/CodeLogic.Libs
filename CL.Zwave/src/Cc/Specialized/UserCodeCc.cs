@@ -154,10 +154,17 @@ public static class UserCodeCc
     public const byte UserCodeChecksumReport = 0x12;
 
     /// <summary>
-    /// Whether the interview queries every user code (zwave-js interview option <c>queryAllUserCodes</c>). When false, the
-    /// first interview of a node clears all codes instead, as the specification recommends right after inclusion.
+    /// Whether the interview queries every user code (zwave-js interview option <c>queryAllUserCodes</c>). When false,
+    /// the codes are not read during the interview (see <see cref="ClearUserCodesOnFirstInterview"/>).
     /// </summary>
     public static bool QueryAllUserCodes { get; set; }
+
+    /// <summary>
+    /// Whether the first interview of a node deletes every user code on the device, as zwave-js does when
+    /// <see cref="QueryAllUserCodes"/> is off. <b>Off by default</b>: the first interview is also what runs when a
+    /// network is taken over from another controller, and deleting would wipe the codes of its locks and keypads.
+    /// </summary>
+    public static bool ClearUserCodesOnFirstInterview { get; set; }
 
     /// <summary>A value ID of this CC.</summary>
     public static ValueId Value(string property, byte endpoint = 0, string? propertyKey = null) => new(CommandClasses.UserCode, endpoint, property, propertyKey);
@@ -399,18 +406,21 @@ public static class UserCodeCc
                 ctx.SetMetadata(UserCode(userId, ep), UserCodeMetadata(userId));
             }
 
-            await RefreshAsync(ctx, QueryAllUserCodes, bootstrapped, ct).ConfigureAwait(false);
+            var action = ctx.Device?.UserCodes;
+            var queryAll = action == UserCodeAction.Query || (action is null && QueryAllUserCodes);
+            var clear = action == UserCodeAction.Clear || (action is null && ClearUserCodesOnFirstInterview);
+            await RefreshAsync(ctx, queryAll, bootstrapped, clear, ct).ConfigureAwait(false);
             return Result.Success();
         }
 
         // Calling refreshValues directly means the user wants the codes queried.
         public async Task<Result> RefreshValuesAsync(ICcInterviewContext ctx, CancellationToken ct)
         {
-            await RefreshAsync(ctx, true, true, ct).ConfigureAwait(false);
+            await RefreshAsync(ctx, true, true, false, ct).ConfigureAwait(false);
             return Result.Success();
         }
 
-        private static async Task RefreshAsync(ICcInterviewContext ctx, bool queryAllUserCodes, bool bootstrapped, CancellationToken ct)
+        private static async Task RefreshAsync(ICcInterviewContext ctx, bool queryAllUserCodes, bool bootstrapped, bool clearOnFirst, CancellationToken ct)
         {
             var ep = ctx.EndpointIndex;
             if (ctx.Supports(CommandClasses.UserCredential) && !(ctx.GetValue(UserCredentialUsers(ep)) is { } u && Cch.ToInt(u) == 0)) return;
@@ -420,7 +430,8 @@ public static class UserCodeCc
             var keypadModes = ctx.GetValue(SupportedKeypadModes(ep)) as IReadOnlyCollection<KeypadMode> ?? [];
             var supportedUsers = ctx.GetValue(SupportedUsers(ep)) is { } n ? Cch.ToInt(n) : 0;
             var multipleReport = ctx.GetValue(SupportsMultipleUserCodeReport(ep)) is true;
-            var delete = !bootstrapped && !queryAllUserCodes;
+            var firstWithoutQuery = !bootstrapped && !queryAllUserCodes;
+            var delete = firstWithoutQuery && clearOnFirst;
 
             if (ctx.Version >= 2)
             {
@@ -444,7 +455,11 @@ public static class UserCodeCc
                     currentChecksum = checksum.IsSuccess ? checksum.Value!.UserCodeChecksum : null;
                 }
 
-                if (delete)
+                if (firstWithoutQuery && !delete)
+                {
+                    ctx.Log("Initial interview, user codes are left on the device and not queried");
+                }
+                else if (delete)
                 {
                     ctx.Log("Initial interview, clearing all user codes...");
                     await ctx.SendAsync(new UserCodeExtendedUserCodeSet([new UserCodeEntry(0, UserIdStatus.Available)]), ct).ConfigureAwait(false);
@@ -476,6 +491,10 @@ public static class UserCodeCc
             {
                 ctx.Log("Initial interview, clearing all user codes...");
                 await ctx.SendAsync(new UserCodeSet(0, UserIdStatus.Available), ct).ConfigureAwait(false);
+            }
+            else if (firstWithoutQuery)
+            {
+                ctx.Log("Initial interview, user codes are left on the device and not queried");
             }
             else
             {

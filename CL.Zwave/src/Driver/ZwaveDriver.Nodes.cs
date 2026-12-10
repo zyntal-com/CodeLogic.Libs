@@ -85,13 +85,17 @@ public sealed partial class ZwaveDriver
     }
 
     /// <summary>
-    /// Attaches the matching device handler (<see cref="ZwaveDriverOptions.Devices"/>, then the built-in ones) once the
-    /// node's manufacturer and product IDs are known. Does nothing when one is attached or none matches.
+    /// Attaches the matching device handler (<see cref="ZwaveDriverOptions.Devices"/>, then a device file from
+    /// <see cref="ZwaveDriverOptions.DeviceRepository"/>) once the node's manufacturer and product IDs are known. Does
+    /// nothing when one is attached or none matches.
     /// </summary>
     internal void AttachDevice(ZwaveNode node)
     {
         if (node.Device is not null || DeviceId.Of(node) is not { } id) return;
-        if (DeviceDefinitions.Find(id, Options.Devices) is not { } definition) return;
+        var definition = Options.Devices.FirstOrDefault(d => d.Matches(id));
+        if (definition is null && Options.DeviceRepository.Find(id, DeviceFileHandler.FirmwareOf(node)) is { } entry)
+            definition = DeviceFileHandler.DefinitionOf(entry);
+        if (definition is null) return;
         try
         {
             var handler = definition.Create();
