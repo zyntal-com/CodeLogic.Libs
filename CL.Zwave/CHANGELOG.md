@@ -74,6 +74,22 @@ workarounds.
     `set_suc_failed`, `replace_failed_node_failed`, `join_network_failed`.
 - **Inclusion Controller CC (0x74):** Initiate and Complete commands.
 
+- **OTA firmware updates:**
+  - Firmware Update Meta Data CC (v8, all commands, interviewer).
+  - `ZwaveDriver.UpdateFirmwareAsync` for one or more targets: the fragment size follows the payload limit minus
+    encapsulation, CRC-16 per fragment, progress and finished events, the Status Report wait time, resume and
+    non-secure transfer, `AbortFirmwareUpdateAsync`, and a new interview afterwards.
+  - The controller answers meta data, request and prepare queries as a target that cannot be updated.
+  - `FirmwareFile` reads .bin, .hex (Intel HEX), .ota/.otz, .gbl, Aeotec .exe updaters and ZIP archives with one
+    firmware file. Encrypted .hec files are rejected.
+- **Controller diagnostics:**
+  - `GetBackgroundRssiRequest`, `SetRFReceiveModeRequest`, `SendTestFrameRequest`.
+  - SerialApiSetup TX power (8 and 16 bit), Long Range maximum TX power, supported regions, region info and set
+    region.
+  - `ZwaveDriver` wrappers: `GetBackgroundRssiAsync`, `SetRFReceiveModeAsync`, `SendTestFrameAsync`,
+    `Get/SetPowerlevelAsync`, `Get/SetMaxLongRangePowerlevelAsync`, `Get/SetRFRegionAsync`,
+    `GetSupportedRFRegionsAsync` and `GetRFRegionInfoAsync`.
+
 ### Fixed during development
 
 - **KEX Fail codes:** `KexFailType` values now match the specification. They were shifted in the first codec.

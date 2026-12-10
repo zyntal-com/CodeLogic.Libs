@@ -63,6 +63,7 @@ public sealed partial class ZwaveDriver : IAsyncDisposable
             SetSecurityClass = (node, c, granted) => GetOrAddNode(node).SetSecurityClass(c, granted),
         };
         ApplyKeys();
+        CommandReceived += OnFirmwareUpdateCommand;
     }
 
     /// <summary>The Serial API host.</summary>

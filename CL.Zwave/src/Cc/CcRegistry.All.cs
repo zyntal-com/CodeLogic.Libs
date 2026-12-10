@@ -29,6 +29,7 @@ public static partial class CcRegistry
         Management.AssociationCc.Definition,
         Management.MultiChannelAssociationCc.Definition,
         Management.AssociationGroupInfoCc.Definition,
+        Management.FirmwareUpdateMetaDataCc.Definition,
         Encapsulation.SupervisionCc.Definition,
         Encapsulation.MultiChannelCc.Definition,
         Encapsulation.Crc16Cc.Definition,

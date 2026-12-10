@@ -115,4 +115,22 @@ public static class ZwaveErrors
 
     /// <summary>Joining another network (learn mode) is not permitted, failed or is not running. Kind: <see cref="ConflictError"/>.</summary>
     public const string JoinNetworkFailed = "zwave.join_network_failed";
+
+    /// <summary>A firmware file is not in a supported format or is damaged (also: encrypted formats, which are not supported). Kind: <see cref="ValidationError"/>.</summary>
+    public const string FirmwareFileInvalid = "zwave.firmware_file_invalid";
+
+    /// <summary>A firmware update is already running for the node. Kind: <see cref="ConflictError"/>.</summary>
+    public const string FirmwareUpdateBusy = "zwave.firmware_update_busy";
+
+    /// <summary>The node refused to start the firmware update, or did not answer. Kind: <see cref="ConflictError"/> or <see cref="TimeoutError"/>.</summary>
+    public const string FirmwareUpdateFailedToStart = "zwave.firmware_update_failed_to_start";
+
+    /// <summary>The firmware (target) of the node is not upgradable. Kind: <see cref="ValidationError"/>.</summary>
+    public const string FirmwareNotUpgradable = "zwave.firmware_not_upgradable";
+
+    /// <summary>The node has no such firmware target. Kind: <see cref="ValidationError"/>.</summary>
+    public const string FirmwareTargetNotFound = "zwave.firmware_target_not_found";
+
+    /// <summary>A firmware update could not be aborted (already transferred, or the node did not confirm). Kind: <see cref="ConflictError"/>.</summary>
+    public const string FirmwareUpdateAbortFailed = "zwave.firmware_update_abort_failed";
 }
