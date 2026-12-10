@@ -138,6 +138,27 @@ public sealed class SecurityManager2
         }
     }
 
+    /// <summary>
+    /// Returns and forgets the SPAN nonce we generated last (still within its grace period). Used when the peer
+    /// encrypted with the previous SPAN at the same time as we did (zwave-js <c>currentSPAN</c>).
+    /// </summary>
+    public byte[]? TakeCurrentSpanNonce(ushort peer)
+    {
+        lock (_gate)
+        {
+            if (!_span.TryGetValue(peer, out var e) || e.CurrentNonce is null) return null;
+            var nonce = e.CurrentNonceExpires > _time.GetTimestamp() ? e.CurrentNonce : null;
+            e.CurrentNonce = null;
+            return nonce;
+        }
+    }
+
+    /// <summary>Restores the LocalEI state (we sent our receiver EI) after a failed decryption attempt.</summary>
+    public void RestoreLocalEi(ushort peer, byte[] receiverEi)
+    {
+        lock (_gate) _span[peer] = new SpanEntry { State = SpanState.LocalEi, ReceiverEi = receiverEi };
+    }
+
     /// <summary>Whether the SPAN with the peer uses this class.</summary>
     public bool HasUsedSecurityClass(ushort peer, SecurityClass securityClass) => GetSpanSecurityClass(peer) == securityClass;
 

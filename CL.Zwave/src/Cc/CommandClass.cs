@@ -111,8 +111,12 @@ public interface IMultiEncapsulatingCc
 /// <summary>A command the registry does not know (or could not parse); keeps the raw frame.</summary>
 /// <param name="frame">The frame.</param>
 /// <param name="reason">Why it is not typed, when parsing failed.</param>
-public sealed class UnknownCommand(CcFrame frame, string? reason = null) : CommandClass
+/// <param name="error">The parser exception, when parsing failed.</param>
+public sealed class UnknownCommand(CcFrame frame, string? reason = null, Exception? error = null) : CommandClass
 {
+    /// <summary>The parser's exception, if one failed (e.g. a <c>Security2DecodeException</c>).</summary>
+    public Exception? Error => error;
+
     /// <summary>The raw frame.</summary>
     public CcFrame Frame => frame;
 

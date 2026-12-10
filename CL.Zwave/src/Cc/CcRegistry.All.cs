@@ -28,5 +28,7 @@ public static partial class CcRegistry
         Encapsulation.Crc16Cc.Definition,
         Encapsulation.MultiCommandCc.Definition,
         Encapsulation.TransportServiceCc.Definition,
+        Encapsulation.Security2Cc.Definition,
+        Encapsulation.SecurityCc.Definition,
     ];
 }

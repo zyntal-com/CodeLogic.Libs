@@ -118,7 +118,7 @@ public static partial class CcRegistry
             }
             catch (Exception ex) when (ex is PayloadTooShortException or ArgumentException or IndexOutOfRangeException or InvalidOperationException)
             {
-                cc = new UnknownCommand(frame, ex.Message);
+                cc = new UnknownCommand(frame, ex.Message, ex);
             }
         }
         cc.NodeId = frame.NodeId;
