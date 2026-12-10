@@ -12,6 +12,7 @@
         {"type": "meter", "label": "Power", "value": {"cc": "Meter", "property": "value", "key": 66049}, "unit": "W"},
         {"type": "meter", "label": "Energy", "value": {"cc": "Meter", "property": "value", "key": 65537}, "unit": "kWh"},
         {"type": "meter", "label": "Current", "value": {"cc": "Meter", "property": "value", "key": 66817}, "unit": "A"},
+        {"type": "meter", "label": "Voltage", "value": {"cc": "Meter", "property": "value", "key": 66561}, "unit": "V"},
         {"type": "button", "label": "Reset energy counter", "target": {"cc": "Meter", "property": "reset"}, "press": true}
       ]
     },
