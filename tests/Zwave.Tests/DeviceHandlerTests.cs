@@ -231,6 +231,30 @@ public class DeviceHandlerTests
     }
 
     [Fact]
+    public async Task Store_with_verify_reads_the_slot_back_in_the_same_wake_up()
+    {
+        await using var rig = await StartAsync();
+        var memory = new Dictionary<int, (UserIdStatus, byte[])>();
+        var mock = rig.Network.Add(Keypad(7, memory));
+        var slots = await InterviewKeypadAsync(rig, mock);
+        await WaitUntilAsync(() => !mock.Awake);
+
+        var args = System.Text.Json.JsonDocument.Parse($$"""{"slot": 4, "code": "{{Convert.ToHexString(Tag)}}", "verify": true}""").RootElement;
+        var store = slots.InvokeAsync("store", args);
+        mock.WakeUp(); // one wake-up for the write and the read-back
+        var result = await store.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.True(result.IsSuccess, result.Error?.Message);
+        Assert.Contains("read back", result.Value!.Message, StringComparison.Ordinal);
+        Assert.Equal(Tag, memory[4].Item2);
+
+        // A single slot can be read on its own too.
+        var read = slots.InvokeAsync("read", System.Text.Json.JsonDocument.Parse("""{"slot": 4}""").RootElement);
+        mock.WakeUp();
+        Assert.True((await read.WaitAsync(TimeSpan.FromSeconds(10))).IsSuccess);
+        Assert.Contains("read", slots.Actions);
+    }
+
+    [Fact]
     public async Task First_interview_leaves_user_codes_alone_unless_clearing_is_enabled()
     {
         // No device file: the global settings apply. Default: neither queried nor cleared.

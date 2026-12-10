@@ -313,7 +313,7 @@ Every read is also reported as the feature event `credentialRead` (`driver.Featu
 the event bus). Its data holds the credential as text, `learning`, and `slot`: the slot that already holds it, or
 null. Writes and reads of slots report `slotsChanged`.
 
-The same actions are available to applications as `learn`, `store`, `clear` and `refresh` through
+The same actions are available to applications as `learn`, `store`, `clear`, `read` (one slot) and `refresh` (all) through
 `InvokeAsync(node, new WidgetAction(WidgetActionKind.Feature, Feature: "slots", Action: "learn", Argument: ...))`.
 
 ### Views

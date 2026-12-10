@@ -100,7 +100,7 @@ public sealed class CredentialSlotsFeature : DeviceFeature
         [.. Enumerable.Range(From, To - From + 1).Select(slot => StoredCredential(slot) is { } c ? new CredentialSlot(slot, c, Format(c)) : new CredentialSlot(slot, null, null))];
 
     /// <inheritdoc/>
-    public override IReadOnlyList<string> Actions => LearnUserId is null ? ["store", "clear", "refresh"] : ["learn", "store", "clear", "refresh"];
+    public override IReadOnlyList<string> Actions => LearnUserId is null ? ["store", "clear", "read", "refresh"] : ["learn", "store", "clear", "read", "refresh"];
 
     /// <inheritdoc/>
     public override object? State => new { slots = Slots.Select(s => new { slot = s.Slot, occupied = s.IsOccupied, text = s.Text }), lastCredential = LastCredential is { } c ? Format(c) : null, raw = Raw, codeLength = CodeLength };
@@ -152,10 +152,22 @@ public sealed class CredentialSlotsFeature : DeviceFeature
                     return Error.Validation(ZwaveErrors.PayloadInvalid, "The code must be hex digits.");
                 }
                 var stored = await StoreAsync(slot, bytes, cancellationToken).ConfigureAwait(false);
-                return stored.IsFailure ? stored.Error! : new FeatureActionResult($"Stored in slot {slot}.");
+                if (stored.IsFailure) return stored.Error!;
+                if (!FeatureJson.Bool(args, "verify", false)) return new FeatureActionResult($"Stored in slot {slot}.");
+                // Read it back in the same wake-up: the device stays awake while commands are queued.
+                var check = await ReadSlotAsync(slot, cancellationToken).ConfigureAwait(false);
+                if (check.IsFailure) return check.Error!;
+                return check.Value!.Credential is { } held && held.AsSpan().SequenceEqual(Normalize(bytes))
+                    ? new FeatureActionResult($"Stored in slot {slot} and read back.", new { slot, verified = true, text = check.Value.Text })
+                    : Error.Conflict(ZwaveErrors.PayloadInvalid, $"Slot {slot} was written, but the device reports {(check.Value.Text ?? "it empty")}.");
             case "clear":
                 var cleared = await ClearAsync(slot, cancellationToken).ConfigureAwait(false);
                 return cleared.IsFailure ? cleared.Error! : new FeatureActionResult($"Slot {slot} cleared.");
+            case "read":
+                var one = await ReadSlotAsync(slot, cancellationToken).ConfigureAwait(false);
+                return one.IsFailure ? one.Error! : new FeatureActionResult(
+                    one.Value!.IsOccupied ? $"Slot {slot} holds {one.Value.Text}." : $"Slot {slot} is empty.",
+                    new { slot, occupied = one.Value.IsOccupied, text = one.Value.Text });
             case "refresh":
                 var read = await RefreshAsync(cancellationToken).ConfigureAwait(false);
                 return read.IsFailure ? read.Error! : new FeatureActionResult("Slots read.", State);
@@ -225,6 +237,19 @@ public sealed class CredentialSlotsFeature : DeviceFeature
     {
         if (CheckSlot(slot) is { } bad) return bad;
         return await WriteAsync(slot, UserIdStatus.Available, ClearWithZeros ? new byte[CodeLength] : [], cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Reads one slot from the device (at the next wake-up of a sleeping device), e.g. to check a write.</summary>
+    /// <param name="slot">The slot.</param>
+    /// <param name="cancellationToken">Cancels waiting.</param>
+    public async Task<Result<CredentialSlot>> ReadSlotAsync(int slot, CancellationToken cancellationToken = default)
+    {
+        if (CheckSlot(slot) is { } bad) return bad;
+        var r = await Driver.GetAsync(new UserCodeGet((byte)slot) { NodeId = Node.Id }, null, cancellationToken).ConfigureAwait(false);
+        if (r.IsFailure) return r.Error!;
+        Remember(slot, r.Value!.UserIdStatus, r.Value.RawCode ?? UserCodes.ToBytes(r.Value.UserCode));
+        RaiseEvent("slotsChanged", new { slot });
+        return Slots.First(s => s.Slot == slot);
     }
 
     /// <summary>Reads all slots (at the next wake-up of a sleeping device).</summary>

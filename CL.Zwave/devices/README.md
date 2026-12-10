@@ -79,7 +79,7 @@ key, as in the driver's value store.
 |---|---|---|
 | `credentialSlots` | keypads and locks that keep tags or codes in User Code slots, including ones that report a read tag and take its raw bytes back (Jeedom/OpenZWave flow) | `slots {from,to}`, `learnFrom {userId}`, `codeLength`, `raw`, `clear` (`zeros`/`status`), `unique`, `learnTimeoutSeconds` |
 
-The actions are `learn {slot}`, `store {slot, code}`, `clear {slot}` and `refresh`. For raw slots the code is hex.
+The actions are `learn {slot}`, `store {slot, code, verify}` (`verify: true` reads the slot back in the same wake-up), `clear {slot}`, `read {slot}` (reads one slot back, e.g. to check a write) and `refresh` (reads all). For raw slots the code is hex.
 
 Applications can add their own types with `FeatureRegistry.Register` before loading files.
 

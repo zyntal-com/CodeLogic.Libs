@@ -15,7 +15,7 @@
           "type": "credentialSlots",
           "label": "Tags and codes",
           "feature": "slots",
-          "actions": ["learn", "store", "clear", "refresh"],
+          "actions": ["learn", "store", "clear", "read", "refresh"],
           "text": "Learn: start it here, then press Home and swipe the tag (or type the code and press Enter). The keypad takes the change at its next wake-up: press Home, 1, Enter."
         }
       ]

@@ -225,7 +225,7 @@ public class DeviceFileTests
         Assert.Contains(widgets, w => w is { Type: WidgetType.Battery, Unit: "%" } && Equals(w.Value!.Current, (byte)100) || w.Type == WidgetType.Battery);
         var slots = Assert.Single(widgets, w => w.Type == WidgetType.CredentialSlots);
         Assert.Equal("slots", slots.Feature);
-        Assert.Equal(["learn", "store", "clear", "refresh"], slots.Actions);
+        Assert.Equal(["learn", "store", "clear", "read", "refresh"], slots.Actions);
         Assert.NotNull(slots.State);
         Assert.DoesNotContain(widgets, w => w.Type == WidgetType.BinarySensor); // no Notification CC on this mock
 

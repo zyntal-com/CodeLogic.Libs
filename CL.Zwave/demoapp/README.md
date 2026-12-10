@@ -10,6 +10,11 @@ Values update live through Server-Sent Events. The page also has:
 - **an activity feed** per node: value changes, notifications and feature events since the page opened;
 - **a scan panel** on credential slot widgets: shows the tag or code the keypad just read, whether a slot already
   holds it, and a button to store it in the first free slot.
+- **guided learning** for credential slots (the Wintop Mini Keypad RFID): pick a slot, scan the tag (Home + swipe),
+  store it (sent at the keypad's next wake-up, Home 1 Enter, and read back to check), then test it with a normal
+  swipe. The test passes when the keypad's Access Control event names the slot.
+
+The page uses Bootstrap 6 (alpha), served from `wwwroot/lib/bootstrap` (MIT, see its LICENSE): no CDN.
 
 ```bash
 dotnet run --project CL.Zwave/demoapp -- --port COM3 --urls http://localhost:5080

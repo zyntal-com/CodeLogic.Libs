@@ -1,13 +1,14 @@
-// CL.Zwave demo front end: lists the nodes and draws each node's views. Every widget type of the device app format
-// has a renderer below; values and metadata come from /api/nodes/{controller}/{id}/views.
-"use strict";
+// CL.Zwave demo front end (Bootstrap 6): lists the nodes and draws each node's views. Every widget type of the device
+// app format has a renderer below; values and metadata come from /api/nodes/{controller}/{id}/views. Credential slot
+// widgets (keypads) also get a guided learn wizard that ends with a test scan.
+import { Dialog } from "./lib/bootstrap/bootstrap.bundle.min.js";
 
 const state = { info: null, nodes: [], current: null, view: null, tab: 0, activity: {}, scans: {} };
 const nodeKey = (controller, id) => `${controller}/${id}`;
 const FRESH_MS = 4000;
+const clock = (t) => new Date(t).toLocaleTimeString();
 // Flash an item the first time it is drawn (views are redrawn on every event).
 const fresh = (item) => (item.flashed || Date.now() - item.at > FRESH_MS ? "" : ((item.flashed = true), "fresh"));
-const clock = (t) => new Date(t).toLocaleTimeString();
 const $ = (sel) => document.querySelector(sel);
 
 function el(tag, attrs = {}, ...children) {
@@ -18,9 +19,14 @@ function el(tag, attrs = {}, ...children) {
     else if (k === "class") e.className = v;
     else e.setAttribute(k, v === true ? "" : v);
   }
-  for (const c of children.flat()) if (c !== null && c !== undefined) e.append(c instanceof Node ? c : document.createTextNode(String(c)));
+  for (const c of children.flat()) if (c !== null && c !== undefined && c !== false) e.append(c instanceof Node ? c : document.createTextNode(String(c)));
   return e;
 }
+
+const kbd = (text) => el("kbd", {}, text);
+const spinner = (text) => el("div", { class: "wait fg-2" }, el("span", { class: "spinner-border spinner-sm", "aria-hidden": "true" }), text);
+const alertBox = (theme, ...content) => el("div", { class: `alert theme-${theme}`, role: theme === "danger" ? "alert" : "status" }, el("div", {}, ...content));
+const button = (cls, text, onclick, extra = {}) => el("button", { type: "button", class: cls, onclick, ...extra }, text);
 
 function toast(text) {
   const t = $("#toast");
@@ -37,6 +43,11 @@ async function api(path, options) {
   return body;
 }
 
+const invokeUrl = (controller, id) => `/api/nodes/${encodeURIComponent(controller)}/${id}/invoke`;
+const post = (controller, id, action, signal) => api(invokeUrl(controller, id), {
+  method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(action), signal,
+});
+
 // ── Formatting ────────────────────────────────────────────────────────────
 
 function stateLabel(bound) {
@@ -46,7 +57,7 @@ function stateLabel(bound) {
   return null;
 }
 
-function fmt(bound, unit) {
+function fmt(bound) {
   if (!bound) return "–";
   const label = stateLabel(bound);
   if (label) return label;
@@ -58,13 +69,20 @@ function fmt(bound, unit) {
   return String(v);
 }
 
-function valueBlock(bound, unit) {
-  return el("div", {}, el("span", { class: "big" }, fmt(bound)), unit && !stateLabel(bound) ? el("span", { class: "unit" }, unit) : null);
-}
+const valueBlock = (bound, unit) =>
+  el("div", { class: "value" }, fmt(bound), unit && !stateLabel(bound) ? el("span", { class: "unit" }, unit) : null);
 
+const toolbar = (...items) => el("div", { class: "d-flex flex-wrap align-items-center gap-3" }, ...items);
+const hint = (text) => (text ? el("small", { class: "fg-3" }, text) : null);
+
+// A widget card. Wide widgets (sections) take the whole row.
 function card(w, ...content) {
-  return el("div", { class: "w" + (w.type === "credentialSlots" || w.type === "section" ? " wide" : "") },
-    el("h3", {}, w.label), ...content, w.text ? el("div", { class: "hint" }, w.text) : null);
+  const wide = w.type === "section";
+  return el("section", { class: `card h-100 ${wide ? "g-col-12" : "g-col-12 md:g-col-6 xl:g-col-4"}` },
+    el("div", { class: "card-body" },
+      el("h3", { class: "fs-sm fw-semibold fg-3 mb-0" }, w.label),
+      ...content,
+      hint(w.text)));
 }
 
 // ── Actions ───────────────────────────────────────────────────────────────
@@ -72,11 +90,7 @@ function card(w, ...content) {
 async function invoke(action) {
   const n = state.current;
   try {
-    const r = await api(`/api/nodes/${encodeURIComponent(n.controller)}/${n.id}/invoke`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(action),
-    });
+    const r = await post(n.controller, n.id, action);
     toast(r?.result?.message ?? "Sent.");
     await loadView();
   } catch (e) {
@@ -86,6 +100,13 @@ async function invoke(action) {
 
 const setValue = (target, value) => invoke({ kind: "set", value: target, argument: value });
 const featureAction = (feature, action, argument) => invoke({ kind: "feature", feature, action, argument });
+const setButton = (onclick, text = "Set") => button("btn-solid theme-primary btn-sm", text, onclick);
+const quietButton = (text, onclick, extra) => button("btn-outline theme-secondary btn-sm", text, onclick, extra);
+
+function statesSelect(states, current) {
+  return el("select", { class: "form-control form-control-sm w-auto", "aria-label": "Value" },
+    Object.entries(states).map(([k, label]) => el("option", { value: k, selected: String(current) === k }, label)));
+}
 
 // ── Widget renderers ──────────────────────────────────────────────────────
 
@@ -93,16 +114,14 @@ const renderers = {
   switch(w) {
     const on = w.value?.current === true || (typeof w.value?.current === "number" && w.value.current > 0);
     return card(w,
-      el("div", { class: "big" + (on ? " on" : "") }, on ? "On" : "Off"),
-      w.target ? el("div", { class: "row" },
-        el("button", { class: "act", onclick: () => setValue(w.target, true) }, "On"),
-        el("button", { class: "act", onclick: () => setValue(w.target, false) }, "Off")) : null);
+      el("div", { class: `value ${on ? "fg-success" : ""}` }, on ? "On" : "Off"),
+      w.target ? toolbar(setButton(() => setValue(w.target, true), "On"), quietButton("Off", () => setValue(w.target, false))) : null);
   },
   slider(w) {
     const m = w.value?.metadata ?? {};
-    const input = el("input", { type: "range", min: m.min ?? 0, max: m.max ?? 99, step: "any", value: w.value?.current ?? 0 });
+    const input = el("input", { type: "range", class: "form-range-input", min: m.min ?? 0, max: m.max ?? 99, step: "any", value: w.value?.current ?? 0, "aria-label": w.label });
     return card(w, valueBlock(w.value, w.unit),
-      w.target ? el("div", { class: "row" }, input, el("button", { class: "act", onclick: () => setValue(w.target, Number(input.value)) }, "Set")) : null);
+      w.target ? toolbar(el("div", { class: "form-range flex-grow-1" }, input), setButton(() => setValue(w.target, Number(input.value)))) : null);
   },
   sensor: (w) => card(w, valueBlock(w.value, w.unit)),
   meter: (w) => card(w, valueBlock(w.value, w.unit)),
@@ -110,88 +129,111 @@ const renderers = {
   binarySensor(w) {
     const v = w.value?.current;
     const on = w.on?.length ? w.on.includes(Number(v)) : v === true || (typeof v === "number" && v > 0);
-    return card(w, el("div", { class: "big" + (on ? " on" : "") }, on ? "Active" : "Idle"),
-      stateLabel(w.value) ? el("div", { class: "hint" }, stateLabel(w.value)) : null);
+    return card(w,
+      el("div", {}, el("span", { class: `badge ${on ? "theme-warning" : "badge-subtle theme-secondary"}` }, on ? "Active" : "Idle")),
+      hint(stateLabel(w.value)));
   },
   select(w) {
-    const states = w.value?.metadata?.states ?? {};
-    const sel = el("select", {}, Object.entries(states).map(([k, label]) => el("option", { value: k, selected: String(w.value?.current) === k }, label)));
+    const sel = statesSelect(w.value?.metadata?.states ?? {}, w.value?.current);
     return card(w, valueBlock(w.value, w.unit),
-      w.target ? el("div", { class: "row" }, sel, el("button", { class: "act", onclick: () => setValue(w.target, Number(sel.value)) }, "Set")) : null);
+      w.target ? toolbar(sel, setButton(() => setValue(w.target, Number(sel.value)))) : null);
   },
   thermostat(w) {
     const b = w.bindings ?? {};
     const sp = b.setpoint;
     const m = sp?.metadata ?? {};
-    const input = el("input", { type: "number", step: "0.5", min: m.min, max: m.max, value: sp?.current ?? "", style: "width: 90px" });
+    const input = el("input", { type: "number", class: "form-control form-control-sm input-num", step: "0.5", min: m.min, max: m.max, value: sp?.current ?? "", "aria-label": "Setpoint" });
     return card(w,
-      el("div", {}, el("span", { class: "big" }, fmt(sp)), el("span", { class: "unit" }, w.unit ?? "°C"), el("span", { class: "muted" }, "  setpoint")),
-      b.temperature ? el("div", {}, "Room: ", fmt(b.temperature), " ", b.temperature.metadata?.unit ?? "°C") : null,
-      b.mode ? el("div", {}, "Mode: ", fmt(b.mode)) : null,
-      m.min !== undefined ? el("div", { class: "hint" }, `Range ${m.min}–${m.max} ${w.unit ?? ""}`) : null,
-      w.target ? el("div", { class: "row" }, input, el("button", { class: "act", onclick: () => setValue(w.target, Number(input.value)) }, "Set")) : null);
+      el("div", { class: "d-flex align-items-baseline gap-3" }, valueBlock(sp, w.unit ?? "°C"), el("span", { class: "fg-3 fs-sm" }, "setpoint")),
+      el("dl", { class: "fs-sm mb-0" },
+        b.temperature ? el("div", { class: "d-flex gap-3" }, el("dt", { class: "fw-normal fg-3" }, "Room"), el("dd", { class: "mb-0" }, `${fmt(b.temperature)} ${b.temperature.metadata?.unit ?? "°C"}`)) : null,
+        b.mode ? el("div", { class: "d-flex gap-3" }, el("dt", { class: "fw-normal fg-3" }, "Mode"), el("dd", { class: "mb-0" }, fmt(b.mode))) : null),
+      m.min !== undefined ? hint(`Range ${m.min}–${m.max} ${w.unit ?? ""}`) : null,
+      w.target ? toolbar(input, setButton(() => setValue(w.target, Number(input.value)))) : null);
   },
   parameter(w) {
     const m = w.value?.metadata ?? {};
     const states = m.states ?? {};
-    const hasStates = Object.keys(states).length > 0;
-    const input = hasStates
-      ? el("select", {}, Object.entries(states).map(([k, label]) => el("option", { value: k, selected: String(w.value?.current) === k }, label)))
-      : el("input", { type: "number", min: m.min, max: m.max, value: w.value?.current ?? "", style: "width: 110px" });
+    const input = Object.keys(states).length
+      ? statesSelect(states, w.value?.current)
+      : el("input", { type: "number", class: "form-control form-control-sm input-num", min: m.min, max: m.max, value: w.value?.current ?? "", "aria-label": w.label });
     const range = m.min !== undefined && m.max !== undefined ? `${m.min}–${m.max}` : "";
-    return el("div", { class: "w" },
-      el("h3", {}, `#${w.parameter}${w.value?.id?.propertyKey ? ` [${Number(w.value.id.propertyKey).toString(16)}]` : ""} ${w.label}`),
-      valueBlock(w.value, w.unit),
-      el("div", { class: "hint" }, [range, m.default !== undefined ? `default ${m.default}` : ""].filter(Boolean).join(" · ")),
-      w.text ? el("div", { class: "hint" }, w.text) : null,
-      w.target ? el("div", { class: "row" }, input,
-        el("button", { class: "act", onclick: () => setValue(w.target, Number(input.value)) }, "Set"),
-        el("button", { class: "act", title: "Read from the device", onclick: () => invoke({ kind: "refresh", value: w.value.id }) }, "Read")) : null);
+    const key = w.value?.id?.propertyKey ? ` [${Number(w.value.id.propertyKey).toString(16)}]` : "";
+    return el("section", { class: "card h-100 g-col-12 md:g-col-6 xl:g-col-4" },
+      el("div", { class: "card-body" },
+        el("h3", { class: "fs-sm fw-semibold fg-3 mb-0" }, el("span", { class: "badge badge-outline theme-secondary me-2" }, `#${w.parameter}${key}`), w.label),
+        valueBlock(w.value, w.unit),
+        hint([range, m.default !== undefined ? `default ${m.default}` : ""].filter(Boolean).join(" · ")),
+        hint(w.text),
+        w.target ? toolbar(input,
+          setButton(() => setValue(w.target, Number(input.value))),
+          quietButton("Read", () => invoke({ kind: "refresh", value: w.value.id }), { title: "Read from the device" })) : null));
   },
   button(w) {
-    const actions = w.feature ? w.actions.map((a) => el("button", { class: "act", onclick: () => featureAction(w.feature, a) }, a))
-      : [el("button", { class: "act", onclick: () => setValue(w.target, w.press) }, w.label)];
-    return card(w, el("div", { class: "row" }, actions));
+    const actions = w.feature
+      ? w.actions.map((a) => quietButton(a, () => featureAction(w.feature, a)))
+      : [button("btn-solid theme-primary btn-sm", w.label, () => setValue(w.target, w.press))];
+    return card(w, toolbar(actions));
   },
   event(w) {
     const rows = Object.entries(w.bindings ?? {});
     return card(w,
       w.value ? valueBlock(w.value) : null,
-      rows.length ? el("table", {}, rows.map(([key, b]) => el("tr", {}, el("td", {}, key), el("td", {}, fmt(b))))) : null,
-      !w.value && !rows.length ? el("div", { class: "muted" }, "No events yet") : null);
+      rows.length ? el("table", { class: "table table-sm mb-0" }, el("tbody", {}, rows.map(([key, b]) => el("tr", {}, el("th", { scope: "row", class: "fw-normal fg-3" }, key), el("td", {}, fmt(b)))))) : null,
+      !w.value && !rows.length ? hint("No events yet.") : null);
   },
   info: (w) => card(w, w.value ? valueBlock(w.value, w.unit) : null),
-  section: (w) => card(w, el("div", { class: "grid" }, w.widgets.map(render))),
+  section: (w) => card(w, el("div", { class: "contains-inline" }, el("div", { class: "grid gap-5" }, w.widgets.map(render)))),
   credentialSlots(w) {
     const s = w.state ?? { slots: [] };
     const can = (a) => w.actions.includes(a);
-    const codeInput = el("input", { placeholder: s.raw ? "hex, e.g. 112233445566778899AA" : "code", style: "width: 260px" });
-    const scans = (state.scans[nodeKey(state.current.controller, state.current.id)] ?? []).filter((x) => x.feature === w.feature);
+    const key = nodeKey(state.current.controller, state.current.id);
+    const scans = (state.scans[key] ?? []).filter((x) => x.feature === w.feature);
     const last = scans[0];
     const free = s.slots.find((x) => !x.occupied);
+    const codeInput = el("input", { id: "store-code", class: "form-control form-control-sm", placeholder: s.raw ? "Hex, e.g. 112233445566778899AA" : "Code" });
+    const slotSelect = el("select", { class: "form-control form-control-sm w-auto", "aria-label": "Slot" },
+      s.slots.map((x) => el("option", { value: x.slot }, `Slot ${x.slot}${x.occupied ? " (replace)" : ""}`)));
+
     const scanPanel = last
-      ? el("div", { class: ["scan", last.data?.slot ? "known" : "", fresh(last)].join(" ") },
-          el("div", { class: "muted" }, `Scanned ${clock(last.time)}${last.data?.learning ? " · stored by the running learn" : ""}`),
-          el("div", { class: "big" }, last.data?.credential ?? "?"),
-          el("div", {}, last.data?.slot ? `Known: stored in slot ${last.data.slot}` : "Not stored in any slot",
-            !last.data?.slot && free && can("store")
-              ? el("button", { class: "act", style: "margin-left: 10px", onclick: () => featureAction(w.feature, "store", { slot: free.slot, code: last.data.credential }) }, `Store in slot ${free.slot}`)
-              : null),
-          scans.length > 1 ? el("ul", {}, scans.slice(1, 6).map((x) => el("li", {}, `${clock(x.time)} ${x.data?.credential}${x.data?.slot ? ` (slot ${x.data.slot})` : ""}`))) : null)
-      : el("div", { class: "muted", style: "margin-bottom: 8px" }, "Waiting for a scan: press Home and swipe a tag, or type a code and press Enter.");
-    return card(w,
-      scanPanel,
-      el("table", {},
-        el("tr", {}, el("th", {}, "Slot"), el("th", {}, "Stored"), el("th", {}, "")),
-        s.slots.map((slot) => el("tr", {},
-          el("td", {}, slot.slot),
-          el("td", {}, slot.occupied ? el("code", {}, slot.text) : el("span", { class: "muted" }, "empty")),
-          el("td", { class: "row" },
-            can("learn") ? el("button", { class: "act", onclick: () => featureAction(w.feature, "learn", { slot: slot.slot }) }, "Learn") : null,
-            can("store") ? el("button", { class: "act", onclick: () => featureAction(w.feature, "store", { slot: slot.slot, code: codeInput.value }) }, "Store code") : null,
-            can("clear") && slot.occupied ? el("button", { class: "act", onclick: () => featureAction(w.feature, "clear", { slot: slot.slot }) }, "Clear") : null)))),
-      el("div", { class: "row", style: "margin-top: 8px" }, codeInput,
-        can("refresh") ? el("button", { class: "act", onclick: () => featureAction(w.feature, "refresh") }, "Read all slots") : null));
+      ? el("div", { class: `alert ${last.data?.slot ? "theme-success" : "theme-info"} ${fresh(last)}`, role: "status" },
+          el("div", { class: "vstack gap-3" },
+            el("small", {}, `Scanned ${clock(last.time)}${last.data?.learning ? " · taken by a running learn" : ""}`),
+            el("div", { class: "scan-tag" }, last.data?.credential ?? "?"),
+            toolbar(
+              el("span", {}, last.data?.slot ? `Known: stored in slot ${last.data.slot}.` : "Not stored in any slot."),
+              !last.data?.slot && free && can("store")
+                ? quietButton(`Store in slot ${free.slot}`, () => featureAction(w.feature, "store", { slot: free.slot, code: last.data.credential, verify: true }))
+                : null),
+            scans.length > 1
+              ? el("ul", { class: "fs-sm mb-0" }, scans.slice(1, 6).map((x) => el("li", {}, `${clock(x.time)} `, el("span", { class: "code" }, x.data?.credential), x.data?.slot ? ` (slot ${x.data.slot})` : "")))
+              : null))
+      : hint("Waiting for a scan: press Home and swipe a tag, or type a code and press Enter.");
+
+    return el("section", { class: "card g-col-12" },
+      // .card-header is a flex column in v6: the row goes in a wrapper.
+      el("div", { class: "card-header" }, el("div", { class: "d-flex flex-wrap justify-content-between align-items-center gap-5" },
+        el("h3", { class: "fs-md fw-semibold mb-0" }, w.label),
+        toolbar(
+          can("learn") && can("store") ? button("btn-solid theme-primary btn-sm", "Learn a tag (guided)", () => openWizard(w)) : null,
+          can("refresh") ? quietButton("Read all slots", () => featureAction(w.feature, "refresh")) : null))),
+      el("div", { class: "card-body" },
+        scanPanel,
+        el("table", { class: "table table-sm mb-0" },
+          el("thead", {}, el("tr", {}, el("th", { scope: "col" }, "Slot"), el("th", { scope: "col" }, "Stored"), el("th", { scope: "col", class: "text-end" }, el("span", { class: "visually-hidden" }, "Actions")))),
+          el("tbody", {}, s.slots.map((slot) => el("tr", {},
+            el("td", { class: "font-tabular-nums" }, slot.slot),
+            el("td", {}, slot.occupied ? el("span", { class: "code" }, slot.text) : el("span", { class: "fg-3" }, "empty")),
+            el("td", {}, el("div", { class: "d-flex flex-wrap justify-content-end gap-3" },
+              can("learn") && can("store") ? quietButton("Learn", () => openWizard(w, slot.slot)) : null,
+              can("clear") && slot.occupied ? button("btn-outline theme-danger btn-sm", "Clear", () => featureAction(w.feature, "clear", { slot: slot.slot })) : null)))))),
+        can("store")
+          ? el("div", { class: "vstack gap-3" },
+              el("label", { class: "form-label fs-sm mb-0", for: "store-code" }, "Store a known tag or code (e.g. exported from Jeedom)"),
+              toolbar(codeInput, slotSelect,
+                quietButton("Store", () => featureAction(w.feature, "store", { slot: Number(slotSelect.value), code: codeInput.value, verify: true }))))
+          : null,
+        hint(w.text)));
   },
 };
 
@@ -200,33 +242,294 @@ function render(w) {
   return r ? r(w) : card(w, el("code", {}, JSON.stringify(w)));
 }
 
+// ── Guided learning (credential slots) ────────────────────────────────────
+// Slot → Scan (Home + swipe; the feature reports credentialRead) → Store (store + read back, sent at the next
+// wake-up: Home, 1, Enter) → Test (a normal swipe; the keypad's Access Control event must name the slot).
+
+const STEPS = ["Slot", "Scan", "Store", "Test"];
+let wiz = null;
+const learnDialog = () => Dialog.getOrCreateInstance($("#learn"));
+
+// The latest slots from the open view, or what the wizard saw last.
+function currentSlots() {
+  if (!state.view || state.current?.controller !== wiz.controller || state.current?.id !== wiz.nodeId) return wiz.slots;
+  const found = state.view.views.flatMap((v) => v.widgets).find((x) => x.type === "credentialSlots" && x.feature === wiz.feature);
+  if (found?.state?.slots) wiz.slots = found.state.slots;
+  return wiz.slots;
+}
+
+function openWizard(w, slot) {
+  const n = state.current;
+  const slots = w.state?.slots ?? [];
+  wiz = {
+    controller: n.controller, nodeId: n.id, nodeName: state.view?.name ?? `Node ${n.id}`, feature: w.feature,
+    step: 0, slot: slot ?? slots.find((x) => !x.occupied)?.slot ?? slots[0]?.slot ?? 1, slots,
+    credential: null, known: null, busy: null, error: null, abort: null, stored: null, test: null,
+  };
+  drawWizard();
+  learnDialog().show();
+}
+
+function cancelPending() {
+  wiz?.abort?.abort();
+  if (wiz) { wiz.abort = null; wiz.busy = null; }
+}
+
+function closeWizard() {
+  cancelPending();
+  wiz = null;
+  learnDialog().hide();
+  loadView();
+}
+
+function go(step) {
+  cancelPending();
+  wiz.step = step;
+  wiz.error = null;
+  if (step === 1) { wiz.credential = null; wiz.known = null; }
+  if (step === 3) wiz.test = { events: [], result: null };
+  drawWizard();
+  if (step === 2) runStore();
+}
+
+// Runs a feature action that may wait for the keypad to wake up. Cancelling aborts the request, which also stops
+// the driver from waiting.
+async function runAction(action, argument, busyText) {
+  cancelPending();
+  const abort = new AbortController();
+  Object.assign(wiz, { abort, busy: busyText, error: null });
+  drawWizard();
+  try {
+    const r = await post(wiz.controller, wiz.nodeId, { kind: "feature", feature: wiz.feature, action, argument }, abort.signal);
+    return r?.result ?? {};
+  } catch (e) {
+    if (wiz && !abort.signal.aborted) wiz.error = e.message;
+    return null;
+  } finally {
+    if (wiz && wiz.abort === abort) { wiz.abort = null; wiz.busy = null; }
+  }
+}
+
+async function readSlots() {
+  const r = await runAction("refresh", null, "readSlots");
+  if (r && wiz) toast("Slots read from the keypad.");
+  await loadView();
+  if (wiz) drawWizard();
+}
+
+async function runStore() {
+  wiz.stored = null;
+  const r = await runAction("store", { slot: wiz.slot, code: wiz.credential, verify: true }, "store");
+  if (!wiz) return;
+  if (r) wiz.stored = r.message ?? `Stored in slot ${wiz.slot}.`;
+  await loadView();
+  if (wiz) drawWizard();
+}
+
+const wakeUpHint = () =>
+  el("p", { class: "mb-0" }, "Wake the keypad so it takes the command: press ", kbd("Home"), " ", kbd("1"), " ", kbd("Enter"), ".");
+
+// Called for every event: feeds the scan and test steps.
+function wizardEvent(e) {
+  if (!wiz || e.controller !== wiz.controller || e.nodeId !== wiz.nodeId) return;
+  if (e.type === "feature" && e.feature === wiz.feature && e.name === "credentialRead") {
+    if (wiz.step === 1 && !wiz.credential) {
+      wiz.credential = e.data?.credential;
+      wiz.known = e.data?.slot ?? null;
+      drawWizard();
+    } else if (wiz.step === 3 && wiz.test && !wiz.test.result) {
+      wiz.test.events.unshift({ time: e.time, text: `read ${e.data?.credential}${e.data?.slot ? ` (slot ${e.data.slot})` : ""}` });
+      if (e.data?.slot === wiz.slot) wiz.test.result = { ok: true, text: `The keypad read the tag, and it matches slot ${wiz.slot}.` };
+      else if (e.data?.credential) wiz.test.result = { ok: false, text: `The keypad read ${e.data.credential}, which is ${e.data.slot ? `stored in slot ${e.data.slot}` : "not stored in any slot"}.` };
+      drawWizard();
+    }
+    return;
+  }
+  if (wiz.step === 3 && wiz.test && !wiz.test.result && e.type === "notification" && e.commandClass === "Notification") {
+    const v = e.value ?? {};
+    const label = v.eventLabel ?? v.label ?? String(e.property);
+    const userId = v.parameters?.userId ?? v.parameters?.UserId;
+    wiz.test.events.unshift({ time: e.time, text: `${e.property}: ${label}${userId !== undefined ? ` (user ${userId})` : ""}` });
+    if (/invalid|unknown|wrong/i.test(label)) wiz.test.result = { ok: false, text: `The keypad rejected it: ${label}.` };
+    else if (userId === wiz.slot) wiz.test.result = { ok: true, text: `The keypad recognised the tag as slot ${wiz.slot} (${label}).` };
+    else if (userId !== undefined) wiz.test.result = { ok: false, text: `The keypad recognised it as user ${userId}, not slot ${wiz.slot} (${label}).` };
+    else wiz.test.result = { ok: null, text: `The keypad reported "${label}" without a user number.` };
+    drawWizard();
+  }
+}
+
+function drawWizard() {
+  if (!wiz) return;
+  const slots = currentSlots();
+  $("#learn-title").textContent = `Learn a tag · ${wiz.nodeName}`;
+  $("#learn-steps").replaceChildren(...STEPS.map((name, i) =>
+    el("li", { class: `stepper-item ${i <= wiz.step ? "active" : ""} ${i < wiz.step ? "theme-success" : ""}`, "aria-current": i === wiz.step ? "step" : null }, name)));
+  const body = [];
+  const footer = [];
+  const cancel = button("btn-outline theme-secondary", "Cancel", closeWizard);
+  const back = (step) => button("btn-text theme-secondary", "Back", () => go(step));
+
+  if (wiz.error) body.push(alertBox("danger", wiz.error));
+
+  if (wiz.step === 0) {
+    body.push(el("p", { class: "mb-0" }, "Pick the memory slot for the tag or code. A slot that is in use gets replaced."));
+    if (!slots.some((x) => x.occupied)) {
+      body.push(alertBox("info",
+        el("p", {}, "All slots show as empty. Either they are, or they have not been read from the keypad yet. Read them first so you do not replace a tag by mistake."),
+        wiz.busy === "readSlots"
+          ? el("div", { class: "vstack gap-3" }, spinner("Waiting for the keypad to wake up…"), wakeUpHint())
+          : button("btn-outline theme-info btn-sm", "Read the slots from the keypad", readSlots)));
+    }
+    body.push(el("fieldset", { class: "form-group" },
+      el("legend", { class: "form-label" }, "Slot"),
+      el("div", { class: "list-group" }, slots.map((x) => el("label", { class: "list-group-item d-flex align-items-center gap-5" },
+        el("input", { type: "radio", class: "radio", name: "learn-slot", value: x.slot, checked: x.slot === wiz.slot, onchange: () => { wiz.slot = x.slot; drawWizard(); } }),
+        el("span", { class: "fw-semibold font-tabular-nums" }, `Slot ${x.slot}`),
+        x.occupied ? el("span", { class: "fg-3 fs-sm" }, "holds ", el("span", { class: "code" }, x.text), " · will be replaced") : el("span", { class: "fg-3 fs-sm" }, "empty"))))));
+    footer.push(cancel, button("btn-solid theme-primary", `Next: scan for slot ${wiz.slot}`, () => go(1), { disabled: wiz.busy ? true : null }));
+  }
+
+  if (wiz.step === 1) {
+    body.push(el("ol", { class: "vstack gap-3 mb-0" },
+      el("li", {}, "Press ", kbd("Home"), " on the keypad."),
+      el("li", {}, "Swipe the tag over the reader, or type a code and press ", kbd("Enter"), ".")));
+    if (!wiz.credential) {
+      body.push(spinner("Waiting for the keypad to report the tag…"));
+      footer.push(back(0), cancel);
+    } else {
+      body.push(el("div", { class: "card card-subtle" }, el("div", { class: "card-body" },
+        el("small", { class: "fg-3" }, "The keypad read"), el("div", { class: "scan-tag" }, wiz.credential))));
+      if (wiz.known && wiz.known !== wiz.slot) {
+        body.push(alertBox("warning", `This tag is already stored in slot ${wiz.known}. A tag can only be in one slot.`));
+        footer.push(back(0), button("btn-outline theme-secondary", "Scan another tag", () => go(1)),
+          button("btn-solid theme-primary", `Test slot ${wiz.known} instead`, () => { wiz.slot = wiz.known; go(3); }));
+      } else if (wiz.known === wiz.slot) {
+        body.push(alertBox("info", `This tag is already stored in slot ${wiz.slot}. Nothing to store, so you can test it straight away.`));
+        footer.push(back(0), button("btn-solid theme-primary", "Next: test it", () => go(3)));
+      } else {
+        footer.push(back(0), button("btn-outline theme-secondary", "Scan again", () => go(1)),
+          button("btn-solid theme-primary", `Next: store in slot ${wiz.slot}`, () => go(2)));
+      }
+    }
+  }
+
+  if (wiz.step === 2) {
+    body.push(el("p", { class: "mb-0" }, "Storing ", el("span", { class: "code" }, wiz.credential), ` in slot ${wiz.slot}, then reading the slot back to check it.`));
+    if (wiz.busy === "store") {
+      body.push(spinner("Waiting for the keypad to wake up…"), wakeUpHint());
+      footer.push(cancel);
+    } else if (wiz.stored) {
+      body.push(alertBox("success", wiz.stored));
+      footer.push(cancel, button("btn-solid theme-primary", "Next: test the tag", () => go(3)));
+    } else {
+      footer.push(back(1), cancel, button("btn-solid theme-primary", "Try again", () => go(2)));
+    }
+  }
+
+  if (wiz.step === 3) {
+    const t = wiz.test;
+    body.push(el("ol", { class: "vstack gap-3 mb-0" },
+      el("li", {}, "Swipe the tag the normal way, without pressing ", kbd("Home"), " first."),
+      el("li", {}, "If the keypad waits for it, press ", kbd("Home"), " or ", kbd("Away"), " after the swipe.")));
+    if (!t.result) body.push(spinner("Listening for the keypad…"));
+    else if (t.result.ok === true) body.push(alertBox("success", el("strong", {}, "Test passed. "), t.result.text));
+    else if (t.result.ok === false) body.push(alertBox("danger", el("strong", {}, "Test failed. "), t.result.text));
+    else body.push(alertBox("warning", t.result.text, " Did the keypad accept the tag (green light, confirmation beep)?"));
+    if (t.events.length) {
+      body.push(el("div", { class: "vstack gap-3" }, el("h3", { class: "fs-sm fw-semibold fg-3 mb-0" }, "What the keypad sent"),
+        el("ul", { class: "fs-sm mb-0" }, t.events.map((x) => el("li", {}, el("span", { class: "t" }, clock(x.time)), x.text)))));
+    }
+    if (t.result?.ok === true) {
+      footer.push(button("btn-outline theme-secondary", "Learn another tag", () => go(0)), button("btn-solid theme-primary", "Done", closeWizard));
+    } else if (t.result?.ok === false) {
+      footer.push(button("btn-outline theme-secondary", "Learn it again", () => go(1)), cancel, button("btn-solid theme-primary", "Test again", () => go(3)));
+    } else if (t.result) {
+      footer.push(button("btn-outline theme-danger", "No", () => { t.result = { ok: false, text: "You saw the keypad reject the tag." }; drawWizard(); }),
+        button("btn-solid theme-success", "Yes, it worked", () => { t.result = { ok: true, text: "You saw the keypad accept the tag." }; drawWizard(); }));
+    } else {
+      footer.push(button("btn-text theme-secondary", "Skip the test", closeWizard));
+    }
+  }
+
+  $("#learn-body").replaceChildren(...body);
+  $("#learn-footer").replaceChildren(...footer);
+}
+
+$("#learn-close").addEventListener("click", closeWizard);
+// Escape or any other close of the native dialog: stop waiting as well.
+$("#learn").addEventListener("close", () => { if (wiz) { cancelPending(); wiz = null; loadView(); } });
+
 // ── Pages ─────────────────────────────────────────────────────────────────
 
 function drawNodes() {
-  const nav = $("#nodes");
-  nav.replaceChildren(...state.nodes.map((n) => el("button", {
-    class: state.current && state.current.id === n.id && state.current.controller === n.controller ? "active" : "",
-    onclick: () => { state.current = n; state.tab = 0; drawNodes(); loadView(); if ($("#log-node").checked) redrawLog(); },
-  }, `${n.id} · ${n.name}`, el("small", {}, [n.controller, n.status.toLowerCase(), n.ready ? "ready" : "not interviewed", n.deviceId ?? "no device file"].join(" · ")))));
+  $("#nodes").replaceChildren(...state.nodes.map((n) => {
+    const active = state.current && state.current.id === n.id && state.current.controller === n.controller;
+    return el("button", {
+      type: "button",
+      class: `list-group-item list-group-item-action vstack gap-1 text-start ${active ? "active" : ""}`,
+      "aria-current": active ? "true" : null,
+      onclick: () => { state.current = n; state.tab = 0; drawNodes(); loadView(); if ($("#log-node").checked) redrawLog(); },
+    },
+    el("span", { class: "fw-semibold" }, `${n.id} · ${n.name}`),
+    el("small", { class: "d-flex flex-wrap align-items-center gap-3" },
+      el("span", { class: `badge badge-subtle ${n.status === "Dead" ? "theme-danger" : n.status === "Alive" || n.status === "Awake" ? "theme-success" : "theme-secondary"}` }, n.status.toLowerCase()),
+      el("span", {}, [n.ready ? "ready" : "not interviewed", n.deviceId ?? "no device file"].join(" · "))));
+  }));
+}
+
+function activityFeed(open) {
+  const items = state.activity[nodeKey(state.current.controller, state.current.id)] ?? [];
+  return el("details", { class: "card card-subtle", open: open || null },
+    el("summary", { class: "card-body py-3 fs-sm fw-semibold" }, `Activity (${items.length})`),
+    el("div", { class: "card-body pt-0 activity fs-sm" },
+      items.length
+        ? items.map((a) => el("div", { class: fresh(a) }, el("span", { class: "t" }, clock(a.time)), a.text))
+        : el("span", { class: "fg-3" }, "Nothing from this node since the page opened.")));
 }
 
 function drawView() {
   const v = state.view;
   const host = $("#node");
-  if (!v) { host.replaceChildren(el("p", { class: "muted" }, "Pick a node.")); return; }
+  if (!v) { host.replaceChildren(el("p", { class: "fg-3" }, "Pick a node.")); return; }
   const tab = v.views[state.tab] ?? v.views[0];
-  host.replaceChildren(
-    el("h2", {}, v.name),
-    el("div", { class: "muted" }, [v.deviceId ? `Device file ${v.deviceId}` : "No device file", v.isGeneric ? "generic view" : "app file view", v.category, v.icon].filter(Boolean).join(" · ")),
-    activityFeed(),
-    el("div", { class: "tabs" }, v.views.map((view, i) => el("button", { class: view === tab ? "active" : "", onclick: () => { state.tab = i; drawView(); } }, view.title))),
-    tab ? el("div", { class: "grid" }, tab.widgets.map(render)) : el("p", { class: "muted" }, "Nothing to show yet: the node has no values."));
+  const activityOpen = host.querySelector("details")?.open ?? false;
+  host.replaceChildren(el("div", { class: "vstack gap-7" },
+    el("div", { class: "vstack gap-3" },
+      el("h1", { class: "fs-2xl mb-0" }, v.name),
+      el("div", { class: "d-flex flex-wrap align-items-center gap-3 fs-sm fg-3" },
+        el("span", {}, v.deviceId ? `Device file ${v.deviceId}` : "No device file"),
+        el("span", { class: "badge badge-outline theme-secondary" }, v.isGeneric ? "generic view" : "app file view"),
+        v.category ? el("span", {}, v.category) : null)),
+    activityFeed(activityOpen),
+    v.views.length > 1
+      ? el("div", { class: "nav nav-underline", role: "tablist" }, v.views.map((view, i) => el("button", {
+          type: "button", role: "tab", class: `nav-link ${view === tab ? "active" : ""}`, "aria-selected": view === tab ? "true" : "false",
+          onclick: () => { state.tab = i; drawView(); },
+        }, view.title)))
+      : null,
+    tab
+      ? el("div", { class: "contains-inline" }, el("div", { class: "grid gap-5" }, tab.widgets.map(render)))
+      : el("p", { class: "fg-3" }, "Nothing to show yet: the node has no values.")));
 }
 
-function activityFeed() {
-  const items = state.activity[nodeKey(state.current.controller, state.current.id)] ?? [];
-  if (!items.length) return el("div", { class: "activity muted" }, "No activity from this node since the page opened.");
-  return el("div", { class: "activity" }, items.map((a) => el("div", { class: fresh(a) }, el("span", { class: "t" }, clock(a.time)), a.text)));
+async function loadView() {
+  const n = state.current;
+  if (!n) return;
+  try {
+    state.view = await api(`/api/nodes/${encodeURIComponent(n.controller)}/${n.id}/views`);
+  } catch (e) {
+    state.view = null;
+    toast(e.message);
+  }
+  drawView();
+  if (wiz) drawWizard();
+}
+
+async function loadNodes() {
+  const [controllers, nodes] = await Promise.all([api("/api/controllers"), api("/api/nodes")]);
+  $("#controllers").textContent = controllers.map((c) => c.health).join(" | "); // the health text starts with the name
+  state.nodes = nodes;
+  drawNodes();
 }
 
 function describe(e) {
@@ -251,8 +554,9 @@ function remember(e) {
     (state.scans[key] ??= []).unshift({ feature: e.feature, time: e.time, at: Date.now(), data: e.data });
     const n = state.nodes.find((x) => x.controller === e.controller && x.id === e.nodeId);
     const c = state.current;
-    if (!c || nodeKey(c.controller, c.id) !== key) toast(`${n?.name ?? "Node " + e.nodeId}: scanned ${e.data?.credential}`);
+    if (!wiz && (!c || nodeKey(c.controller, c.id) !== key)) toast(`${n?.name ?? "Node " + e.nodeId}: scanned ${e.data?.credential}`);
   }
+  wizardEvent(e);
 }
 
 // ── Live log ──────────────────────────────────────────────────────────────
@@ -269,7 +573,9 @@ function logVisible(line) {
 }
 
 function logRow(line) {
-  return el("div", { class: line.level }, el("span", { class: "t" }, new Date(line.time).toLocaleTimeString([], { hour12: false }) + "." + String(new Date(line.time).getMilliseconds()).padStart(3, "0")),
+  const t = new Date(line.time);
+  return el("div", { class: line.level },
+    el("span", { class: "t" }, t.toLocaleTimeString([], { hour12: false }) + "." + String(t.getMilliseconds()).padStart(3, "0")),
     el("span", { class: "l" }, line.level.slice(0, 4).toUpperCase()), line.message, line.exception ? "\n" + line.exception : "");
 }
 
@@ -293,10 +599,9 @@ function addLog(line) {
 
 async function startLog() {
   for (const line of await api("/api/logs/recent")) addLog(line);
-  const toggle = $("#log-toggle");
-  toggle.onclick = () => {
+  $("#log-toggle").onclick = () => {
     const collapsed = $("#log").classList.toggle("collapsed");
-    toggle.firstChild.textContent = collapsed ? "▲ Live log " : "▼ Live log ";
+    $("#log-arrow").textContent = collapsed ? "▲" : "▼";
     if (!collapsed) redrawLog();
   };
   for (const id of ["#log-level", "#log-node", "#log-filter", "#log-pause"]) $(id).addEventListener("input", redrawLog);
@@ -304,24 +609,7 @@ async function startLog() {
   new EventSource("/api/logs").onmessage = (m) => addLog(JSON.parse(m.data));
 }
 
-async function loadView() {
-  const n = state.current;
-  if (!n) return;
-  try {
-    state.view = await api(`/api/nodes/${encodeURIComponent(n.controller)}/${n.id}/views`);
-  } catch (e) {
-    state.view = null;
-    toast(e.message);
-  }
-  drawView();
-}
-
-async function loadNodes() {
-  const [controllers, nodes] = await Promise.all([api("/api/controllers"), api("/api/nodes")]);
-  $("#controllers").textContent = controllers.map((c) => `${c.name}: ${c.health}`).join(" | ");
-  state.nodes = nodes;
-  drawNodes();
-}
+// ── Start ─────────────────────────────────────────────────────────────────
 
 let refreshTimer = null;
 function scheduleRefresh(nodeChanged) {
@@ -336,12 +624,11 @@ async function start() {
   state.info = await api("/api/info");
   const mode = $("#mode");
   mode.textContent = state.info.allowWrites ? "writes allowed" : "read-only";
-  mode.classList.toggle("write", state.info.allowWrites);
+  mode.className = `badge ${state.info.allowWrites ? "theme-warning" : "badge-subtle theme-secondary"}`;
   if (state.info.deviceFileErrors.length) toast(`Device file problems: ${state.info.deviceFileErrors.join("; ")}`);
   await loadNodes();
   startLog().catch((e) => toast(`Live log: ${e.message}`));
-  const events = new EventSource("/api/events");
-  events.onmessage = (m) => {
+  new EventSource("/api/events").onmessage = (m) => {
     const e = JSON.parse(m.data);
     remember(e);
     const c = state.current;

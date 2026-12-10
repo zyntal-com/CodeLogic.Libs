@@ -1,37 +1,75 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-bs-theme="light">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>CL.Zwave demo</title>
+  <script>
+    // Set the theme before the CSS applies (Bootstrap 6 styles some controls only under an explicit data-bs-theme).
+    document.documentElement.dataset.bsTheme = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+  </script>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ctext y='13' font-size='13'%3EZ%3C/text%3E%3C/svg%3E">
+  <link rel="stylesheet" href="lib/bootstrap/bootstrap.min.css">
   <link rel="stylesheet" href="app.css">
 </head>
 <body>
-  <header>
-    <h1>CL.Zwave</h1>
-    <span id="mode" class="badge"></span>
-    <span id="controllers"></span>
-  </header>
-  <main>
-    <nav id="nodes" aria-label="Nodes"></nav>
-    <section id="node" aria-live="polite">
-      <p class="muted">Pick a node.</p>
-    </section>
-  </main>
-  <aside id="log" class="collapsed" aria-label="Live log">
-    <div class="log-bar">
-      <button id="log-toggle" class="link">▲ Live log <span id="log-count" class="badge">0</span></button>
-      <label>Level <select id="log-level">
-        <option value="0">Trace</option><option value="1" selected>Debug</option><option value="2">Info</option><option value="3">Warning</option><option value="4">Error</option>
-      </select></label>
-      <label><input type="checkbox" id="log-node"> only the open node</label>
-      <input id="log-filter" type="search" placeholder="filter text">
-      <label><input type="checkbox" id="log-pause"> pause</label>
-      <button id="log-clear" class="link">clear</button>
+  <nav class="navbar bg-1 border-bottom">
+    <div class="container-fluid d-flex flex-wrap align-items-center gap-5">
+      <span class="navbar-brand fw-semibold">CL.Zwave</span>
+      <span id="mode" class="badge badge-subtle theme-secondary"></span>
+      <span id="controllers" class="fs-sm fg-3"></span>
     </div>
-    <div id="log-lines" role="log"></div>
+  </nav>
+
+  <main class="container-fluid app-main">
+    <div class="row g-7">
+      <div class="col-12 md:col-4 lg:col-3">
+        <h2 class="fs-sm fw-semibold fg-3 mb-3">Nodes</h2>
+        <div id="nodes" class="list-group" aria-label="Nodes"></div>
+      </div>
+      <section id="node" class="col-12 md:col-8 lg:col-9" aria-live="polite">
+        <p class="fg-3">Pick a node.</p>
+      </section>
+    </div>
+  </main>
+
+  <!-- Guided learning for credential slots (keypads): filled by app.js -->
+  <dialog class="dialog dialog-lg dialog-scrollable sm-down:dialog-fullscreen" id="learn" aria-labelledby="learn-title">
+    <div class="dialog-header">
+      <h2 class="dialog-title" id="learn-title">Learn a tag</h2>
+      <button type="button" class="btn-close" id="learn-close" aria-label="Close"></button>
+    </div>
+    <div class="dialog-body vstack gap-7">
+      <div class="stepper-overflow">
+        <ol class="stepper stepper-horizontal" id="learn-steps"></ol>
+      </div>
+      <div id="learn-body" class="vstack gap-5"></div>
+    </div>
+    <div class="dialog-footer" id="learn-footer"></div>
+  </dialog>
+
+  <aside id="log" class="log bg-1 border-top collapsed" aria-label="Live log">
+    <div class="log-bar d-flex flex-wrap align-items-center gap-5 px-5 py-3 fs-sm">
+      <button id="log-toggle" type="button" class="btn-text theme-primary btn-sm">
+        <span id="log-arrow">▲</span> Live log <span id="log-count" class="badge badge-subtle theme-secondary">0</span>
+      </button>
+      <span class="log-controls d-flex flex-wrap align-items-center gap-5">
+      <label class="d-flex align-items-center gap-3">Level
+        <select id="log-level" class="form-control form-control-sm w-auto">
+          <option value="0">Trace</option><option value="1" selected>Debug</option><option value="2">Info</option>
+          <option value="3">Warning</option><option value="4">Error</option>
+        </select>
+      </label>
+      <label class="d-flex align-items-center gap-3"><input type="checkbox" class="check" id="log-node"> Only the open node</label>
+      <input id="log-filter" type="search" class="form-control form-control-sm w-auto" placeholder="Filter text" aria-label="Filter text">
+      <label class="d-flex align-items-center gap-3"><input type="checkbox" class="check" id="log-pause"> Pause</label>
+      <button id="log-clear" type="button" class="btn-text theme-secondary btn-sm">Clear</button>
+      </span>
+    </div>
+    <div id="log-lines" class="log-lines px-5" role="log"></div>
   </aside>
-  <div id="toast" role="status"></div>
-  <script src="app.js"></script>
+
+  <div id="toast" class="app-toast alert theme-inverse shadow-lg" role="status"></div>
+  <script type="module" src="app.js"></script>
 </body>
 </html>
