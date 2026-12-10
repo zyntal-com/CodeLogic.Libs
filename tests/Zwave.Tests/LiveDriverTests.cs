@@ -110,9 +110,9 @@ public class LiveDriverTests(ITestOutputHelper output)
             Log($"node {nodeId}: woke up");
             pending.Remove(nodeId);
             await HandleNodeAsync(driver, driver.GetOrAddNode(nodeId), setpoint);
-            var sleep = await driver.SendCommandAsync(new WakeUpNoMoreInformation { NodeId = nodeId });
-            Assert.True(sleep.IsSuccess, sleep.Error?.Message);
-            Log($"node {nodeId}: sent back to sleep");
+            // The node may already have gone back to sleep on its own; that is not an error.
+            var sleep = await driver.SendCommandAsync(new WakeUpNoMoreInformation { NodeId = nodeId }, new SendCommandOptions { MaxSendAttempts = 1 });
+            Log(sleep.IsSuccess ? $"node {nodeId}: sent back to sleep" : $"node {nodeId}: already asleep ({sleep.Error!.Message})");
         }
         if (pending.Count > 0) Log($"no wake-up from {string.Join(", ", pending)} in time");
     }
@@ -143,8 +143,17 @@ public class LiveDriverTests(ITestOutputHelper output)
             Log($"  versions: {string.Join(", ", wanted.Where(c => node.Supports(c)).Select(c => $"{c} v{node.GetVersion(c)}"))}");
         }
 
+        // A sleeping node stays awake only for a few seconds: do the setpoint first and skip the optional reads.
+        var awakeOnly = !node.CanBeReached;
+        if (awakeOnly && setpoint is { } early && node.Supports(CommandClasses.ThermostatSetpoint))
+        {
+            await SetSetpointAsync(driver, node, early);
+            if (node.Supports(CommandClasses.Battery)) await ReadAsync(driver, new BatteryGet { NodeId = node.Id });
+            return;
+        }
+
         if (node.Supports(CommandClasses.Battery)) await ReadAsync(driver, new BatteryGet { NodeId = node.Id });
-        if (node.Supports(CommandClasses.WakeUp)) await ReadAsync(driver, new WakeUpIntervalGet { NodeId = node.Id });
+        if (node.Supports(CommandClasses.WakeUp) && !awakeOnly) await ReadAsync(driver, new WakeUpIntervalGet { NodeId = node.Id });
         if (node.Supports(CommandClasses.BinarySwitch)) await ReadAsync(driver, new BinarySwitchGet { NodeId = node.Id });
 
         if (node.Supports(CommandClasses.MultilevelSensor))
@@ -182,24 +191,26 @@ public class LiveDriverTests(ITestOutputHelper output)
             if (node.Supports(CommandClasses.ThermostatMode)) await ReadAsync(driver, new ThermostatModeGet { NodeId = node.Id });
             if (node.Supports(CommandClasses.Protection)) await ReadAsync(driver, new ProtectionGet { NodeId = node.Id });
             await ReadAsync(driver, new ThermostatSetpointCapabilitiesGet(heating) { NodeId = node.Id });
-            if (setpoint is { } value)
-            {
-                // Minimal encoding first (as zwave-js); if the device rejects it, retry with one decimal, the format
-                // most thermostats report in.
-                foreach (int? precision in new int?[] { null, 1 })
-                {
-                    var cmd = new ThermostatSetpointSet(heating, value, 0, precision) { NodeId = node.Id };
-                    if (Trace) Log($"  -> set bytes {Convert.ToHexString(cmd.Serialize(driver.Context))}");
-                    var set = await driver.SendCommandAsync(cmd, new SendCommandOptions { UseSupervision = true, ReportTimeout = TimeSpan.FromSeconds(5) });
-                    var status = set.Value is SupervisionReport sr ? $" (supervision: {sr.Status})" : "";
-                    Log(set.IsSuccess ? $"  set heating setpoint to {value} °C{status}" : $"  setting the setpoint failed: {set.Error!.Message}");
-                    if (set.IsSuccess) break;
-                }
-                await ReadAsync(driver, new ThermostatSetpointGet(heating) { NodeId = node.Id });
-                await Task.Delay(TimeSpan.FromSeconds(5));
-                await ReadAsync(driver, new ThermostatSetpointGet(heating) { NodeId = node.Id });
-            }
+            if (setpoint is { } value) await SetSetpointAsync(driver, node, value);
         }
+    }
+
+    private async Task SetSetpointAsync(ZwaveDriver driver, ZwaveNode node, double value)
+    {
+        const byte heating = 1;
+        var options = new SendCommandOptions { UseSupervision = true, ReportTimeout = TimeSpan.FromSeconds(5) };
+        // Minimal encoding first (as zwave-js); if the device rejects it, retry with one decimal, the format most
+        // thermostats report in.
+        foreach (int? precision in new int?[] { null, 1 })
+        {
+            var cmd = new ThermostatSetpointSet(heating, value, 0, precision) { NodeId = node.Id };
+            if (Trace) Log($"  -> set bytes {Convert.ToHexString(cmd.Serialize(driver.Context))}");
+            var set = await driver.SendCommandAsync(cmd, options);
+            var status = set.Value is SupervisionReport sr ? $" (supervision: {sr.Status})" : "";
+            Log(set.IsSuccess ? $"  set heating setpoint to {value} °C{status}" : $"  setting the setpoint failed: {set.Error!.Message}");
+            if (set.IsSuccess) break;
+        }
+        await ReadAsync(driver, new ThermostatSetpointGet(heating) { NodeId = node.Id });
     }
 
     private async Task DetectSecurityAsync(ZwaveDriver driver, ZwaveNode node, IReadOnlyCollection<CommandClasses> ccs)
