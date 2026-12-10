@@ -21,8 +21,8 @@ public class RecommendationTests
     [InlineData("telldus/tzwp-102", 4)]
     [InlineData("everspring/ac301", 1)]
     [InlineData("danfoss/lc-13", 1)]
-    [InlineData("everspring/an179", 0)]
-    [InlineData("wintop/mini-keypad-rfid", 0)]
+    [InlineData("everspring/an179", 2)]
+    [InlineData("wintop/mini-keypad-rfid", 2)]
     public void The_device_files_recommend_settings_with_a_reason(string id, int count)
     {
         var file = DeviceFileTests.Collection.Get(id)!.Device;

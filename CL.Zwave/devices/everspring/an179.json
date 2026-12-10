@@ -28,7 +28,11 @@
       "min": 3,
       "max": 25,
       "default": 3,
-      "unit": "seconds"
+      "unit": "seconds",
+      "recommended": {
+        "value": 3,
+        "reason": "The switch reports a change after 3 seconds, the shortest delay: the state in CL.Zwave follows the wall switch quickly."
+      }
     },
     {
       "number": 3,
@@ -38,7 +42,11 @@
       "default": 1,
       "unsigned": true,
       "allowManualEntry": false,
-      "options": [{"value": 0, "label": "Disable"}, {"value": 1, "label": "Enable"}]
+      "options": [{"value": 0, "label": "Disable"}, {"value": 1, "label": "Enable"}],
+      "recommended": {
+        "value": 1,
+        "reason": "After a power cut the light is as it was, so the state CL.Zwave last saw stays true."
+      }
     },
     {
       "number": 4,

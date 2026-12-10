@@ -64,7 +64,20 @@
         {"value": 1, "label": "Normal operating mode"},
         {"value": 2, "label": "Normal operating mode (Like 1)"},
         {"value": 3, "label": "Z-Wave chip is always on to request"}
-      ]
+      ],
+      "recommended": {
+        "value": 1,
+        "reason": "CL.Zwave queues commands for a sleeping keypad and sends them when it wakes, so the radio does not need to stay on."
+      }
+    }
+  ],
+  "values": [
+    {
+      "value": {"cc": "WakeUp", "property": "wakeUpInterval"},
+      "recommended": {
+        "value": 7200,
+        "reason": "The battery level is refreshed and queued changes arrive every 2 hours, also without a key press."
+      }
     }
   ],
   "features": [

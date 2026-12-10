@@ -320,9 +320,9 @@ class stands for (Binary Sensor, Binary Switch, Multilevel Switch), and a Basic 
 ### Optimized settings
 
 A device file can recommend settings that make the device report reliably with CL.Zwave, each with its reason. The
-files in `CL.Zwave/devices` do this for the MultiSensor 6 (motion as Binary Sensor reports, all readings in the
-timed reports), the TZWP-102 (status and power reports), the AC301 (temperature report period) and the LC-13
-(wake-up interval).
+files in `CL.Zwave/devices` do this for all six devices: the MultiSensor 6 (motion as Binary Sensor reports, all
+readings in the timed reports), the TZWP-102 (status and power reports), the AC301 (temperature report period), the
+LC-13 and the keypad (wake-up interval) and the AN179 (shortest report delay).
 
 - `DeviceFileHandler.Recommendations` lists them for a node, with the current value and whether it is in place.
 - `ApplyRecommendedAsync` writes the ones that differ. A sleeping device gets them all at its next wake-up.

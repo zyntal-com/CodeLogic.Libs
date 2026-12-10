@@ -125,8 +125,7 @@ comes from JSON device files that the application supplies.
   - **Optimized settings:** `recommended { value, reason }` on parameters and values.
     - `DeviceFileHandler.Recommendations` and `ApplyRecommendedAsync` (writes only what differs).
     - The `recommendations` widget, added to every device page that has some, and `WidgetActionKind.Recommended`.
-    - The six files got descriptions for every parameter, and recommendations for the MultiSensor 6, TZWP-102,
-      AC301 and LC-13.
+    - The six files got descriptions for every parameter, and recommendations.
   - **Features:** generic types in `FeatureRegistry`, which applications can extend. Features report events through
     `ZwaveDriver.FeatureEvent`. The first is `credentialSlots`,
     User Code slots for tags or codes, including the Mini Keypad RFID learn flow with raw bytes.
