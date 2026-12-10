@@ -4,7 +4,12 @@ Shows every node of a Z-Wave network in a browser, using the device files in `..
 - the views of each node's `.app.json`;
 - the generic view for nodes without one.
 
-Values update live through Server-Sent Events.
+Values update live through Server-Sent Events. The page also has:
+- **a live log** at the bottom: every controller log line down to the raw serial frames (Trace), with a level filter,
+  text filter, "only the open node" and pause;
+- **an activity feed** per node: value changes, notifications and feature events since the page opened;
+- **a scan panel** on credential slot widgets: shows the tag or code the keypad just read, whether a slot already
+  holds it, and a button to store it in the first free slot.
 
 ```bash
 dotnet run --project CL.Zwave/demoapp -- --port COM3 --urls http://localhost:5080

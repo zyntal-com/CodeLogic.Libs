@@ -29,6 +29,13 @@ public interface IDeviceFeatureType
     DeviceFeature Create(DeviceFeatureConfig config);
 }
 
+/// <summary>Something a feature reported, e.g. a keypad that read a tag.</summary>
+/// <param name="Node">The node.</param>
+/// <param name="Feature">The feature ID.</param>
+/// <param name="Name">The event name, defined by the feature type.</param>
+/// <param name="Data">Event data, or null.</param>
+public sealed record FeatureEventArgs(ZwaveNode Node, string Feature, string Name, object? Data);
+
 /// <summary>Result of a feature action, for applications: a message and optional data.</summary>
 /// <param name="Message">Text for the user.</param>
 /// <param name="Data">Data, e.g. the learned credential.</param>
@@ -68,6 +75,15 @@ public abstract class DeviceFeature
         _driver = driver;
         _node = node;
         OnAttached();
+    }
+
+    /// <summary>
+    /// Reports an event: raised as <see cref="ZwaveDriver.FeatureEvent"/> and, with the library, published as
+    /// <c>ZwaveFeatureEvent</c>.
+    /// </summary>
+    protected void RaiseEvent(string name, object? data = null)
+    {
+        if (_driver is { } d && _node is { } n) d.RaiseFeatureEvent(new FeatureEventArgs(n, Id, name, data));
     }
 
     /// <summary>Called once the feature belongs to its node.</summary>

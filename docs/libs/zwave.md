@@ -112,6 +112,7 @@ Validation rejects duplicate names (ignoring case), two enabled controllers on t
 | `DeviceRepository` | The [device files](#device-files) of every controller: the `deviceFolders`, after anything the application added first. |
 | `Devices` | [Device handlers](#device-handlers) written in code; checked before device files. Add them before Start. |
 | `HealthCheckAsync()` | The worst status of all controllers, with a summary of each. |
+| `LogWritten` | Every log line of every controller as a `ZwaveLogEntry`, for live log views. Attach before Start to get the start-up lines. While attached, Debug and Trace lines are produced even when the log level keeps them out of the files. |
 
 `ZwaveController`, one per stick:
 
@@ -152,6 +153,7 @@ information as .NET events (`ValueChanged`, `ValueNotification`, `NodeStatusChan
 | `ZwaveValueChangedEvent` | A value changed (report, or an optimistic update after a successful set). |
 | `ZwaveValueNotificationEvent` | A stateless event value, e.g. Central Scene key presses. |
 | `ZwaveNodeAddedEvent`, `ZwaveNodeRemovedEvent` | Inclusion or exclusion changed the network. |
+| `ZwaveFeatureEvent` | A [device-file feature](#features) reported something, e.g. `credentialRead` when a keypad read a tag. |
 
 ```csharp
 events.Subscribe<ZwaveValueChangedEvent>(e => logger.Info($"{e.Controller} node {e.NodeId}: {e.ValueId} = {e.Value}"));
@@ -306,6 +308,10 @@ await slots.StoreAsync(4, Convert.FromHexString("0102030405060708090A")); // e.g
 await slots.ClearAsync(5);
 slots.CredentialRead += bytes => logger.Info($"read {Convert.ToHexString(bytes)}");
 ```
+
+Every read is also reported as the feature event `credentialRead` (`driver.FeatureEvent`, or `ZwaveFeatureEvent` on
+the event bus). Its data holds the credential as text, `learning`, and `slot`: the slot that already holds it, or
+null. Writes and reads of slots report `slotsChanged`.
 
 The same actions are available to applications as `learn`, `store`, `clear` and `refresh` through
 `InvokeAsync(node, new WidgetAction(WidgetActionKind.Feature, Feature: "slots", Action: "learn", Argument: ...))`.

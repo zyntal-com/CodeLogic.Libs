@@ -19,7 +19,8 @@ comes from JSON device files that the application supplies.
     cache, background reconnect and health.
   - Events on the CodeLogic event bus, each carrying the controller's name: `ZwaveControllerReadyEvent`,
     `ZwaveControllerLostEvent`, `ZwaveNodeReadyEvent`, `ZwaveNodeStatusEvent`, `ZwaveValueChangedEvent`,
-    `ZwaveValueNotificationEvent`, `ZwaveNodeAddedEvent` and `ZwaveNodeRemovedEvent`.
+    `ZwaveValueNotificationEvent`, `ZwaveNodeAddedEvent`, `ZwaveNodeRemovedEvent` and `ZwaveFeatureEvent`.
+  - `ZwaveLibrary.LogWritten` and `ZwaveController.LogWritten`: every log line of a controller, for live log views.
   - A controller without a configured port stays idle and reports `Degraded`.
 - **Transport and Serial API:**
   - `SerialPortTransport` and `TcpTransport`.
@@ -110,7 +111,8 @@ comes from JSON device files that the application supplies.
       `ZwaveDriverOptions.DeviceRepository`.
   - **Applying a file:** `DeviceFileHandler` applies it to matching nodes. Interviewers read its overrides through
     `ICcInterviewContext.Device` (`IDeviceInterviewOverrides`).
-  - **Features:** generic types in `FeatureRegistry`, which applications can extend. The first is `credentialSlots`,
+  - **Features:** generic types in `FeatureRegistry`, which applications can extend. Features report events through
+    `ZwaveDriver.FeatureEvent`. The first is `credentialSlots`,
     User Code slots for tags or codes, including the Mini Keypad RFID learn flow with raw bytes.
   - **Views:**
     - `ViewBuilder` resolves app files against node values; `GenericViewBuilder` covers nodes without one.

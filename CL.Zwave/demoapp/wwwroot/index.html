@@ -18,6 +18,19 @@
       <p class="muted">Pick a node.</p>
     </section>
   </main>
+  <aside id="log" class="collapsed" aria-label="Live log">
+    <div class="log-bar">
+      <button id="log-toggle" class="link">▲ Live log <span id="log-count" class="badge">0</span></button>
+      <label>Level <select id="log-level">
+        <option value="0">Trace</option><option value="1" selected>Debug</option><option value="2">Info</option><option value="3">Warning</option><option value="4">Error</option>
+      </select></label>
+      <label><input type="checkbox" id="log-node"> only the open node</label>
+      <input id="log-filter" type="search" placeholder="filter text">
+      <label><input type="checkbox" id="log-pause"> pause</label>
+      <button id="log-clear" class="link">clear</button>
+    </div>
+    <div id="log-lines" role="log"></div>
+  </aside>
   <div id="toast" role="status"></div>
   <script src="app.js"></script>
 </body>

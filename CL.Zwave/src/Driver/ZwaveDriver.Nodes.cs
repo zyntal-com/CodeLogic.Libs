@@ -44,6 +44,21 @@ public sealed partial class ZwaveDriver
     /// <summary>A node finished its interview.</summary>
     public event Action<ZwaveNode>? NodeReady;
 
+    /// <summary>A device-file feature of a node reported something (see <see cref="Devices.Features.DeviceFeature"/>).</summary>
+    public event Action<Devices.Features.FeatureEventArgs>? FeatureEvent;
+
+    internal void RaiseFeatureEvent(Devices.Features.FeatureEventArgs args)
+    {
+        try
+        {
+            FeatureEvent?.Invoke(args);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            _log.Error($"Z-Wave: a FeatureEvent handler threw for node {args.Node.Id}", ex);
+        }
+    }
+
     /// <summary>Sets a node's status and raises <see cref="NodeStatusChanged"/> when it changed.</summary>
     public void SetStatus(ZwaveNode node, NodeStatus status)
     {

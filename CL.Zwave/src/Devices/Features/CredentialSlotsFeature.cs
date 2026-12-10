@@ -88,7 +88,11 @@ public sealed class CredentialSlotsFeature : DeviceFeature
     /// <summary>The last credential the device read, or null.</summary>
     public byte[]? LastCredential { get; private set; }
 
-    /// <summary>Raised with the bytes when the device reads a tag or code.</summary>
+    /// <summary>
+    /// Raised with the bytes when the device reads a tag or code; also reported as the feature event
+    /// <c>credentialRead</c> (data: <c>credential</c> as text, <c>learning</c>, and <c>slot</c>: the slot that holds it, or null). Writes and reads of slots report
+    /// <c>slotsChanged</c>.
+    /// </summary>
     public event Action<byte[]>? CredentialRead;
 
     /// <summary>The slots as last known.</summary>
@@ -120,6 +124,8 @@ public sealed class CredentialSlotsFeature : DeviceFeature
         }
         pending?.TrySetResult(credential);
         CredentialRead?.Invoke(credential);
+        var known = Slots.FirstOrDefault(s => s.Credential is { } c && c.AsSpan().SequenceEqual(credential));
+        RaiseEvent("credentialRead", new { credential = Format(credential), learning = pending is not null, slot = known?.Slot });
         return true; // the learn slot is not a user; keep it out of the value store
     }
 
@@ -231,6 +237,7 @@ public sealed class CredentialSlotsFeature : DeviceFeature
             if (r.IsFailure) return r.Error!;
             Remember(slot, r.Value!.UserIdStatus, r.Value.RawCode ?? UserCodes.ToBytes(r.Value.UserCode));
         }
+        RaiseEvent("slotsChanged");
         return Result<IReadOnlyList<CredentialSlot>>.Success(Slots);
     }
 
@@ -243,6 +250,7 @@ public sealed class CredentialSlotsFeature : DeviceFeature
         var sent = await Driver.SendCommandAsync(set, null, ct).ConfigureAwait(false);
         if (sent.IsFailure) return sent.Error!;
         Remember(slot, status, code);
+        RaiseEvent("slotsChanged", new { slot });
         return Result.Success();
     }
 

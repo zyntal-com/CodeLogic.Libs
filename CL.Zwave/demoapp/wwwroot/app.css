@@ -36,3 +36,31 @@ td, th { text-align: left; padding: 4px 6px; border-bottom: 1px solid var(--line
 code { font-size: 12px; }
 #toast { position: fixed; right: 16px; bottom: 16px; max-width: 420px; padding: 10px 14px; border-radius: 10px; background: var(--ink); color: var(--bg); opacity: 0; transition: opacity .2s; pointer-events: none; }
 #toast.show { opacity: .95; }
+
+/* Live log drawer */
+main { padding-bottom: 44px; }
+#log { position: fixed; left: 0; right: 0; bottom: 0; background: var(--card); border-top: 1px solid var(--line); display: flex; flex-direction: column; height: 38vh; z-index: 5; }
+#log.collapsed { height: auto; }
+#log.collapsed #log-lines { display: none; }
+.log-bar { display: flex; gap: 14px; align-items: center; padding: 6px 12px; font-size: 13px; flex-wrap: wrap; border-bottom: 1px solid var(--line); }
+.log-bar select, .log-bar input[type=search] { font: inherit; padding: 2px 6px; background: var(--bg); color: inherit; border: 1px solid var(--line); border-radius: 6px; }
+button.link { background: none; border: none; color: var(--accent); cursor: pointer; font: inherit; padding: 0; }
+#log-lines { overflow: auto; flex: 1; font: 12px/1.5 ui-monospace, Consolas, monospace; padding: 4px 12px; }
+#log-lines div { white-space: pre-wrap; word-break: break-all; }
+#log-lines .t { color: var(--muted); margin-right: 8px; }
+#log-lines .l { display: inline-block; width: 40px; font-weight: 600; }
+#log-lines .Trace, #log-lines .Debug { color: var(--muted); }
+#log-lines .Warning { color: var(--warn); }
+#log-lines .Error, #log-lines .Critical { color: #dc2626; }
+
+/* Activity feed and scans */
+.activity { margin: 10px 0 14px; padding: 8px 12px; border: 1px dashed var(--line); border-radius: 10px; font-size: 13px; max-height: 140px; overflow: auto; }
+.activity div { padding: 1px 0; }
+.activity .t { color: var(--muted); margin-right: 8px; font-family: ui-monospace, Consolas, monospace; }
+.activity .fresh { animation: flash 2.5s ease-out; }
+.scan { margin-bottom: 10px; padding: 10px 12px; border-radius: 10px; border: 2px solid var(--accent); }
+.scan.fresh { animation: flash 3s ease-out; }
+.scan.known { border-color: var(--on); }
+.scan .big { font: 600 18px ui-monospace, Consolas, monospace; letter-spacing: 1px; }
+.scan ul { margin: 6px 0 0; padding-left: 18px; font-size: 12px; color: var(--muted); }
+@keyframes flash { 0% { background: color-mix(in srgb, var(--accent) 35%, transparent); } 100% { background: transparent; } }

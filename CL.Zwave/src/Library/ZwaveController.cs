@@ -24,7 +24,7 @@ namespace CL.Zwave.Library;
 public sealed class ZwaveController : IAsyncDisposable
 {
     private readonly SemaphoreSlim _connectLock = new(1, 1);
-    private readonly ILogger _log;
+    private readonly ObservableLogger _log;
     private readonly IEventBus? _events;
     private readonly Func<InclusionUserCallbacks?> _callbacks;
     private readonly Func<IReadOnlyList<DeviceDefinition>> _devices;
@@ -53,11 +53,27 @@ public sealed class ZwaveController : IAsyncDisposable
         Config = config;
         Keys = keys;
         DataDirectory = dataDirectory;
-        _log = logger ?? NullLogger.Instance;
+        _log = new ObservableLogger(logger ?? NullLogger.Instance, config.Name);
         _events = events;
         _callbacks = inclusionCallbacks ?? (() => null);
         _devices = devices ?? (() => []);
         _repository = repository ?? Devices.Files.DeviceRepository.Empty;
+    }
+
+    /// <summary>
+    /// Every log line of this controller (driver, Serial API host, interviews), as it is written, for live log views.
+    /// While a handler is attached, Debug lines are produced even when the log level filters them out of the files.
+    /// </summary>
+    public event Action<ZwaveLogEntry>? LogWritten
+    {
+        add => _log.Written += value;
+        remove => _log.Written -= value;
+    }
+
+    internal void ForwardLog(Action<ZwaveLogEntry> sink, Func<bool> active)
+    {
+        _log.Forward = sink;
+        _log.ForwardActive = active;
     }
 
     /// <summary>The name from the configuration.</summary>
@@ -226,6 +242,7 @@ public sealed class ZwaveController : IAsyncDisposable
         driver.NodeStatusChanged += (n, s) => events.Publish(new ZwaveNodeStatusEvent(Name, n.Id, s));
         driver.NodeAdded += r => events.Publish(new ZwaveNodeAddedEvent(Name, r.Node.Id, r.LowSecurity));
         driver.NodeRemoved += id => events.Publish(new ZwaveNodeRemovedEvent(Name, id));
+        driver.FeatureEvent += e => events.Publish(new ZwaveFeatureEvent(Name, e.Node.Id, e.Feature, e.Name, e.Data));
         driver.NodeReady += n =>
         {
             events.Publish(new ZwaveNodeReadyEvent(Name, n.Id));

@@ -52,6 +52,13 @@ public sealed class ZwaveLibrary : ILibrary, IAsyncDisposable
     public InclusionUserCallbacks? InclusionUserCallbacks { get; set; }
 
     /// <summary>
+    /// Every log line of every controller, as it is written, for live log views. Attach it before Start to also get
+    /// the start-up lines. While a handler is attached, Debug and Trace lines are produced even when the log level
+    /// keeps them out of the files.
+    /// </summary>
+    public event Action<ZwaveLogEntry>? LogWritten;
+
+    /// <summary>
     /// The application's device handlers written in code, checked before device files.
     /// Add them before Start; they apply to every controller.
     /// </summary>
@@ -124,7 +131,9 @@ public sealed class ZwaveLibrary : ILibrary, IAsyncDisposable
             var folder = Path.Combine(context.DataDirectory, c.Name);
             var keys = ZwaveKeyStore.LoadOrCreate(Path.Combine(folder, ZwaveKeyStore.FileName));
             if (keys.IsFailure) throw new InvalidOperationException($"{Manifest.Name} ({c.Name}): {keys.Error!.Message}");
-            _controllers[c.Name] = new ZwaveController(c, keys.Value!, folder, context.Logger, context.Events, () => InclusionUserCallbacks, () => [.. Devices], DeviceRepository);
+            var controller = new ZwaveController(c, keys.Value!, folder, context.Logger, context.Events, () => InclusionUserCallbacks, () => [.. Devices], DeviceRepository);
+            controller.ForwardLog(e => LogWritten?.Invoke(e), () => LogWritten is not null);
+            _controllers[c.Name] = controller;
             context.Logger.Info($"{Manifest.Name}: controller '{c.Name}' on {c.Endpoint}");
         }
         _defaultName = !string.IsNullOrWhiteSpace(config.DefaultController) ? config.DefaultController : _controllers.Keys.FirstOrDefault();

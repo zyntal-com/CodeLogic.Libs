@@ -2,7 +2,12 @@
 // has a renderer below; values and metadata come from /api/nodes/{controller}/{id}/views.
 "use strict";
 
-const state = { info: null, nodes: [], current: null, view: null, tab: 0 };
+const state = { info: null, nodes: [], current: null, view: null, tab: 0, activity: {}, scans: {} };
+const nodeKey = (controller, id) => `${controller}/${id}`;
+const FRESH_MS = 4000;
+// Flash an item the first time it is drawn (views are redrawn on every event).
+const fresh = (item) => (item.flashed || Date.now() - item.at > FRESH_MS ? "" : ((item.flashed = true), "fresh"));
+const clock = (t) => new Date(t).toLocaleTimeString();
 const $ = (sel) => document.querySelector(sel);
 
 function el(tag, attrs = {}, ...children) {
@@ -161,8 +166,21 @@ const renderers = {
     const s = w.state ?? { slots: [] };
     const can = (a) => w.actions.includes(a);
     const codeInput = el("input", { placeholder: s.raw ? "hex, e.g. 112233445566778899AA" : "code", style: "width: 260px" });
+    const scans = (state.scans[nodeKey(state.current.controller, state.current.id)] ?? []).filter((x) => x.feature === w.feature);
+    const last = scans[0];
+    const free = s.slots.find((x) => !x.occupied);
+    const scanPanel = last
+      ? el("div", { class: ["scan", last.data?.slot ? "known" : "", fresh(last)].join(" ") },
+          el("div", { class: "muted" }, `Scanned ${clock(last.time)}${last.data?.learning ? " · stored by the running learn" : ""}`),
+          el("div", { class: "big" }, last.data?.credential ?? "?"),
+          el("div", {}, last.data?.slot ? `Known: stored in slot ${last.data.slot}` : "Not stored in any slot",
+            !last.data?.slot && free && can("store")
+              ? el("button", { class: "act", style: "margin-left: 10px", onclick: () => featureAction(w.feature, "store", { slot: free.slot, code: last.data.credential }) }, `Store in slot ${free.slot}`)
+              : null),
+          scans.length > 1 ? el("ul", {}, scans.slice(1, 6).map((x) => el("li", {}, `${clock(x.time)} ${x.data?.credential}${x.data?.slot ? ` (slot ${x.data.slot})` : ""}`))) : null)
+      : el("div", { class: "muted", style: "margin-bottom: 8px" }, "Waiting for a scan: press Home and swipe a tag, or type a code and press Enter.");
     return card(w,
-      s.lastCredential ? el("div", {}, "Last read: ", el("code", {}, s.lastCredential)) : null,
+      scanPanel,
       el("table", {},
         el("tr", {}, el("th", {}, "Slot"), el("th", {}, "Stored"), el("th", {}, "")),
         s.slots.map((slot) => el("tr", {},
@@ -188,7 +206,7 @@ function drawNodes() {
   const nav = $("#nodes");
   nav.replaceChildren(...state.nodes.map((n) => el("button", {
     class: state.current && state.current.id === n.id && state.current.controller === n.controller ? "active" : "",
-    onclick: () => { state.current = n; state.tab = 0; drawNodes(); loadView(); },
+    onclick: () => { state.current = n; state.tab = 0; drawNodes(); loadView(); if ($("#log-node").checked) redrawLog(); },
   }, `${n.id} · ${n.name}`, el("small", {}, [n.controller, n.status.toLowerCase(), n.ready ? "ready" : "not interviewed", n.deviceId ?? "no device file"].join(" · ")))));
 }
 
@@ -200,8 +218,90 @@ function drawView() {
   host.replaceChildren(
     el("h2", {}, v.name),
     el("div", { class: "muted" }, [v.deviceId ? `Device file ${v.deviceId}` : "No device file", v.isGeneric ? "generic view" : "app file view", v.category, v.icon].filter(Boolean).join(" · ")),
+    activityFeed(),
     el("div", { class: "tabs" }, v.views.map((view, i) => el("button", { class: view === tab ? "active" : "", onclick: () => { state.tab = i; drawView(); } }, view.title))),
     tab ? el("div", { class: "grid" }, tab.widgets.map(render)) : el("p", { class: "muted" }, "Nothing to show yet: the node has no values."));
+}
+
+function activityFeed() {
+  const items = state.activity[nodeKey(state.current.controller, state.current.id)] ?? [];
+  if (!items.length) return el("div", { class: "activity muted" }, "No activity from this node since the page opened.");
+  return el("div", { class: "activity" }, items.map((a) => el("div", { class: fresh(a) }, el("span", { class: "t" }, clock(a.time)), a.text)));
+}
+
+function describe(e) {
+  const short = (v) => (typeof v === "object" && v !== null ? JSON.stringify(v) : String(v));
+  switch (e.type) {
+    case "feature": return `${e.feature}: ${e.name}${e.data ? " " + short(e.data) : ""}`;
+    case "notification": return `event ${e.commandClass} · ${e.property}${e.key ? " · " + e.key : ""} = ${short(e.value)}`;
+    case "value": return `${e.commandClass} · ${e.property}${e.key ? " · " + e.key : ""} = ${short(e.value)}`;
+    case "status": return `status: ${e.status.toLowerCase()}`;
+    case "ready": return "interview complete";
+    default: return null;
+  }
+}
+
+function remember(e) {
+  if (e.nodeId === undefined) return;
+  const key = nodeKey(e.controller, e.nodeId);
+  const text = describe(e);
+  if (text) (state.activity[key] ??= []).unshift({ time: e.time ?? new Date().toISOString(), at: Date.now(), text });
+  if (state.activity[key]?.length > 50) state.activity[key].length = 50;
+  if (e.type === "feature" && e.name === "credentialRead") {
+    (state.scans[key] ??= []).unshift({ feature: e.feature, time: e.time, at: Date.now(), data: e.data });
+    const n = state.nodes.find((x) => x.controller === e.controller && x.id === e.nodeId);
+    const c = state.current;
+    if (!c || nodeKey(c.controller, c.id) !== key) toast(`${n?.name ?? "Node " + e.nodeId}: scanned ${e.data?.credential}`);
+  }
+}
+
+// ── Live log ──────────────────────────────────────────────────────────────
+
+const LEVELS = ["Trace", "Debug", "Info", "Warning", "Error", "Critical"];
+const log = { lines: [], max: 2000 };
+
+function logVisible(line) {
+  if (LEVELS.indexOf(line.level) < Number($("#log-level").value)) return false;
+  const c = state.current;
+  if ($("#log-node").checked && c && !new RegExp(`\\bnode ${c.id}\\b`, "i").test(line.message)) return false;
+  const f = $("#log-filter").value.trim().toLowerCase();
+  return !f || line.message.toLowerCase().includes(f);
+}
+
+function logRow(line) {
+  return el("div", { class: line.level }, el("span", { class: "t" }, new Date(line.time).toLocaleTimeString([], { hour12: false }) + "." + String(new Date(line.time).getMilliseconds()).padStart(3, "0")),
+    el("span", { class: "l" }, line.level.slice(0, 4).toUpperCase()), line.message, line.exception ? "\n" + line.exception : "");
+}
+
+function redrawLog() {
+  const box = $("#log-lines");
+  box.replaceChildren(...log.lines.filter(logVisible).slice(-600).map(logRow));
+  box.scrollTop = box.scrollHeight;
+}
+
+function addLog(line) {
+  log.lines.push(line);
+  if (log.lines.length > log.max) log.lines.splice(0, log.lines.length - log.max);
+  $("#log-count").textContent = log.lines.length;
+  if ($("#log-pause").checked || $("#log").classList.contains("collapsed") || !logVisible(line)) return;
+  const box = $("#log-lines");
+  const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
+  box.append(logRow(line));
+  while (box.childElementCount > 600) box.firstChild.remove();
+  if (atBottom) box.scrollTop = box.scrollHeight;
+}
+
+async function startLog() {
+  for (const line of await api("/api/logs/recent")) addLog(line);
+  const toggle = $("#log-toggle");
+  toggle.onclick = () => {
+    const collapsed = $("#log").classList.toggle("collapsed");
+    toggle.firstChild.textContent = collapsed ? "▲ Live log " : "▼ Live log ";
+    if (!collapsed) redrawLog();
+  };
+  for (const id of ["#log-level", "#log-node", "#log-filter", "#log-pause"]) $(id).addEventListener("input", redrawLog);
+  $("#log-clear").onclick = () => { log.lines = []; $("#log-count").textContent = 0; redrawLog(); };
+  new EventSource("/api/logs").onmessage = (m) => addLog(JSON.parse(m.data));
 }
 
 async function loadView() {
@@ -239,9 +339,11 @@ async function start() {
   mode.classList.toggle("write", state.info.allowWrites);
   if (state.info.deviceFileErrors.length) toast(`Device file problems: ${state.info.deviceFileErrors.join("; ")}`);
   await loadNodes();
+  startLog().catch((e) => toast(`Live log: ${e.message}`));
   const events = new EventSource("/api/events");
   events.onmessage = (m) => {
     const e = JSON.parse(m.data);
+    remember(e);
     const c = state.current;
     scheduleRefresh(c && e.controller === c.controller && e.nodeId === c.id);
   };

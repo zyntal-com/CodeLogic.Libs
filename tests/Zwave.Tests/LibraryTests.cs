@@ -115,7 +115,13 @@ public sealed class LibraryTests : IDisposable
         Assert.Equal("House", library.Controller("house").ValueOrThrow().Name);
         Assert.Equal(ZwaveErrors.ControllerNotFound, library.Controller("Off").Error!.Code);
 
+        var log = new System.Collections.Concurrent.ConcurrentQueue<ZwaveLogEntry>();
+        library.LogWritten += log.Enqueue; // before Start: the connection attempts are included
         await library.OnStartAsync(context);
+        for (var i = 0; i < 100 && !(log.Any(e => e.Controller == "House") && log.Any(e => e.Controller == "Garage")); i++)
+            await Task.Delay(50); // the reconnect loop logs each failed attempt (every second here) at Debug level
+        Assert.Contains(log, e => e.Controller == "House" && e.Message.Contains("House", StringComparison.Ordinal));
+        Assert.Contains(log, e => e.Controller == "Garage");
         Assert.All(library.Controllers.Values, c => Assert.False(c.IsConnected));
         var health = await library.HealthCheckAsync();
         Assert.True(health.IsUnhealthy);

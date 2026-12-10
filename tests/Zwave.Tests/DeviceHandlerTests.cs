@@ -178,6 +178,30 @@ public class DeviceHandlerTests
     }
 
     [Fact]
+    public async Task A_scan_is_reported_as_a_feature_event_with_the_slot_that_holds_it()
+    {
+        await using var rig = await StartAsync();
+        var memory = new Dictionary<int, (UserIdStatus, byte[])>();
+        var mock = rig.Network.Add(Keypad(7, memory));
+        await InterviewKeypadAsync(rig, mock);
+        var events = new System.Collections.Concurrent.ConcurrentQueue<FeatureEventArgs>();
+        rig.Driver.FeatureEvent += events.Enqueue;
+
+        mock.Send(new UserCodeReport(0, UserIdStatus.Enabled, StoredTag)); // a known tag
+        mock.Send(new UserCodeReport(0, UserIdStatus.Enabled, Tag));       // an unknown one
+        await WaitUntilAsync(() => events.Count >= 2);
+
+        var reads = events.Where(e => e.Name == "credentialRead").ToArray();
+        Assert.All(reads, e => Assert.Equal("slots", e.Feature));
+        Assert.All(reads, e => Assert.Equal((ushort)7, e.Node.Id));
+        var json = reads.Select(e => System.Text.Json.JsonSerializer.Serialize(e.Data)).ToArray();
+        Assert.Contains($"\"credential\":\"{Convert.ToHexString(StoredTag)}\"", json[0], StringComparison.Ordinal);
+        Assert.Contains("\"slot\":2", json[0], StringComparison.Ordinal);
+        Assert.Contains("\"slot\":null", json[1], StringComparison.Ordinal);
+        Assert.Contains("\"learning\":false", json[1], StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task Storing_a_known_credential_twice_is_refused_and_clearing_writes_ten_zero_bytes()
     {
         await using var rig = await StartAsync();

@@ -38,8 +38,13 @@ var init = await InitializeAsync(o => o.AppVersion = "1.0.0");
 if (!init.Success) return 1;
 await Libraries.LoadAsync<ZwaveLibrary>();
 await ConfigureAsync();
-await StartAsync();
 var zwave = Libraries.Get<ZwaveLibrary>()!;
+
+// Live log: every controller's log lines (Debug included) go to a ring buffer and to the open /api/logs streams.
+// Attached before Start, so the start-up lines are included.
+var liveLog = new LiveLog(1000);
+zwave.LogWritten += e => liveLog.Add(new LogLine(e.Time, e.Controller, e.Level.ToString(), e.Message, e.Exception));
+await StartAsync();
 
 var json = new JsonSerializerOptions(JsonSerializerDefaults.Web)
 {
@@ -114,10 +119,11 @@ app.MapGet("/api/events", async (HttpContext http, CancellationToken ct) =>
     var bus = GetEventBus();
     IEventSubscription[] subscriptions =
     [
-        bus.Subscribe<ZwaveValueChangedEvent>(e => channel.Writer.TryWrite(new { type = "value", controller = e.Controller, nodeId = e.NodeId, valueId = e.ValueId.ToString() })),
-        bus.Subscribe<ZwaveValueNotificationEvent>(e => channel.Writer.TryWrite(new { type = "notification", controller = e.Controller, nodeId = e.NodeId, valueId = e.ValueId.ToString() })),
+        bus.Subscribe<ZwaveValueChangedEvent>(e => channel.Writer.TryWrite(new { type = "value", controller = e.Controller, nodeId = e.NodeId, valueId = e.ValueId.ToString(), commandClass = e.ValueId.CommandClass.ToString(), property = e.ValueId.Property, key = e.ValueId.PropertyKey, value = e.Value, time = DateTimeOffset.Now })),
         bus.Subscribe<ZwaveNodeStatusEvent>(e => channel.Writer.TryWrite(new { type = "status", controller = e.Controller, nodeId = e.NodeId, status = e.Status.ToString() })),
         bus.Subscribe<ZwaveNodeReadyEvent>(e => channel.Writer.TryWrite(new { type = "ready", controller = e.Controller, nodeId = e.NodeId })),
+        bus.Subscribe<ZwaveFeatureEvent>(e => channel.Writer.TryWrite(new { type = "feature", controller = e.Controller, nodeId = e.NodeId, feature = e.Feature, name = e.Name, data = e.Data, time = DateTimeOffset.Now })),
+        bus.Subscribe<ZwaveValueNotificationEvent>(e => channel.Writer.TryWrite(new { type = "notification", controller = e.Controller, nodeId = e.NodeId, commandClass = e.ValueId.CommandClass.ToString(), property = e.ValueId.Property, key = e.ValueId.PropertyKey, value = e.Value, time = DateTimeOffset.Now })),
         bus.Subscribe<ZwaveControllerReadyEvent>(e => channel.Writer.TryWrite(new { type = "controller", controller = e.Controller })),
         bus.Subscribe<ZwaveControllerLostEvent>(e => channel.Writer.TryWrite(new { type = "controller", controller = e.Controller })),
     ];
@@ -127,7 +133,16 @@ app.MapGet("/api/events", async (HttpContext http, CancellationToken ct) =>
         await http.Response.Body.FlushAsync(ct);
         await foreach (var e in channel.Reader.ReadAllAsync(ct))
         {
-            await http.Response.WriteAsync($"data: {JsonSerializer.Serialize(e, json)}\n\n", ct);
+            string data;
+            try
+            {
+                data = JsonSerializer.Serialize(e, json);
+            }
+            catch (Exception ex) when (ex is NotSupportedException or JsonException or InvalidOperationException)
+            {
+                continue; // a value the serializer cannot write; the page reloads the view anyway
+            }
+            await http.Response.WriteAsync($"data: {data}\n\n", ct);
             await http.Response.Body.FlushAsync(ct);
         }
     }
@@ -141,6 +156,33 @@ app.MapGet("/api/events", async (HttpContext http, CancellationToken ct) =>
     }
 });
 
+app.MapGet("/api/logs/recent", () => liveLog.Snapshot());
+
+app.MapGet("/api/logs", async (HttpContext http, CancellationToken ct) =>
+{
+    http.Response.Headers.ContentType = "text/event-stream";
+    http.Response.Headers.CacheControl = "no-cache";
+    var reader = liveLog.Subscribe(out var unsubscribe);
+    try
+    {
+        await http.Response.WriteAsync(": connected\n\n", ct);
+        await http.Response.Body.FlushAsync(ct);
+        await foreach (var line in reader.ReadAllAsync(ct))
+        {
+            await http.Response.WriteAsync($"data: {JsonSerializer.Serialize(line, json)}\n\n", ct);
+            await http.Response.Body.FlushAsync(ct);
+        }
+    }
+    catch (OperationCanceledException)
+    {
+        // The browser went away.
+    }
+    finally
+    {
+        unsubscribe();
+    }
+});
+
 Console.WriteLine(allowWrites ? "Writes are ALLOWED (--allow-writes)." : "Read-only: writes and actions are refused (start with --allow-writes to allow them).");
 await app.RunAsync();
 await StopAsync();
@@ -150,4 +192,41 @@ string? ArgValue(string name)
 {
     var i = Array.IndexOf(args, name);
     return i >= 0 && i + 1 < args.Length ? args[i + 1] : null;
+}
+
+/// <summary>A log line for the browser.</summary>
+internal sealed record LogLine(DateTimeOffset Time, string Controller, string Level, string Message, string? Exception);
+
+/// <summary>Keeps the last log lines and hands new ones to every open log stream.</summary>
+internal sealed class LiveLog(int capacity)
+{
+    private readonly Queue<LogLine> _recent = new();
+    private readonly List<Channel<LogLine>> _streams = [];
+    private readonly Lock _lock = new();
+
+    public void Add(LogLine line)
+    {
+        lock (_lock)
+        {
+            _recent.Enqueue(line);
+            while (_recent.Count > capacity) _recent.Dequeue();
+            foreach (var s in _streams) s.Writer.TryWrite(line);
+        }
+    }
+
+    public LogLine[] Snapshot()
+    {
+        lock (_lock) return [.. _recent];
+    }
+
+    public ChannelReader<LogLine> Subscribe(out Action unsubscribe)
+    {
+        var channel = Channel.CreateBounded<LogLine>(new BoundedChannelOptions(2000) { FullMode = BoundedChannelFullMode.DropOldest });
+        lock (_lock) _streams.Add(channel);
+        unsubscribe = () =>
+        {
+            lock (_lock) _streams.Remove(channel);
+        };
+        return channel.Reader;
+    }
 }
