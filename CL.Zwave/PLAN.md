@@ -218,10 +218,10 @@ Node Naming, Language, Alarm Sensor, Lock, Powerlevel, Inclusion Controller, Z-W
 - Specialized CCs: Door Lock (+ Logging), User Code, User Credential, Schedule Entry Lock, Entry Control, Barrier
   Operator, Color Switch, Sound Switch, Window Covering, Basic Window Covering, Thermostat*, Climate Control
   Schedule, Humidity Control*, Irrigation, Energy Production, Scene*.
-- Firmware Update Meta Data (OTA) and controller OTW.
+- Firmware Update Meta Data (OTA) and controller OTW. **OTA done** (CC v8, `UpdateFirmwareAsync`, `FirmwareFile`); OTW open.
 - NVM (`nvm/` folder: backup and restore).
-- Diagnostics: `GetBackgroundRssi`, `SendTestFrame`, `SetRFReceiveMode`.
-- Power and region: powerlevel sub-commands, region info.
+- Diagnostics: `GetBackgroundRssi`, `SendTestFrame`, `SetRFReceiveMode`. **Done** (`ZwaveDriver.Diagnostics.cs`).
+- Power and region: powerlevel sub-commands, region info. **Done** (8/16-bit TX power, LR max TX power, supported regions, region info, set region without the soft reset).
 - LR extras: Set LR channel, max TX power, shadow node IDs.
 - Watchdog, `EnterBootloader` and the bootloader/CLI parsers, `Shutdown`.
 - Manufacturer Proprietary (generic only).

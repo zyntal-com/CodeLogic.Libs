@@ -24,3 +24,14 @@ Not published yet. Targets **.NET 11** (`net11.0`) and **CodeLogic 5.0**.
   `MessageRegistry`. `ApplicationUpdateRequest` 0x86 (SmartStart included node info) is typed.
 - **DSK and QR codes:** `Dsk` (format/parse, PIN, NWI and auth home IDs) and `QrCode.Parse` for S2/SmartStart QR
   codes (SHA-1 checksum, TLV blocks), checked against the zwave-js vectors.
+- **OTA firmware updates (tier H):** Firmware Update Meta Data CC (v8, all commands, interviewer) and
+  `ZwaveDriver.UpdateFirmwareAsync` (one or more targets, fragment size from the payload limit minus encapsulation,
+  CRC-16 per fragment, progress and finished events, Status Report with wait time, resume and non-secure transfer,
+  `AbortFirmwareUpdateAsync`, re-interview afterwards); the controller answers meta data, request and prepare queries
+  as a non-upgradable target. `FirmwareFile` reads .bin, .hex (Intel HEX), .ota/.otz, .gbl, Aeotec .exe updaters and
+  ZIP archives with one firmware file; encrypted .hec files are rejected.
+- **Controller diagnostics (tier H):** `GetBackgroundRssiRequest`, `SetRFReceiveModeRequest`, `SendTestFrameRequest`,
+  the SerialApiSetup TX power (8 and 16 bit), Long Range maximum TX power, supported regions, region info and
+  set-region sub-commands, with the `ZwaveDriver` wrappers `GetBackgroundRssiAsync`, `SetRFReceiveModeAsync`,
+  `SendTestFrameAsync`, `Get/SetPowerlevelAsync`, `Get/SetMaxLongRangePowerlevelAsync`, `Get/SetRFRegionAsync`,
+  `GetSupportedRFRegionsAsync` and `GetRFRegionInfoAsync`.
