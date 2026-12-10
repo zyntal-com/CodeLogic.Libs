@@ -57,6 +57,17 @@ public sealed class NodeInterview(ZwaveDriver driver)
                 var r = await InterviewCcsAsync(node, cancellationToken).ConfigureAwait(false);
                 if (r.IsFailure) return r;
             }
+            if (node.Device is { } device)
+            {
+                try
+                {
+                    await device.OnInterviewCompleteAsync(cancellationToken).ConfigureAwait(false);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException and not OutOfMemoryException)
+                {
+                    Log.Error($"Z-Wave: device handler \"{device.Definition.Name}\" of node {node.Id} failed after the interview", ex);
+                }
+            }
             node.InterviewStage = InterviewStage.Complete;
             Log.Info($"Z-Wave: node {node.Id} interview complete");
             driver.MarkReady(node);
@@ -116,7 +127,10 @@ public sealed class NodeInterview(ZwaveDriver driver)
         await DetectSecurityAsync(node, 0, ct).ConfigureAwait(false);
 
         foreach (var cc in RootFirst.Where(c => node.Supports(c)))
+        {
             await InterviewCcAsync(node, 0, cc, ct).ConfigureAwait(false);
+            if (cc == CommandClasses.ManufacturerSpecific) driver.AttachDevice(node);
+        }
 
         foreach (var cc in Order(node, 0).Where(c => !RootFirst.Contains(c)))
             await InterviewCcAsync(node, 0, cc, ct).ConfigureAwait(false);
@@ -172,6 +186,11 @@ public sealed class NodeInterview(ZwaveDriver driver)
     {
         var interviewer = CcRegistry.Get(cc)?.Interviewer;
         if (interviewer is null) return;
+        if (driver.RunDeviceHook(node, d => d.SkipInterview(cc, endpoint)))
+        {
+            Log.Debug($"Z-Wave: node {node.Id} endpoint {endpoint}: {cc} interview skipped by the device handler");
+            return;
+        }
         var context = new NodeInterviewContext(driver, node, endpoint, cc);
         try
         {

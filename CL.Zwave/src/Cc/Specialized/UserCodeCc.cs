@@ -536,6 +536,27 @@ public sealed class UserCodeSet : CommandClass
         }
     }
 
+    private UserCodeSet(int userId, UserIdStatus userIdStatus, byte[] rawCode)
+    {
+        UserId = userId;
+        UserIdStatus = userIdStatus;
+        UserCode = rawCode;
+    }
+
+    /// <summary>
+    /// A Set with exactly these code bytes and no checks on status or length, for devices that need a non-standard
+    /// payload (e.g. RFID keypads that store raw tag IDs, or clear a slot with ten zero bytes).
+    /// </summary>
+    /// <param name="userId">The user ID.</param>
+    /// <param name="userIdStatus">The status.</param>
+    /// <param name="code">The code bytes, sent as they are.</param>
+    public static UserCodeSet Raw(int userId, UserIdStatus userIdStatus, byte[] code)
+    {
+        ArgumentNullException.ThrowIfNull(code);
+        if (userId is < 0 or > 255) throw new ArgumentOutOfRangeException(nameof(userId), "The user ID must be between 0 and 255.");
+        return new UserCodeSet(userId, userIdStatus, (byte[])code.Clone());
+    }
+
     /// <summary>The user ID.</summary>
     public int UserId { get; }
 
@@ -602,6 +623,12 @@ public sealed class UserCodeReport(int userId, UserIdStatus userIdStatus, object
     /// <summary>The code: a <see cref="string"/> or <c>byte[]</c>; "" when empty.</summary>
     public object UserCode { get; } = userCode ?? "";
 
+    /// <summary>
+    /// The code bytes exactly as received (trailing zeros kept), or null when the report was created in code. Devices
+    /// that store raw tag IDs need these, because <see cref="UserCode"/> drops trailing zero bytes.
+    /// </summary>
+    public byte[]? RawCode { get; init; }
+
     /// <inheritdoc/>
     public override CommandClasses Cc => CommandClasses.UserCode;
 
@@ -634,7 +661,7 @@ public sealed class UserCodeReport(int userId, UserIdStatus userIdStatus, object
         object userCode = UserCodes.IsPrintableAscii(text) ? text
             : UserCodes.IsPrintableAscii(text.Trim()) ? text.Trim()
             : code.ToArray();
-        return new UserCodeReport(userId, status, userCode);
+        return new UserCodeReport(userId, status, userCode) { RawCode = p[2..].ToArray() };
     }
 }
 

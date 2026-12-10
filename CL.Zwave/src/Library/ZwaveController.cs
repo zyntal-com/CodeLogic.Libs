@@ -1,5 +1,6 @@
 using CL.Zwave.Cc;
 using CL.Zwave.Controller;
+using CL.Zwave.Devices;
 using CL.Zwave.Driver;
 using CL.Zwave.Nodes;
 using CL.Zwave.Serial.Host;
@@ -26,6 +27,7 @@ public sealed class ZwaveController : IAsyncDisposable
     private readonly ILogger _log;
     private readonly IEventBus? _events;
     private readonly Func<InclusionUserCallbacks?> _callbacks;
+    private readonly Func<IReadOnlyList<DeviceDefinition>> _devices;
     private SerialApiHost? _host;
     private ZwaveDriver? _driver;
     private CancellationTokenSource? _cts;
@@ -39,8 +41,9 @@ public sealed class ZwaveController : IAsyncDisposable
     /// <param name="logger">Logger.</param>
     /// <param name="events">Event bus for the published events, or null.</param>
     /// <param name="inclusionCallbacks">Supplies default S2 inclusion callbacks when the driver is created.</param>
+    /// <param name="devices">Supplies the application's device handlers when the driver is created.</param>
     public ZwaveController(ZwaveControllerConfig config, ZwaveKeyStore keys, string dataDirectory, ILogger? logger = null, IEventBus? events = null,
-        Func<InclusionUserCallbacks?>? inclusionCallbacks = null)
+        Func<InclusionUserCallbacks?>? inclusionCallbacks = null, Func<IReadOnlyList<DeviceDefinition>>? devices = null)
     {
         ArgumentNullException.ThrowIfNull(config);
         ArgumentNullException.ThrowIfNull(keys);
@@ -50,6 +53,7 @@ public sealed class ZwaveController : IAsyncDisposable
         _log = logger ?? NullLogger.Instance;
         _events = events;
         _callbacks = inclusionCallbacks ?? (() => null);
+        _devices = devices ?? (() => []);
     }
 
     /// <summary>The name from the configuration.</summary>
@@ -162,6 +166,7 @@ public sealed class ZwaveController : IAsyncDisposable
                 ReportTimeout = TimeSpan.FromMilliseconds(Config.ReportTimeoutMs),
                 MaxSendAttempts = Config.SendAttempts,
                 InclusionUserCallbacks = _callbacks(),
+                Devices = _devices(),
             }, _log);
             var identity = await driver.StartAsync(ct).ConfigureAwait(false);
             if (identity.IsFailure)

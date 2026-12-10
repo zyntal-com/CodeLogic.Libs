@@ -632,7 +632,7 @@ public sealed partial class ZwaveDriver : IAsyncDisposable
         {
             if (command is Security2NonceGet) await AnswerS2NonceGetAsync(node).ConfigureAwait(false);
             if (command is WakeUpNotification) OnWakeUp(node);
-            ApplyValues(node, command);
+            if (!RunDeviceHook(node, d => d.OnCommandReceived(command))) ApplyValues(node, command);
             Deliver(command, cc);
             CommandReceived?.Invoke(new ReceivedCommand(node.Id, command, cc, status));
         }

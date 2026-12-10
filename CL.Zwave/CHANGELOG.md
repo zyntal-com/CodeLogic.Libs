@@ -97,6 +97,14 @@ workarounds.
     `Get/SetPowerlevelAsync`, `Get/SetMaxLongRangePowerlevelAsync`, `Get/SetRFRegionAsync`,
     `GetSupportedRFRegionsAsync` and `GetRFRegionInfoAsync`.
 
+- **Device handlers:**
+  - `DeviceHandler`, `DeviceDefinition`, `DeviceMatch` and `DeviceId`: device-specific code attached to nodes by
+    manufacturer and product ID. Hooks: interview skip, after-interview step, command interception and wake-up.
+    Applications register their own via `ZwaveLibrary.Devices` or `ZwaveDriverOptions.Devices`.
+  - Built-in `MiniKeypadRfid` (Wintop/Zipato/Vision Mini Keypad RFID): learn a tag or code into a slot, store imported
+    credentials, clear slots, read the ten slots.
+  - User Code CC: `UserCodeReport.RawCode` (bytes as received) and `UserCodeSet.Raw` (a Set with exact bytes).
+
 ### Fixed during development
 
 - **KEX Fail codes:** `KexFailType` values now match the specification. They were shifted in the first codec.

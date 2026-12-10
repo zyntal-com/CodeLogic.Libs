@@ -4,6 +4,7 @@ using CL.Zwave.Cc;
 using CL.Zwave.Cc.Encapsulation;
 using CL.Zwave.Cc.Management;
 using CL.Zwave.Core;
+using CL.Zwave.Devices;
 using CL.Zwave.Nodes;
 using CodeLogic.Core.Logging;
 using CodeLogic.Core.Results;
@@ -80,7 +81,51 @@ public sealed partial class ZwaveDriver
         SetStatus(node, NodeStatus.Awake);
         _lastActivity[node.Id] = Environment.TickCount64;
         ScheduleSleep(node);
+        RunDeviceHook(node, d => d.OnWakeUp());
     }
+
+    /// <summary>
+    /// Attaches the matching device handler (<see cref="ZwaveDriverOptions.Devices"/>, then the built-in ones) once the
+    /// node's manufacturer and product IDs are known. Does nothing when one is attached or none matches.
+    /// </summary>
+    internal void AttachDevice(ZwaveNode node)
+    {
+        if (node.Device is not null || DeviceId.Of(node) is not { } id) return;
+        if (DeviceDefinitions.Find(id, Options.Devices) is not { } definition) return;
+        try
+        {
+            var handler = definition.Create();
+            node.Device = handler;
+            handler.Attach(this, node, definition);
+            _log.Info($"Z-Wave: node {node.Id} ({id}) uses the device handler \"{definition.Name}\"");
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            node.Device = null;
+            _log.Error($"Z-Wave: device handler \"{definition.Name}\" for node {node.Id} failed to attach", ex);
+        }
+    }
+
+    /// <summary>Runs a device hook; a throwing handler is logged, never breaks the driver.</summary>
+    internal bool RunDeviceHook(ZwaveNode node, Func<DeviceHandler, bool> hook)
+    {
+        if (node.Device is not { } device) return false;
+        try
+        {
+            return hook(device);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            _log.Error($"Z-Wave: device handler \"{device.Definition.Name}\" of node {node.Id} threw", ex);
+            return false;
+        }
+    }
+
+    private void RunDeviceHook(ZwaveNode node, Action<DeviceHandler> hook) => RunDeviceHook(node, d =>
+    {
+        hook(d);
+        return false;
+    });
 
     /// <summary>Called when <see cref="ZwaveNode.KeepAwake"/> was cleared: the node may go back to sleep once idle.</summary>
     internal void ReleaseKeepAwake(ZwaveNode node)
@@ -294,6 +339,7 @@ public sealed partial class ZwaveDriver
         {
             if (known is not null && !known.Contains(node.Id)) continue;
             _nodes[node.Id] = node;
+            AttachDevice(node);
         }
         _log.Info($"Z-Wave: restored {loaded.Value!.Count} nodes from the cache");
         return Result.Success();

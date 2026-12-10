@@ -56,6 +56,19 @@ var result = await driver.IncludeNodeAsync(new InclusionOptions
 if (result.IsSuccess) logger.Info($"added node {result.Value!.Node.Id} with {result.Value.Node.HighestSecurityClass}");
 ```
 
+## Device-specific code
+
+Devices that need more than the specification get a **device handler**: a class in the library that is attached to
+nodes by manufacturer and product ID. It can tweak the interview, take over non-standard reports and add operations
+of its own. The first one is the Wintop/Zipato Mini Keypad RFID, which learns RFID tags into its ten slots:
+
+```csharp
+var keypad = driver.Nodes[12].GetDevice<MiniKeypadRfid>()!;
+await keypad.LearnAsync(slot: 3);   // press Home and swipe the tag; then Home, 1, Enter to wake the keypad
+```
+
+Applications add their own with `zwave.Devices.Add(new DeviceDefinition(...))`. See the docs page for details.
+
 ## Credits
 
 The protocol logic is ported from [zwave-js](https://github.com/zwave-js/zwave-js) (MIT,

@@ -86,4 +86,9 @@ public sealed record ZwaveDriverOptions
 
     /// <summary>Default callbacks for S2 inclusion when <see cref="Controller.InclusionOptions.UserCallbacks"/> is not set.</summary>
     public Controller.InclusionUserCallbacks? InclusionUserCallbacks { get; init; }
+
+    /// <summary>
+    /// Device handlers of the application, checked before the built-in ones (<see cref="Devices.DeviceDefinitions"/>).
+    /// </summary>
+    public IReadOnlyList<Devices.DeviceDefinition> Devices { get; init; } = [];
 }

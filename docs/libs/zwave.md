@@ -106,6 +106,7 @@ Validation rejects duplicate names (ignoring case), two enabled controllers on t
 | `Controllers` | Every started controller by name. |
 | `SetValueAsync`, `PollValueAsync` | Shortcuts to the default controller. |
 | `InclusionUserCallbacks` | Default S2 callbacks for inclusions that do not pass their own, on every controller. Set them before Start. |
+| `Devices` | Your [device handlers](#device-handlers), checked before the built-in ones. Add them before Start. |
 | `HealthCheckAsync()` | The worst status of all controllers, with a summary of each. |
 
 `ZwaveController`, one per stick:
@@ -234,10 +235,65 @@ Interview results are saved as JSON in `<name>/zwave-<homeid>.json`:
 The cache is written after each node becomes ready and at stop. A cache from another network (different home ID) is
 ignored.
 
+## Device handlers
+
+Most devices work from the specification alone. Some need device-specific code, for example a keypad that stores raw
+RFID tag bytes instead of the ASCII user codes the specification describes. That code lives in a **device handler**:
+a class that the driver attaches to every node whose manufacturer, product type and product ID match.
+
+A handler can:
+
+- leave a CC out of the interview (`SkipInterview`);
+- run extra queries or settings once the interview is done (`OnInterviewCompleteAsync`);
+- take over received commands that the device sends in a non-standard way (`OnCommandReceived`, return `true` to skip
+  the generic value handling);
+- react to wake-ups (`OnWakeUp`);
+- offer operations of its own, such as learning a tag into a keypad slot.
+
+The handler is attached once Manufacturer Specific is known: during the interview, or when the node comes from the
+cache. Get it with `node.GetDevice<T>()` or `node.Device`.
+
+### Built-in handlers
+
+| Device | IDs | Handler |
+|---|---|---|
+| Wintop / Zipato / Vision Mini Keypad RFID | `0x0097`:`0x6131`:`0x4101`, `0x4501`, `0x5501` | `MiniKeypadRfid` |
+
+**Mini Keypad RFID:** ten memory slots, each holding a tag or a code. When someone presses **Home** and swipes a tag
+(or types a code and presses **Enter**), the keypad reports the raw bytes it read. The handler writes those exact bytes
+into a slot. The keypad sleeps, so writes go out the next time it wakes up: press **Home**, **1**, **Enter**.
+
+```csharp
+var keypad = driver.Nodes[12].GetDevice<MiniKeypadRfid>()!;
+
+var learned = await keypad.LearnAsync(slot: 3);           // then: Home + swipe, then Home, 1, Enter
+await keypad.StoreAsync(4, Convert.FromHexString("0102030405060708090A")); // e.g. tags exported from Jeedom
+await keypad.ClearAsync(5);
+foreach (var s in keypad.Slots) logger.Info($"slot {s.Slot}: {(s.IsOccupied ? "in use" : "free")}");
+keypad.CredentialRead += bytes => logger.Info($"read {Convert.ToHexString(bytes)}");
+```
+
+The same tag or code cannot be stored in two slots; `StoreAsync` refuses it.
+
+### Your own handlers
+
+Derive from `DeviceHandler` and register a `DeviceDefinition`. Application handlers are checked before the built-in
+ones, so they can also replace one.
+
+```csharp
+public sealed class MySwitch : DeviceHandler
+{
+    public override bool SkipInterview(CommandClasses cc, byte endpoint) => cc == CommandClasses.Indicator;
+}
+
+zwave.Devices.Add(new DeviceDefinition("My switch", [new DeviceMatch(0x0123, 0x0001, 0x0002)], () => new MySwitch()));
+// or, without the library: new ZwaveDriverOptions { Devices = [ ... ] }
+```
+
 ## What is not included
 
-- **No device configuration database:** parameter descriptions, labels and per-device quirks are not part of the
-  library.
+- **No device configuration database:** parameter descriptions, labels and the zwave-js compat flags are not part of
+  the library. Device-specific behaviour goes into [device handlers](#device-handlers) instead.
 - **Joining another network:** joining as a secondary controller with S2 is not supported.
 
 ## Credits

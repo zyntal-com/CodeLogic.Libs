@@ -29,6 +29,15 @@ public sealed class ZwaveNode(ushort id)
     /// <summary>Protocol info from the controller.</summary>
     public NodeProtocolInfo? Protocol { get; set; }
 
+    /// <summary>
+    /// The device-specific handler, when one matches this node's manufacturer and product IDs (see
+    /// <see cref="Devices.DeviceDefinitions"/>); attached once Manufacturer Specific is known.
+    /// </summary>
+    public Devices.DeviceHandler? Device { get; internal set; }
+
+    /// <summary>The device handler as <typeparamref name="T"/>, or null when the node has another or none.</summary>
+    public T? GetDevice<T>() where T : Devices.DeviceHandler => Device as T;
+
     /// <summary>Device class.</summary>
     public DeviceClass? DeviceClass { get; set; }
 

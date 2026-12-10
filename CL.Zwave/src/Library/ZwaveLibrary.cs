@@ -1,5 +1,6 @@
 using CL.Zwave.Cc;
 using CL.Zwave.Controller;
+using CL.Zwave.Devices;
 using CodeLogic.Core.Results;
 using CodeLogic.Framework.Libraries;
 
@@ -49,6 +50,12 @@ public sealed class ZwaveLibrary : ILibrary, IAsyncDisposable
     /// before Start; they apply to every controller.
     /// </summary>
     public InclusionUserCallbacks? InclusionUserCallbacks { get; set; }
+
+    /// <summary>
+    /// The application's device handlers, checked before the built-in ones (<see cref="DeviceDefinitions.BuiltIn"/>).
+    /// Add them before Start; they apply to every controller.
+    /// </summary>
+    public List<DeviceDefinition> Devices { get; } = [];
 
     /// <summary>The default controller (<see cref="ZwaveConfig.DefaultController"/>, else the first enabled one).</summary>
     public Result<ZwaveController> Controller() =>
@@ -102,7 +109,7 @@ public sealed class ZwaveLibrary : ILibrary, IAsyncDisposable
             var folder = Path.Combine(context.DataDirectory, c.Name);
             var keys = ZwaveKeyStore.LoadOrCreate(Path.Combine(folder, ZwaveKeyStore.FileName));
             if (keys.IsFailure) throw new InvalidOperationException($"{Manifest.Name} ({c.Name}): {keys.Error!.Message}");
-            _controllers[c.Name] = new ZwaveController(c, keys.Value!, folder, context.Logger, context.Events, () => InclusionUserCallbacks);
+            _controllers[c.Name] = new ZwaveController(c, keys.Value!, folder, context.Logger, context.Events, () => InclusionUserCallbacks, () => [.. Devices]);
             context.Logger.Info($"{Manifest.Name}: controller '{c.Name}' on {c.Endpoint}");
         }
         _defaultName = !string.IsNullOrWhiteSpace(config.DefaultController) ? config.DefaultController : _controllers.Keys.FirstOrDefault();
