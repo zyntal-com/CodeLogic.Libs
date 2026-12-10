@@ -11,7 +11,7 @@ namespace Zwave.Tests.Mocks;
 /// with our own CC layer and its own security managers, and answers through ApplicationCommand requests. Modelled on
 /// zwave-js <c>packages/testing</c> (MockController / MockNode).
 /// </summary>
-internal sealed class MockNetwork
+internal sealed partial class MockNetwork
 {
     public const ushort ControllerId = 1;
     public const uint HomeId = 0xC0FFEE01;
@@ -96,6 +96,10 @@ internal sealed class MockNetwork
             var removed = FailedNodes.Remove(failed);
             if (removed) _nodes.Remove(failed);
             c.SendRequest(FunctionType.RemoveFailedNode, cb, (byte)(removed ? 0x01 : 0x02));
+            return Task.CompletedTask;
+        }
+        if (HandleNetworkManagement(msg, c))
+        {
             return Task.CompletedTask;
         }
         if (msg.Function != FunctionType.SendData)

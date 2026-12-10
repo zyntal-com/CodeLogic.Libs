@@ -63,6 +63,17 @@ workarounds.
   - `Dsk`: format and parse, PIN, NWI and auth home IDs.
   - `QrCode.Parse` for S2/SmartStart codes (SHA-1 checksum, TLV blocks).
 
+- **Network maintenance:**
+  - `ZwaveDriver.RequestNodeNeighborUpdateAsync`, `GetNodeNeighborsAsync` and `RebuildNodeRoutesAsync`.
+  - Assign and delete (SUC and priority) return routes; `SetPriorityRouteAsync` (with the 8-bit node ID
+    workaround), `RemovePriorityRouteAsync` and `GetPriorityRouteAsync`.
+  - `SetSucNodeIdAsync`, `IsFailedNodeAsync`, `HardResetAsync`.
+  - `ReplaceFailedNodeAsync`, with S2/S0 bootstrapping of the replacement.
+  - Learn mode: `BeginJoiningNetworkAsync`, `StopJoiningNetworkAsync`, `NetworkJoined`, `JoiningNetworkFailed`.
+  - New error codes: `zwave.argument_invalid`, `neighbor_update_failed`, `route_failed`, `rebuild_routes_failed`,
+    `set_suc_failed`, `replace_failed_node_failed`, `join_network_failed`.
+- **Inclusion Controller CC (0x74):** Initiate and Complete commands.
+
 ### Fixed during development
 
 - **KEX Fail codes:** `KexFailType` values now match the specification. They were shifted in the first codec.

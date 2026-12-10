@@ -94,4 +94,25 @@ public static class ZwaveErrors
 
     /// <summary>No controller with that name is configured and enabled. Kind: <see cref="NotFoundError"/>.</summary>
     public const string ControllerNotFound = "zwave.controller_not_found";
+
+    /// <summary>An argument is not valid for the operation (the controller's own node ID, a Long Range node for routing). Kind: <see cref="ValidationError"/>.</summary>
+    public const string ArgumentInvalid = "zwave.argument_invalid";
+
+    /// <summary>A node could not update its neighbor list. Kind: <see cref="ConflictError"/>.</summary>
+    public const string NeighborUpdateFailed = "zwave.neighbor_update_failed";
+
+    /// <summary>A route could not be assigned, deleted or set (the node did not acknowledge, or the controller refused). Kind: <see cref="ConflictError"/>.</summary>
+    public const string RouteFailed = "zwave.route_failed";
+
+    /// <summary>Rebuilding a node's routes failed. Kind: <see cref="ConflictError"/>.</summary>
+    public const string RebuildRoutesFailed = "zwave.rebuild_routes_failed";
+
+    /// <summary>A controller did not take (or give up) the SUC/SIS role. Kind: <see cref="ConflictError"/>.</summary>
+    public const string SetSucFailed = "zwave.set_suc_failed";
+
+    /// <summary>The controller did not replace the failed node. Kind: <see cref="ConflictError"/> or <see cref="TimeoutError"/>.</summary>
+    public const string ReplaceFailedNodeFailed = "zwave.replace_failed_node_failed";
+
+    /// <summary>Joining another network (learn mode) is not permitted, failed or is not running. Kind: <see cref="ConflictError"/>.</summary>
+    public const string JoinNetworkFailed = "zwave.join_network_failed";
 }
