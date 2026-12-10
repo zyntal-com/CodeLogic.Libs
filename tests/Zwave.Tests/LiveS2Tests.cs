@@ -142,6 +142,35 @@ public class LiveS2Tests(ITestOutputHelper output)
         Assert.Fail("no S0 Commands Supported Report");
     }
 
+    /// <summary>
+    /// Read-only probe (CL_ZWAVE_TEST_PROBE=1): plain (unencrypted) Thermostat Setpoint Get and Manufacturer Specific Get.
+    /// A securely included node ignores the plain setpoint Get.
+    /// </summary>
+    [Fact]
+    public async Task Probes_whether_the_node_answers_unencrypted()
+    {
+        if (string.IsNullOrEmpty(Port) || string.IsNullOrEmpty(Node) || Environment.GetEnvironmentVariable("CL_ZWAVE_TEST_PROBE") != "1")
+        {
+            output.WriteLine("CL_ZWAVE_TEST_PORT, CL_ZWAVE_TEST_NODE or CL_ZWAVE_TEST_PROBE not set; skipped.");
+            return;
+        }
+        var nodeId = ushort.Parse(Node, System.Globalization.CultureInfo.InvariantCulture);
+        await using var host = new SerialApiHost(new SerialPortTransport(Port));
+        (await host.StartAsync()).ThrowIfFailure();
+        var id = (await ControllerIdentity.QueryAsync(host)).ValueOrThrow();
+        var context = new CcContext { HomeId = id.HomeId, OwnNodeId = id.OwnNodeId, GetSupportedVersion = (_, _, _) => 1 };
+        using var sub = host.Subscribe(m => m.Type == MessageType.Request && m.Function is FunctionType.ApplicationCommand or FunctionType.BridgeApplicationCommand);
+
+        CommandClass[] probes = [new CL.Zwave.Cc.Management.ManufacturerSpecificGet(), new CL.Zwave.Cc.Specialized.ThermostatSetpointGet(1)];
+        foreach (var probe in probes)
+        {
+            var name = probe.GetType().Name;
+            (await SendAsync(host, context, nodeId, probe)).ThrowIfFailure();
+            var reply = await ReceiveAsync(host, sub, context, nodeId, probe.IsExpectedReport);
+            output.WriteLine($"{name} (plain): {(reply is null ? "no answer" : reply.GetType().Name)}");
+        }
+    }
+
     private async Task ReadVersionAsync(SerialApiHost host, MessageSubscription sub, CcContext context, ushort nodeId)
     {
         var get = new CL.Zwave.Cc.Management.VersionGet();
