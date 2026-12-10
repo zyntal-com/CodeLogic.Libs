@@ -90,6 +90,19 @@ public sealed record ValueMetadata
     public static ValueMetadata WriteOnly(ValueKind kind, string label) => new() { Kind = kind, Label = label, Readable = false, Writeable = true };
 }
 
+/// <summary>
+/// A command that carries a "precision/scale/size" number whose encoding can be fixed for devices that accept only
+/// one (device file <c>compat.floatEncoding</c>).
+/// </summary>
+public interface IFloatEncoded
+{
+    /// <summary>Decimal places to encode with, or null for as few as the value needs.</summary>
+    int? Precision { get; set; }
+
+    /// <summary>Least number of value bytes (1, 2 or 4), or null for the smallest that fits.</summary>
+    int? Size { get; set; }
+}
+
 /// <summary>A value reported by a command.</summary>
 /// <param name="Id">Which value.</param>
 /// <param name="Value">The value (null: unknown).</param>
@@ -187,14 +200,23 @@ public static class CcEncoding
         return 7;
     }
 
-    /// <summary>Writes a "precision/scale/size" value with the smallest size that fits.</summary>
-    public static PayloadWriter WriteFloatWithScale(this PayloadWriter writer, double value, byte scale, int? precision = null)
+    /// <summary>
+    /// Writes a "precision/scale/size" value with the smallest size that fits, or with <paramref name="size"/> bytes when
+    /// that is larger (zwave-js <c>encodeFloatWithScale</c> with an override; a size never truncates the value).
+    /// </summary>
+    /// <param name="writer">The writer.</param>
+    /// <param name="value">The value.</param>
+    /// <param name="scale">The scale.</param>
+    /// <param name="precision">Decimal places, or null for as few as the value needs.</param>
+    /// <param name="size">Least number of value bytes (1, 2 or 4), or null for the smallest that fits.</param>
+    public static PayloadWriter WriteFloatWithScale(this PayloadWriter writer, double value, byte scale, int? precision = null, int? size = null)
     {
         var p = precision ?? GetPrecision(value);
         var raw = (long)Math.Round(value * Math.Pow(10, p));
-        var size = raw is >= sbyte.MinValue and <= sbyte.MaxValue ? 1 : raw is >= short.MinValue and <= short.MaxValue ? 2 : 4;
-        writer.Byte((byte)((p << 5) | ((scale & 0x03) << 3) | size));
-        return WriteSigned(writer, raw, size);
+        var width = raw is >= sbyte.MinValue and <= sbyte.MaxValue ? 1 : raw is >= short.MinValue and <= short.MaxValue ? 2 : 4;
+        if (size is { } wanted && wanted > width) width = wanted >= 4 ? 4 : 2;
+        writer.Byte((byte)(((p & 0x07) << 5) | ((scale & 0x03) << 3) | width));
+        return WriteSigned(writer, raw, width);
     }
 
     /// <summary>Writes a signed big-endian integer of 1, 2 or 4 bytes.</summary>

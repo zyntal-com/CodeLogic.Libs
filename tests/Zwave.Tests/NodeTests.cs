@@ -84,7 +84,9 @@ public class NodeTests
     {
         await using var rig = await StartAsync();
         rig.Network.Add(new MockNode(5));
-        rig.Driver.GetOrAddNode(5).SetCc(CommandClasses.BinarySwitch, new CcSupport(true));
+        var node = rig.Driver.GetOrAddNode(5);
+        node.SetCc(CommandClasses.BinarySwitch, new CcSupport(true));
+        node.DeviceClass = new DeviceClass(0x04, 0x10, 0x01); // the generic class picks the target (zwave-js)
         var changed = new TaskCompletionSource<ValueChangedEventArgs>();
         rig.Driver.ValueChanged += e => changed.TrySetResult(e);
 
@@ -92,6 +94,24 @@ public class NodeTests
 
         var e = await changed.Task.WaitAsync(TimeSpan.FromSeconds(2));
         Assert.Equal(BinarySwitchCc.CurrentValue(), e.Id);
+    }
+
+    [Fact]
+    public async Task Basic_is_not_mapped_by_supported_ccs_alone_and_basic_set_is_the_basic_state()
+    {
+        await using var rig = await StartAsync();
+        rig.Network.Add(new MockNode(5));
+        var node = rig.Driver.GetOrAddNode(5);
+        node.SetCc(CommandClasses.BinarySensor, new CcSupport(true));
+        node.DeviceClass = new DeviceClass(0x04, 0x21, 0x01); // multilevel sensor: no mapping target
+        var changed = new List<ValueId>();
+        rig.Driver.ValueChanged += e => { lock (changed) changed.Add(e.Id); };
+
+        rig.Network.SendToController(5, [0x20, 0x01, 0xFF]); // Basic Set
+        rig.Network.SendToController(5, [0x20, 0x03, 0x00]); // Basic Report
+        await WaitUntilAsync(() => { lock (changed) return changed.Count >= 2; });
+        Assert.Equal(0, Convert.ToInt32(node.GetValue(BasicCc.CurrentValue()))); // the report came last
+        lock (changed) Assert.DoesNotContain(changed, id => id.CommandClass == CommandClasses.BinarySensor);
     }
 
     [Fact]

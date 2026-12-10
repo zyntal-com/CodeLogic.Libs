@@ -82,6 +82,19 @@ public sealed class DeviceFileHandler : DeviceHandler
     }
 
     /// <inheritdoc/>
+    public override IReadOnlyList<ValueUpdate>? MapValues(CommandClass command) =>
+        File.Compat.BasicSet is { } mapping ? Compat.BasicSetMapper.Map(Node, command, mapping) : null;
+
+    /// <inheritdoc/>
+    public override void OnSendingCommand(CommandClass command)
+    {
+        if (File.Compat.FloatEncoding is { } encoding) Compat.FloatEncodingOverride.Apply(command, encoding);
+    }
+
+    /// <inheritdoc/>
+    public override bool UseSupervision => File.Compat.Supervision;
+
+    /// <inheritdoc/>
     public override bool SkipInterview(CommandClasses cc, byte endpoint) => File.Interview.Skip.Contains(cc);
 
     /// <inheritdoc/>

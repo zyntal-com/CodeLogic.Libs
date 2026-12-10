@@ -267,13 +267,14 @@ public sealed partial class ZwaveDriver : IAsyncDisposable
 
     private async Task<Result<CommandClass?>> SendCoreAsync(CommandClass command, SendCommandOptions options, CancellationToken ct)
     {
-        TraceCommand(TraceDirection.Out, command);
         var node = GetOrAddNode(command.NodeId);
+        RunDeviceHook(node, d => d.OnSendingCommand(command));
+        TraceCommand(TraceDirection.Out, command);
         var payload = command;
         var endpoint = command.EndpointIndex;
         SupervisionGet? supervised = null;
 
-        if (options.UseSupervision && !command.ExpectsReport && node.Supports(CommandClasses.Supervision))
+        if (options.UseSupervision && !command.ExpectsReport && node.Supports(CommandClasses.Supervision) && node.Device?.UseSupervision != false)
         {
             var session = (byte)(Interlocked.Increment(ref _supervisionSession) & 0x3F);
             payload = supervised = new SupervisionGet(session, payload);

@@ -114,4 +114,19 @@ public abstract class DeviceHandler : IDeviceInterviewOverrides
 
     /// <summary>Called when the node sends a Wake Up Notification.</summary>
     public virtual void OnWakeUp() { }
+
+    /// <summary>
+    /// The values a received command stands for, when the device means something else than the specification says
+    /// (e.g. Basic Set for motion); null for the generic handling. Called when <see cref="OnCommandReceived"/> did not
+    /// take the command.
+    /// </summary>
+    /// <param name="command">The innermost command.</param>
+    public virtual IReadOnlyList<ValueUpdate>? MapValues(CommandClass command) => null;
+
+    /// <summary>Called for every command just before it is sent to the node: fixes the encoding for devices that need one.</summary>
+    /// <param name="command">The command (before encapsulation); it may be changed in place.</param>
+    public virtual void OnSendingCommand(CommandClass command) { }
+
+    /// <summary>Whether Supervision may be used with the node. False for devices that claim it but answer it wrongly.</summary>
+    public virtual bool UseSupervision => true;
 }

@@ -827,8 +827,9 @@
       ]
     }
   ],
+  "compat": {"basicSet": "binarySensor"},
   "notes": [
-    "In its default configuration the sensor sends Basic Set for motion instead of Binary Sensor reports (zwave-js mapBasicSet); parameter 5 selects the report type.",
+    "In its default configuration the sensor sends Basic Set for motion instead of Binary Sensor reports (zwave-js mapBasicSet); compat.basicSet reads them as motion. Parameter 5 selects the report type.",
     "Some queries take up to 2 s when reports are disabled (zwave-js reportTimeout 2000)."
   ]
 }

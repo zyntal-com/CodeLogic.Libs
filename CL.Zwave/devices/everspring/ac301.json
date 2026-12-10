@@ -7,6 +7,7 @@
   "credits": "Parameters from the zwave-js device database (0x0060/ac301.json), MIT license",
   "match": [{"manufacturerId": "0x0060", "productType": "0x0015", "productId": "0x0001"}],
   "associations": [{"group": 1, "label": "Lifeline", "maxNodes": 1, "lifeline": true}],
+  "compat": {"floatEncoding": {"precision": 1, "size": 2}, "supervision": false},
   "parameters": [
     {
       "number": 1,
@@ -82,6 +83,6 @@
     }
   ],
   "notes": [
-    "zwave-js also sends Thermostat Setpoint Set with a fixed float encoding (precision 1, size 2) and does not use Supervision with this device; CL.Zwave has no device-file switch for either yet."
+    "Only accepts setpoints encoded with precision 1 in two bytes, and answers Supervision wrongly (zwave-js overrideFloatEncoding and removed Supervision); compat covers both."
   ]
 }

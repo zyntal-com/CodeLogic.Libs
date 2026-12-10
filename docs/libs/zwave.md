@@ -297,8 +297,24 @@ foreach (var e in repo.Errors) logger.Warning(e.ToString()); // a bad file is sk
   - `values`: metadata overrides (such as a setpoint range), and presets that an interviewer trusts instead of
     probing (such as the supported setpoint types).
   - `queryOnWakeup`: values read at every wake-up.
+  - `compat`: fixes for devices that do not follow the specification (see below).
   - `features`: device workflows, each a generic type.
 - **Node API:** `node.DeviceFile`, `node.AppFile`, `node.GetFeature<T>(id)`.
+
+### Compat
+
+Device quirks are fixed by kind, not by device: each `compat` option is generic code (`CL.Zwave.Devices.Compat`),
+and every device that makes the same mistake uses the same option. They correspond to zwave-js compat flags.
+
+| Option | Fixes | zwave-js | Example |
+|---|---|---|---|
+| `basicSet: "binarySensor"` | Basic Set is really a sensor state (motion) | `mapBasicSet` | Aeotec MultiSensor 6 |
+| `basicSet: "event"` | Basic Set is a button press, not a state | `mapBasicSet` | remotes |
+| `floatEncoding: { precision, size }` | the device only accepts one number encoding in setpoints | `overrideFloatEncoding` | Everspring AC301 |
+| `supervision: false` | the device claims Supervision but answers it wrongly | removed Supervision CC | Everspring AC301 |
+
+Without `compat`, Basic commands are read as zwave-js reads them: a Basic Report is mapped onto the CC the device
+class stands for (Binary Sensor, Binary Switch, Multilevel Switch), and a Basic Set is the Basic current value.
 
 ### Features
 
@@ -362,6 +378,8 @@ manufacturer and product ID. Code handlers are checked before device files. A ha
 - take over received commands that the device sends in a non-standard way (`OnCommandReceived`, return `true` to skip
   the generic value handling);
 - react to wake-ups (`OnWakeUp`);
+- map received commands to other values (`MapValues`), change commands before they are sent (`OnSendingCommand`) or
+  turn off Supervision (`UseSupervision`): the hooks the `compat` options use;
 - supply interview overrides (`LifelineGroups`, `UserCodes`, `IsPreset`).
 
 ```csharp

@@ -45,6 +45,9 @@ public sealed record DeviceFile
     /// <summary>Values to refresh every time the device wakes up.</summary>
     public IReadOnlyList<ValueId> QueryOnWakeup { get; init; } = [];
 
+    /// <summary>Fixes for a device that does not follow the specification.</summary>
+    public Compat.DeviceCompat Compat { get; init; } = Devices.Compat.DeviceCompat.None;
+
     /// <summary>Device workflows, each a generic feature type (see <see cref="Features.FeatureRegistry"/>).</summary>
     public IReadOnlyList<DeviceFeatureConfig> Features { get; init; } = [];
 

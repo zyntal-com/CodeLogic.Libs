@@ -116,6 +116,12 @@ comes from JSON device files that the application supplies.
       `ZwaveDriverOptions.DeviceRepository`.
   - **Applying a file:** `DeviceFileHandler` applies it to matching nodes. Interviewers read its overrides through
     `ICcInterviewContext.Device` (`IDeviceInterviewOverrides`).
+  - **Compat:** device quirks fixed by kind, each option generic code in `CL.Zwave.Devices.Compat`:
+    - `basicSet` (`report`, `binarySensor`, `event`): how Basic Set from the device is read (zwave-js `mapBasicSet`).
+    - `floatEncoding { precision, size }`: the one number encoding a device accepts in setpoints (zwave-js
+      `overrideFloatEncoding`).
+    - `supervision: false`: no Supervision for devices that answer it wrongly.
+    - Used by the MultiSensor 6 (`basicSet: binarySensor`) and the AC301 (`floatEncoding`, `supervision: false`) files.
   - **Features:** generic types in `FeatureRegistry`, which applications can extend. Features report events through
     `ZwaveDriver.FeatureEvent`. The first is `credentialSlots`,
     User Code slots for tags or codes, including the Mini Keypad RFID learn flow with raw bytes.
@@ -129,7 +135,8 @@ comes from JSON device files that the application supplies.
     - `CL.Zwave/demoapp` draws the views in a browser, read-only by default.
 - **Device handlers:** `DeviceHandler`, `DeviceDefinition`, `DeviceMatch` and `DeviceId` are for device-specific C#
   code, checked before device files.
-  - Hooks: interview skip, after-interview step, command interception, wake-up and interview overrides.
+  - Hooks: interview skip, after-interview step, command interception, wake-up, interview overrides, value mapping
+    (`MapValues`), outgoing commands (`OnSendingCommand`) and `UseSupervision`.
   - Registered through `ZwaveLibrary.Devices` or `ZwaveDriverOptions.Devices`.
 - **User Code CC:**
   - `UserCodeReport.RawCode` holds the bytes as received; `UserCodeSet.Raw` sends a Set with exact bytes.
@@ -138,4 +145,8 @@ comes from JSON device files that the application supplies.
 
 ### Fixed during development
 
+- **Basic mapping:** Basic commands were mapped onto the first supported CC that takes Basic values, so a sensor
+  with Binary Sensor support had any Basic Set stored as its sensor state. They are now read as zwave-js reads them:
+  a Basic Report is mapped onto the CC the device class stands for, and a Basic Set is the Basic current value.
+  Devices that mean something else use `compat.basicSet`.
 - **KEX Fail codes:** `KexFailType` values now match the specification. They were shifted in the first codec.

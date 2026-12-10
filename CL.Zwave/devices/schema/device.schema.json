@@ -146,6 +146,25 @@
       }
     },
     "queryOnWakeup": {"type": "array", "items": {"$ref": "#/$defs/valueRef"}},
+    "compat": {
+      "type": "object",
+      "description": "Fixes for a device that does not follow the specification.",
+      "additionalProperties": false,
+      "properties": {
+        "basicSet": {"enum": ["report", "binarySensor", "event"], "description": "How Basic Set commands from the device are read (default: report)."},
+        "floatEncoding": {
+          "type": "object",
+          "description": "The number encoding the device accepts in setpoints.",
+          "additionalProperties": false,
+          "minProperties": 1,
+          "properties": {
+            "precision": {"type": "integer", "minimum": 0, "maximum": 7},
+            "size": {"enum": [1, 2, 4]}
+          }
+        },
+        "supervision": {"type": "boolean", "default": true, "description": "False for devices that claim Supervision but answer it wrongly."}
+      }
+    },
     "features": {
       "type": "array",
       "items": {

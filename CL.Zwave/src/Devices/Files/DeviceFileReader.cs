@@ -39,7 +39,7 @@ public static class DeviceFileReader
         var root = doc.RootElement;
         if (!r.IsObject(root, "$")) return null;
         r.KnownFields(root, "$", "$schema", "id", "manufacturer", "name", "description", "credits", "notes", "match", "interview",
-            "associations", "parameters", "values", "queryOnWakeup", "features");
+            "associations", "parameters", "values", "queryOnWakeup", "compat", "features");
 
         var id = r.RequiredString(root, "$", "id");
         if (id is not null && !IdPattern(id)) r.Error("$.id", "The ID must be '<manufacturer-folder>/<name>' in lower case letters, digits and '-'.");
@@ -57,6 +57,7 @@ public static class DeviceFileReader
             Parameters = r.Array(root, "$", "parameters", required: false, ReadParameter),
             Values = r.Array(root, "$", "values", required: false, ReadValueOverride),
             QueryOnWakeup = r.Array<ValueId>(root, "$", "queryOnWakeup", required: false, (rr, e, p) => rr.ValueRef(e, p) ?? default),
+            Compat = root.TryGetProperty("compat", out var cp) ? ReadCompat(r, cp, "$.compat") : Compat.DeviceCompat.None,
             Features = r.Array(root, "$", "features", required: false, ReadFeature),
             Source = source,
         };
@@ -155,6 +156,36 @@ public static class DeviceFileReader
             Skip = r.Array<CommandClasses>(e, path, "skip", required: false, (rr, x, p) => rr.CommandClass(x, p) ?? default),
             UserCodes = userCodes,
             ReadParameters = r.OptionalBool(e, path, "readParameters") ?? true,
+        };
+    }
+
+    private static Compat.DeviceCompat ReadCompat(Reader r, JsonElement e, string path)
+    {
+        if (!r.IsObject(e, path)) return Compat.DeviceCompat.None;
+        r.KnownFields(e, path, "basicSet", "floatEncoding", "supervision");
+        Compat.BasicSetMapping? basicSet = null;
+        if (r.OptionalString(e, path, "basicSet") is { } bs)
+        {
+            if (Enum.TryParse<Compat.BasicSetMapping>(bs, ignoreCase: true, out var m) && !int.TryParse(bs, out _)) basicSet = m;
+            else r.Error(path + ".basicSet", "Use \"report\", \"binarySensor\" or \"event\".");
+        }
+        Compat.FloatEncoding? encoding = null;
+        if (e.TryGetProperty("floatEncoding", out var fe) && r.IsObject(fe, path + ".floatEncoding"))
+        {
+            var fp = path + ".floatEncoding";
+            r.KnownFields(fe, fp, "precision", "size");
+            var precision = r.OptionalLong(fe, fp, "precision");
+            var size = r.OptionalLong(fe, fp, "size");
+            if (precision is < 0 or > 7) r.Error(fp + ".precision", "The precision must be 0 to 7.");
+            if (size is not (null or 1 or 2 or 4)) r.Error(fp + ".size", "The size must be 1, 2 or 4.");
+            if (precision is null && size is null) r.Error(fp, "Give a precision, a size or both.");
+            encoding = new Compat.FloatEncoding((int?)precision, (int?)size);
+        }
+        return new Compat.DeviceCompat
+        {
+            BasicSet = basicSet,
+            FloatEncoding = encoding,
+            Supervision = r.OptionalBool(e, path, "supervision") ?? true,
         };
     }
 

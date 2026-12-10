@@ -64,6 +64,13 @@ files.
   - `preset` stores a value before the interview, and the interviewer trusts it. Example: the supported setpoint
     types of a thermostat that answers wrongly.
 - **`queryOnWakeup`**: values read every time the device wakes up. Some thermostats show an error without it.
+- **`compat`**: fixes for devices that do not follow the specification. Each option names a kind of mistake, not a
+  device, so every device that makes it uses the same option:
+  - `basicSet`: how Basic Set commands from the device are read. `report` (default) as its own state (the Basic current value), `binarySensor`
+    as a Binary Sensor report (motion sensors that send Basic Set), `event` as a stateless event (remotes, buttons).
+  - `floatEncoding: { "precision", "size" }`: the only number encoding the device accepts in setpoints, e.g.
+    `{ "precision": 1, "size": 2 }` sends 21 °C as 21.0 in two bytes.
+  - `supervision: false`: never wrap commands in Supervision, for devices that claim it but answer it wrongly.
 - **`features`**: device workflows, each a generic type from the feature registry. A file only gives the settings, so
   any device that works the same way can use the type.
 - **`credits`** and **`notes`** are for people; the driver ignores them.

@@ -180,13 +180,16 @@ public readonly record struct ThermostatSetpointValue(double Value, byte Scale);
 /// <param name="value">The value.</param>
 /// <param name="scale">The scale (0 = Celsius, 1 = Fahrenheit).</param>
 /// <param name="precision">
-/// Decimal places to encode with (null: as few as the value needs). Some devices only accept the precision they report
-/// in; zwave-js covers this with the <c>overrideFloatEncoding</c> compat flag.
+/// Decimal places to encode with (null: as few as the value needs). Some devices only accept one encoding; a device
+/// file sets it with <c>compat.floatEncoding</c> (zwave-js <c>overrideFloatEncoding</c>).
 /// </param>
-public sealed class ThermostatSetpointSet(byte setpointType, double value, byte scale, int? precision = null) : CommandClass
+public sealed class ThermostatSetpointSet(byte setpointType, double value, byte scale, int? precision = null) : CommandClass, IFloatEncoded
 {
     /// <summary>Decimal places to encode with (null: minimal).</summary>
-    public int? Precision => precision;
+    public int? Precision { get; set; } = precision;
+
+    /// <summary>Least number of value bytes (1, 2 or 4), or null for the smallest that fits.</summary>
+    public int? Size { get; set; }
 
     /// <summary>The setpoint type.</summary>
     public byte SetpointType => setpointType;
@@ -205,7 +208,7 @@ public sealed class ThermostatSetpointSet(byte setpointType, double value, byte 
 
     /// <inheritdoc/>
     protected override void WritePayload(PayloadWriter writer, CcContext context) =>
-        writer.Byte((byte)(setpointType & 0x0F)).WriteFloatWithScale(value, scale, precision);
+        writer.Byte((byte)(setpointType & 0x0F)).WriteFloatWithScale(value, scale, Precision, Size);
 
     internal static ThermostatSetpointSet Parse(CcFrame frame, CcContext context)
     {

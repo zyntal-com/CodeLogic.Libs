@@ -210,7 +210,9 @@ public sealed partial class ZwaveDriver
         IEnumerable<ValueUpdate> updates;
         try
         {
-            updates = MapBasic(node, command) ?? command.GetValues().ToList();
+            IReadOnlyList<ValueUpdate>? mapped = null;
+            RunDeviceHook(node, d => (mapped = d.MapValues(command)) is not null);
+            updates = mapped ?? MapBasic(node, command) ?? command.GetValues().ToList();
         }
         catch (Exception ex) when (ex is InvalidOperationException or ArgumentException or KeyNotFoundException)
         {
@@ -221,25 +223,41 @@ public sealed partial class ZwaveDriver
     }
 
     /// <summary>
-    /// Basic commands from a node with an actuator CC are mapped onto that CC (zwave-js <c>setMappedBasicValue</c>);
-    /// otherwise they are stored as Basic values.
+    /// The values of a Basic command, as zwave-js reads them by default (its Basic CC handler):
+    /// <list type="bullet">
+    /// <item>A Basic Report is mapped onto the CC the endpoint's device class stands for (Binary Sensor, Binary Switch
+    /// or Multilevel Switch) when the node supports it, else stored as Basic values.</item>
+    /// <item>A Basic Set is read as a report of the node's state: the Basic current value. Devices that mean something
+    /// else set <c>compat.basicSet</c> in their device file.</item>
+    /// </list>
     /// </summary>
     private static List<ValueUpdate>? MapBasic(ZwaveNode node, CommandClass command)
     {
         if (command.Cc != CommandClasses.Basic) return null;
-        var level = command switch
+        var ep = command.EndpointIndex;
+        switch (command)
         {
-            BasicReport r => r.CurrentValue,
-            BasicSet s => (int?)s.TargetValue,
-            _ => null,
-        };
-        if (level is null) return null;
-        foreach (var cc in node.SupportedCcs(command.EndpointIndex))
-        {
-            if (CcRegistry.Get(cc)?.MapBasicValue is { } map) return [.. map(command.EndpointIndex, level.Value)];
+            case BasicReport { CurrentValue: { } level }
+                when BasicMappingTarget(ep == 0 ? node.DeviceClass : node.GetValue(MultiChannelCc.EndpointDeviceClass(ep)) as DeviceClass?) is { } target
+                    && node.Supports(target, ep) && CcRegistry.Get(target)?.MapBasicValue is { } map:
+                return [.. map(ep, level)];
+            case BasicSet set:
+                return [new ValueUpdate(BasicCc.CurrentValue(ep), (int)set.TargetValue)];
+            default:
+                return null;
         }
-        return null;
     }
+
+    /// <summary>The CC Basic commands stand for, by generic/specific device class (zwave-js <c>getBasicMappingTarget</c>).</summary>
+    internal static CommandClasses? BasicMappingTarget(DeviceClass? deviceClass) => deviceClass switch
+    {
+        { Generic: 0x20 } => CommandClasses.BinarySensor,
+        { Generic: 0x10 } => CommandClasses.BinarySwitch,
+        { Generic: 0x11 } => CommandClasses.MultilevelSwitch,
+        { Generic: 0x12, Specific: 0x01 } => CommandClasses.BinarySwitch,
+        { Generic: 0x12, Specific: 0x02 } => CommandClasses.MultilevelSwitch,
+        _ => null,
+    };
 
     /// <summary>Stores one value update and raises the matching event.</summary>
     public void StoreValue(ZwaveNode node, ValueUpdate update)
