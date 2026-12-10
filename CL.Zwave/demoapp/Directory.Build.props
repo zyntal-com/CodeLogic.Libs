@@ -1,0 +1,12 @@
+<Project>
+  <!--
+    Like samples/: the demo is not packed and does not inherit the repo-root build props/targets
+    (shared source files, version composition, CodeLogic reference swap). Keep TargetFramework and
+    LangVersion in step with the repo root.
+  -->
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <TargetFramework>net11.0</TargetFramework>
+    <LangVersion>15</LangVersion>
+  </PropertyGroup>
+</Project>

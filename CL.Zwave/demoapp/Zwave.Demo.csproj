@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <!-- Demo of CL.Zwave device files: shows each node's views in a browser. Not packed. -->
+  <PropertyGroup>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+    <RootNamespace>Zwave.Demo</RootNamespace>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../CL.Zwave.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- The device collection next to the library, copied next to the demo as devices/. -->
+    <None Include="../devices/**/*" LinkBase="devices" CopyToOutputDirectory="PreserveNewest" />
+    <!-- Served from the output folder (the content root is the application base directory, as for CodeLogic). -->
+    <Content Update="wwwroot/**" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

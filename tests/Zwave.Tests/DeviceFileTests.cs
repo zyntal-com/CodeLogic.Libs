@@ -228,6 +228,20 @@ public class DeviceFileTests
         Assert.Equal(["learn", "store", "clear", "refresh"], slots.Actions);
         Assert.NotNull(slots.State);
         Assert.DoesNotContain(widgets, w => w.Type == WidgetType.BinarySensor); // no Notification CC on this mock
+
+        // The demo app serializes views like this; the page reads these names.
+        var options = new JsonSerializerOptions(JsonSerializerDefaults.Web)
+        {
+            Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter(JsonNamingPolicy.CamelCase) },
+            DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull,
+        };
+        var json = JsonSerializer.Serialize(view, options);
+        Assert.Contains("\"type\":\"credentialSlots\"", json, StringComparison.Ordinal);
+        Assert.Contains("\"slots\":[{\"slot\":1,\"occupied\":false", json, StringComparison.Ordinal);
+        Assert.Contains("\"commandClass\":\"battery\"", json, StringComparison.Ordinal);
+        var action = JsonSerializer.Deserialize<WidgetAction>("""{"kind":"set","value":{"commandClass":"binarySwitch","endpoint":0,"property":"targetValue"},"argument":true}""", options)!;
+        Assert.Equal(WidgetActionKind.Set, action.Kind);
+        Assert.Equal(BinarySwitchCc.TargetValue(), action.Value);
     }
 
     [Fact]

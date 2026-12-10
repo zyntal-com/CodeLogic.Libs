@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CL.Zwave demo</title>
+  <link rel="stylesheet" href="app.css">
+</head>
+<body>
+  <header>
+    <h1>CL.Zwave</h1>
+    <span id="mode" class="badge"></span>
+    <span id="controllers"></span>
+  </header>
+  <main>
+    <nav id="nodes" aria-label="Nodes"></nav>
+    <section id="node" aria-live="polite">
+      <p class="muted">Pick a node.</p>
+    </section>
+  </main>
+  <div id="toast" role="status"></div>
+  <script src="app.js"></script>
+</body>
+</html>
