@@ -1,0 +1,58 @@
+using CodeLogic.Core.Results;
+
+namespace CL.Zwave;
+
+/// <summary>
+/// Stable <see cref="Error.Code"/> values for every failure CL.Zwave reports.
+/// Each code always comes with the same <see cref="Error"/> kind, listed on the constant.
+/// </summary>
+public static class ZwaveErrors
+{
+    /// <summary>A Serial API frame is shorter than its length byte says. Kind: <see cref="ValidationError"/>.</summary>
+    public const string FrameTruncated = "zwave.frame_truncated";
+
+    /// <summary>A Serial API frame does not start with SOF or has a wrong checksum. Kind: <see cref="ValidationError"/>.</summary>
+    public const string FrameInvalid = "zwave.frame_invalid";
+
+    /// <summary>A payload does not fit into one Serial API frame (at most 252 bytes). Kind: <see cref="ValidationError"/>.</summary>
+    public const string PayloadTooLong = "zwave.payload_too_long";
+
+    /// <summary>The serial port is not open. Kind: <see cref="UnavailableError"/>.</summary>
+    public const string NotConnected = "zwave.not_connected";
+
+    /// <summary>The serial port could not be opened. Kind: <see cref="UnavailableError"/>.</summary>
+    public const string OpenFailed = "zwave.open_failed";
+
+    /// <summary>The controller did not ACK a frame after every retry. Kind: <see cref="TimeoutError"/>.</summary>
+    public const string AckTimeout = "zwave.ack_timeout";
+
+    /// <summary>The controller answered a frame with NAK after every retry. Kind: <see cref="UnavailableError"/>.</summary>
+    public const string Nak = "zwave.nak";
+
+    /// <summary>The controller answered a frame with CAN (collision) after every retry. Kind: <see cref="UnavailableError"/>.</summary>
+    public const string Can = "zwave.can";
+
+    /// <summary>The controller did not send the expected response in time. Kind: <see cref="TimeoutError"/>.</summary>
+    public const string ResponseTimeout = "zwave.response_timeout";
+
+    /// <summary>The controller did not send the expected callback in time. Kind: <see cref="TimeoutError"/>.</summary>
+    public const string CallbackTimeout = "zwave.callback_timeout";
+
+    /// <summary>The controller's response reported a failure. Kind: <see cref="ConflictError"/>.</summary>
+    public const string ResponseFailed = "zwave.response_failed";
+
+    /// <summary>The controller's callback reported a failure (for SendData: the node did not ACK). Kind: <see cref="UnavailableError"/>.</summary>
+    public const string CallbackFailed = "zwave.callback_failed";
+
+    /// <summary>The operation was cancelled. Kind: <see cref="UnavailableError"/>.</summary>
+    public const string Cancelled = "zwave.cancelled";
+
+    /// <summary>Security S2 is not set up for the node or security class (no keys, no SPAN). Kind: <see cref="UnavailableError"/>.</summary>
+    public const string SecurityNotInitialized = "zwave.security_not_initialized";
+
+    /// <summary>An S2 frame could not be authenticated or decrypted. Kind: <see cref="ValidationError"/>.</summary>
+    public const string DecryptFailed = "zwave.decrypt_failed";
+
+    /// <summary>An S2 frame repeats a sequence number already seen from that node. Kind: <see cref="ConflictError"/>.</summary>
+    public const string DuplicateFrame = "zwave.duplicate_frame";
+}
