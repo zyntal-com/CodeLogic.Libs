@@ -252,7 +252,7 @@ public sealed partial class ZwaveDriver : IAsyncDisposable
         var handler = CommandTraced;
         var log = _log.IsEnabled(LogLevel.Trace);
         if (handler is null && !log) return;
-        var entry = SerialTraceDecoder.Command(direction, command, Host.Time.GetUtcNow());
+        var entry = SerialTraceDecoder.Command(direction, command, Host.Time.GetUtcNow(), CommandBytes(command).Span);
         if (log) _log.Trace($"Z-Wave {entry}");
         if (handler is null) return;
         try
@@ -262,6 +262,20 @@ public sealed partial class ZwaveDriver : IAsyncDisposable
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
             _log.Debug($"Z-Wave: a CommandTraced handler threw: {ex.Message}");
+        }
+    }
+
+    // The plain bytes of a traced command: as received, or as it will be serialized (before encapsulation).
+    private ReadOnlyMemory<byte> CommandBytes(CommandClass command)
+    {
+        if (!command.ReceivedBytes.IsEmpty) return command.ReceivedBytes;
+        try
+        {
+            return command.Serialize(Context);
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or NotSupportedException or OverflowException)
+        {
+            return ReadOnlyMemory<byte>.Empty;
         }
     }
 

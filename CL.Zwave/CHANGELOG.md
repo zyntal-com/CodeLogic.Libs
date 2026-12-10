@@ -23,7 +23,9 @@ comes from JSON device files that the application supplies.
   - `ZwaveLibrary.LogWritten` and `ZwaveController.LogWritten`: every log line of a controller, for live log views.
   - **Serial trace:**
     - One decoded line per frame (`SerialApiHost.FrameTraced`) and per node command after decryption
-      (`ZwaveDriver.CommandTraced`), through `SerialTraceDecoder`.
+      (`ZwaveDriver.CommandTraced`), through `SerialTraceDecoder`. A command line ends with the command's plain
+      bytes (`CommandClass.ReceivedBytes` for received ones), so encrypted payloads can be checked by hand.
+    - Network keys never reach the trace: key properties show as `(hidden)`, and S0/S2 commands carry no bytes.
     - Live through `ZwaveLibrary.SerialTraced` / `ZwaveController.SerialTraced`.
     - Written to `logs/zwave-serial-<name>.log` with the controller option `serialLog`.
   - A controller without a configured port stays idle and reports `Degraded`.

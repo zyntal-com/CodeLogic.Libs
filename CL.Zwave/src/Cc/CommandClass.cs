@@ -32,6 +32,12 @@ public abstract class CommandClass
     /// <summary>How it was addressed (incoming).</summary>
     public FrameType FrameType { get; set; }
 
+    /// <summary>
+    /// The bytes an incoming command was parsed from (CC ID, command, payload), after any decryption; empty for
+    /// commands built here.
+    /// </summary>
+    public ReadOnlyMemory<byte> ReceivedBytes { get; internal set; }
+
     /// <summary>Writes the bytes after the command.</summary>
     protected virtual void WritePayload(PayloadWriter writer, CcContext context) { }
 

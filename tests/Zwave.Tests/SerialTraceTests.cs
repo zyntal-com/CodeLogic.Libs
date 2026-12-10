@@ -1,4 +1,7 @@
+using CL.Zwave.Cc;
+using CL.Zwave.Cc.Encapsulation;
 using CL.Zwave.Cc.Specialized;
+using CL.Zwave.Core;
 using CL.Zwave.Serial.Host;
 
 namespace Zwave.Tests;
@@ -68,5 +71,29 @@ public sealed class SerialTraceTests
         Assert.Contains("userId=3", e.Summary, StringComparison.Ordinal);
         Assert.Contains("Enabled", e.Summary, StringComparison.Ordinal);
         Assert.Equal("", e.Hex);
+    }
+
+    [Fact]
+    public void Commands_show_their_plain_bytes_when_given()
+    {
+        var report = new UserCodeReport(3, UserIdStatus.Enabled, new byte[] { 0x0A }) { NodeId = 12 };
+        var e = SerialTraceDecoder.Command(TraceDirection.In, report, T, new byte[] { 0x63, 0x03, 0x03, 0x01, 0x0A });
+        Assert.Equal("63 03 03 01 0A", e.Hex);
+        Assert.EndsWith("| 63 03 03 01 0A", e.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Network_keys_never_reach_the_trace()
+    {
+        var key = Convert.FromHexString("00112233445566778899AABBCCDDEEFF");
+        var s2 = new Security2NetworkKeyReport(SecurityClass.S2Authenticated, key) { NodeId = 9 };
+        var s0 = new SecurityNetworkKeySet(key) { NodeId = 9 };
+        foreach (CommandClass command in new CommandClass[] { s2, s0 })
+        {
+            var e = SerialTraceDecoder.Command(TraceDirection.Out, command, T, new byte[] { 0x9F, 0x0A, 0x00, 0x11, 0x22 });
+            Assert.Contains("networkKey=(hidden)", e.Summary, StringComparison.Ordinal);
+            Assert.DoesNotContain("00112233", e.ToString(), StringComparison.Ordinal);
+            Assert.Equal("", e.Hex);
+        }
     }
 }

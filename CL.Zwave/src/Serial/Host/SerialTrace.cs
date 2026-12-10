@@ -90,14 +90,15 @@ public static class SerialTraceDecoder
     /// <param name="direction">In (received) or out (sent).</param>
     /// <param name="command">The command, unwrapped (the innermost command for received frames).</param>
     /// <param name="time">When it was received or sent.</param>
-    public static SerialTraceEntry Command(TraceDirection direction, CommandClass command, DateTimeOffset time)
+    /// <param name="bytes">The command's bytes (CC ID, command, payload) unencrypted, if known.</param>
+    public static SerialTraceEntry Command(TraceDirection direction, CommandClass command, DateTimeOffset time, ReadOnlySpan<byte> bytes = default)
     {
         ArgumentNullException.ThrowIfNull(command);
         var name = command.GetType().Name;
         var fields = Fields(command);
         var endpoint = command.EndpointIndex != 0 ? $" endpoint {command.EndpointIndex}" : "";
         return new SerialTraceEntry(time, direction, TraceKind.Command,
-            $"node {command.NodeId}{endpoint} {name}{(fields.Length > 0 ? " " + fields : "")}", "", command.NodeId, name);
+            $"node {command.NodeId}{endpoint} {name}{(fields.Length > 0 ? " " + fields : "")}", HidesBytes(command) ? "" : Hex(bytes), command.NodeId, name);
     }
 
     /// <summary>Names a CC payload by its first bytes: <c>UserCode 0x01</c>.</summary>
@@ -177,6 +178,12 @@ public static class SerialTraceDecoder
     // The command's own public properties (not those of CommandClass): "userId=0 status=Enabled code=0A1B...".
     private static readonly HashSet<string> BaseProperties = [.. typeof(CommandClass).GetProperties().Select(p => p.Name)];
 
+    // S0 and S2 commands can carry a network key (key exchange during inclusion): their bytes never go in a log.
+    private static bool HidesBytes(CommandClass command) => command.Cc is CommandClasses.Security or CommandClasses.Security2;
+
+    // Properties that hold a network key, shown as hidden.
+    private static bool IsSecret(PropertyInfo p) => p.Name.Contains("NetworkKey", StringComparison.Ordinal);
+
     private static string Fields(CommandClass command)
     {
         var parts = new List<string>();
@@ -193,6 +200,11 @@ public static class SerialTraceDecoder
                 continue;
             }
             if (value is null || value is CommandClass) continue; // nested commands are traced on their own
+            if (IsSecret(p))
+            {
+                parts.Add($"{char.ToLowerInvariant(p.Name[0])}{p.Name[1..]}=(hidden)");
+                continue;
+            }
             parts.Add($"{char.ToLowerInvariant(p.Name[0])}{p.Name[1..]}={Format(value)}");
             if (parts.Count == 12) break;
         }

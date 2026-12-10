@@ -107,6 +107,25 @@ public static partial class CcRegistry
         return Parse(frame, context);
     }
 
+    private static byte[] FrameBytes(CcFrame frame)
+    {
+        var id = (ushort)frame.CommandClass;
+        var header = id >= 0xF100 ? 3 : 2;
+        var bytes = new byte[header + frame.Payload.Length];
+        if (id >= 0xF100)
+        {
+            bytes[0] = (byte)(id >> 8);
+            bytes[1] = (byte)id;
+        }
+        else
+        {
+            bytes[0] = (byte)id;
+        }
+        bytes[header - 1] = frame.Command;
+        frame.Payload.Span.CopyTo(bytes.AsSpan(header));
+        return bytes;
+    }
+
     /// <summary>Parses a split frame; see <see cref="Parse(ReadOnlyMemory{byte}, ushort, CcContext, byte, FrameType)"/>.</summary>
     public static CommandClass Parse(CcFrame frame, CcContext context)
     {
@@ -130,6 +149,7 @@ public static partial class CcRegistry
         cc.NodeId = frame.NodeId;
         cc.EndpointIndex = frame.EndpointIndex;
         cc.FrameType = frame.FrameType;
+        cc.ReceivedBytes = FrameBytes(frame);
         return cc;
     }
 }
