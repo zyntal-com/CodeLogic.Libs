@@ -62,6 +62,8 @@ public static class ZwaveErrors
     public const string NodeTimeout = "zwave.node_timeout";
     /// <summary>The network cache is missing parts, corrupt or from another network.</summary>
     public const string CacheInvalid = "zwave.cache_invalid";
+    /// <summary>The key file cannot be read, written or has an invalid key.</summary>
+    public const string KeysInvalid = "zwave.keys_invalid";
     /// <summary>A node did not send a nonce.</summary>
     public const string NoNonce = "zwave.no_nonce";
     /// <summary>A supervised command failed on the node.</summary>
