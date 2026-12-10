@@ -23,6 +23,8 @@ public static partial class CcRegistry
         Management.ApplicationStatusCc.Definition,
         Management.DeviceResetLocallyCc.Definition,
         Management.HailCc.Definition,
+        Management.BatteryCc.Definition,
+        Management.WakeUpCc.Definition,
         Encapsulation.SupervisionCc.Definition,
         Encapsulation.MultiChannelCc.Definition,
         Encapsulation.Crc16Cc.Definition,
