@@ -38,6 +38,9 @@ public interface ICcInterviewContext
     /// <summary>Whether the endpoint supports (or the root device, for root-only CCs) a CC.</summary>
     bool Supports(CommandClasses cc);
 
+    /// <summary>The CCs the endpoint supports.</summary>
+    IReadOnlyCollection<CommandClasses> SupportedCommandClasses { get; }
+
     /// <summary>Whether the endpoint controls a CC.</summary>
     bool Controls(CommandClasses cc);
 

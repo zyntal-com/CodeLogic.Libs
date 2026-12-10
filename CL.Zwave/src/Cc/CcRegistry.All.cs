@@ -15,5 +15,18 @@ public static partial class CcRegistry
     private static IEnumerable<CcDefinition> CoreDefinitions() =>
     [
         Application.BinarySwitchCc.Definition,
+        Management.NoOperationCc.Definition,
+        Management.BasicCc.Definition,
+        Management.VersionCc.Definition,
+        Management.ManufacturerSpecificCc.Definition,
+        Management.ZwavePlusInfoCc.Definition,
+        Management.ApplicationStatusCc.Definition,
+        Management.DeviceResetLocallyCc.Definition,
+        Management.HailCc.Definition,
+        Encapsulation.SupervisionCc.Definition,
+        Encapsulation.MultiChannelCc.Definition,
+        Encapsulation.Crc16Cc.Definition,
+        Encapsulation.MultiCommandCc.Definition,
+        Encapsulation.TransportServiceCc.Definition,
     ];
 }
