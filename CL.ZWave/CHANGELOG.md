@@ -14,6 +14,12 @@ comes from JSON device files that the application supplies.
 - **Value state:** each stored value has `UpdatedAt`, `Source` and `Confirmed` (`ZWaveNode.GetState`), kept in the
   network cache. Values from the cache are unconfirmed until the node reports them: `ZWaveValueConfirmedEvent` for the
   same value, `ZWaveValueChangedEvent` (now with `Source`) for a different one.
+- **Options:** `reinterviewOnStart` (interview every node from scratch after start-up), `skipSleepingOnStart` (leave
+  battery devices out of the start-up interview), `polling` and `pollsPerMinute`. A node waiting for a wake-up shows
+  `WaitingForWakeUp`.
+- **Polling (opt-in):** a device file can list values under `poll` with an interval (60 s at the least). With `polling`
+  on, due values are read at the lowest priority within the per-minute budget; values updated within the interval,
+  sleeping nodes and dead nodes are skipped. The network cache now keeps list values (supported sensor types, scales).
 - **Refresh:** `RefreshAsync` reads the changing values of one node or all nodes at the lowest priority, sleeping nodes
   at their next wake-up (`ZWaveNodeRefreshedEvent`). The controller option `refreshOnConnect` (default on) does it
   after every connect.

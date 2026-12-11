@@ -119,6 +119,14 @@ public sealed class ZWaveControllerConfig
     [ConfigField(Label = "Skip battery devices on start", Description = "The start-up interview and re-interview leave out battery devices that sleep, so nothing waits for them to wake up. Interview them later by hand.", Group = "Behaviour", Order = 24)]
     public bool SkipSleepingOnStart { get; set; }
 
+    /// <summary>Read values at the intervals device files ask for (the <c>poll</c> list), for devices that do not report them.</summary>
+    [ConfigField(Label = "Polling", Description = "Read the values that device files list under 'poll' at their interval. Values that were updated within the interval are skipped, and battery devices are never polled.", Group = "Behaviour", Order = 25)]
+    public bool Polling { get; set; }
+
+    /// <summary>The most values read per minute by polling.</summary>
+    [ConfigField(Label = "Polls per minute", Description = "The most values polling reads per minute, to protect the radio.", Group = "Behaviour", Order = 26)]
+    public int PollsPerMinute { get; set; } = 6;
+
     /// <summary>Read the values of the nodes again after every connect, so cached or stale values are confirmed.</summary>
     [ConfigField(Label = "Refresh on connect", Description = "Read the changing values of every node after start-up and after the stick was reconnected. Sleeping nodes are read when they wake up.", Group = "Behaviour", Order = 22)]
     public bool RefreshOnConnect { get; set; } = true;

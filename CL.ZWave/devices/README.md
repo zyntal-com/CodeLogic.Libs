@@ -68,6 +68,9 @@ files.
   - `metadata` overrides label, range, unit, states or `writeable`, e.g. a setpoint range the device cannot report.
   - `preset` stores a value before the interview, and the interviewer trusts it. Example: the supported setpoint
     types of a thermostat that answers wrongly.
+- **`poll`**: `[{"value": {...}, "seconds": 300}]`. Values read at an interval for devices that do not report them. It does
+  nothing unless the controller option `polling` is on, never applies to devices that sleep, and skips a value that was
+  updated within the interval. 60 seconds is the shortest interval.
 - **`queryOnWakeup`**: values read every time the device wakes up. Some thermostats show an error without it.
 - **`compat`**: fixes for devices that do not follow the specification. Each option names a kind of mistake, not a
   device, so every device that makes it uses the same option:

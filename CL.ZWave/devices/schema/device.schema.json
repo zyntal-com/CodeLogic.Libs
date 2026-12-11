@@ -155,6 +155,19 @@
       }
     },
     "queryOnWakeup": {"type": "array", "items": {"$ref": "#/$defs/valueRef"}},
+    "poll": {
+      "type": "array",
+      "description": "Values read at an interval for devices that do not report them. Used only when the controller option polling is on; never for devices that sleep. A value that was updated within the interval is not read.",
+      "items": {
+        "type": "object",
+        "required": ["value", "seconds"],
+        "additionalProperties": false,
+        "properties": {
+          "value": {"$ref": "#/$defs/valueRef"},
+          "seconds": {"type": "integer", "minimum": 60, "maximum": 86400}
+        }
+      }
+    },
     "compat": {
       "type": "object",
       "description": "Fixes for a device that does not follow the specification.",

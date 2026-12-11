@@ -257,6 +257,7 @@ public sealed class ZWaveController : IAsyncDisposable
             _log.Info($"Z-Wave {Name}: controller ready, home {driver.Context.HomeId:X8}, node {driver.Context.OwnNodeId}, {count} node(s)");
             _events?.Publish(new ZWaveControllerReadyEvent(Name, driver.Context.HomeId, driver.Context.OwnNodeId, count));
             // The refresh covers the nodes that are interviewed already (the interview reads the others), at the lowest priority.
+            if (Config.Polling) _ = Task.Run(() => driver.RunPollingAsync(Math.Clamp(Config.PollsPerMinute, 1, 60), ct), CancellationToken.None);
             if (Config.RefreshOnConnect && !(Config.ReinterviewOnStart && !_reinterviewed)) _ = Task.Run(() => RefreshOnConnectAsync(driver, ct), CancellationToken.None);
             if (Config.InterviewOnStart || Config.ReinterviewOnStart) _ = Task.Run(() => InterviewAsync(driver, ct, Config.ReinterviewOnStart && !_reinterviewed), CancellationToken.None);
             return Result.Success();
