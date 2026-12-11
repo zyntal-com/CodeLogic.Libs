@@ -485,6 +485,7 @@ public sealed partial class ZWaveDriver : IAsyncDisposable
             var r = await Host.SendAsync(new SendDataRequest(node.Id, bytes, options.TransmitOptions), ct).ConfigureAwait(false);
             if (r.IsSuccess)
             {
+                node.LastSeen = DateTimeOffset.UtcNow;
                 if (node.Status is NodeStatus.Dead or NodeStatus.Unknown) SetStatus(node, node.IsSleeping ? NodeStatus.Awake : NodeStatus.Alive);
                 return Result.Success();
             }
@@ -625,6 +626,7 @@ public sealed partial class ZWaveDriver : IAsyncDisposable
         if (status.FromForeignHomeId) return;
         FrameReceived?.Invoke(source, bytes);
         var node = GetOrAddNode(source);
+        node.LastSeen = DateTimeOffset.UtcNow;
         if (node.Status is NodeStatus.Dead or NodeStatus.Unknown && node.CanBeReached) SetStatus(node, NodeStatus.Alive);
 
         var cc = CcRegistry.Parse(bytes, source, Context, 0, status.FrameType);

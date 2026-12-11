@@ -68,6 +68,15 @@ public sealed class ZWaveNode(ushort id)
     /// </summary>
     public bool IsSleeping => Protocol is { IsListening: false, FrequentListening: FrequentListening.No };
 
+    /// <summary>When a frame last came from this node or a command to it was acknowledged; null when not seen in this run.</summary>
+    public DateTimeOffset? LastSeen { get; internal set; }
+
+    /// <summary>Marks every stored value as not confirmed (used when the node stops answering).</summary>
+    internal void MarkValuesUnconfirmed()
+    {
+        foreach (var (id, s) in _states) if (s.Confirmed) _states[id] = s with { Confirmed = false };
+    }
+
     /// <summary>True while an interview or command waits for this sleeping node's next Wake Up Notification.</summary>
     public bool WaitingForWakeUp { get; internal set; }
 

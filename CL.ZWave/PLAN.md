@@ -259,7 +259,7 @@ the node value store, the network cache, `RefreshValuesAsync` per CC, the wake-u
    set a default for all values of a CC (e.g. Meter). A poll is skipped when the value was updated (by any
    source) within the interval: devices that report are never polled. Never for sleeping nodes. A minimum
    interval (60 s) and a global budget (max polls per minute) protect the radio.
-4. **Health.** Mains nodes silent for `healthMinutes` (default 60) get a NoOperation ping at `Poll` priority;
+4. **Health (done).** Mains nodes silent for `healthMinutes` (default 60) get a NoOperation ping at `Poll` priority;
    status events follow. A dead node is pinged with back-off, and its values are marked unconfirmed until it
    answers again.
 5. **Demo.** Value age ("2 min ago") and an "unconfirmed" mark on cards; a refresh button per node and a

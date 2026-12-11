@@ -92,6 +92,7 @@ Each entry in `controllers`:
 | `interviewOnStart` | `true` | Interview new or unfinished nodes after start-up. |
 | `reinterviewOnStart` | `false` | Interview every node from scratch after start-up (slow; sleeping nodes wait for their wake-up). Replaces the refresh for that start. |
 | `skipSleepingOnStart` | `false` | Leave battery devices out of the start-up interview and re-interview, so nothing waits for them. |
+| `healthMinutes` | 60 | Ping a node that can be reached after this many silent minutes, so a dead node is noticed; 0 is off. See [Value state](#value-state). |
 | `polling`, `pollsPerMinute` | `false`, 6 | Read the values that device files list under `poll` at their interval, at most this many per minute. See [Value state](#value-state). |
 | `refreshOnConnect` | `true` | Read the changing values of every node after start-up and after a reconnect ([state](#value-state)). |
 | `useCache` | `true` | Keep interview results between restarts. |
@@ -208,6 +209,11 @@ The controller does this for every interviewed node after each connect (`refresh
 - A sleeping node is read at its next wake-up (`IsRefreshPending(nodeId)`).
 - Settings and stored data (Configuration, associations, user codes) are not part of it: read those on request.
 - A node that does not answer is marked dead and not asked again in that round.
+
+**Health.** A node that can be reached and was silent for `healthMinutes` gets a No Operation ping at the lowest
+priority. An answer keeps it alive; no answer marks it dead and its values become unconfirmed (`Confirmed = false`). A
+dead node is pinged again after 1, 2, 4 … minutes (never later than `healthMinutes`), and when it answers it is
+refreshed. Nodes that sleep are not pinged.
 
 **Polling** is off by default. With `polling` on, the values a device file lists under `poll` are read at their interval
 (60 seconds at the least), at the lowest priority, within `pollsPerMinute`. A value that a report or an earlier poll

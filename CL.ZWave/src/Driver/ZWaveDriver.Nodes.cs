@@ -77,8 +77,12 @@ public sealed partial class ZWaveDriver
     public void SetStatus(ZWaveNode node, NodeStatus status)
     {
         if (node.Status == status) return;
+        var was = node.Status;
         node.Status = status;
         _log.Debug($"Z-Wave: node {node.Id} is now {status}");
+        if (status == NodeStatus.Dead) node.MarkValuesUnconfirmed(); // what we know may be out of date now
+        else if (was == NodeStatus.Dead && node.IsReady && !node.IsSleeping && _cts is { } rcts)
+            _ = Task.Run(() => RefreshNodeAsync(node, rcts.Token), CancellationToken.None); // back again: read it fresh
         NodeStatusChanged?.Invoke(node, status);
         if (status == NodeStatus.Awake)
         {

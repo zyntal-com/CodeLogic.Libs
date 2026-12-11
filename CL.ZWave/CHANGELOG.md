@@ -20,6 +20,7 @@ comes from JSON device files that the application supplies.
 - **Polling (opt-in):** a device file can list values under `poll` with an interval (60 s at the least). With `polling`
   on, due values are read at the lowest priority within the per-minute budget; values updated within the interval,
   sleeping nodes and dead nodes are skipped. The network cache now keeps list values (supported sensor types, scales).
+- **Health:** `healthMinutes` (default 60, 0 is off): a node that can be reached and was silent that long gets a No Operation ping at the lowest priority. No answer marks it dead and its values unconfirmed; dead nodes are pinged with back-off and refreshed when they answer. `ZWaveNode.LastSeen` is new.
 - **Refresh:** `RefreshAsync` reads the changing values of one node or all nodes at the lowest priority, sleeping nodes
   at their next wake-up (`ZWaveNodeRefreshedEvent`). The controller option `refreshOnConnect` (default on) does it
   after every connect.

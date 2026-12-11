@@ -119,6 +119,10 @@ public sealed class ZWaveControllerConfig
     [ConfigField(Label = "Skip battery devices on start", Description = "The start-up interview and re-interview leave out battery devices that sleep, so nothing waits for them to wake up. Interview them later by hand.", Group = "Behaviour", Order = 24)]
     public bool SkipSleepingOnStart { get; set; }
 
+    /// <summary>Ping nodes that were silent this many minutes (0 turns health checks off).</summary>
+    [ConfigField(Label = "Health check minutes", Description = "Ping a node that can be reached when nothing was heard from it for this long, so a dead node is noticed. 0 turns it off. Dead nodes are pinged again with back-off.", Group = "Behaviour", Order = 27)]
+    public int HealthMinutes { get; set; } = 60;
+
     /// <summary>Read values at the intervals device files ask for (the <c>poll</c> list), for devices that do not report them.</summary>
     [ConfigField(Label = "Polling", Description = "Read the values that device files list under 'poll' at their interval. Values that were updated within the interval are skipped, and battery devices are never polled.", Group = "Behaviour", Order = 25)]
     public bool Polling { get; set; }
