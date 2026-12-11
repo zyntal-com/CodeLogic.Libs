@@ -274,6 +274,9 @@ public sealed class ZWaveController : IAsyncDisposable
         if (_events is not { } events) return;
         driver.ValueChanged += e => events.Publish(new ZWaveValueChangedEvent(Name, e.Node.Id, e.Id, e.PreviousValue, e.Value, e.Source));
         driver.ValueConfirmed += e => events.Publish(new ZWaveValueConfirmedEvent(Name, e.Node.Id, e.Id, e.Value, e.Source));
+        driver.NodeRoutesChanged += n => events.Publish(new ZWaveNodeRoutesChangedEvent(Name, n.Id));
+        driver.NeighborsRefreshed += e => events.Publish(new ZWaveNeighborsRefreshedEvent(Name, e.Nodes, e.Moved));
+        driver.NodeMoveSuspected += n => events.Publish(new ZWaveNodeMovedEvent(Name, n.Id, n.MoveSuspicion?.Reasons ?? []));
         driver.NodeRefreshed += e => events.Publish(new ZWaveNodeRefreshedEvent(Name, e.Node.Id, e.Success, e.Error?.Message));
         driver.ValueNotification += e => events.Publish(new ZWaveValueNotificationEvent(Name, e.Node.Id, e.Id, e.Value));
         driver.NodeStatusChanged += (n, s) => events.Publish(new ZWaveNodeStatusEvent(Name, n.Id, s));
@@ -291,6 +294,9 @@ public sealed class ZWaveController : IAsyncDisposable
     {
         try
         {
+            // The controller answers from memory, so reading the neighbour tables is free; it also lets a moved node show up now.
+            var nb = await driver.RefreshNeighborsAsync(false, ct).ConfigureAwait(false);
+            if (nb.IsFailure) _log.Debug($"Z-Wave {Name}: neighbour tables after connect: {nb.Error!.Message}");
             var r = await driver.RefreshAsync(null, ct).ConfigureAwait(false);
             if (r.IsFailure) _log.Debug($"Z-Wave {Name}: refresh after connect: {r.Error!.Message}");
         }
@@ -311,6 +317,15 @@ public sealed class ZWaveController : IAsyncDisposable
         _driver is { } d ? d.RefreshAsync(nodeId, cancellationToken) : Task.FromResult<Result>(NotConnected());
 
     private bool _reinterviewed; // only the first connect after start-up re-interviews, not every reconnect
+
+    /// <summary>
+    /// Reads the neighbour table of every node from the controller (no radio traffic) and notes nodes that seem to have moved.
+    /// At most once a minute unless <paramref name="force"/> is set.
+    /// </summary>
+    /// <param name="force">Read again even when the tables were read less than a minute ago.</param>
+    /// <param name="cancellationToken">Cancels the read.</param>
+    public Task<Result<int>> RefreshNeighborsAsync(bool force = false, CancellationToken cancellationToken = default) =>
+        _driver is { } d ? d.RefreshNeighborsAsync(force, cancellationToken) : Task.FromResult<Result<int>>(NotConnected());
 
     private async Task InterviewAsync(ZWaveDriver driver, CancellationToken ct, bool reinterview = false)
     {

@@ -117,6 +117,15 @@ app.MapPost("/api/nodes/{controller}/{id:int}/refresh", async (string controller
     return r.IsFailure ? Results.Json(new { error = r.Error!.Message, code = r.Error.Code }, statusCode: 400) : Results.Json(new { ok = true });
 });
 
+// Diagnostics (read only): the neighbours the controller has stored for a node.
+app.MapGet("/api/nodes/{controller}/{id:int}/neighbors", async (string controller, int id, CancellationToken ct) =>
+{
+    var c = zwave.Controller(controller);
+    if (c.IsFailure || c.Value!.Driver is null) return Results.NotFound();
+    var r = await c.Value.Driver.GetNodeNeighborsAsync((ushort)id, false, ct);
+    return r.IsFailure ? Results.Json(new { error = r.Error!.Message }, statusCode: 400) : Results.Json(new { node = id, neighbors = r.Value });
+});
+
 app.MapGet("/api/nodes/{controller}/{id:int}/views", (string controller, int id) =>
 {
     var c = zwave.Controller(controller);

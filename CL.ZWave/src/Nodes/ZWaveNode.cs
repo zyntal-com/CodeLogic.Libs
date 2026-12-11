@@ -155,6 +155,33 @@ public sealed class ZWaveNode(ushort id)
     /// <summary>Whether the node uses S2 or S0.</summary>
     public bool UsesSecurity => HighestSecurityClass is { } c && c != SecurityClass.None;
 
+    // ── Mesh ────────────────────────────────────────────────────────────────
+
+    private NodeStatistics _statistics = NodeStatistics.Empty;
+
+    /// <summary>What the controller has learned about reaching this node: counters, signal strength and routes.</summary>
+    public NodeStatistics Statistics => Volatile.Read(ref _statistics);
+
+    internal void UpdateStatistics(Func<NodeStatistics, NodeStatistics> update)
+    {
+        NodeStatistics current, next;
+        do
+        {
+            current = Volatile.Read(ref _statistics);
+            next = update(current);
+        }
+        while (Interlocked.CompareExchange(ref _statistics, next, current) != current);
+    }
+
+    /// <summary>The neighbours the controller has stored for this node, or null until they were read.</summary>
+    public IReadOnlyList<ushort>? Neighbors { get; internal set; }
+
+    /// <summary>When <see cref="Neighbors"/> was read; null when it was not.</summary>
+    public DateTimeOffset? NeighborsUpdatedAt { get; internal set; }
+
+    /// <summary>Why the node is thought to have moved, or null. Cleared when its routes are rebuilt.</summary>
+    public MoveSuspicion? MoveSuspicion { get; internal set; }
+
     // ── Values ──────────────────────────────────────────────────────────────
 
     /// <summary>All stored values.</summary>

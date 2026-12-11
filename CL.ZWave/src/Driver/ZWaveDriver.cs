@@ -483,6 +483,7 @@ public sealed partial class ZWaveDriver : IAsyncDisposable
         for (var attempt = 1; attempt <= attempts; attempt++)
         {
             var r = await Host.SendAsync(new SendDataRequest(node.Id, bytes, options.TransmitOptions), ct).ConfigureAwait(false);
+            RecordTransmit(node, r.IsSuccess ? r.Value?.TxReport : null, r.IsSuccess);
             if (r.IsSuccess)
             {
                 node.LastSeen = DateTimeOffset.UtcNow;
@@ -627,6 +628,7 @@ public sealed partial class ZWaveDriver : IAsyncDisposable
         FrameReceived?.Invoke(source, bytes);
         var node = GetOrAddNode(source);
         node.LastSeen = DateTimeOffset.UtcNow;
+        node.UpdateStatistics(s => s with { CommandsRx = s.CommandsRx + 1 });
         if (node.Status is NodeStatus.Dead or NodeStatus.Unknown && node.CanBeReached) SetStatus(node, NodeStatus.Alive);
 
         var cc = CcRegistry.Parse(bytes, source, Context, 0, status.FrameType);

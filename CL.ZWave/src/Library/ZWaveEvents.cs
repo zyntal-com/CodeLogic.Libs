@@ -55,6 +55,23 @@ public sealed record ZWaveValueConfirmedEvent(string Controller, ushort NodeId, 
 /// <param name="Error">Why, when it failed.</param>
 public sealed record ZWaveNodeRefreshedEvent(string Controller, ushort NodeId, bool Success, string? Error) : IEvent;
 
+/// <summary>A node's last working route changed (a different repeater or data rate).</summary>
+/// <param name="Controller">Name of the controller whose network the node is in.</param>
+/// <param name="NodeId">The node.</param>
+public sealed record ZWaveNodeRoutesChangedEvent(string Controller, ushort NodeId) : IEvent;
+
+/// <summary>The neighbour tables of the network were read again.</summary>
+/// <param name="Controller">Name of the controller.</param>
+/// <param name="Nodes">How many tables were read.</param>
+/// <param name="Moved">The nodes this read found to have moved.</param>
+public sealed record ZWaveNeighborsRefreshedEvent(string Controller, int Nodes, IReadOnlyList<ushort> Moved) : IEvent;
+
+/// <summary>A node is thought to have moved since the controller last knew its surroundings: its routes should be rebuilt.</summary>
+/// <param name="Controller">Name of the controller.</param>
+/// <param name="NodeId">The node.</param>
+/// <param name="Reasons">What changed.</param>
+public sealed record ZWaveNodeMovedEvent(string Controller, ushort NodeId, IReadOnlyList<string> Reasons) : IEvent;
+
 /// <summary>A node sent a stateless event (scene, notification event).</summary>
 /// <param name="Controller">Name of the controller whose network the node is in.</param>
 /// <param name="NodeId">The node.</param>

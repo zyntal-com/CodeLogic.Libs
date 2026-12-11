@@ -379,6 +379,7 @@ public sealed partial class ZWaveDriver
                 }
             }
             _log.Info($"Z-Wave: rebuilt the routes of node {nodeId}");
+            if (node is not null) node.MoveSuspicion = null; // the routes are new, so what looked like a move is dealt with
             return Result.Success();
         }
         finally
