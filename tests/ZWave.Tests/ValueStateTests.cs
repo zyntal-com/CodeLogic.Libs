@@ -65,6 +65,20 @@ public class ValueStateTests
     }
 
     [Fact]
+    public void Lists_of_supported_types_and_scales_survive_the_cache()
+    {
+        // The CCs store these as List<int>; without them a refresh after a restart cannot tell what to read.
+        var node = new ZWaveNode(2);
+        node.SetValue(MeterCc.SupportedScales(), new List<int> { 0, 2, 4 });
+        node.SetValue(MultilevelSensorCc.SupportedSensorTypes(), new List<int> { 1, 5 });
+        var json = NetworkCache.Serialize(0xC0FFEE01, [node]);
+        var restored = Assert.Single(NetworkCache.Deserialize(json, 0xC0FFEE01).ValueOrThrow());
+
+        Assert.Equal([0, 2, 4], Assert.IsAssignableFrom<IEnumerable<int>>(restored.GetValue(MeterCc.SupportedScales())));
+        Assert.Equal([1, 5], Assert.IsAssignableFrom<IEnumerable<int>>(restored.GetValue(MultilevelSensorCc.SupportedSensorTypes())));
+    }
+
+    [Fact]
     public async Task Values_from_the_cache_stay_unconfirmed_until_the_node_reports_them()
     {
         var node = new ZWaveNode(2);

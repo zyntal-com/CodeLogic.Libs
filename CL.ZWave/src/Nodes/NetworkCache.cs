@@ -206,7 +206,7 @@ public static class NetworkCache
         double d => ("f64", d),
         string s => ("str", s),
         byte[] bytes => ("bytes", Convert.ToHexString(bytes)),
-        int[] ints => ("i32[]", new JsonArray([.. ints.Select(i => (JsonNode)i)])),
+        IReadOnlyList<int> ints => ("i32[]", new JsonArray([.. ints.Select(i => (JsonNode)i)])), // int[] and List<int>: the CCs keep supported types and scales as lists
         CommandClasses[] ccs => ("cc[]", new JsonArray([.. ccs.Select(c => (JsonNode)(ushort)c)])),
         DeviceClass dc => ("deviceClass", new JsonArray(dc.Basic, dc.Generic, dc.Specific)),
         _ => null,

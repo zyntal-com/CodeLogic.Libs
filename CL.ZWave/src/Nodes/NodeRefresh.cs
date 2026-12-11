@@ -17,12 +17,16 @@ namespace CL.ZWave.Nodes;
 /// </remarks>
 internal sealed class NodeRefresh(ZWaveDriver driver)
 {
-    // Settings and stored data: read on request, never by the automatic round.
+    // Settings, stored data and fixed identity: read on request or by the interview, never by the refresh.
     private static readonly HashSet<CommandClasses> NotRefreshed =
     [
         CommandClasses.Configuration, CommandClasses.Association, CommandClasses.MultiChannelAssociation,
         CommandClasses.AssociationGroupInformation, CommandClasses.UserCode, CommandClasses.UserCredential,
         CommandClasses.SceneControllerConfiguration,
+        // Identity and protocol: fixed for the life of the device.
+        CommandClasses.ZWavePlusInfo, CommandClasses.ManufacturerSpecific, CommandClasses.Version, CommandClasses.MultiChannel,
+        CommandClasses.WakeUp, CommandClasses.Powerlevel, CommandClasses.FirmwareUpdateMetaData, CommandClasses.DeviceResetLocally,
+        CommandClasses.ManufacturerProprietary,
     ];
 
     /// <summary>Refreshes every endpoint of a node; stops early when the node turns out to be dead.</summary>
