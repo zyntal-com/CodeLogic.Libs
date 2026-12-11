@@ -103,7 +103,9 @@ public sealed class SeedRunner
         var held = locked.Value!;
         await using var heldLifetime = held.ConfigureAwait(false);
 
-        var ensured = await SystemTables.EnsureAsync(_db, Definition(), ct).ConfigureAwait(false);
+        var ensured = _db.Provider.Capabilities.AdvisoryLocks
+            ? await SystemTables.EnsureAsync(_db, Definition(), ct).ConfigureAwait(false)
+            : await _db.InTransactionAsync((tx, token) => SystemTables.EnsureAsync(tx.Db, Definition(), token), ct: ct).ConfigureAwait(false);
         if (ensured.IsFailure) return ensured.Error!;
         var recorded = await _db.SqlReadAsync($"SELECT {SqlKit.Identifier("id")}, {SqlKit.Identifier("version")} FROM {History()}",
             static r => (Id: r.GetString(0), Version: Convert.ToInt32(r.GetValue(1), System.Globalization.CultureInfo.InvariantCulture)), SqlIntent.ReadPrimary, ct).ConfigureAwait(false);
@@ -121,15 +123,23 @@ public sealed class SeedRunner
             }
             var ran = await RunAsync(seed, ct).ConfigureAwait(false);
             if (ran.IsFailure) return ran.Error!;
-            applied.Add(seed.Id);
+            (ran.Value ? applied : upToDate).Add(seed.Id);
         }
         return new SeedRunResult(applied, upToDate);
     }
 
-    private async ValueTask<Result> RunAsync(IDataSeed seed, CancellationToken ct)
+    private async ValueTask<Result<bool>> RunAsync(IDataSeed seed, CancellationToken ct)
     {
-        var outcome = await _db.InTransactionAsync(async (tx, token) =>
+        var outcome = await _db.InTransactionAsync<bool>(async (tx, token) =>
         {
+            // SQLite takes its writer lock at BEGIN. A peer can finish after the initial history read.
+            if (!_db.Provider.Capabilities.AdvisoryLocks)
+            {
+                var current = await tx.Db.SqlScalarAsync<int?>(
+                    $"SELECT {SqlKit.Identifier("version")} FROM {History()} WHERE {SqlKit.Identifier("id")} = {seed.Id}", token).ConfigureAwait(false);
+                if (current.IsFailure) return current.Error!;
+                if (current.Value >= seed.Version) return false;
+            }
             Result seeded;
             try
             {
@@ -139,19 +149,20 @@ public sealed class SeedRunner
             {
                 return DataErrors.Validation($"Seed '{seed.Id}' threw {ex.GetType().Name}.", ex.Message);
             }
-            if (seeded.IsFailure) return seeded;
+            if (seeded.IsFailure) return seeded.Error!;
 
             var removed = await tx.Db.ExecuteSqlAsync($"DELETE FROM {History()} WHERE {SqlKit.Identifier("id")} = {seed.Id}", token).ConfigureAwait(false);
             if (removed.IsFailure) return removed.Error!;
             var inserted = await tx.Db.ExecuteSqlAsync(
                 $"INSERT INTO {History()} ({SqlKit.Identifier("id")}, {SqlKit.Identifier("version")}, {SqlKit.Identifier("applied_at")}) VALUES ({seed.Id}, {seed.Version}, {_db.Options.Time.GetUtcNow()})",
                 token).ConfigureAwait(false);
-            return inserted.IsFailure ? inserted.Error! : Result.Success();
+            return inserted.IsFailure ? inserted.Error! : true;
         }, ct: ct).ConfigureAwait(false);
 
         if (outcome.IsFailure) return DataErrors.Validation($"Seed '{seed.Id}' failed.", outcome.Error!.Message);
+        if (!outcome.Value) return false;
         _db.Publish(new CL.Data.Events.SeedAppliedEvent(_db.Name, _db.Provider.Name, _db.Options.Time.GetUtcNow(), seed.Id));
-        return Result.Success();
+        return true;
     }
 
     private TableSchema Definition() => SystemTables.Table(_db, HistoryTable,

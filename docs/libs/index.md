@@ -25,6 +25,11 @@ your application or from other libraries after `StartAsync()`.
     <div class="lib-pkg">CodeLogic.Mqtt</div>
     <p class="lib-desc">MQTT clients with automatic reconnect, and an embedded MQTT broker.</p>
   </a>
+  <a class="lib-card" href="zwave.md">
+    <div class="lib-name">CL.ZWave</div>
+    <div class="lib-pkg">CodeLogic.ZWave</div>
+    <p class="lib-desc">Z-Wave controller with Security S2/S0, node interview, values, events and SmartStart.</p>
+  </a>
   <a class="lib-card" href="socialconnect.md">
     <div class="lib-name">CL.SocialConnect</div>
     <div class="lib-pkg">CodeLogic.SocialConnect</div>

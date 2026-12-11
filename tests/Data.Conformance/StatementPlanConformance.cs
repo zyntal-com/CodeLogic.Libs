@@ -30,6 +30,24 @@ public abstract class StatementPlanConformance(ProviderFixture fixture) : Confor
         }
     }
 
+    [SkippableFact]
+    public async Task Long_count_terminals_preserve_server_result_width()
+    {
+        RequireProvider();
+        var commands = new Commands();
+        await using var db = Fixture.CreateDatabase(new DatabaseOptions { Interceptors = [commands] });
+        var count = Db.Provider.Name == "sqlserver" ? "COUNT_BIG(*)" : "COUNT(*)";
+        (await db.Repository<Product>().CountAsync()).ValueOrThrow();
+        Assert.Contains(count, commands.Last().Sql);
+        (await db.Query<Product>().ToPagedListAsync(1, 2, withTotal: true)).ValueOrThrow();
+        Assert.Contains(count, commands.Last().Sql);
+        var plan = CompiledQuery.For<Product, long>((q, id) => q.Where(p => p.Id == id));
+        (await plan.CountAsync(db, 1)).ValueOrThrow();
+        Assert.Contains(count, commands.Last().Sql);
+        (await db.Query<Product>().GroupBy(p => p.Sku).Select(g => g.LongCount()).ToListAsync()).ValueOrThrow();
+        Assert.Contains(count, commands.Last().Sql);
+    }
+
     private sealed class Holder
     {
         public string? Name;

@@ -62,6 +62,8 @@ public sealed class DatabaseCacheBus : ICacheInvalidationBus
     public const string Table = "cl_data_cache_bus";
 
     private const int MaxTagsLength = 4000;
+    private const string EncodedSuffix = ":v2";
+    private static string ConnectionWildcard(string tag) => tag[..(tag.IndexOf('|') + 1)] + "*";
     private readonly Database _db;
     private readonly TimeSpan _retention;
     private Action<IReadOnlyList<string>>? _handler;
@@ -99,10 +101,25 @@ public sealed class DatabaseCacheBus : ICacheInvalidationBus
     public async ValueTask PublishAsync(IReadOnlyList<string> tags, CancellationToken ct = default)
     {
         if (tags.Count == 0 || (await EnsureAsync(ct).ConfigureAwait(false)).IsFailure) return;
-        var text = string.Join('\n', tags);
-        if (text.Length > MaxTagsLength) text = tags[0][..(tags[0].IndexOf('|') + 1)] + "*";   // too many tags: drop the whole connection
+        var node = Node;
+        string text;
+        if (tags.Any(tag => tag.Contains('\n')))
+        {
+            // The first line holds exact tags. Older subscribers split on newlines and invalidate
+            // the affected connections using the wildcard lines that follow it.
+            var fallback = string.Join('\n', tags.Select(ConnectionWildcard).Distinct(StringComparer.Ordinal));
+            var encoded = string.Join(',', tags.Select(tag => Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(tag))));
+            text = encoded + "\n" + fallback;
+            if (text.Length <= MaxTagsLength) node += EncodedSuffix;
+            else text = fallback;
+        }
+        else
+        {
+            text = string.Join('\n', tags);
+            if (text.Length > MaxTagsLength) text = ConnectionWildcard(tags[0]);
+        }
         await _db.ExecuteSqlAsync(
-            $"INSERT INTO {CL.Data.Schema.SystemTables.Name(_db, Table)} ({SqlKit.Identifier("node")}, {SqlKit.Identifier("tags")}, {SqlKit.Identifier("created_at")}) VALUES ({Node}, {text}, {_db.Options.Time.GetUtcNow()})",
+            $"INSERT INTO {CL.Data.Schema.SystemTables.Name(_db, Table)} ({SqlKit.Identifier("node")}, {SqlKit.Identifier("tags")}, {SqlKit.Identifier("created_at")}) VALUES ({node}, {text}, {_db.Options.Time.GetUtcNow()})",
             ct, invalidate: false).ConfigureAwait(false);
     }
 
@@ -122,8 +139,12 @@ public sealed class DatabaseCacheBus : ICacheInvalidationBus
         foreach (var row in rows.Value!)
         {
             if (!_seen.TryAdd(row.Id, now)) continue;   // read again inside the overlap: already applied
-            if (row.Node == Node) continue;
-            _handler?.Invoke(row.Tags.Split('\n'));
+            var encoded = row.Node.EndsWith(EncodedSuffix, StringComparison.Ordinal);
+            var sender = encoded ? row.Node.AsSpan(0, row.Node.Length - EncodedSuffix.Length) : row.Node.AsSpan();
+            if (sender.SequenceEqual(Node)) continue;
+            _handler?.Invoke(encoded
+                ? row.Tags[..row.Tags.IndexOf('\n')].Split(',').Select(tag => System.Text.Encoding.UTF8.GetString(Convert.FromBase64String(tag))).ToArray()
+                : row.Tags.Split('\n'));
             applied++;
         }
 

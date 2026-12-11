@@ -1,0 +1,399 @@
+using System.Collections;
+using System.Collections.Concurrent;
+using CL.ZWave.Cc;
+using CL.ZWave.Cc.Encapsulation;
+using CL.ZWave.Cc.Management;
+using CL.ZWave.Core;
+using CL.ZWave.Devices;
+using CL.ZWave.Nodes;
+using CodeLogic.Core.Logging;
+using CodeLogic.Core.Results;
+
+namespace CL.ZWave.Driver;
+
+/// <summary>A stored value changed.</summary>
+/// <param name="Node">The node.</param>
+/// <param name="Id">The value.</param>
+/// <param name="PreviousValue">Value before.</param>
+/// <param name="Value">Value now.</param>
+public sealed record ValueChangedEventArgs(ZWaveNode Node, ValueId Id, object? PreviousValue, object? Value);
+
+/// <summary>A stateless event value (Central Scene, Notification events, ...).</summary>
+/// <param name="Node">The node.</param>
+/// <param name="Id">The value.</param>
+/// <param name="Value">The event value.</param>
+public sealed record ValueNotificationEventArgs(ZWaveNode Node, ValueId Id, object? Value);
+
+// Node state, values and the wake-up queue (zwave-js Node.ts value handling, Driver.ts wake-up handling).
+public sealed partial class ZWaveDriver
+{
+    private readonly ConcurrentDictionary<ushort, TaskCompletionSource> _wakeUps = new();
+    private readonly ConcurrentDictionary<ushort, int> _activity = new();
+    private readonly ConcurrentDictionary<ushort, long> _lastActivity = new();
+    private readonly ConcurrentDictionary<ushort, byte> _sleepTimers = new();
+
+    /// <summary>A stored value of a node changed.</summary>
+    public event Action<ValueChangedEventArgs>? ValueChanged;
+
+    /// <summary>A node sent a stateless event value.</summary>
+    public event Action<ValueNotificationEventArgs>? ValueNotification;
+
+    /// <summary>A node became alive, dead, asleep or awake.</summary>
+    public event Action<ZWaveNode, NodeStatus>? NodeStatusChanged;
+
+    /// <summary>A node finished its interview.</summary>
+    public event Action<ZWaveNode>? NodeReady;
+
+    /// <summary>A device-file feature of a node reported something (see <see cref="Devices.Features.DeviceFeature"/>).</summary>
+    public event Action<Devices.Features.FeatureEventArgs>? FeatureEvent;
+
+    internal void RaiseFeatureEvent(Devices.Features.FeatureEventArgs args)
+    {
+        try
+        {
+            FeatureEvent?.Invoke(args);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            _log.Error($"Z-Wave: a FeatureEvent handler threw for node {args.Node.Id}", ex);
+        }
+    }
+
+    /// <summary>Sets a node's status and raises <see cref="NodeStatusChanged"/> when it changed.</summary>
+    public void SetStatus(ZWaveNode node, NodeStatus status)
+    {
+        if (node.Status == status) return;
+        node.Status = status;
+        _log.Debug($"Z-Wave: node {node.Id} is now {status}");
+        NodeStatusChanged?.Invoke(node, status);
+        if (status == NodeStatus.Awake)
+        {
+            _wakeUps.TryRemove(node.Id, out var tcs);
+            tcs?.TrySetResult();
+        }
+    }
+
+    /// <summary>Waits until a sleeping node is awake (returns at once for nodes that do not sleep).</summary>
+    public async Task<Result> WaitForWakeUpAsync(ZWaveNode node, CancellationToken cancellationToken = default)
+    {
+        if (!node.IsSleeping || node.Status == NodeStatus.Awake) return Result.Success();
+        var tcs = _wakeUps.GetOrAdd(node.Id, _ => new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously));
+        if (node.Status == NodeStatus.Awake) return Result.Success();
+        _log.Debug($"Z-Wave: waiting for node {node.Id} to wake up");
+        try
+        {
+            await tcs.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+            return Result.Success();
+        }
+        catch (OperationCanceledException)
+        {
+            return Error.Unavailable(ZWaveErrors.Cancelled, $"Stopped waiting for node {node.Id} to wake up.");
+        }
+    }
+
+    private void OnWakeUp(ZWaveNode node)
+    {
+        SetStatus(node, NodeStatus.Awake);
+        _lastActivity[node.Id] = Environment.TickCount64;
+        ScheduleSleep(node);
+        RunDeviceHook(node, d => d.OnWakeUp());
+    }
+
+    /// <summary>
+    /// Attaches the matching device handler (<see cref="ZWaveDriverOptions.Devices"/>, then a device file from
+    /// <see cref="ZWaveDriverOptions.DeviceRepository"/>) once the node's manufacturer and product IDs are known. Does
+    /// nothing when one is attached or none matches.
+    /// </summary>
+    internal void AttachDevice(ZWaveNode node)
+    {
+        if (node.Device is not null || DeviceId.Of(node) is not { } id) return;
+        var definition = Options.Devices.FirstOrDefault(d => d.Matches(id));
+        if (definition is null && Options.DeviceRepository.Find(id, DeviceFileHandler.FirmwareOf(node)) is { } entry)
+            definition = DeviceFileHandler.DefinitionOf(entry);
+        if (definition is null) return;
+        try
+        {
+            var handler = definition.Create();
+            node.Device = handler;
+            handler.Attach(this, node, definition);
+            _log.Info($"Z-Wave: node {node.Id} ({id}) uses the device handler \"{definition.Name}\"");
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            node.Device = null;
+            _log.Error($"Z-Wave: device handler \"{definition.Name}\" for node {node.Id} failed to attach", ex);
+        }
+    }
+
+    /// <summary>Runs a device hook; a throwing handler is logged, never breaks the driver.</summary>
+    internal bool RunDeviceHook(ZWaveNode node, Func<DeviceHandler, bool> hook)
+    {
+        if (node.Device is not { } device) return false;
+        try
+        {
+            return hook(device);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            _log.Error($"Z-Wave: device handler \"{device.Definition.Name}\" of node {node.Id} threw", ex);
+            return false;
+        }
+    }
+
+    private void RunDeviceHook(ZWaveNode node, Action<DeviceHandler> hook) => RunDeviceHook(node, d =>
+    {
+        hook(d);
+        return false;
+    });
+
+    /// <summary>Called when <see cref="ZWaveNode.KeepAwake"/> was cleared: the node may go back to sleep once idle.</summary>
+    internal void ReleaseKeepAwake(ZWaveNode node)
+    {
+        _lastActivity[node.Id] = Environment.TickCount64;
+        ScheduleSleep(node);
+    }
+
+    private void BeginActivity(ZWaveNode node)
+    {
+        _activity.AddOrUpdate(node.Id, 1, (_, n) => n + 1);
+        _lastActivity[node.Id] = Environment.TickCount64;
+    }
+
+    private void EndActivity(ZWaveNode node)
+    {
+        var left = _activity.AddOrUpdate(node.Id, 0, (_, n) => Math.Max(0, n - 1));
+        _lastActivity[node.Id] = Environment.TickCount64;
+        if (left == 0) ScheduleSleep(node);
+    }
+
+    /// <summary>
+    /// Sends a sleeping node back to sleep once nothing has been sent to it for
+    /// <see cref="ZWaveDriverOptions.SleepAfterIdle"/> (zwave-js sends Wake Up No More Information when the queue for the
+    /// node is empty).
+    /// </summary>
+    private void ScheduleSleep(ZWaveNode node)
+    {
+        if (!node.IsSleeping || node.Status != NodeStatus.Awake || node.KeepAwake || _cts is null) return;
+        if (!_sleepTimers.TryAdd(node.Id, 0)) return;
+        var token = _cts.Token;
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                while (true)
+                {
+                    var idleFor = TimeSpan.FromMilliseconds(Environment.TickCount64 - _lastActivity.GetValueOrDefault(node.Id));
+                    var wait = Options.SleepAfterIdle - idleFor;
+                    if (wait <= TimeSpan.Zero) break;
+                    await Task.Delay(wait, Host.Time, token).ConfigureAwait(false);
+                }
+                if (node.Status != NodeStatus.Awake || node.KeepAwake || _activity.GetValueOrDefault(node.Id) > 0) return;
+                _log.Debug($"Z-Wave: sending node {node.Id} back to sleep");
+                var r = await SendCommandAsync(new WakeUpNoMoreInformation { NodeId = node.Id },
+                    new SendCommandOptions { SendEvenIfAsleep = true, MaxSendAttempts = 1, Priority = MessagePriority.WakeUp }, token).ConfigureAwait(false);
+                if (r.IsFailure) _log.Debug($"Z-Wave: node {node.Id} did not take No More Information ({r.Error!.Message}); assuming asleep");
+                if (_activity.GetValueOrDefault(node.Id) == 0) SetStatus(node, NodeStatus.Asleep);
+            }
+            catch (OperationCanceledException) { }
+            finally
+            {
+                _sleepTimers.TryRemove(node.Id, out _);
+            }
+        }, CancellationToken.None);
+    }
+
+    // ── Values ──────────────────────────────────────────────────────────────
+
+    /// <summary>Stores the values a received command carries (zwave-js <c>persistValues</c>).</summary>
+    private void ApplyValues(ZWaveNode node, CommandClass command)
+    {
+        IEnumerable<ValueUpdate> updates;
+        try
+        {
+            IReadOnlyList<ValueUpdate>? mapped = null;
+            RunDeviceHook(node, d => (mapped = d.MapValues(command)) is not null);
+            updates = mapped ?? MapBasic(node, command)
+                ?? (command is Cc.Application.ConfigurationReport cr ? cr.GetValues(node.GetValue).ToList() : command.GetValues().ToList());
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or ArgumentException or KeyNotFoundException)
+        {
+            _log.Debug($"Z-Wave: values of {command.GetType().Name} from node {node.Id} could not be read: {ex.Message}");
+            return;
+        }
+        foreach (var update in updates) StoreValue(node, update);
+    }
+
+    /// <summary>
+    /// The values of a Basic command, as zwave-js reads them by default (its Basic CC handler):
+    /// <list type="bullet">
+    /// <item>A Basic Report is mapped onto the CC the endpoint's device class stands for (Binary Sensor, Binary Switch
+    /// or Multilevel Switch) when the node supports it, else stored as Basic values.</item>
+    /// <item>A Basic Set is read as a report of the node's state: the Basic current value. Devices that mean something
+    /// else set <c>compat.basicSet</c> in their device file.</item>
+    /// </list>
+    /// </summary>
+    private static List<ValueUpdate>? MapBasic(ZWaveNode node, CommandClass command)
+    {
+        if (command.Cc != CommandClasses.Basic) return null;
+        var ep = command.EndpointIndex;
+        switch (command)
+        {
+            case BasicReport { CurrentValue: { } level }
+                when BasicMappingTarget(ep == 0 ? node.DeviceClass : node.GetValue(MultiChannelCc.EndpointDeviceClass(ep)) as DeviceClass?) is { } target
+                    && node.Supports(target, ep) && CcRegistry.Get(target)?.MapBasicValue is { } map:
+                return [.. map(ep, level)];
+            case BasicSet set:
+                return [new ValueUpdate(BasicCc.CurrentValue(ep), (int)set.TargetValue)];
+            default:
+                return null;
+        }
+    }
+
+    /// <summary>The CC Basic commands stand for, by generic/specific device class (zwave-js <c>getBasicMappingTarget</c>).</summary>
+    internal static CommandClasses? BasicMappingTarget(DeviceClass? deviceClass) => deviceClass switch
+    {
+        { Generic: 0x20 } => CommandClasses.BinarySensor,
+        { Generic: 0x10 } => CommandClasses.BinarySwitch,
+        { Generic: 0x11 } => CommandClasses.MultilevelSwitch,
+        { Generic: 0x12, Specific: 0x01 } => CommandClasses.BinarySwitch,
+        { Generic: 0x12, Specific: 0x02 } => CommandClasses.MultilevelSwitch,
+        _ => null,
+    };
+
+    /// <summary>Stores one value update and raises the matching event.</summary>
+    public void StoreValue(ZWaveNode node, ValueUpdate update)
+    {
+        if (update.Metadata is not null) node.SetMetadata(update.Id, update.Metadata);
+        if (update.IsEvent || update.Metadata?.Stateless == true)
+        {
+            ValueNotification?.Invoke(new ValueNotificationEventArgs(node, update.Id, update.Value));
+            return;
+        }
+        var previous = node.SetValue(update.Id, update.Value);
+        if (!ValuesEqual(previous, update.Value)) ValueChanged?.Invoke(new ValueChangedEventArgs(node, update.Id, previous, update.Value));
+    }
+
+    private static bool ValuesEqual(object? a, object? b)
+    {
+        if (Equals(a, b)) return true;
+        if (a is IEnumerable ea && b is IEnumerable eb && a is not string && b is not string)
+            return ea.Cast<object?>().SequenceEqual(eb.Cast<object?>());
+        return false;
+    }
+
+    /// <summary>
+    /// Sets a writeable value: builds the CC's Set command, sends it (with Supervision when the node supports it) and
+    /// updates the stored value optimistically when it went through (zwave-js <c>Node.setValue</c>).
+    /// </summary>
+    public async Task<Result> SetValueAsync(ushort nodeId, ValueId id, object? value, ValueSetOptions? options = null, CancellationToken cancellationToken = default)
+    {
+        var node = GetOrAddNode(nodeId);
+        var definition = CcRegistry.Get(id.CommandClass);
+        if (definition?.SetValue is null) return Error.Validation(ZWaveErrors.PayloadInvalid, $"{id.CommandClass} has no writeable values.");
+        CommandClass? command;
+        try
+        {
+            command = definition.SetValue(id, value, (options ?? ValueSetOptions.None) with { StoredValues = node.Values });
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidCastException or FormatException or OverflowException)
+        {
+            return Error.Validation(ZWaveErrors.PayloadInvalid, $"Invalid value for {id}: {ex.Message}");
+        }
+        if (command is null) return Error.Validation(ZWaveErrors.PayloadInvalid, $"{id} is not writeable.");
+        command.NodeId = nodeId;
+        command.EndpointIndex = id.Endpoint;
+
+        var r = await SendCommandAsync(command, new SendCommandOptions { UseSupervision = true }, cancellationToken).ConfigureAwait(false);
+        if (r.IsFailure) return r.Error!;
+
+        // Optimistic update: the target is stored, and for split-state values also the current value.
+        StoreValue(node, new ValueUpdate(id, value));
+        if (definition.CurrentValueFor?.Invoke(id) is { } current && r.Value is null or SupervisionReport { Status: SupervisionStatus.Success })
+            StoreValue(node, new ValueUpdate(current, value));
+        return Result.Success();
+    }
+
+    /// <summary>Asks the node for the current state of a value (zwave-js <c>Node.pollValue</c>) and returns it.</summary>
+    public async Task<Result<object?>> PollValueAsync(ushort nodeId, ValueId id, CancellationToken cancellationToken = default)
+    {
+        var node = GetOrAddNode(nodeId);
+        var get = CcRegistry.Get(id.CommandClass)?.PollValue?.Invoke(id);
+        if (get is null) return Error.Validation(ZWaveErrors.PayloadInvalid, $"{id} cannot be polled.");
+        get.NodeId = nodeId;
+        get.EndpointIndex = id.Endpoint;
+        var r = await SendCommandAsync(get, null, cancellationToken).ConfigureAwait(false);
+        if (r.IsFailure) return r.Error!;
+        return node.GetValue(id);
+    }
+
+    // ── Interview and cache ─────────────────────────────────────────────────
+
+    /// <summary>Interviews a node (resuming after its last completed stage).</summary>
+    public Task<Result> InterviewNodeAsync(ushort nodeId, CancellationToken cancellationToken = default) =>
+        new NodeInterview(this).InterviewAsync(GetOrAddNode(nodeId), cancellationToken);
+
+    /// <summary>
+    /// Interviews every node that is not ready yet: nodes that can be reached first, one after the other, then the sleeping
+    /// ones as they wake up (concurrently, each waits for its own Wake Up Notification).
+    /// </summary>
+    public async Task InterviewAllAsync(CancellationToken cancellationToken = default)
+    {
+        var interview = new NodeInterview(this);
+        var pending = _nodes.Values.Where(n => n.Id != Context.OwnNodeId && !n.IsReady).OrderBy(n => n.Id).ToList();
+        var sleeping = new List<Task>();
+        foreach (var node in pending)
+        {
+            // Protocol info comes from the controller, so it never waits for the node; it tells whether the node sleeps.
+            var info = await interview.EnsureProtocolInfoAsync(node, cancellationToken).ConfigureAwait(false);
+            if (info.IsFailure)
+            {
+                _log.Info($"Z-Wave: node {node.Id} interview stopped: {info.Error!.Message}");
+                continue;
+            }
+            if (!node.IsSleeping)
+            {
+                var r = await interview.InterviewAsync(node, cancellationToken).ConfigureAwait(false);
+                if (r.IsFailure) _log.Info($"Z-Wave: node {node.Id} interview stopped: {r.Error!.Message}");
+                continue;
+            }
+            sleeping.Add(RunAsync(node));
+        }
+        await Task.WhenAll(sleeping).ConfigureAwait(false);
+
+        async Task RunAsync(ZWaveNode node)
+        {
+            var r = await interview.InterviewAsync(node, cancellationToken).ConfigureAwait(false);
+            if (r.IsFailure) _log.Info($"Z-Wave: node {node.Id} interview stopped: {r.Error!.Message}");
+        }
+    }
+
+    /// <summary>Replaces the known nodes with the ones in the cache file (nodes the controller no longer has are dropped).</summary>
+    public async Task<Result> LoadCacheAsync(string path, CancellationToken cancellationToken = default)
+    {
+        var loaded = await NetworkCache.LoadAsync(path, Context.HomeId, cancellationToken).ConfigureAwait(false);
+        if (loaded.IsFailure) return loaded.Error!;
+        var known = Identity?.AllNodeIds.ToHashSet();
+        foreach (var node in loaded.Value!)
+        {
+            if (known is not null && !known.Contains(node.Id)) continue;
+            _nodes[node.Id] = node;
+            AttachDevice(node);
+        }
+        _log.Info($"Z-Wave: restored {loaded.Value!.Count} nodes from the cache");
+        return Result.Success();
+    }
+
+    /// <summary>Writes the known nodes to the cache file.</summary>
+    public Task<Result> SaveCacheAsync(string path, CancellationToken cancellationToken = default) =>
+        NetworkCache.SaveAsync(path, Context.HomeId, _nodes.Values, cancellationToken);
+
+    internal void MarkReady(ZWaveNode node)
+    {
+        if (node.GetValue(ManufacturerSpecificCc.ManufacturerId) is int m && node.GetValue(ManufacturerSpecificCc.ProductType) is int t
+            && node.GetValue(ManufacturerSpecificCc.ProductId) is int p)
+            node.ProductIds = ((ushort)m, (ushort)t, (ushort)p);
+        NodeReady?.Invoke(node);
+    }
+
+    internal ILogger Logger => _log;
+}

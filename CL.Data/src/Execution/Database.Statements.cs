@@ -371,6 +371,8 @@ public sealed partial class Database
     private async ValueTask<Result<TResult>> ReadAsync<TState, TResult>(CommandContext context, CachePolicy? cache, SqlStatement? tablesFrom,
         string? table, TState state, Func<DbDataReader, TState, CancellationToken, ValueTask<TResult>> read, Func<TResult, long>? rows)
     {
+        if (cache is not null && !CacheHashAlgorithms.IsSupported(cache.HashAlgorithm))
+            return DataErrors.CacheHashUnsupported(cache.HashAlgorithm);
         if (cache is null || ReadCache is not { } store)
         {
             return await RunAsync(context, (State: state, Read: read),
@@ -384,11 +386,21 @@ public sealed partial class Database
 
         // A hit needs neither the loader nor its closure (which is why the miss path is a method of its own): look the
         // result up first. A warm or shielded query is looked up this way once it is tracked.
-        var key = CacheKey(context.Spec, context.Kind, context.ReadFrom, cache);
+        var key = CacheKey(context.Spec, context.Kind, context.ReadFrom, cache, out var rented);
         var plain = cache.Refresh is null && cache.InvalidateOnWrite;
         var lookedUp = plain;
         object? cached;
-        if (plain ? store.TryGetPlain(key, out cached) : store.TryGetTracked(key, out cached, out lookedUp))
+        bool hit;
+        try
+        {
+            hit = plain ? store.TryGetPlain(key, out cached) : store.TryGetTracked(key, out cached, out lookedUp);
+            if (!hit && rented is not null) key = key with { Verification = key.Verification.ToArray() };
+        }
+        finally
+        {
+            if (rented is not null) System.Buffers.ArrayPool<byte>.Shared.Return(rented, clearArray: true);
+        }
+        if (hit)
         {
             if (store.Config.PublishEvents)
                 Publish(new CL.Data.Events.CacheHitEvent(Name, Provider.Name, Options.Time.GetUtcNow(), context.Table));
@@ -486,17 +498,25 @@ public sealed partial class Database
 
     private BufferedResultSet? Cached(in CommandSpec spec, CommandKind kind, CachePolicy? cache, string? table)
     {
-        if (cache is null || cache.Refresh is not null || !cache.InvalidateOnWrite || ReadCache is not { } store)
+        if (cache is null || !CacheHashAlgorithms.IsSupported(cache.HashAlgorithm) || cache.Refresh is not null || !cache.InvalidateOnWrite || ReadCache is not { } store)
             return null;
-        if (!store.TryProbe(CacheKey(spec, kind, null, cache), out var cached))
-            return null;
+        var key = CacheKey(spec, kind, null, cache, out var rented);
+        object? cached;
+        try
+        {
+            if (!store.TryProbe(key, out cached)) return null;
+        }
+        finally
+        {
+            if (rented is not null) System.Buffers.ArrayPool<byte>.Shared.Return(rented, clearArray: true);
+        }
         if (store.Config.PublishEvents)
             Publish(new CL.Data.Events.CacheHitEvent(Name, Provider.Name, Options.Time.GetUtcNow(), table));
         return (BufferedResultSet)cached!;
     }
 
     /// <summary>The buffered result of <paramref name="context"/> from the cache, loading (and storing) it on a miss.</summary>
-    private ValueTask<Result<object>> LoadCachedAsync(DataCache store, UInt128 key, CommandContext context, CachePolicy cache,
+    private ValueTask<Result<object>> LoadCachedAsync(DataCache store, ResultCacheKey key, CommandContext context, CachePolicy cache,
         SqlStatement? tablesFrom, string? table, bool lookedUp)
     {
         return store.GetOrLoadAsync(key, cache, async token =>
@@ -523,7 +543,7 @@ public sealed partial class Database
     /// differ only in policy must not share an entry: one stored under <c>InvalidateOnWrite = false</c> (or with a refresh, a
     /// longer TTL or other tags) survives writes that a default-policy caller expects to drop it.
     /// </summary>
-    private UInt128 CacheKey(in CommandSpec spec, CommandKind kind, CL.Data.Routing.ReadPreference? readFrom, CachePolicy policy)
+    private ResultCacheKey CacheKey(in CommandSpec spec, CommandKind kind, CL.Data.Routing.ReadPreference? readFrom, CachePolicy policy, out byte[]? rented)
     {
         // Written as bytes on the stack and hashed once: no text is built. The SQL goes in as its own hash, which compiled
         // queries and key lookups carry with the text; a command whose text is another string (an interceptor rewrote it)
@@ -531,6 +551,14 @@ public sealed partial class Database
         var writer = new CL.Data.Caching.CacheKeyWriter(stackalloc byte[512]);
         try
         {
+            if (spec.Parameters is CompiledCacheParameters prepared && spec.Key is { } planned &&
+                ReferenceEquals(planned.Sql, spec.Sql) && policy.Tags.Count == 0)
+            {
+                prepared.WriteKey(ref writer);
+                if (Replicas.Count > 0)
+                    writer.WriteReadPreference((int)(readFrom ?? ReadPreferenceOverride ?? Config.ReadPreference));
+                return writer.Finish(policy.HashAlgorithm, out rented) with { Strategy = CacheKeyStrategy.CompiledArguments };
+            }
             writer.WriteUInt128((_nameKey ??= CL.Data.Caching.SqlKey.Of(Name)).Hash);
             writer.WriteInt32((int)kind);
             writer.WriteUInt128(spec.Key is { } known && ReferenceEquals(known.Sql, spec.Sql) ? known.Hash : CL.Data.Caching.SqlKey.HashOf(spec.Sql));
@@ -543,7 +571,7 @@ public sealed partial class Database
                 parameters[i].WriteKey(ref writer);
             }
             writer.WritePolicy(policy);
-            return writer.Hash();
+            return writer.Finish(policy.HashAlgorithm, out rented);
         }
         finally
         {

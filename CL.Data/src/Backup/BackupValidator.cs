@@ -91,8 +91,12 @@ internal static partial class BackupValidator
         }
 
         foreach (var (key, value) in table.Options)
+        {
+            // PostgreSQL renders the tablespace as a quoted identifier, including embedded quotes.
+            if (provider.Equals("postgresql", StringComparison.OrdinalIgnoreCase) && key == "tablespace" && !string.IsNullOrEmpty(value)) continue;
             if (!OptionPattern().IsMatch(key) || !OptionPattern().IsMatch(value))
                 return Invalid(table.Name, $"table option '{key}' has an unsafe value");
+        }
 
         foreach (var column in table.Columns)
         {

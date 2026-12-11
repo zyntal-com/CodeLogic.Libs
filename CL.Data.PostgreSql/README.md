@@ -44,4 +44,6 @@ For trusted troubleshooting, set `includeSensitiveErrorDetails: true` on the con
 
 See [verified writer selection and replica catch-up](../docs/libs/data/replicas.md) for cluster prerequisites, configuration and recovery.
 
-Logical backup and restore detect row security policies and partial indexes before replacing a table.
+Logical backups preserve UNLOGGED tables, fillfactor and named tablespaces. The destination must have the named tablespace.
+
+Logical backup and restore detect row security policies, partial indexes and expression indexes before replacing a table.

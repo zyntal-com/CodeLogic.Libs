@@ -1,4 +1,6 @@
+using System.Collections;
 using System.Collections.Concurrent;
+using CL.Data.Caching;
 using System.Linq.Expressions;
 using System.Reflection;
 using System.Runtime.CompilerServices;
@@ -40,7 +42,7 @@ public sealed class CompiledQuery<T, TArgs>
     private readonly Expression<Func<QueryBuilder<T>, TArgs, QueryBuilder<T>>> _query;
     // Plans are kept per root database, so the short-lived views of it (a transaction's Db, ReadFrom, ForTenant) reuse them
     // instead of planning (and compiling the argument readers) again for every view.
-    private readonly ConditionalWeakTable<Database, ConcurrentDictionary<PlanKey, Variant[]>> _plans = new();
+    private readonly ConditionalWeakTable<Database, RootPlans> _plans = new();
 
     /// <summary>
     /// What a plan depends on besides the root database: the tenant (tenant filters bake it into the SQL parameters), the user
@@ -48,6 +50,32 @@ public sealed class CompiledQuery<T, TArgs>
     /// (locking reads are only planned inside one).
     /// </summary>
     private readonly record struct PlanKey(CompiledTerminal Terminal, object? Tenant, object Filters, CL.Data.Routing.ReadPreference? ReadFrom, bool InTransaction);
+
+    // A long-lived database can serve arbitrarily many tenants. Evict whole view keys in insertion order.
+    private sealed class RootPlans
+    {
+        internal readonly ConcurrentDictionary<PlanKey, Variant[]> Entries = new();
+        private readonly Queue<PlanKey> _order = new();
+        private readonly Lock _gate = new();
+
+        internal void Add(PlanKey key, Variant variant)
+        {
+            lock (_gate)
+            {
+                if (Entries.TryGetValue(key, out var variants))
+                {
+                    if (variants.Length < MaxVariants) Entries[key] = [.. variants, variant];
+                    return;
+                }
+                if (_order.Count == MaxViewKeys) Entries.TryRemove(_order.Dequeue(), out _);
+                _order.Enqueue(key);
+                Entries[key] = [variant];
+            }
+        }
+    }
+
+    internal const int MaxViewKeys = 256;
+    internal int CachedViews(Database db) => _plans.TryGetValue(db.Root, out var cache) ? cache.Entries.Count : 0;
 
     internal CompiledQuery(Expression<Func<QueryBuilder<T>, TArgs, QueryBuilder<T>>> query)
     {
@@ -102,6 +130,10 @@ public sealed class CompiledQuery<T, TArgs>
     /// </summary>
     private sealed record Variant(CompiledRoots? Roots, string Sql, ParameterSource[] Parameters, IEntityAccessor<T> Accessor, string Table, string[] Tags)
     {
+        // Unique across entity and argument types. Each variant belongs to one root database, terminal,
+        // tenant/filter view, compiled policy and set of fixed parameter values.
+        public long Identity { get; } = CompiledCacheParameters.NextIdentity();
+        public bool CanDefer { get; init; }
         public CL.Data.Caching.CachePolicy? Cache { get; init; }
         /// <summary>The SQL's hash for the result-cache key, computed once for the shape.</summary>
         public CL.Data.Caching.SqlKey Key { get; } = CL.Data.Caching.SqlKey.Of(Sql);
@@ -122,11 +154,11 @@ public sealed class CompiledQuery<T, TArgs>
     {
         ArgumentNullException.ThrowIfNull(db);
         spec = default;
-        var plans = _plans.GetValue(db.Root, static _ => new ConcurrentDictionary<PlanKey, Variant[]>());
+        var plans = _plans.GetValue(db.Root, static _ => new RootPlans());
         var key = new PlanKey(terminal, db.CurrentTenant, db.Options.Filters, db.ReadPreferenceOverride, db.Transaction is not null);
         object?[] slots = [args];
 
-        if (plans.TryGetValue(key, out var variants))
+        if (plans.Entries.TryGetValue(key, out var variants))
         {
             foreach (var candidate in variants)
             {
@@ -141,7 +173,7 @@ public sealed class CompiledQuery<T, TArgs>
         var variant = built.Value!;
         if (variant.Roots is not null)
         {
-            plans.AddOrUpdate(key, [variant], (_, existing) => existing.Length >= MaxVariants ? existing : [.. existing, variant]);
+            plans.Add(key, variant);
             if (!variant.Roots.TryEvaluate(slots, out var values))
                 return DataErrors.TranslationFailed("A compiled query's arguments could not be evaluated.", typeof(T).Name);
             spec = Bind(variant, values);
@@ -155,13 +187,31 @@ public sealed class CompiledQuery<T, TArgs>
 
     private static CommandSpec Bind(Variant variant, object?[] values)
     {
+        if (variant.CanDefer && Array.TrueForAll(values, CompiledCacheParameters.IsScalar))
+            return new CommandSpec(variant.Sql, new DeferredParameters(variant, values)) { Key = variant.Key };
+        return new CommandSpec(variant.Sql, BindValues(variant, values)) { Key = variant.Key };
+    }
+
+    private sealed class DeferredParameters(Variant variant, object?[] values) : CompiledCacheParameters
+    {
+        private SqlParameterValue[]? _bound;
+        protected override SqlParameterValue[] Bound => _bound ??= BindValues(variant, values);
+        public override void WriteKey(ref CacheKeyWriter writer)
+        {
+            writer.WriteUInt128((UInt128)variant.Identity);
+            foreach (var value in values) writer.WriteObject(value, 0);
+        }
+    }
+
+    private static SqlParameterValue[] BindValues(Variant variant, object?[] values)
+    {
         var parameters = new SqlParameterValue[variant.Parameters.Length];
         for (var i = 0; i < parameters.Length; i++)
         {
             var source = variant.Parameters[i];
             parameters[i] = source.Fixed ?? source.Binder!(values[source.Root]);
         }
-        return new CommandSpec(variant.Sql, parameters) { Key = variant.Key };
+        return parameters;
     }
 
     private Result<Variant> Build(Database db, CompiledTerminal terminal, TArgs args)
@@ -208,6 +258,8 @@ public sealed class CompiledQuery<T, TArgs>
             .ToArray();
         return new Variant(roots, rendered.Value.Text, sources, accessor, table, DataTags.TableOnly(table))
         {
+            CanDefer = builder.CachePolicy is { KeyStrategy: CacheKeyStrategy.CompiledArguments, Tags.Count: 0 }
+                && roots is { ScalarRoots: true } && sources.All(p => p.Fixed is null || CompiledCacheParameters.IsScalar(p.Fixed.BoxedValue)),
             Cache = builder.CachePolicy,
             CacheStatement = builder.CachePolicy is not null ? select : null,
             ColumnOrder = db.SelectsColumnsInOrder(select, accessor.Map),
@@ -249,4 +301,21 @@ public sealed class CompiledQuery<T, TArgs>
             throw new NotSupportedException($"'{argument}' depends on the compiled query's arguments; only lambdas may read them (use a constant here).");
         return ValueEvaluator.Evaluate(argument);
     }
+}
+
+/// <summary>Bind only when the execution pipeline actually requests SQL parameters.</summary>
+internal abstract class CompiledCacheParameters : IReadOnlyList<SqlParameterValue>
+{
+    private static long _identity;
+    internal static long NextIdentity() => Interlocked.Increment(ref _identity);
+    internal static bool IsScalar(object? value) => value is null or bool or byte or sbyte or short or ushort or int
+        or uint or long or ulong or float or double or decimal or char or string or Guid or DateTime or DateTimeOffset
+        or DateOnly or TimeOnly or TimeSpan;
+
+    protected abstract SqlParameterValue[] Bound { get; }
+    public abstract void WriteKey(ref CacheKeyWriter writer);
+    public int Count => Bound.Length;
+    public SqlParameterValue this[int index] => Bound[index];
+    public IEnumerator<SqlParameterValue> GetEnumerator() => ((IEnumerable<SqlParameterValue>)Bound).GetEnumerator();
+    IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
 }

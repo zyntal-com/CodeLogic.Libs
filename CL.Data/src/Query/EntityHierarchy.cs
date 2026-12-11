@@ -65,25 +65,54 @@ public sealed class EntityHierarchy<TBase> where TBase : class
         var key = parentKey.Compile(preferInterpretation: true);
         var materialize = project.Compile(preferInterpretation: true);
         _writers.Add(typeof(TDerived), (db, entity, op, ct) =>
-            db.InTransactionAsync<TBase>(async (tx, token) =>
+            InWriteScopeAsync(db, async (target, token) =>
             {
                 var parent = parentRow((TDerived)entity);
                 var detail = detailRow((TDerived)entity);
                 if (op == Operation.Delete)
                 {
                     setDetailKey(detail, key(parent));
-                    var deleted = await Persist(tx.Db, detail, op, token).ConfigureAwait(false);
+                    var deleted = await Persist(target, detail, op, token).ConfigureAwait(false);
                     if (deleted.IsFailure) return deleted.Error!;
                 }
-                var saved = await Persist(tx.Db, parent, op, token).ConfigureAwait(false);
+                var saved = await Persist(target, parent, op, token).ConfigureAwait(false);
                 if (saved.IsFailure) return saved.Error!;
                 if (op == Operation.Delete) return entity;
                 setDetailKey(detail, key(saved.Value!));
-                var child = await Persist(tx.Db, detail, op, token).ConfigureAwait(false);
+                var child = await Persist(target, detail, op, token).ConfigureAwait(false);
                 if (child.IsFailure) return child.Error!;
                 return (TBase)materialize(saved.Value!, child.Value!);
-            }, ct: ct));
+            }, ct));
         return this;
+    }
+
+    private static async ValueTask<Result<TBase>> InWriteScopeAsync(Database db,
+        Func<Database, CancellationToken, ValueTask<Result<TBase>>> work, CancellationToken ct)
+    {
+        if (db.Transaction is not { } tx)
+            return await db.InTransactionAsync((owned, token) => work(owned.Db, token), ct: ct).ConfigureAwait(false);
+
+        var name = "cl_" + Guid.NewGuid().ToString("N")[..29];
+        var saved = await tx.SavepointAsync(name, ct).ConfigureAwait(false);
+        if (saved.IsFailure) return saved.Error!;
+        var complete = false;
+        try
+        {
+            var result = await work(db, ct).ConfigureAwait(false);
+            if (result.IsFailure) return result;
+            var released = await tx.ReleaseSavepointAsync(name, ct).ConfigureAwait(false);
+            complete = released.IsSuccess;
+            return complete ? result : released.Error!;
+        }
+        finally
+        {
+            if (!complete)
+            {
+                var rolledBack = await tx.RollbackToSavepointAsync(name, CancellationToken.None).ConfigureAwait(false);
+                if (rolledBack.IsSuccess) await tx.ReleaseSavepointAsync(name, CancellationToken.None).ConfigureAwait(false);
+                else await tx.RollbackAsync(CancellationToken.None).ConfigureAwait(false);
+            }
+        }
     }
 
     /// <summary>Inserts the concrete mapped type, returning its saved representation.</summary>

@@ -13,9 +13,9 @@ public sealed class PostgreSqlSchemaIntrospector : SchemaIntrospector
     {
         var target = db.Provider.Dialect.QuoteTable(table, schema);
         var issues = await db.SqlQueryAsync<string>(
-            $"SELECT CASE WHEN c.relrowsecurity OR c.relforcerowsecurity OR EXISTS (SELECT 1 FROM pg_policy p WHERE p.polrelid = c.oid) THEN 'row security' ELSE 'partial indexes' END " +
+            $"SELECT CASE WHEN c.relrowsecurity OR c.relforcerowsecurity OR EXISTS (SELECT 1 FROM pg_policy p WHERE p.polrelid = c.oid) THEN 'row security' ELSE 'partial or expression indexes' END " +
             $"FROM pg_class c WHERE c.oid = to_regclass({target}) AND (c.relrowsecurity OR c.relforcerowsecurity OR EXISTS (SELECT 1 FROM pg_policy p WHERE p.polrelid = c.oid) " +
-            $"OR EXISTS (SELECT 1 FROM pg_index i WHERE i.indrelid = c.oid AND i.indpred IS NOT NULL))", SqlIntent.ReadPrimary, ct).ConfigureAwait(false);
+            $"OR EXISTS (SELECT 1 FROM pg_index i WHERE i.indrelid = c.oid AND (i.indpred IS NOT NULL OR i.indexprs IS NOT NULL)))", SqlIntent.ReadPrimary, ct).ConfigureAwait(false);
         if (issues.IsFailure) return issues.Error!;
         return issues.Value!.Count == 0 ? Result.Success() : CL.Data.Errors.DataErrors.Unsupported($"Use a native backup for {target}, which has {issues.Value[0]}.");
     }
@@ -27,14 +27,20 @@ public sealed class PostgreSqlSchemaIntrospector : SchemaIntrospector
 
         // Read the table comment with the columns to avoid a separate server round trip. A left join
         // preserves existing tables with no columns (valid PostgreSQL tables).
+        Dictionary<string, string> options = [];
         var columns = await db.SqlReadAsync(
             $"SELECT a.attname, format_type(a.atttypid, a.atttypmod), NOT a.attnotnull, pg_get_expr(d.adbin, d.adrelid), a.attidentity::text, " +
-            $"col_description(c.oid, a.attnum), obj_description(c.oid, 'pg_class') FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace " +
+            $"col_description(c.oid, a.attnum), obj_description(c.oid, 'pg_class'), c.relpersistence::text, ts.spcname, " +
+            $"(SELECT option_value FROM pg_options_to_table(c.reloptions) WHERE option_name = 'fillfactor') FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace " +
+            $"LEFT JOIN pg_tablespace ts ON ts.oid = c.reltablespace " +
             $"LEFT JOIN pg_attribute a ON c.oid = a.attrelid AND a.attnum > 0 AND NOT a.attisdropped " +
             $"LEFT JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum " +
             $"WHERE n.nspname = {ns} AND c.relname = {table} AND c.relkind IN ('r', 'p') ORDER BY a.attnum",
             r =>
             {
+                if (Text(r, 7) == "u") options[PostgreSqlTableOptions.Unlogged] = "true";
+                if (Text(r, 8) is { } space) options[PostgreSqlTableOptions.Tablespace] = space;
+                if (Text(r, 9) is { } fill) options[PostgreSqlTableOptions.FillFactor] = fill;
                 var comment = Text(r, 6);
                 if (r.IsDBNull(0)) return (Column: (ColumnSchema?)null, Comment: comment);
                 var defaultSql = Text(r, 3);
@@ -74,6 +80,7 @@ public sealed class PostgreSqlSchemaIntrospector : SchemaIntrospector
             Indexes = BuildIndexes(indexes.Value!.Where(i => !i.Primary).Select(i => i.Row)),
             ForeignKeys = BuildForeignKeys(foreignKeys.Value!),
             Comment = columns.Value![0].Comment,
+            Options = options,
         };
     }
 

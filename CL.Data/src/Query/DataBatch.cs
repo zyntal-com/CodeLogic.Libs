@@ -86,7 +86,7 @@ public sealed class DataBatch
         if (plan.IsFailure) return Fail(result, plan.Error!);
         var count = plan.Value!.Select with
         {
-            Projection = [new ProjectionItem(new AggregateExpr(SqlAggregate.Count, null))], OrderBy = [], Limit = null, Offset = null,
+            Projection = [new ProjectionItem(new AggregateExpr(SqlAggregate.LongCount, null))], OrderBy = [], Limit = null, Offset = null,
         };
         _items.Add(new Item(count, null, async (reader, ct) =>
         {

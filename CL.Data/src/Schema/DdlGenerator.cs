@@ -16,6 +16,7 @@ public class DdlGenerator(SqlDialect dialect)
     public virtual IReadOnlyList<string> Generate(SchemaChange change) => change switch
     {
         CreateTableChange c => CreateTable(c.Definition),
+        PrimaryKeyDrift p => throw new SqlRenderException(p.Describe()),
         AddColumnChange a => [AddColumn(a)],
         AlterColumnChange a => [.. BackfillNulls(a), .. AlterColumn(a)],
         RenameColumnChange r => [RenameColumn(r)],
@@ -46,6 +47,9 @@ public class DdlGenerator(SqlDialect dialect)
 
     /// <summary>Statements run on the session after a table's changes (also after a failure).</summary>
     public virtual IReadOnlyList<string> SessionTeardown => [];
+
+    /// <summary>Whether logical restore defers foreign-key enforcement until all tables have been loaded.</summary>
+    public virtual bool DeferredRestoreForeignKeys => false;
 
     /// <summary>A query run before commit that must return no rows (SQLite <c>PRAGMA foreign_key_check</c>), or null.</summary>
     public virtual string? IntegrityCheckSql => null;

@@ -216,8 +216,8 @@ public sealed class QueryFixesTranslationTests
         Assert.Equal("to_timestamp(floor(extract(epoch FROM \"At\") / (\"Minutes\" * 60)) * (\"Minutes\" * 60))",
             Value(j => SqlFn.BucketUtc(j.At, j.Minutes * 60), Pg));
         Assert.Equal("to_timestamp(floor(extract(epoch FROM \"At\") / 3600) * 3600)", Value(j => SqlFn.BucketUtc(j.At, 3600), Pg));
-        Assert.Contains("((DATEDIFF_BIG(second, '1970-01-01', [At]) / ([Minutes] * 60)) * ([Minutes] * 60))", Value(j => SqlFn.BucketUtc(j.At, j.Minutes * 60), Mssql));
-        Assert.Equal("datetime((CAST(strftime('%s', \"At\") AS INTEGER) / (\"Minutes\" * 60)) * (\"Minutes\" * 60), 'unixepoch')",
+        Assert.Contains("(DATEDIFF_BIG(second, '1970-01-01', [At]) - ((DATEDIFF_BIG(second, '1970-01-01', [At]) % ([Minutes] * 60) + ([Minutes] * 60)) % ([Minutes] * 60)))", Value(j => SqlFn.BucketUtc(j.At, j.Minutes * 60), Mssql));
+        Assert.Equal("datetime(unixepoch(\"At\") - ((unixepoch(\"At\") % (\"Minutes\" * 60) + (\"Minutes\" * 60)) % (\"Minutes\" * 60)), 'unixepoch')",
             Value(j => SqlFn.BucketUtc(j.At, j.Minutes * 60), Lite));
     }
 
@@ -231,7 +231,7 @@ public sealed class QueryFixesTranslationTests
         Assert.Equal("strftime('%Y-%m-%d 00:00:00', \"Seen\") = @p0", Where(j => j.Seen.Date == day, Lite));
         Assert.Equal("strftime('%Y-%m-%d 00:00:00', \"At\") = @p0", Where(j => SqlFn.Date(j.At) == day, Lite));
         Assert.Equal("(strftime('%Y-%m-%d 00:00:00', \"Seen\") || '+00:00') = @p0", Where(j => SqlFn.Date(j.Seen) == offsetDay, Lite));
-        Assert.Equal("(datetime((CAST(strftime('%s', \"Seen\") AS INTEGER) / 3600) * 3600, 'unixepoch') || '+00:00') = @p0",
+        Assert.Equal("(datetime(unixepoch(\"Seen\") - ((unixepoch(\"Seen\") % 3600 + 3600) % 3600), 'unixepoch') || '+00:00') = @p0",
             Where(j => SqlFn.BucketUtc(j.Seen, 3600) == offsetDay, Lite));
         // Other dialects have typed date values and write nothing for the marker.
         Assert.Equal("CAST([Seen] AS date) = @p0", Where(j => SqlFn.Date(j.Seen) == offsetDay, Mssql));

@@ -38,6 +38,8 @@ public abstract class UpsertConformance(ProviderFixture fixture) : ConformanceSu
         var result = await repo.UpsertAsync(incoming, new UpsertOptions { ConflictProperties = [nameof(Product.Id)] });
 
         Assert.True(result.IsFailure);
+        var ignored = await repo.UpsertAsync(incoming, new UpsertOptions { ConflictProperties = [nameof(Product.Id)], IgnoreOnConflict = true });
+        Assert.True(ignored.IsFailure);
         Assert.Equal(5m, (await Db.Query<Product>().FirstOrDefaultAsync(p => p.Id == existing.Id)).ValueOrThrow()!.Price);
         Assert.Equal(1L, (await Db.Query<Product>().CountAsync()).ValueOrThrow());
     }

@@ -26,6 +26,64 @@ public abstract class CompiledQueryConformance(ProviderFixture fixture) : Confor
         CompiledQuery.For<Product, string>((q, sku) => q.Where(p => p.Sku == sku).WithCache());
 
     [SkippableFact]
+    public async Task Compiled_views_stay_bounded_and_rebind_evicted_tenants()
+    {
+        RequireProvider();
+        var note = (await Db.ForTenant(1).Repository<TenantNote>().InsertAsync(new TenantNote { Text = "first" })).ValueOrThrow();
+        var plan = CompiledQuery.For<TenantNote, Guid>((q, id) => q.Where(n => n.Id == id));
+        Assert.NotNull((await plan.FirstOrDefaultAsync(Db.ForTenant(1), note.Id)).ValueOrThrow());
+        for (var tenant = 2; tenant <= CompiledQuery<TenantNote, Guid>.MaxViewKeys + 1; tenant++)
+            Assert.Null((await plan.FirstOrDefaultAsync(Db.ForTenant(tenant), note.Id)).ValueOrThrow());
+        Assert.NotNull((await plan.FirstOrDefaultAsync(Db.ForTenant(1), note.Id)).ValueOrThrow());
+        Assert.Equal(CompiledQuery<TenantNote, Guid>.MaxViewKeys, plan.CachedViews(Db));
+    }
+
+    [SkippableFact]
+    public async Task Prepared_lookup_preserves_tenant_scope_and_transaction_visibility()
+    {
+        RequireProvider();
+        using var cache = new CL.Data.Caching.DataCache();
+        await using var db = Fixture.CreateDatabase(new CL.Data.Execution.DatabaseOptions { Cache = cache });
+        var policy = new CL.Data.Caching.CachePolicy { KeyStrategy = CL.Data.Caching.CacheKeyStrategy.CompiledArguments };
+        var first = db.ForTenant(1);
+        var second = db.ForTenant(2);
+        var note = (await first.Repository<TenantNote>().InsertAsync(new TenantNote { Text = "first" })).ValueOrThrow();
+        var plan = CompiledQuery.For<TenantNote, Guid>((q, id) => q.Where(n => n.Id == id).WithCache(policy));
+        Assert.NotNull((await plan.FirstOrDefaultAsync(first, note.Id)).ValueOrThrow());
+        Assert.Null((await plan.FirstOrDefaultAsync(second, note.Id)).ValueOrThrow());
+        await using (var tx = (await first.BeginTransactionAsync()).ValueOrThrow())
+        {
+            (await tx.Db.ForTenant(1).Repository<TenantNote>().DeleteAsync(note)).ValueOrThrow();
+            Assert.Null((await plan.FirstOrDefaultAsync(tx.Db.ForTenant(1), note.Id)).ValueOrThrow());
+        }
+        Assert.NotNull((await plan.FirstOrDefaultAsync(first, note.Id)).ValueOrThrow());
+        Assert.Null((await plan.FirstOrDefaultAsync(second, note.Id)).ValueOrThrow());
+    }
+
+    [SkippableFact]
+    public async Task Compiled_argument_hits_distinguish_values_and_invalidate_after_writes()
+    {
+        RequireProvider();
+        await SeedAsync();
+        using var cache = new CL.Data.Caching.DataCache();
+        await using var db = Fixture.CreateDatabase(new CL.Data.Execution.DatabaseOptions { Cache = cache });
+        var plans = new List<CompiledQuery<Product, string>>();
+        foreach (var algorithm in Enum.GetValues<CL.Data.Caching.CacheHashAlgorithm>().Where(CL.Data.Caching.CacheHashAlgorithms.IsSupported))
+        {
+            var policy = new CL.Data.Caching.CachePolicy { KeyStrategy = CL.Data.Caching.CacheKeyStrategy.CompiledArguments, HashAlgorithm = algorithm };
+            var lookup = CompiledQuery.For<Product, string>((q, sku) => q.Where(p => p.Sku == sku).WithCache(policy));
+            plans.Add(lookup);
+            Assert.Equal("CQ-3", (await lookup.FirstOrDefaultAsync(db, "CQ-3")).ValueOrThrow()!.Sku);
+            Assert.Null((await lookup.FirstOrDefaultAsync(db, "absent")).ValueOrThrow());
+            var hits = cache.Hits;
+            Assert.Equal("CQ-3", (await lookup.FirstOrDefaultAsync(db, "CQ-3")).ValueOrThrow()!.Sku);
+            Assert.Equal(hits + 1, cache.Hits);
+        }
+        (await db.Query<Product>().Where(p => p.Sku == "CQ-3").DeleteAsync()).ValueOrThrow();
+        foreach (var plan in plans) Assert.Null((await plan.FirstOrDefaultAsync(db, "CQ-3")).ValueOrThrow());
+    }
+
+    [SkippableFact]
     public async Task Compiled_queries_keep_their_cache_policy()
     {
         RequireProvider();

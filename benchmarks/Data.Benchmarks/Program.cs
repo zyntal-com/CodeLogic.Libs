@@ -20,6 +20,11 @@ using CodeLogic.Core.Results;
 using Dapper;
 using MySqlConnector;
 
+if (args is ["--cache-hashes"])
+{
+    Data.Benchmarks.CacheHashBenchmarks.Profile();
+    return 0;
+}
 if (args is ["--check-budgets", ..])
     return Data.Benchmarks.BudgetCheck.Run(args.Length > 1 ? args[1] : "benchmarks/budgets.json");
 if (args is ["--scaling", ..])
