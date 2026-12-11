@@ -268,7 +268,8 @@ public sealed class ZWaveController : IAsyncDisposable
     private void Wire(ZWaveDriver driver)
     {
         if (_events is not { } events) return;
-        driver.ValueChanged += e => events.Publish(new ZWaveValueChangedEvent(Name, e.Node.Id, e.Id, e.PreviousValue, e.Value));
+        driver.ValueChanged += e => events.Publish(new ZWaveValueChangedEvent(Name, e.Node.Id, e.Id, e.PreviousValue, e.Value, e.Source));
+        driver.ValueConfirmed += e => events.Publish(new ZWaveValueConfirmedEvent(Name, e.Node.Id, e.Id, e.Value, e.Source));
         driver.ValueNotification += e => events.Publish(new ZWaveValueNotificationEvent(Name, e.Node.Id, e.Id, e.Value));
         driver.NodeStatusChanged += (n, s) => events.Publish(new ZWaveNodeStatusEvent(Name, n.Id, s));
         driver.NodeAdded += r => events.Publish(new ZWaveNodeAddedEvent(Name, r.Node.Id, r.LowSecurity));

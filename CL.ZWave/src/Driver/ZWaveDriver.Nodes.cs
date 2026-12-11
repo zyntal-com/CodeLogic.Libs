@@ -16,7 +16,15 @@ namespace CL.ZWave.Driver;
 /// <param name="Id">The value.</param>
 /// <param name="PreviousValue">Value before.</param>
 /// <param name="Value">Value now.</param>
-public sealed record ValueChangedEventArgs(ZWaveNode Node, ValueId Id, object? PreviousValue, object? Value);
+/// <param name="Source">Where the new value came from.</param>
+public sealed record ValueChangedEventArgs(ZWaveNode Node, ValueId Id, object? PreviousValue, object? Value, ValueSource Source = ValueSource.Report);
+
+/// <summary>A value that was not confirmed (from the cache, or set by a command) was reported with the same value.</summary>
+/// <param name="Node">The node.</param>
+/// <param name="Id">The value.</param>
+/// <param name="Value">The value.</param>
+/// <param name="Source">What confirmed it.</param>
+public sealed record ValueConfirmedEventArgs(ZWaveNode Node, ValueId Id, object? Value, ValueSource Source);
 
 /// <summary>A stateless event value (Central Scene, Notification events, ...).</summary>
 /// <param name="Node">The node.</param>
@@ -37,6 +45,12 @@ public sealed partial class ZWaveDriver
 
     /// <summary>A node sent a stateless event value.</summary>
     public event Action<ValueNotificationEventArgs>? ValueNotification;
+
+    /// <summary>
+    /// A value from the cache, or one set by a command, was reported by the node with the same value, so it is
+    /// confirmed now. (A different value raises <see cref="ValueChanged"/> instead.)
+    /// </summary>
+    public event Action<ValueConfirmedEventArgs>? ValueConfirmed;
 
     /// <summary>A node became alive, dead, asleep or awake.</summary>
     public event Action<ZWaveNode, NodeStatus>? NodeStatusChanged;
@@ -261,7 +275,10 @@ public sealed partial class ZWaveDriver
     };
 
     /// <summary>Stores one value update and raises the matching event.</summary>
-    public void StoreValue(ZWaveNode node, ValueUpdate update)
+    /// <param name="node">The node.</param>
+    /// <param name="update">The update.</param>
+    /// <param name="source">Where it came from; a report, a poll or a refresh confirms the value.</param>
+    public void StoreValue(ZWaveNode node, ValueUpdate update, ValueSource source = ValueSource.Report)
     {
         if (update.Metadata is not null) node.SetMetadata(update.Id, update.Metadata);
         if (update.IsEvent || update.Metadata?.Stateless == true)
@@ -269,8 +286,13 @@ public sealed partial class ZWaveDriver
             ValueNotification?.Invoke(new ValueNotificationEventArgs(node, update.Id, update.Value));
             return;
         }
-        var previous = node.SetValue(update.Id, update.Value);
-        if (!ValuesEqual(previous, update.Value)) ValueChanged?.Invoke(new ValueChangedEventArgs(node, update.Id, previous, update.Value));
+        var before = node.GetState(update.Id);
+        var state = ValueState.From(source, Host.Time.GetUtcNow());
+        var previous = node.SetValue(update.Id, update.Value, state);
+        if (!ValuesEqual(previous, update.Value))
+            ValueChanged?.Invoke(new ValueChangedEventArgs(node, update.Id, previous, update.Value, source));
+        else if (state.Confirmed && before is { Confirmed: false })
+            ValueConfirmed?.Invoke(new ValueConfirmedEventArgs(node, update.Id, update.Value, source));
     }
 
     private static bool ValuesEqual(object? a, object? b)
@@ -307,9 +329,9 @@ public sealed partial class ZWaveDriver
         if (r.IsFailure) return r.Error!;
 
         // Optimistic update: the target is stored, and for split-state values also the current value.
-        StoreValue(node, new ValueUpdate(id, value));
+        StoreValue(node, new ValueUpdate(id, value), ValueSource.Set);
         if (definition.CurrentValueFor?.Invoke(id) is { } current && r.Value is null or SupervisionReport { Status: SupervisionStatus.Success })
-            StoreValue(node, new ValueUpdate(current, value));
+            StoreValue(node, new ValueUpdate(current, value), ValueSource.Set);
         return Result.Success();
     }
 

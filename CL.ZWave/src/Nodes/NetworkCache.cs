@@ -137,6 +137,8 @@ public static class NetworkCache
             if (id.PropertyKey is not null) v["key"] = id.PropertyKey;
             v["type"] = encoded.Type;
             v["value"] = encoded.Value;
+            if (node.GetState(id) is { } state && state.UpdatedAt != DateTimeOffset.MinValue)
+                v["updatedAt"] = state.UpdatedAt.ToString("O", System.Globalization.CultureInfo.InvariantCulture);
             values.Add(v);
         }
         o["values"] = values;
@@ -179,7 +181,10 @@ public static class NetworkCache
         {
             if (item is not JsonObject v) continue;
             var id = new ValueId((CommandClasses)(ushort)v["cc"]!, (byte)v["ep"]!, (string)v["property"]!, (string?)v["key"]);
-            node.SetValue(id, DecodeValue((string)v["type"]!, v["value"]));
+            // From the cache: not seen on the network in this run, so not confirmed until the node reports it.
+            var updatedAt = DateTimeOffset.TryParse((string?)v["updatedAt"], System.Globalization.CultureInfo.InvariantCulture,
+                System.Globalization.DateTimeStyles.RoundtripKind, out var t) ? t : DateTimeOffset.MinValue;
+            node.SetValue(id, DecodeValue((string)v["type"]!, v["value"]), new ValueState(updatedAt, ValueSource.Cache, false));
         }
         // A restored node is not known to be alive yet; sleeping nodes are assumed asleep.
         node.Status = node.IsSleeping ? NodeStatus.Asleep : NodeStatus.Unknown;

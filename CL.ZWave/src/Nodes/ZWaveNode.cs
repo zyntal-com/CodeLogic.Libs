@@ -19,6 +19,7 @@ public sealed class ZWaveNode(ushort id)
     private readonly ConcurrentDictionary<SecurityClass, bool> _securityClasses = new();
     private readonly ConcurrentDictionary<ValueId, object?> _values = new();
     private readonly ConcurrentDictionary<ValueId, ValueMetadata> _metadata = new();
+    private readonly ConcurrentDictionary<ValueId, ValueState> _states = new();
 
     /// <summary>Node ID.</summary>
     public ushort Id => id;
@@ -150,14 +151,23 @@ public sealed class ZWaveNode(ushort id)
     /// <summary>All stored metadata.</summary>
     public IReadOnlyDictionary<ValueId, ValueMetadata> Metadata => _metadata;
 
+    /// <summary>When each stored value was last set, where it came from and whether it is confirmed.</summary>
+    public IReadOnlyDictionary<ValueId, ValueState> States => _states;
+
+    /// <summary>The state of a stored value, or null when the value is not stored.</summary>
+    public ValueState? GetState(ValueId id) => _states.TryGetValue(id, out var s) ? s : null;
+
     /// <summary>A stored value.</summary>
     public object? GetValue(ValueId id) => _values.GetValueOrDefault(id);
 
     /// <summary>Whether a value is stored.</summary>
     public bool HasValue(ValueId id) => _values.ContainsKey(id);
 
-    /// <summary>Stores a value; returns the previous one.</summary>
-    public object? SetValue(ValueId id, object? value)
+    /// <summary>Stores a value reported just now; returns the previous one.</summary>
+    public object? SetValue(ValueId id, object? value) => SetValue(id, value, ValueState.From(ValueSource.Report, DateTimeOffset.UtcNow));
+
+    /// <summary>Stores a value with its state; returns the previous value.</summary>
+    public object? SetValue(ValueId id, object? value, ValueState state)
     {
         object? previous = null;
         _values.AddOrUpdate(id, value, (_, old) =>
@@ -165,6 +175,7 @@ public sealed class ZWaveNode(ushort id)
             previous = old;
             return value;
         });
+        _states[id] = state;
         return previous;
     }
 
@@ -173,6 +184,7 @@ public sealed class ZWaveNode(ushort id)
     {
         _values.TryRemove(id, out _);
         _metadata.TryRemove(id, out _);
+        _states.TryRemove(id, out _);
     }
 
     /// <summary>Metadata of a value, or null.</summary>

@@ -33,7 +33,20 @@ public sealed record ZWaveNodeStatusEvent(string Controller, ushort NodeId, Node
 /// <param name="ValueId">The value.</param>
 /// <param name="PreviousValue">Before.</param>
 /// <param name="Value">Now.</param>
-public sealed record ZWaveValueChangedEvent(string Controller, ushort NodeId, ValueId ValueId, object? PreviousValue, object? Value) : IEvent;
+/// <param name="Source">Where the new value came from (a report, a poll, a refresh or a command that was just sent).</param>
+public sealed record ZWaveValueChangedEvent(string Controller, ushort NodeId, ValueId ValueId, object? PreviousValue, object? Value,
+    ValueSource Source = ValueSource.Report) : IEvent;
+
+/// <summary>
+/// A value that was not confirmed (loaded from the cache, or set by a command the node has not reported back) was
+/// reported by the node with the same value. A different value raises <see cref="ZWaveValueChangedEvent"/> instead.
+/// </summary>
+/// <param name="Controller">Name of the controller whose network the node is in.</param>
+/// <param name="NodeId">The node.</param>
+/// <param name="ValueId">The value.</param>
+/// <param name="Value">The value.</param>
+/// <param name="Source">What confirmed it.</param>
+public sealed record ZWaveValueConfirmedEvent(string Controller, ushort NodeId, ValueId ValueId, object? Value, ValueSource Source) : IEvent;
 
 /// <summary>A node sent a stateless event (scene, notification event).</summary>
 /// <param name="Controller">Name of the controller whose network the node is in.</param>
