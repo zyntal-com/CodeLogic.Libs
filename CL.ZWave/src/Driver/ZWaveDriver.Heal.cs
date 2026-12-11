@@ -63,7 +63,8 @@ public sealed record HealResult(IReadOnlyList<HealNodeResult> Nodes, bool Cancel
 /// <param name="NodeId">The node that just changed, or null at the start and the end.</param>
 /// <param name="Status">How that node ended, or null when it is only starting or waiting.</param>
 /// <param name="Message">What is happening, in words.</param>
-public sealed record HealProgress(int Done, int Total, ushort? NodeId, HealNodeStatus? Status, string Message);
+/// <param name="Waiting">The battery nodes that are still waiting for their wake-up.</param>
+public sealed record HealProgress(int Done, int Total, ushort? NodeId, HealNodeStatus? Status, string Message, IReadOnlyList<ushort>? Waiting = null);
 
 // Heal: rebuild the routes of the network, node by node.
 public sealed partial class ZWaveDriver
@@ -105,14 +106,18 @@ public sealed partial class ZWaveDriver
             var done = 0;
             var total = candidates.Count;
             var gate = new SemaphoreSlim(1, 1);
+            var waiting = new SortedSet<ushort>();
             void Report(ushort? id, HealNodeStatus? status, string message)
             {
-                var p = new HealProgress(done, total, id, status, message);
+                ushort[] waits;
+                lock (waiting) waits = [.. waiting];
+                var p = new HealProgress(done, total, id, status, message, waits);
                 progress?.Report(p);
                 InvokeSafely(() => HealProgressed?.Invoke(p), "HealProgressed");
             }
             void Finish(ushort id, HealNodeStatus status, string? message)
             {
+                lock (waiting) waiting.Remove(id);
                 lock (results)
                 {
                     results[id] = new HealNodeResult(id, status, message);
@@ -158,6 +163,7 @@ public sealed partial class ZWaveDriver
             // Sleeping nodes: each waits for its own wake-up from the start, then takes its turn at the lock.
             var sleeperTasks = sleepers.Select(async node =>
             {
+                lock (waiting) waiting.Add(node.Id);
                 Report(node.Id, null, $"Waiting for node {node.Id} to wake up");
                 var awake = await WaitForWakeUpAsync(node, cancellationToken, options.SleepingWait).ConfigureAwait(false);
                 if (awake.IsFailure)
@@ -165,6 +171,7 @@ public sealed partial class ZWaveDriver
                     Finish(node.Id, cancellationToken.IsCancellationRequested ? HealNodeStatus.Cancelled : HealNodeStatus.NotAwake, awake.Error!.Message);
                     return;
                 }
+                lock (waiting) waiting.Remove(node.Id); // awake now
                 node.KeepAwake = true; // hold it while it waits for its turn
                 try
                 {

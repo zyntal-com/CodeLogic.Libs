@@ -393,7 +393,8 @@ function renderHeal(force) {
   const status = el("div", {});
   if (h.running) status.append(
     el("div", { class: "progress mb-2", role: "progressbar", "aria-label": "Heal progress" }, el("div", { class: "progress-bar", style: `width:${p && p.total ? Math.round((p.done / p.total) * 100) : 5}%` })),
-    el("small", { class: "fg-2" }, p ? `${p.done}/${p.total} · ${p.message}` : "Starting…"));
+    el("small", { class: "fg-2 d-block" }, p ? `${p.done}/${p.total} done${p.status ? ` · node ${p.nodeId}: ${p.status}` : ""}` : "Starting…"),
+    p?.waiting?.length ? el("small", { class: "fg-3 d-block" }, `Waiting for ${p.waiting.join(", ")} to wake up (battery nodes are done at their next wake-up; the button on the node speeds it up).`) : null);
   else if (last) status.append(
     el("small", { class: "fg-3 d-block mb-1" }, `Last run (${last.trigger}) ${ctx.ago(last.started)}${last.cancelled ? " · cancelled" : ""}${last.error ? ` · ${last.error}` : ""}`),
     ...last.nodes.map((n) => el("div", { class: "fs-sm" }, el("span", { class: `badge theme-${n.status === "Succeeded" ? "success" : n.status === "Skipped" ? "secondary" : "danger"} me-2` }, n.status), `node ${n.nodeId}${n.message ? ` · ${n.message}` : ""}`)));

@@ -377,14 +377,18 @@ public class MeshStatisticsTests
         var skipped = (await rig.Driver.HealNetworkAsync(new HealOptions { IncludeSleeping = false })).ValueOrThrow();
         Assert.Equal(HealNodeStatus.Skipped, Assert.Single(skipped.Nodes).Status);
 
-        var run = rig.Driver.HealNetworkAsync(new HealOptions { SleepingWait = TimeSpan.FromSeconds(10) });
+        var seen = new System.Collections.Concurrent.ConcurrentQueue<HealProgress>();
+        var run = rig.Driver.HealNetworkAsync(new HealOptions { SleepingWait = TimeSpan.FromSeconds(10) }, new Progress<HealProgress>(seen.Enqueue));
         await Task.Delay(300);
         Assert.True(rig.Driver.IsHealing);
         Assert.True(sleeper.WaitingForWakeUp);
         mock.WakeUp();
         var r = (await run.WaitAsync(TimeSpan.FromSeconds(10))).ValueOrThrow();
+        await Task.Delay(100);
 
         Assert.Equal(HealNodeStatus.Succeeded, Assert.Single(r.Nodes).Status);
+        Assert.Contains(seen, p => p.Waiting is { } w && w.SequenceEqual([(ushort)6]));
+        Assert.Empty(seen.Last(p => p.Message == "Done").Waiting!);
     }
 
     [Fact]
