@@ -442,10 +442,30 @@ public class MeshStatisticsTests
         await rig.PingAsync(5);
         Assert.Null(node.MoveSuspicion);
 
-        node.RoutesChangedByUsAt = DateTimeOffset.UtcNow.AddHours(-7);   // long ago: a real change counts again
+        node.Neighbors = [7];
+        node.RoutesChangedByUsAt = DateTimeOffset.UtcNow.AddHours(-7);   // long ago and the controller lost it: a real change counts again
         mock.Route = new MockRoute([], -60);
         await rig.PingAsync(5);
         mock.Route = new MockRoute([11], -60);
+        await rig.PingAsync(5);
+        Assert.NotNull(node.MoveSuspicion);
+    }
+
+    [Fact]
+    public async Task A_detour_is_not_a_move_while_the_controller_still_lists_the_node()
+    {
+        await using var rig = await StartAsync();
+        var (mock, node) = rig.AddNode(5, new MockRoute([], -60));
+        node.Neighbors = [1, 7];
+        await rig.PingAsync(5);
+        mock.Route = new MockRoute([7], -60);
+        await rig.PingAsync(5);
+        Assert.Null(node.MoveSuspicion);
+
+        node.Neighbors = [7];                      // the controller no longer hears it: now it counts
+        mock.Route = new MockRoute([], -60);
+        await rig.PingAsync(5);
+        mock.Route = new MockRoute([7], -60);
         await rig.PingAsync(5);
         Assert.NotNull(node.MoveSuspicion);
     }

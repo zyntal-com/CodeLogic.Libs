@@ -77,7 +77,7 @@ public sealed partial class ZWaveDriver
         });
         if (newLwr is null || newLwr.SameShape(oldLwr)) return;
         InvokeSafely(() => NodeRoutesChanged?.Invoke(node), "NodeRoutesChanged");
-        if (MoveCanBeJudged(node, true) && MoveDetector.FromRoutes(oldLwr, newLwr) is { Count: > 0 } reasons) SuspectMove(node, reasons);
+        if (MoveCanBeJudged(node, true) && MoveDetector.FromRoutes(oldLwr, newLwr, node.Neighbors?.Contains(Context.OwnNodeId) == true) is { Count: > 0 } reasons) SuspectMove(node, reasons);
     }
 
     /// <summary>How long after our own neighbour update or route rebuild changes are not read as a move.</summary>

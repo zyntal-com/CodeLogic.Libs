@@ -45,12 +45,14 @@ public static class MoveDetector
     /// </summary>
     /// <param name="previous">The earlier last working route, or null.</param>
     /// <param name="current">The route now.</param>
+    /// <param name="controllerStillHears">True when the controller still lists the node as a neighbour. One frame that took a
+    /// detour is then normal (a direct attempt failed once), so "direct, now repeated" is not counted.</param>
     /// <returns>The reasons, empty when nothing suggests a move.</returns>
-    public static IReadOnlyList<string> FromRoutes(RouteStatistics? previous, RouteStatistics current)
+    public static IReadOnlyList<string> FromRoutes(RouteStatistics? previous, RouteStatistics current, bool controllerStillHears = false)
     {
         if (previous is null || previous.SameShape(current)) return [];
         var reasons = new List<string>();
-        if (previous.Repeaters.Count == 0 && current.Repeaters.Count > 0)
+        if (previous.Repeaters.Count == 0 && current.Repeaters.Count > 0 && !controllerStillHears)
             reasons.Add($"It was reached directly and now goes through {string.Join(" → ", current.Repeaters)}.");
         else if (previous.Rssi is { } was && current.Rssi is { } now && Math.Abs(now - was) >= RssiShiftDb)
             reasons.Add($"Its route changed and the signal moved from {was} to {now} dBm.");
