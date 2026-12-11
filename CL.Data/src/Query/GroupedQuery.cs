@@ -64,10 +64,18 @@ public sealed class GroupedQuery<T, TKey>
         new(_source, _key, _having, [.. _order, (key, true)], _take, _skip);
 
     /// <summary>Returns at most <paramref name="count"/> groups.</summary>
-    public GroupedQuery<T, TKey> Take(int count) => new(_source, _key, _having, _order, count, _skip);
+    public GroupedQuery<T, TKey> Take(int count)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(count);
+        return new(_source, _key, _having, _order, count, _skip);
+    }
 
     /// <summary>Skips <paramref name="count"/> groups.</summary>
-    public GroupedQuery<T, TKey> Skip(int count) => new(_source, _key, _having, _order, _take, count);
+    public GroupedQuery<T, TKey> Skip(int count)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(count);
+        return new(_source, _key, _having, _order, _take, count);
+    }
 
     /// <summary>Projects each group (its key and aggregates).</summary>
     public GroupProjection<TResult> Select<TResult>(Expression<Func<IDataGroup<TKey, T>, TResult>> selector)
@@ -140,7 +148,7 @@ public sealed class GroupedQuery<T, TKey>
         var projection = ProjectionPlan<TResult>.Create(selector, GroupScope(selector));
         if (projection.IsFailure) return projection.Error!;
 
-        var limit = take ?? _take;
+        var limit = _take == 0 ? 0 : take ?? _take;
         var statement = select with
         {
             Projection = projection.Value!.Columns,
@@ -148,7 +156,7 @@ public sealed class GroupedQuery<T, TKey>
             Having = having,
             OrderBy = order,
             Limit = limit is { } l ? new ParameterExpr(SqlParameterValue.Of((long)l)) : null,
-            Offset = _skip is > 0 ? new ParameterExpr(SqlParameterValue.Of((long)_skip.Value)) : null,
+            Offset = limit != 0 && _skip is > 0 ? new ParameterExpr(SqlParameterValue.Of((long)_skip.Value)) : null,
         };
         return await _source.Database.QueryProjectedAsync(statement, projection.Value.Materialize, table, DataTags.TableOnly(table), ct, _source.CachePolicy)
             .ConfigureAwait(false);

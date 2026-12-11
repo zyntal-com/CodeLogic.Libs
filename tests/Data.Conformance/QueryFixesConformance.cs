@@ -301,10 +301,64 @@ public abstract class QueryFixesConformance(ProviderFixture fixture) : Conforman
         Assert.True((await all.OrderByDescending(p => p.Sku).Skip(1).Take(5).AnyAsync(p => p.Stock < 3)).ValueOrThrow());
         Assert.False((await all.Where(p => p.Stock > 1).Skip(2).AnyAsync()).ValueOrThrow());
         Assert.False((await all.Take(0).AnyAsync()).ValueOrThrow());
+        foreach (var limit in new[] { 1, 0, 1, 0 })
+        {
+            var paged = all.OrderBy(p => p.Sku).Skip(1).Take(limit);
+            Assert.Equal(limit == 0 ? null : "B", (await paged.FirstOrDefaultAsync()).ValueOrThrow()?.Sku);
+            Assert.Equal(limit == 0 ? null : "B", (await paged.Select(p => p.Sku).FirstOrDefaultAsync()).ValueOrThrow());
+        }
+        var empty = CL.Data.Query.CompiledQuery.For<Product, int>((q, n) => q.Where(p => p.Stock >= n).Skip(1).Take(0));
+        Assert.Null((await empty.FirstOrDefaultAsync(Db, 0)).ValueOrThrow());
+        Assert.Null((await all.GroupBy(p => p.Sku).Skip(1).Take(0).Select(g => g.Key).FirstOrDefaultAsync()).ValueOrThrow());
         Assert.True((await all.Take(2).AnyAsync()).ValueOrThrow());
     }
 
     // ── Cursor paging and UpdateAndGet over converted keys ──────────────────
+
+    [SkippableFact]
+    public async Task Update_and_get_batches_composite_keys_without_losing_or_repeating_rows()
+    {
+        RequireProvider();
+        var rows = Enumerable.Range(1, 1200).Select(i => new ProductTag { ProductId = i, Tag = "batch", Weight = 1 }).ToArray();
+        (await Db.Repository<ProductTag>().InsertManyAsync(rows)).ValueOrThrow();
+        var updated = (await Db.Query<ProductTag>().UpdateAndGetAsync(t => new ProductTag { Weight = t.Weight + 1 })).ValueOrThrow();
+        Assert.Equal(rows.Select(t => t.ProductId), updated.Select(t => t.ProductId).Order());
+        Assert.All(updated, t => Assert.Equal(2, t.Weight));
+    }
+
+    [SkippableFact]
+    public async Task Failed_later_update_batch_rolls_back_earlier_batches_inside_a_caller_transaction()
+    {
+        RequireProvider();
+        var rows = Enumerable.Range(1, 1200).Select(i => new ProductTag { ProductId = i, Tag = "rollback", Weight = i }).ToArray();
+        (await Db.Repository<ProductTag>().InsertManyAsync(rows)).ValueOrThrow();
+        var weight = Sql.Identifier(nameof(ProductTag.Weight));
+        (await Db.ExecuteSqlAsync($"CREATE UNIQUE INDEX audit_unique_weight ON conf_tags ({weight})")).ValueOrThrow();
+        try
+        {
+            await using var tx = (await Db.BeginTransactionAsync()).ValueOrThrow();
+            var updated = await tx.Db.Query<ProductTag>().OrderBy(t => t.ProductId)
+                .UpdateAndGetAsync(t => new ProductTag { Weight = t.ProductId == 1200 ? -1 : -t.Weight });
+            Assert.True(updated.IsFailure);
+            Assert.Equal(0, (await tx.Db.Query<ProductTag>().Where(t => t.Weight < 0).CountAsync()).ValueOrThrow());
+            (await tx.CommitAsync()).ThrowIfFailure();
+        }
+        finally
+        {
+            var drop = Db.Provider.Name is "mysql" or "sqlserver" ? "DROP INDEX audit_unique_weight ON conf_tags" : "DROP INDEX audit_unique_weight";
+            (await Db.ExecuteSqlAsync(SqlText.Raw(drop))).ValueOrThrow();
+        }
+    }
+
+    [SkippableFact]
+    public async Task Utc_buckets_start_at_or_before_pre_epoch_timestamps()
+    {
+        RequireProvider();
+        await SeedAsync(Row(1, at: DateTime.UnixEpoch.AddSeconds(-61)), Row(2, at: DateTime.UnixEpoch.AddSeconds(-60)),
+            Row(3, at: DateTime.UnixEpoch.AddSeconds(-59)), Row(4, at: DateTime.UnixEpoch.AddSeconds(-1)));
+        var actual = (await Db.Query<Metric>().OrderBy(m => m.Id).Select(m => SqlFn.BucketUtc(m.At, 60)).ToListAsync()).ValueOrThrow();
+        Assert.Equal(new[] { -120, -60, -60, -60 }.Select(s => DateTime.UnixEpoch.AddSeconds(s)), actual);
+    }
 
     private async Task<List<Ticket>> SeedTicketsAsync()
     {

@@ -153,10 +153,11 @@ public sealed class WritePlannerTests
         var user = new TestUser { Id = 5, TenantId = 7, Version = 2 };
 
         var soft = WritePlanner.Delete(Users, user, ctx).ValueOrThrow();
-        Assert.Equal("UPDATE \"public\".\"users\" SET \"DeletedAt\" = @p0, \"UpdatedAt\" = @p1 WHERE \"Id\" = @p2 AND \"TenantId\" = @p3 AND \"Version\" = @p4 AND \"DeletedAt\" IS NULL",
+        Assert.Equal("UPDATE \"public\".\"users\" SET \"DeletedAt\" = @p0, \"UpdatedAt\" = @p1, \"Version\" = \"Version\" + 1 WHERE \"Id\" = @p2 AND \"TenantId\" = @p3 AND \"Version\" = @p4 AND \"DeletedAt\" IS NULL",
             Sql(soft, ctx));
         soft.OnSuccess!();
         Assert.Equal(Now, user.DeletedAt);
+        Assert.Equal(3, user.Version);
 
         var hard = WritePlanner.Delete(Users, user, ctx, hard: true).ValueOrThrow();
         Assert.Equal("DELETE FROM \"public\".\"users\" WHERE \"Id\" = @p0 AND \"TenantId\" = @p1 AND \"Version\" = @p2", Sql(hard, ctx));

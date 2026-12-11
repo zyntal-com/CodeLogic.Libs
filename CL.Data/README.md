@@ -31,9 +31,10 @@ var cheap = await db.Query<Product>().WithCache().Where(p => p.Price < 20m).Orde
 ```
 
 **Features:**
-- **Queries:** typed LINQ (strictly translated, never evaluated on the client), projections, joins over 2–5 tables, grouping with HAVING, cursor paging and streaming, and compiled queries. Ordinary and compiled first-row queries materialize directly without a temporary result list.
+- **Queries:** typed LINQ (strictly translated, never evaluated on the client), projections, joins over 2–5 tables, grouping with HAVING, cursor paging and streaming, and compiled queries. First-row queries respect `Take(0)`. Each compiled query keeps plans for up to 256 tenant, terminal, filter and routing combinations per root database.
 - **Writes:** repositories with upserts, counters and changed-column updates; set-based updates and deletes; transactions, savepoints, row locks, advisory locks (not on SQLite) and batches; raw SQL with an explicit or conservatively detected intent (`SqlIntent`).
-- **Schema:** table sync with safe levels and drift detection, migrations, seeding, admin, backup and retention.
+- **Repeated raw SQL:** `SqlTextTemplate` renders fixed parameter placeholders once and binds fresh values for each execution. The MySQL provider can discover and register these templates at startup. [MySQL templates](../docs/libs/data/providers.md#mysql-sql-templates)
+- **Schema:** table sync with safe levels and drift detection, migrations, seeding, admin, backup and retention. Use `tx.Db.Backup.BackupAsync(...)` to export the transaction's view.
 - **Caching:** query and entity caching with related-table invalidation, separate cache entries for primary and replica reads, warm queries and cross-node invalidation.
 - **Replicas and resilience:** read replicas with lag probes, sticky reads and failover; retries and per-node circuit breakers.
 - **Entity behaviour:** auditing, optimistic concurrency, multi-tenancy, global filters and interceptors.
@@ -56,8 +57,24 @@ For trusted troubleshooting, set `IncludeSensitiveErrorDetails = true` (JSON `in
 
 Command interceptors that enforce access policies run on every read. Result caching requires cache-compatible interceptors and no application middleware. To include SQL text in diagnostics, enable `IncludeSensitiveQueryDiagnostics` for the connection. Plan capture also requires `CaptureExplainOnSlowQuery` and runs at most once concurrently per node.
 
+Soft deletes advance a numeric concurrency token. A stale copy of the row will receive a concurrency error on update. Joined hierarchy writes inside an existing transaction use a savepoint so a failed detail write also undoes the parent write.
+
 ## Graphs, tracking and design tools
 
 Use `db.AsQueryable<T>()` for composable server queries and `ToDataListAsync()` to materialize a result. Use `db.CreateUnitOfWork()` when several related writes need one transaction. Explicit relationship mappings support batched collection, reference and many-to-many reads.
 
 See the [query guide](../docs/libs/data/queries.md), [design-time commands](../docs/libs/data/design-tools.md) and [native cluster configuration](../docs/libs/data/replicas.md).
+
+## Query result caching
+
+Use `WithCache(new CachePolicy { HashAlgorithm = CacheHashAlgorithm.Sha256 })` to select the final
+digest for one query. XXH128 is the default. XXH3-64 verifies matching keys against their encoded
+bytes. SHA-256 retains its full digest. Experimental MeowHash128 uses the default seed of MeowHash
+0.5/calico and requires x64 AES-NI and SSSE3. Check `CacheHashAlgorithms.IsSupported(algorithm)`
+before selecting it. An unavailable algorithm returns `data.cache_hash_unsupported`.
+
+For a frequently repeated compiled query, set `KeyStrategy = CacheKeyStrategy.CompiledArguments`
+on its policy. Each eligible plan keeps a process-local identity. A hit combines that identity
+with the evaluated scalar arguments and skips creating SQL parameter objects. Collection arguments
+and policies with custom tags use the command key. The cache still observes transaction bypass,
+write invalidation, read routing, expiry and the selected instance-sharing behavior.

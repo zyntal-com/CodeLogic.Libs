@@ -8,6 +8,14 @@ namespace CL.Data.Schema;
 /// <param name="DefaultSql">Default expression, when declared.</param>
 public sealed record ColumnSchema(string Name, string StoreType, bool Nullable, bool Identity = false, string? DefaultSql = null)
 {
+    /// <summary>SQL Server identity seed, when recorded in the catalog.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public long? IdentitySeed { get; init; }
+
+    /// <summary>SQL Server identity increment, when recorded in the catalog.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public long? IdentityIncrement { get; init; }
+
     /// <summary>Column comment.</summary>
     public string? Comment { get; init; }
 
@@ -47,6 +55,10 @@ public sealed record ColumnSchema(string Name, string StoreType, bool Nullable, 
 /// <param name="Columns">Key columns in order.</param>
 public sealed record IndexSchema(string Name, bool Unique, IReadOnlyList<string> Columns)
 {
+    /// <summary>SQL Server UNIQUE constraint with a backing index.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool UniqueConstraint { get; init; }
+
     /// <summary>Descending flags per key column (empty = all ascending).</summary>
     public IReadOnlyList<bool> Descending { get; init; } = [];
 
@@ -99,6 +111,7 @@ public sealed record ForeignKeySchema(string Name, IReadOnlyList<string> Columns
     /// <summary>Structural equality ignoring the name.</summary>
     public bool SameShape(ForeignKeySchema other) =>
         Columns.SequenceEqual(other.Columns, StringComparer.OrdinalIgnoreCase) &&
+        string.Equals(ReferencedSchema, other.ReferencedSchema, StringComparison.Ordinal) &&
         string.Equals(ReferencedTable, other.ReferencedTable, StringComparison.OrdinalIgnoreCase) &&
         ReferencedColumns.SequenceEqual(other.ReferencedColumns, StringComparer.OrdinalIgnoreCase) &&
         Normalize(OnDelete) == Normalize(other.OnDelete) && Normalize(OnUpdate) == Normalize(other.OnUpdate);
@@ -158,6 +171,7 @@ public closed record SchemaChange(string Table, string? Schema)
     public string Describe() => this switch
     {
         CreateTableChange c => $"create table {c.Table}",
+        PrimaryKeyDrift p => $"primary key of {p.Table} differs: ({string.Join(", ", p.Actual)}) -> ({string.Join(", ", p.Desired)}), explicit migration required",
         AddColumnChange a => $"add column {a.Table}.{a.Column.Name} {a.Column.StoreType}",
         AlterColumnChange a => $"alter column {a.Table}.{a.To.Name}: {a.From.StoreType}{(a.From.Nullable ? " null" : " not null")} -> {a.To.StoreType}{(a.To.Nullable ? " null" : " not null")}",
         RenameColumnChange r => $"rename column {r.Table}.{r.From} -> {r.To}",
@@ -168,6 +182,9 @@ public closed record SchemaChange(string Table, string? Schema)
         DropForeignKeyChange d => $"drop foreign key {d.Name} on {d.Table}",
     };
 }
+
+/// <summary>A changed primary key requires an explicit migration.</summary>
+public sealed record PrimaryKeyDrift(string Table, string? Schema, IReadOnlyList<string> Actual, IReadOnlyList<string> Desired) : SchemaChange(Table, Schema);
 
 /// <summary>Create a table.</summary>
 public sealed record CreateTableChange(TableSchema Definition) : SchemaChange(Definition.Name, Definition.Schema);

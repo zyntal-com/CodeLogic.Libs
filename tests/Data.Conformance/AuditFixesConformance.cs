@@ -29,6 +29,77 @@ public abstract class AuditFixesConformance(ProviderFixture fixture) : Conforman
 {
     private static readonly SchemaSyncOptions Forced = new() { Level = SchemaSyncLevel.Safe, Force = true };
 
+    [SkippableFact]
+    public async Task Soft_deletes_invalidate_stale_versions_in_every_write_path()
+    {
+        RequireProvider();
+        var repo = Db.Repository<Product>();
+        for (var mode = 0; mode < 3; mode++)
+        {
+            var row = (await repo.InsertAsync(new Product { Sku = "soft-" + mode, Name = "old" })).ValueOrThrow();
+            var stale = (await repo.GetByIdAsync(row.Id)).ValueOrThrow()!;
+            if (mode == 0) Assert.True((await repo.DeleteAsync(row)).ValueOrThrow());
+            else if (mode == 1) Assert.True((await repo.DeleteByIdAsync(row.Id)).ValueOrThrow());
+            else Assert.Equal(1, (await Db.Query<Product>().Where(p => p.Id == row.Id).DeleteAsync()).ValueOrThrow());
+            stale.Name = "changed";
+            Assert.Equal(DataErrors.ConcurrencyCode, (await repo.UpdateAsync(stale)).Error!.Code);
+            Assert.Null((await repo.GetByIdAsync(row.Id)).ValueOrThrow());
+        }
+    }
+
+    [SkippableFact]
+    public async Task Both_setter_terminals_bind_the_column_converter()
+    {
+        RequireProvider();
+        (await Db.Repository<Product>().InsertAsync(new Product { Sku = "converted", Name = "one" })).ValueOrThrow();
+        var status = ProductStatus.Live;
+        var q = Db.Query<Product>();
+        Assert.Equal(1, (await q.UpdateAsync(p => new Product { Status = status })).ValueOrThrow());
+        Assert.Equal(1L, (await q.Where(p => p.Status == status).CountAsync()).ValueOrThrow());
+        Assert.Equal(ProductStatus.Retired, Assert.Single((await q.UpdateAndGetAsync(p =>
+            new Product { Status = ProductStatus.Retired })).ValueOrThrow()).Status);
+        Assert.Equal(1L, (await q.Where(p => p.Status == ProductStatus.Retired).CountAsync()).ValueOrThrow());
+    }
+
+    [SkippableFact]
+    public async Task Sqlite_json_contains_matches_typed_fragments_and_nested_object_subsets()
+    {
+        RequireProvider();
+        Skip.If(Db.Provider.Name != "sqlite");
+        await SeedAsync(new AuditItem { Id = 1, Label = """["blue",1,null,{"a":2,"b":3}]""" });
+        try
+        {
+            foreach (var fragment in new[] { "\"blue\"", "1", "null", """{"a":2}""", """[1,"blue"]""" })
+                Assert.Equal(1L, (await Db.Query<AuditItem>().Where(i => SqlFn.Json.Contains(i.Label, fragment)).CountAsync()).ValueOrThrow());
+            Assert.Equal(0L, (await Db.Query<AuditItem>().Where(i => SqlFn.Json.Contains(i.Label, "\"1\"")).CountAsync()).ValueOrThrow());
+            Assert.True((await Db.Query<AuditItem>().Where(i => SqlFn.Json.Contains(i.Label, "malformed")).CountAsync()).IsFailure);
+            Assert.Equal(0L, (await Db.Query<AuditItem>().Where(i => SqlFn.Json.Contains(i.Note, "null")).CountAsync()).ValueOrThrow());
+        }
+        finally
+        {
+            (await Db.Admin.DropTableAsync("audit_items")).ThrowIfFailure();
+        }
+    }
+
+    private sealed record JoinedRow(long Id);
+
+    [SkippableFact]
+    public async Task Failed_joined_insert_leaves_outer_transaction_committable_without_partial_parent()
+    {
+        RequireProvider();
+        await SeedAsync();
+        (await Db.Repository<ProductTag>().InsertAsync(new ProductTag { ProductId = 7, Tag = "exists" })).ValueOrThrow();
+        var hierarchy = new CL.Data.Query.EntityHierarchy<JoinedRow>().Joined<AuditItem, ProductTag, long, JoinedRow>(
+            p => (long)p.Id, d => d.ProductId, (p, d) => new JoinedRow(p.Id),
+            row => new AuditItem { Id = (int)row.Id, Label = "parent" }, row => new ProductTag { Tag = "exists" },
+            (detail, id) => detail.ProductId = id);
+        await using var tx = (await Db.BeginTransactionAsync()).ValueOrThrow();
+        (await tx.Repository<AuditItem>().InsertAsync(new AuditItem { Id = 1, Label = "keep" })).ValueOrThrow();
+        Assert.True((await hierarchy.InsertAsync(tx.Db, new JoinedRow(7))).IsFailure);
+        (await tx.CommitAsync()).ThrowIfFailure();
+        Assert.Equal([1], (await Db.Query<AuditItem>().Select(r => r.Id).ToListAsync()).ValueOrThrow());
+    }
+
     private static string TempDirectory() => Path.Combine(Path.GetTempPath(), "cl-data-audit-" + Guid.NewGuid().ToString("N")[..8]);
 
     private async Task SeedAsync(params AuditItem[] items)
@@ -349,6 +420,9 @@ public abstract class AuditFixesConformance(ProviderFixture fixture) : Conforman
         await SeedAsync(Three());
         try
         {
+            Assert.Equal(DataErrors.ValidationCode, (await Db.Repository<AuditItem>().GetPagedAsync(1, int.MaxValue)).Error!.Code);
+            Assert.Throws<ArgumentOutOfRangeException>(() => Db.Query<AuditItem>().GroupBy(i => i.Label).Take(-1));
+            Assert.Throws<ArgumentOutOfRangeException>(() => Db.Query<AuditItem>().Join<AuditItem, int>(a => a.Id, b => b.Id).Skip(-1));
             foreach (var (page, size) in new[] { (1, int.MaxValue), (int.MaxValue, int.MaxValue), (65_537, 65_536), (3, 1_500_000_000) })
             {
                 var paged = await Db.Query<AuditItem>().OrderBy(a => a.Id).ToPagedListAsync(page, size);

@@ -22,6 +22,11 @@ public static class DataErrors
 
     // ── Conflict ────────────────────────────────────────────────────────────
 
+    /// <summary>The selected cache digest is unavailable on this platform.</summary>
+    public const string CacheHashUnsupportedCode = "data.cache_hash_unsupported";
+    internal static Error CacheHashUnsupported(CL.Data.Caching.CacheHashAlgorithm algorithm) =>
+        Error.Validation(CacheHashUnsupportedCode, $"Cache hash algorithm {algorithm} is unavailable on this platform.");
+
     /// <summary>A unique or primary key constraint rejected the write. Kind: Conflict.</summary>
     public const string DuplicateKeyCode = "data.duplicate_key";
     /// <summary>A foreign key constraint rejected the write. Kind: Conflict.</summary>

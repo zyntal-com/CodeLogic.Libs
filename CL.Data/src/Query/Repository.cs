@@ -347,10 +347,15 @@ public sealed class Repository<T>
         // to the table) drop them. The row tag is only needed when there is a cache.
         var cache = _db.Options.Cache;
         var entityCache = cache is { Config.EntityCache: true } ? cache.EntityPolicy : null;
-        IReadOnlyList<string> tags = cache is null ? [] : [DataTags.Entity(names.Table, key)];
 
-        // Usually the lookup's SQL is built once per entity and only the key is bound (KeyLookupPlan).
-        if (KeyLookupPlan.TryBind(_db, map, key) is { } spec)
+        // Usually the lookup's SQL is built once per entity and only the key is bound (KeyLookupPlan). A cached row is
+        // returned before the row's tag (a string) is built: only a read from the database needs it.
+        var bound = KeyLookupPlan.TryBind(_db, map, key);
+        if (bound is { } lookup && entityCache is not null && _db.TryCachedFirst(lookup, accessor.Value, names.Table, entityCache, out var hit))
+            return await hit.ConfigureAwait(false);
+
+        IReadOnlyList<string> tags = cache is null ? [] : [DataTags.Entity(names.Table, key)];
+        if (bound is { } spec)
             return await _db.QueryFirstSpecAsync(spec, accessor.Value, names.Table, tags, ct, entityCache).ConfigureAwait(false);
 
         var keyWhere = ReadPlanner.KeyPredicate(map, names, key);
@@ -377,7 +382,7 @@ public sealed class Repository<T>
     /// </summary>
     public async ValueTask<Result<PagedResult<T>>> GetPagedAsync(int page, int pageSize, bool withTotal = false, CancellationToken ct = default)
     {
-        if (page < 1 || pageSize < 1) return DataErrors.Validation("Page and page size must be at least 1.");
+        if (page < 1 || pageSize is < 1 or int.MaxValue) return DataErrors.Validation("Page must be positive and page size must be between 1 and Int32.MaxValue - 1.");
         var rows = await QueryCoreAsync(null, pageSize + 1, (long)(page - 1) * pageSize, ct).ConfigureAwait(false);
         if (rows.IsFailure) return rows.Error!;
 
@@ -438,7 +443,7 @@ public sealed class Repository<T>
 
         var select = ReadPlanner.Select(_db, map, where.Value, includeDeleted: false);
         if (select.IsFailure) return select.Error!;
-        var count = select.Value! with { Projection = [new ProjectionItem(new AggregateExpr(SqlAggregate.Count, null))] };
+        var count = select.Value! with { Projection = [new ProjectionItem(new AggregateExpr(SqlAggregate.LongCount, null))] };
         var result = await _db.ScalarAsync<long>(count, names.Table, DataTags.TableOnly(names.Table), ct).ConfigureAwait(false);
         return result.IsSuccess ? Result<long>.Success(result.Value) : result.Error!;
     }

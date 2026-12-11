@@ -37,20 +37,99 @@ public static class ValueReader<T>
     /// <summary>Reads column <paramref name="ordinal"/> of the current row.</summary>
     public static T Read(DbDataReader reader, int ordinal)
     {
-        if (reader.IsDBNull(ordinal))
+        if (TryRead(reader, ordinal, out var value)) return value;
+        return AcceptsNull
+            ? default!
+            : throw new InvalidCastException($"Column {reader.GetName(ordinal)} is NULL but {Target.Name} is not nullable.");
+    }
+
+    /// <summary>Reads column <paramref name="ordinal"/> of the current row; false (and default) when it is NULL.</summary>
+    internal static bool TryRead(DbDataReader reader, int ordinal, out T result)
+    {
+        // Text and bytes: one call to the driver answers "is it null", "what type is it" and "what is it". Asking the
+        // three separately costs three calls into the driver per value (on SQLite, three calls into the native library).
+        if ((typeof(T) == typeof(string) || typeof(T) == typeof(byte[])) && Converter is null)
         {
-            return AcceptsNull
-                ? default!
-                : throw new InvalidCastException($"Column {reader.GetName(ordinal)} is NULL but {Target.Name} is not nullable.");
+            var value = reader.GetValue(ordinal);
+            if (value is T exact)
+            {
+                result = exact;
+                return true;
+            }
+            if (value is null or DBNull)
+            {
+                result = default!;
+                return false;
+            }
+            result = (T)ValueConversion.FromDb(value, ValueType)!;
+            return true;
         }
 
+        if (reader.IsDBNull(ordinal))
+        {
+            result = default!;
+            return false;
+        }
+
+        result = ReadValue(reader, ordinal);
+        return true;
+    }
+
+    private static T ReadValue(DbDataReader reader, int ordinal)
+    {
         if (Converter is { } converter)
             return (T)converter.FromStoreObject(ValueConversion.FromDb(reader.GetValue(ordinal), converter.StoreType)!)!;
 
-        if (reader.GetFieldType(ordinal) == ValueType && ValueType == Target)
-            return reader.GetFieldValue<T>(ordinal);
+        var field = reader.GetFieldType(ordinal);
+        if (field == ValueType)
+        {
+            if (ValueType == Target) return reader.GetFieldValue<T>(ordinal);
+            if (Typed is { } typed) return typed(reader, ordinal);
+        }
+        else if (field == typeof(long) && FromInt64 is { } narrow)
+        {
+            return narrow(reader.GetInt64(ordinal));
+        }
 
         return (T)ValueConversion.FromDb(reader.GetValue(ordinal), ValueType)!;
+    }
+
+    // Reads that need no boxed value. Each returns exactly what ValueConversion.FromDb returns for the same value.
+    // A nullable target whose column has the underlying type:
+    private static readonly Func<DbDataReader, int, T>? Typed = TypedReader();
+    // A smaller integer or a boolean stored as a 64-bit integer (every SQLite integer column):
+    private static readonly Func<long, T>? FromInt64 = Int64Reader();
+
+    private static Func<DbDataReader, int, T>? TypedReader()
+    {
+        if (typeof(T) == typeof(int?)) return As<int?>(static (r, o) => r.GetInt32(o));
+        if (typeof(T) == typeof(long?)) return As<long?>(static (r, o) => r.GetInt64(o));
+        if (typeof(T) == typeof(short?)) return As<short?>(static (r, o) => r.GetInt16(o));
+        if (typeof(T) == typeof(byte?)) return As<byte?>(static (r, o) => r.GetByte(o));
+        if (typeof(T) == typeof(bool?)) return As<bool?>(static (r, o) => r.GetBoolean(o));
+        if (typeof(T) == typeof(double?)) return As<double?>(static (r, o) => r.GetDouble(o));
+        if (typeof(T) == typeof(float?)) return As<float?>(static (r, o) => r.GetFloat(o));
+        if (typeof(T) == typeof(decimal?)) return As<decimal?>(static (r, o) => r.GetDecimal(o));
+        if (typeof(T) == typeof(Guid?)) return As<Guid?>(static (r, o) => r.GetGuid(o));
+        return null;
+
+        static Func<DbDataReader, int, T> As<TValue>(Func<DbDataReader, int, TValue> read) => (Func<DbDataReader, int, T>)(object)read;
+    }
+
+    private static Func<long, T>? Int64Reader()
+    {
+        if (typeof(T) == typeof(int)) return As<int>(static v => checked((int)v));
+        if (typeof(T) == typeof(int?)) return As<int?>(static v => checked((int)v));
+        if (typeof(T) == typeof(long?)) return As<long?>(static v => v);
+        if (typeof(T) == typeof(short)) return As<short>(static v => checked((short)v));
+        if (typeof(T) == typeof(short?)) return As<short?>(static v => checked((short)v));
+        if (typeof(T) == typeof(byte)) return As<byte>(static v => checked((byte)v));
+        if (typeof(T) == typeof(byte?)) return As<byte?>(static v => checked((byte)v));
+        if (typeof(T) == typeof(bool)) return As<bool>(static v => v != 0);
+        if (typeof(T) == typeof(bool?)) return As<bool?>(static v => v != 0);
+        return null;
+
+        static Func<long, T> As<TValue>(Func<long, TValue> convert) => (Func<long, T>)(object)convert;
     }
 }
 

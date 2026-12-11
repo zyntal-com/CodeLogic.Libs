@@ -8,6 +8,8 @@ and table administration, backups and retention. All of it works on all four pro
 
 ## Table sync
 
+A change to the columns or order of a primary key appears as `PrimaryKeyDrift`. Apply an explicit migration before syncing other changes on that table. Schema sync also compares the target schema of each foreign key. A same-name foreign key replacement requires Additive sync or higher.
+
 ```csharp
 var report = (await db.Schema.SyncAsync<Product>()).ValueOrThrow();
 if (report.HasDrift) logger.Warning("Products table differs from its model");
@@ -120,19 +122,23 @@ into `CREATE TABLE`, so they must be plain values: a type name with an optional 
 `timestamp(3) with time zone`, `bigint unsigned`, `enum('a','b')`), a collation or option made of letters, digits and `_`, and
 a default built only from literals, parentheses, casts and known functions (`CURRENT_TIMESTAMP`, `now()`, `newid()`,
 `gen_random_uuid()`, ...). Every rows file must lie inside the backup directory. Anything else fails with `data.validation`.
-Tables with user-defined types or computed defaults need a native dump instead. Restore only backups you trust: rows are
+PostgreSQL tablespace names are quoted identifiers and may contain spaces. Tables with user-defined types or computed defaults need a native dump instead. Restore only backups you trust: rows are
 inserted as they are.
 
-Logical backup and restore refuse tables with PostgreSQL row security or partial indexes, MySQL prefix indexes, and SQL Server index predicates outside the supported unique non-null filter. Use a native backup for these tables. Older manifests can omit such metadata. Restore checks live targets before replacement. Backup also validates column defaults and types before exporting rows, including backups made by schema sync.
+Logical backup and restore refuse tables with PostgreSQL row security, partial or expression indexes, MySQL prefix, functional or non-B-tree indexes, SQLite partial, expression, generated-column or non-binary collated indexes, and SQL Server index predicates outside the supported unique non-null filter. Use a native backup for these tables. Older manifests can omit such metadata. Restore checks live targets before replacement. Backup also validates column defaults and types before exporting rows, including backups made by schema sync.
 
-A logical backup reads the tables one after another, not in one snapshot: stop writes while it runs (or use the SQLite
-snapshot) when tables must be consistent with each other. Restore checks that every rows file holds exactly the rows the
+PostgreSQL restores UNLOGGED tables, fillfactor and the original tablespace. Create that tablespace on the destination first. SQL Server restores the identity seed, increment and generator position recorded in new manifests, and recreates UNIQUE constraints with their NULL semantics. Decimal identities with precision above 18 require a native backup. SQLite retains distinct foreign keys that reference different parents through the same column.
+
+For a consistent multi-table logical backup, open a transaction at a provider-supported snapshot isolation level and call
+`tx.Db.Backup.BackupAsync(...)`. Catalog queries, row exports and identity reads all use that transaction. A backup on
+the root database reads tables separately. SQLite also supports file snapshots. SQLite restores foreign-key cycles by
+checking integrity before commit. The server providers reject cyclic logical backups and cyclic manifests during preflight. Restore checks that every rows file holds exactly the rows the
 manifest lists, each with one value per column, so a file that was cut short is refused instead of restored with rows
 missing. Rows files must be plain files directly in the backup directory, and each must list every column of its table.
 
 The bookkeeping tables (`cl_data_migrations`, `cl_data_schema`, `cl_data_seeds`, `cl_data_cache_bus`) live in the
 connection's default schema and are always addressed there. Migrations, schema sync and seeding hold an advisory lock on
-one connection while they work on another: a pooled connection needs `MaxPoolSize` of at least 2.
+one connection while they work on another on providers with advisory locks. A pooled connection needs `MaxPoolSize` of at least 2 there. On SQLite each seed runner checks the recorded version again after acquiring the write transaction, so concurrent runners apply a given version once.
 
 The DDL and every rows file are checked before a table is dropped. On PostgreSQL, SQL Server and SQLite the whole restore is
 one transaction, so a failure leaves the tables as they were; on MySQL the rows are parsed first and the tables are dropped

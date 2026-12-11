@@ -50,7 +50,8 @@ internal static class RowReader
     /// The reader ordinal of each mapped column. With <paramref name="columnOrder"/> (CL.Data wrote the SELECT list itself: every
     /// mapped column, in order, and nothing rewrote the SQL) the ordinals are known and no column name is read. That matters:
     /// asking a driver for a column name can make it decode all of the column's metadata (MySqlConnector decodes six strings per
-    /// column), on every query. A replayed cached result and a result with another column count are matched by name.
+    /// column), on every query. A result with another column count is matched by name; so is a replayed cached result, once
+    /// per result.
     /// </summary>
     public static int[] Ordinals(DbDataReader reader, EntityMap map, NamingPolicy policy, bool columnOrder) =>
         columnOrder && reader.FieldCount == map.Columns.Count && !CL.Data.Caching.BufferedResultSet.IsReplay(reader)
@@ -61,7 +62,12 @@ internal static class RowReader
     /// Reader ordinal of each mapped column (-1 when absent). Result columns match the database name under
     /// <paramref name="policy"/> or the property name, case-insensitively.
     /// </summary>
-    public static int[] Ordinals(DbDataReader reader, EntityMap map, NamingPolicy policy)
+    public static int[] Ordinals(DbDataReader reader, EntityMap map, NamingPolicy policy) =>
+        CL.Data.Caching.BufferedResultSet.TryGetOrdinals(reader, map, policy, MatchByName, out var replayed) ? replayed : MatchByName(reader, map, policy);
+
+    private static readonly Func<DbDataReader, EntityMap, NamingPolicy, int[]> MatchByName = Match;
+
+    private static int[] Match(DbDataReader reader, EntityMap map, NamingPolicy policy)
     {
         var names = map.GetNames(policy);
         var ordinals = new int[map.Columns.Count];

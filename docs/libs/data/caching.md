@@ -51,6 +51,13 @@ var report = await db.Query<Order>().WithCache()
 
 **How results are stored:**
 - **Fresh objects:** results are kept as raw rows and materialized on every hit, so callers get fresh objects and can't change what's cached.
+- **Shared instances (opt-in):** `WithCache(new CachePolicy { ShareInstances = true })` lets hits return the same entity
+  instances to every caller instead of building copies: the fastest hit (about 0.2 µs for a row by key). Use it only for
+  data you read and never change: a property one caller sets is seen by every other caller until the entry is dropped,
+  and it is not written to the database. A list result is a new list on every call; its elements are shared. Results
+  with and without the setting are separate entries, so code that didn't ask for shared instances never gets one.
+  `"entityCacheShareInstances": true` does the same for the entity cache (`GetByIdAsync`/`GetByKeyAsync`). The memory
+  limit counts the cached rows, not the shared objects built from them.
 - **One load:** concurrent misses for the same query run it once.
 - **Measured on MySQL:** a cached key lookup takes about **1.7 µs** against 1.4 ms from the database, and a cached 100-row list about **18 µs**.
 
@@ -114,7 +121,7 @@ invalidations travel:
 
 **Delivery:**
 - Publishing never blocks or fails a write. If a publish fails, the other nodes fall back to their TTL.
-- `DatabaseCacheBus` delivers within one poll interval, and it prunes old rows.
+- `DatabaseCacheBus` delivers within one poll interval and prunes old rows. Multiline entity keys retain their exact tags. During a rolling upgrade, older subscribers invalidate the affected connection for those messages.
 - In code, `cache.UseBus(new InProcessCacheBus("channel"))` links caches inside one process.
 
 ## Statistics
@@ -126,4 +133,18 @@ Console.WriteLine($"{cache.Hits} hits, {cache.Misses} misses, {cache.WarmQueries
 
 **Events and metrics:**
 - With `publishEvents`, every cached read publishes `CacheHitEvent` or `CacheMissEvent`.
-- The meters `cl.data.cache.hits` and `cl.data.cache.misses` always count (see [Telemetry](telemetry.md)).
+- The meters `cl.data.cache.hits` and `cl.data.cache.misses` always count (see [Telemetry](telemetry.md)). They are observable counters: read from the caches when a listener collects, so a hit costs nothing extra.
+
+### Selecting a cache digest
+
+Use `WithCache(new CachePolicy { HashAlgorithm = CacheHashAlgorithm.Sha256 })` to select the final
+digest for one query. XXH128 is the default. XXH3-64 verifies matching keys against their encoded
+bytes. SHA-256 retains its full digest. Experimental MeowHash128 uses the default seed of MeowHash
+0.5/calico and requires x64 AES-NI and SSSE3. Check `CacheHashAlgorithms.IsSupported(algorithm)`
+before selecting it. An unavailable algorithm returns `data.cache_hash_unsupported`.
+
+For a frequently repeated compiled query, set `KeyStrategy = CacheKeyStrategy.CompiledArguments`
+on its policy. Each eligible plan keeps a process-local identity. A hit combines that identity
+with the evaluated scalar arguments and skips creating SQL parameter objects. Collection arguments
+and policies with custom tags use the command key. The cache still observes transaction bypass,
+write invalidation, read routing, expiry and the selected instance-sharing behavior.

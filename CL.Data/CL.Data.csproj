@@ -11,6 +11,9 @@
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <Description>Provider-neutral database framework (ORM) for CodeLogic 5 applications: typed LINQ queries, repositories, schema sync, migrations, caching, replicas and telemetry. Install a provider package (CodeLogic.Data.MySql, .PostgreSql, .SqlServer or .Sqlite) next to it.</Description>
     <WarningsAsErrors>$(WarningsAsErrors);CS1591</WarningsAsErrors>
+    <!-- CL.Data is a friend of CL.Common (for its cache engine), so it also sees CL.Common's copies of the shared source
+         helpers (Shared/*.cs). The copy compiled into this assembly is the one used, which is what CS0436 reports. -->
+    <NoWarn>$(NoWarn);CS0436</NoWarn>
   </PropertyGroup>
 
   <!-- The generator and test sources live under this folder but are separate projects. -->
@@ -34,6 +37,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="Data.Benchmarks" />
     <InternalsVisibleTo Include="Data.Tests" />
     <InternalsVisibleTo Include="Data.Conformance" />
   </ItemGroup>

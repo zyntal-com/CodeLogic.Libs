@@ -237,6 +237,8 @@ internal sealed class CompiledRoots(
     (int Root, Func<object?, long> Fact, long Expected)[] guards,
     Dictionary<ParameterExpr, (int Root, Func<object?, SqlParameterValue> Binder)> slots)
 {
+    internal bool ScalarRoots { get; } = roots.All(root => root.Kind == RootKind.Raw);
+
     /// <summary>Bound parameters by node.</summary>
     public Dictionary<ParameterExpr, (int Root, Func<object?, SqlParameterValue> Binder)> Slots { get; } = slots;
 

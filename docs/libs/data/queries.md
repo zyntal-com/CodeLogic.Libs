@@ -189,8 +189,10 @@ write. A `SELECT` that calls a function with side effects (`nextval`, `pg_notify
 
 ## Compiled queries
 
-A compiled query is planned once per database, and later calls only bind arguments: no expression trees, no translation,
-no rendering.
+Each compiled query reuses plans across views of the same root database. On a plan hit it binds the new arguments
+and reuses the rendered SQL. It keeps up to 256 combinations of terminal operation, tenant, filters, read preference
+and transaction state, with up to eight plan variants per combination. Adding a 257th combination evicts the oldest.
+A later call for that combination builds a fresh plan using the caller's current view.
 
 ```csharp
 static readonly CompiledQuery<Product, decimal> Above =

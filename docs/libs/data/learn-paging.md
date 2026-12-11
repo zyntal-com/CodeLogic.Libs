@@ -7,7 +7,7 @@
 [!code-csharp[Paged list](../../../samples/Data.Tutorial/Paging.cs#paged)]
 
 `ToPagedListAsync` reads one extra row to fill `HasMore`, so a "next page" link costs no `COUNT(*)`. Ask for
-`withTotal: true` only when the UI shows a page count.
+`withTotal: true` only when the UI shows a page count. Page numbers start at 1. Both `ToPagedListAsync` and repository `GetPagedAsync` accept page sizes from 1 through `int.MaxValue - 1` and return `data.validation` outside that range. On grouped and joined queries, a negative `Take` or `Skip` throws `ArgumentOutOfRangeException` when you build the query.
 
 ## Cursor paging
 
@@ -41,8 +41,8 @@ A query on a hot path can be compiled once and then called with arguments:
 
 [!code-csharp[Call them](../../../samples/Data.Tutorial/Paging.cs#compiled-use)]
 
-Even an ordinary query never translates the same shape twice, thanks to the plan cache. A compiled query also skips
-building the expression tree and hashing its shape, so it allocates about as little as Dapper. `ToListAsync`,
+An ordinary query reuses a translation while its shape is in the plan cache. A compiled query also skips rebuilding
+the expression tree and hashing its shape. See [compiled queries](queries.md#compiled-queries) for the per-database plan limits. `ToListAsync`,
 `FirstOrDefaultAsync`, `CountAsync` and `AnyAsync` are available. Key lookups (`GetByIdAsync`) are already this fast.
 
 ## Cache results

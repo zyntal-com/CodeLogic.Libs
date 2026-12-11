@@ -4,6 +4,7 @@
 //   set CL_DATA_MYSQL_CS=Server=...;Database=...;User ID=...;Password=...
 //   dotnet run -c Release --project benchmarks/Data.Benchmarks -- --filter *
 //   dotnet run -c Release --project benchmarks/Data.Benchmarks -- --quick [name]    (seconds: allocations and rough times while optimizing)
+//   dotnet run -c Release --project benchmarks/Data.Benchmarks -- --scaling         (cache hits per second at 1, 4 and 16 threads; see CacheScenarios.cs)
 using BenchmarkDotNet.Attributes;
 using BenchmarkDotNet.Configs;
 using BenchmarkDotNet.Diagnosers;
@@ -19,8 +20,15 @@ using CodeLogic.Core.Results;
 using Dapper;
 using MySqlConnector;
 
+if (args is ["--cache-hashes"])
+{
+    Data.Benchmarks.CacheHashBenchmarks.Profile();
+    return 0;
+}
 if (args is ["--check-budgets", ..])
     return Data.Benchmarks.BudgetCheck.Run(args.Length > 1 ? args[1] : "benchmarks/budgets.json");
+if (args is ["--scaling", ..])
+    return await Data.Benchmarks.CacheScalingBenchmarks.ProfileAsync();
 if (args is ["--quick", ..])
     return await Data.Benchmarks.QuickProfile.RunAsync(args.Length > 1 ? args[1] : null);
 
