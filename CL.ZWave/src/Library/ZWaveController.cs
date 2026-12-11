@@ -257,8 +257,8 @@ public sealed class ZWaveController : IAsyncDisposable
             _log.Info($"Z-Wave {Name}: controller ready, home {driver.Context.HomeId:X8}, node {driver.Context.OwnNodeId}, {count} node(s)");
             _events?.Publish(new ZWaveControllerReadyEvent(Name, driver.Context.HomeId, driver.Context.OwnNodeId, count));
             // The refresh covers the nodes that are interviewed already (the interview reads the others), at the lowest priority.
-            if (Config.RefreshOnConnect) _ = Task.Run(() => RefreshOnConnectAsync(driver, ct), CancellationToken.None);
-            if (Config.InterviewOnStart) _ = Task.Run(() => InterviewAsync(driver, ct), CancellationToken.None);
+            if (Config.RefreshOnConnect && !(Config.ReinterviewOnStart && !_reinterviewed)) _ = Task.Run(() => RefreshOnConnectAsync(driver, ct), CancellationToken.None);
+            if (Config.InterviewOnStart || Config.ReinterviewOnStart) _ = Task.Run(() => InterviewAsync(driver, ct, Config.ReinterviewOnStart && !_reinterviewed), CancellationToken.None);
             return Result.Success();
         }
         finally
@@ -308,11 +308,14 @@ public sealed class ZWaveController : IAsyncDisposable
     public Task<Result> RefreshAsync(ushort? nodeId = null, CancellationToken cancellationToken = default) =>
         _driver is { } d ? d.RefreshAsync(nodeId, cancellationToken) : Task.FromResult<Result>(NotConnected());
 
-    private async Task InterviewAsync(ZWaveDriver driver, CancellationToken ct)
+    private bool _reinterviewed; // only the first connect after start-up re-interviews, not every reconnect
+
+    private async Task InterviewAsync(ZWaveDriver driver, CancellationToken ct, bool reinterview = false)
     {
         try
         {
-            await driver.InterviewAllAsync(ct).ConfigureAwait(false);
+            if (reinterview) _reinterviewed = true;
+            await driver.InterviewAllAsync(ct, reinterview).ConfigureAwait(false);
         }
         catch (OperationCanceledException) { }
         catch (Exception ex) when (ex is not OutOfMemoryException)

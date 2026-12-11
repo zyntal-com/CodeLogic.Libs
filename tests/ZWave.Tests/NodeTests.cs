@@ -183,6 +183,23 @@ public class NodeTests
     }
 
     [Fact]
+    public async Task Reinterview_runs_a_ready_node_again_and_the_default_leaves_it_alone()
+    {
+        await using var rig = await StartAsync();
+        var mock = rig.Network.Add(SwitchNode(2));
+        (await rig.Driver.InterviewNodeAsync(2)).ThrowIfFailure();
+        var asked = mock.Received.Count;
+
+        await rig.Driver.InterviewAllAsync();
+        Assert.Equal(asked, mock.Received.Count); // ready: nothing to do
+
+        await rig.Driver.InterviewAllAsync(reinterview: true);
+        Assert.True(mock.Received.Count > asked);
+        Assert.Equal(InterviewStage.Complete, rig.Driver.Nodes[2].InterviewStage);
+        Assert.Equal(true, rig.Driver.Nodes[2].GetValue(BinarySwitchCc.CurrentValue()));
+    }
+
+    [Fact]
     public async Task Interview_of_a_sleeping_node_waits_for_wake_up()
     {
         await using var rig = await StartAsync();

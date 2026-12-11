@@ -359,9 +359,13 @@ public sealed partial class ZWaveDriver
     /// Interviews every node that is not ready yet: nodes that can be reached first, one after the other, then the sleeping
     /// ones as they wake up (concurrently, each waits for its own Wake Up Notification).
     /// </summary>
-    public async Task InterviewAllAsync(CancellationToken cancellationToken = default)
+    /// <param name="cancellationToken">Cancels the interviews.</param>
+    /// <param name="reinterview">Start every node's interview over, also the ones that are ready (values stay until replaced).</param>
+    public async Task InterviewAllAsync(CancellationToken cancellationToken = default, bool reinterview = false)
     {
         var interview = new NodeInterview(this);
+        if (reinterview)
+            foreach (var n in _nodes.Values.Where(n => n.Id != Context.OwnNodeId)) n.InterviewStage = InterviewStage.None;
         var pending = _nodes.Values.Where(n => n.Id != Context.OwnNodeId && !n.IsReady).OrderBy(n => n.Id).ToList();
         var sleeping = new List<Task>();
         foreach (var node in pending)
