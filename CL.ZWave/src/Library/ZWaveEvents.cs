@@ -72,6 +72,15 @@ public sealed record ZWaveNeighborsRefreshedEvent(string Controller, int Nodes, 
 /// <param name="Reasons">What changed.</param>
 public sealed record ZWaveNodeMovedEvent(string Controller, ushort NodeId, IReadOnlyList<string> Reasons) : IEvent;
 
+/// <summary>A heal run made progress (see <c>ZWaveDriver.HealNetworkAsync</c>).</summary>
+/// <param name="Controller">Name of the controller.</param>
+/// <param name="Done">Nodes finished.</param>
+/// <param name="Total">Nodes in the run.</param>
+/// <param name="NodeId">The node concerned, or null.</param>
+/// <param name="Status">How that node ended, or null while it is working or waiting.</param>
+/// <param name="Message">What is happening.</param>
+public sealed record ZWaveHealProgressEvent(string Controller, int Done, int Total, ushort? NodeId, string? Status, string Message) : IEvent;
+
 /// <summary>A node sent a stateless event (scene, notification event).</summary>
 /// <param name="Controller">Name of the controller whose network the node is in.</param>
 /// <param name="NodeId">The node.</param>

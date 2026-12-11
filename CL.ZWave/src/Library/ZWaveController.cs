@@ -277,6 +277,7 @@ public sealed class ZWaveController : IAsyncDisposable
         driver.NodeRoutesChanged += n => events.Publish(new ZWaveNodeRoutesChangedEvent(Name, n.Id));
         driver.NeighborsRefreshed += e => events.Publish(new ZWaveNeighborsRefreshedEvent(Name, e.Nodes, e.Moved));
         driver.NodeMoveSuspected += n => events.Publish(new ZWaveNodeMovedEvent(Name, n.Id, n.MoveSuspicion?.Reasons ?? []));
+        driver.HealProgressed += e => events.Publish(new ZWaveHealProgressEvent(Name, e.Done, e.Total, e.NodeId, e.Status?.ToString(), e.Message));
         driver.NodeRefreshed += e => events.Publish(new ZWaveNodeRefreshedEvent(Name, e.Node.Id, e.Success, e.Error?.Message));
         driver.ValueNotification += e => events.Publish(new ZWaveValueNotificationEvent(Name, e.Node.Id, e.Id, e.Value));
         driver.NodeStatusChanged += (n, s) => events.Publish(new ZWaveNodeStatusEvent(Name, n.Id, s));
@@ -326,6 +327,32 @@ public sealed class ZWaveController : IAsyncDisposable
     /// <param name="cancellationToken">Cancels the read.</param>
     public Task<Result<int>> RefreshNeighborsAsync(bool force = false, CancellationToken cancellationToken = default) =>
         _driver is { } d ? d.RefreshNeighborsAsync(force, cancellationToken) : Task.FromResult<Result<int>>(NotConnected());
+
+    /// <summary>The network as plain facts, for drawing it and for <see cref="AnalyzeMesh"/>.</summary>
+    public Result<CL.ZWave.Mesh.MeshSnapshot> GetMeshSnapshot() =>
+        _driver is { } d ? d.GetMeshSnapshot() : NotConnected();
+
+    /// <summary>What is wrong with the mesh, why, and what would help (see <see cref="CL.ZWave.Mesh.MeshAnalyzer"/>).</summary>
+    /// <param name="options">Thresholds; null uses the defaults.</param>
+    public Result<CL.ZWave.Mesh.MeshAnalysis> AnalyzeMesh(CL.ZWave.Mesh.MeshAnalyzerOptions? options = null) =>
+        _driver is { } d ? d.AnalyzeMesh(options) : NotConnected();
+
+    /// <summary>Sends a few No Operation frames to a node and reports the success rate, timing, route and signal.</summary>
+    /// <param name="nodeId">The node (a node that sleeps must be awake).</param>
+    /// <param name="count">How many frames (1 to 20).</param>
+    /// <param name="cancellationToken">Stops the test.</param>
+    public Task<Result<LinkTestResult>> TestLinkAsync(ushort nodeId, int count = 5, CancellationToken cancellationToken = default) =>
+        _driver is { } d ? d.TestLinkAsync(nodeId, count, cancellationToken) : Task.FromResult<Result<LinkTestResult>>(NotConnected());
+
+    /// <summary>
+    /// Rebuilds the routes of the network node by node (see <see cref="ZWaveDriver.HealNetworkAsync"/>). This writes to the
+    /// controller and the nodes. The library has no timer: an application schedules it.
+    /// </summary>
+    /// <param name="options">What to heal; null heals every node.</param>
+    /// <param name="progress">Told about every step.</param>
+    /// <param name="cancellationToken">Stops the run.</param>
+    public Task<Result<HealResult>> HealNetworkAsync(HealOptions? options = null, IProgress<HealProgress>? progress = null, CancellationToken cancellationToken = default) =>
+        _driver is { } d ? d.HealNetworkAsync(options, progress, cancellationToken) : Task.FromResult<Result<HealResult>>(NotConnected());
 
     private async Task InterviewAsync(ZWaveDriver driver, CancellationToken ct, bool reinterview = false)
     {

@@ -286,6 +286,36 @@ await driver.EnableSmartStartAsync();
 When a provisioned device powers up, it is included and secured with the listed classes without any user action.
 `QrCode.Parse` reads the DSK and requested classes from the QR code on the device.
 
+## Mesh
+
+The library keeps what it learns about how nodes are reached, and can tell what is wrong and what would help.
+
+| What | Where |
+|---|---|
+| Route statistics | `node.Statistics`: frames sent, dropped and received, round trip, smoothed signal, the last working route (`Lwr`) and the one before (`Nlwr`) with repeaters, data rate and signal per hop. Filled from the transmit report of every frame. |
+| Neighbour tables | `node.Neighbors` and `NeighborsUpdatedAt`. `RefreshNeighborsAsync()` reads them from the controller; it sends nothing to the nodes (at most once a minute unless forced). Done after every connect when `refreshOnConnect` is on. |
+| Moved nodes | `node.MoveSuspicion`: set when a node's neighbours changed a lot, when a node that was reached directly now needs a repeater, or when its route changed together with a signal shift of 20 dB or more. `ZWaveNodeMovedEvent` is published. A successful `RebuildNodeRoutesAsync` clears it. |
+| Analysis | `AnalyzeMesh()` returns a score, hops per node, the links to draw and **findings** with a plain reason and a `SuggestedAction`. Rules: dead node, moved node, no neighbours, no direct link and one repeater (or none), single point of failure, weak signal, failed hop, backup route only, long route, battery node or dead node on a route, unreliable node, a battery node that stopped waking up, one-way links, repeater load, missing or old neighbour tables. Thresholds are in `MeshAnalyzerOptions`. `MeshAnalyzer.Analyze(snapshot)` is pure and works on any `MeshSnapshot`. |
+| Link test | `TestLinkAsync(nodeId, count)`: No Operation frames at the lowest priority; success rate, timing, route and signal. A node that sleeps must be awake. |
+| Healing | `HealNetworkAsync(options, progress, ct)` rebuilds the routes node by node, closest to the controller first. Battery nodes are done at their wake-up, each waiting on its own. One run at a time. **It writes to the controller and the nodes.** The library has no timer: an application decides when to run it. |
+
+All of it is saved in the network cache, so the view is not empty after a restart.
+
+```csharp
+var mesh = zwave.AnalyzeMesh().Value!;
+foreach (var f in mesh.Findings.Where(f => f.Severity >= FindingSeverity.Warning))
+    Console.WriteLine($"{f.Severity}: {f.Title} - {f.Why} ({f.Action})");
+
+var run = await zwave.HealNetworkAsync(new HealOptions { OnlyFlagged = true });   // when YOU decide
+```
+
+| Event | When |
+|---|---|
+| `ZWaveNodeRoutesChangedEvent` | A node's last working route changed (not for signal alone). |
+| `ZWaveNeighborsRefreshedEvent` | The neighbour tables were read; lists the nodes found to have moved. |
+| `ZWaveNodeMovedEvent` | A node is thought to have moved. |
+| `ZWaveHealProgressEvent` | A heal run made progress. |
+
 ## Network cache
 
 Interview results are saved as JSON in `<name>/zwave-<homeid>.json`:

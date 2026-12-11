@@ -5,6 +5,7 @@ using CL.ZWave.Core;
 using CL.ZWave.Driver;
 using CL.ZWave.Mesh;
 using CL.ZWave.Nodes;
+using CL.ZWave.Serial;
 using CL.ZWave.Serial.Host;
 using CodeLogic.Core.Results;
 using ZWave.Tests.Mocks;
@@ -265,5 +266,158 @@ public class MeshStatisticsTests
         Assert.Equal<ushort>([1, 11], restored.Neighbors!);
         Assert.Equal(at, restored.NeighborsUpdatedAt);
         Assert.Equal(["It moved."], restored.MoveSuspicion!.Reasons);
+    }
+
+    // ── Snapshot, link test, heal ───────────────────────────────────────────
+
+    [Fact]
+    public async Task The_snapshot_describes_repeaters_batteries_and_names_and_the_driver_can_analyze_it()
+    {
+        await using var rig = await StartAsync();
+        var (_, mains) = rig.AddNode(5);
+        var (_, sleeper) = rig.AddNode(6);
+        sleeper.Protocol = new NodeProtocolInfo { IsListening = false, IsRouting = true, SupportedDataRates = DataRates.Rate40k, ProtocolVersion = 3, HasSpecificDeviceClass = true };
+        sleeper.SetValue(CL.ZWave.Cc.Management.BatteryCc.Level(), 64);
+        sleeper.SetValue(CL.ZWave.Cc.Management.WakeUpCc.WakeUpInterval, 300);
+        mains.Neighbors = [];
+
+        var snap = rig.Driver.GetMeshSnapshot();
+
+        Assert.Equal(MockNetwork.ControllerId, snap.ControllerId);
+        Assert.Contains(snap.Nodes, n => n.IsController);
+        var m = snap.Nodes.Single(n => n.Id == 5);
+        Assert.True(m.IsRepeater);
+        Assert.False(m.IsSleeping);
+        var b = snap.Nodes.Single(n => n.Id == 6);
+        Assert.False(b.IsRepeater);
+        Assert.True(b.IsSleeping);
+        Assert.Equal((64, 300), (b.BatteryPercent, b.WakeUpIntervalSeconds));
+        Assert.Equal("Node 5", m.Name);
+        Assert.Contains(rig.Driver.AnalyzeMesh().Findings, f => f.Code == "isolated" && f.Nodes[0] == 5);
+    }
+
+    [Fact]
+    public async Task The_link_test_reports_success_rate_timing_route_and_refuses_a_sleeping_node()
+    {
+        await using var rig = await StartAsync();
+        rig.AddNode(5, new MockRoute([11], -70, [-60], TxTicks: 2));
+
+        var r = (await rig.Driver.TestLinkAsync(5, 4)).ValueOrThrow();
+
+        Assert.Equal((4, 4), (r.Sent, r.Acknowledged));
+        Assert.Equal(1.0, r.SuccessRate);
+        Assert.NotNull(r.AvgMs);
+        Assert.Equal([(byte)11], r.Route!.Repeaters);
+        Assert.Equal((sbyte)-70, r.Rssi);
+
+        var (_, sleeper) = rig.AddNode(6);
+        sleeper.Protocol = new NodeProtocolInfo { IsListening = false, IsRouting = true, SupportedDataRates = DataRates.Rate40k, ProtocolVersion = 3, HasSpecificDeviceClass = true };
+        sleeper.Status = NodeStatus.Asleep;
+        Assert.True((await rig.Driver.TestLinkAsync(6)).IsFailure);
+        Assert.True((await rig.Driver.TestLinkAsync(99)).IsFailure);
+    }
+
+    [Fact]
+    public async Task A_link_test_counts_frames_the_node_does_not_acknowledge()
+    {
+        await using var rig = await StartAsync();
+        var (mock, _) = rig.AddNode(5);
+        mock.Acks = false;
+        var r = (await rig.Driver.TestLinkAsync(5, 3)).ValueOrThrow();
+        Assert.Equal((3, 0), (r.Sent, r.Acknowledged));
+        Assert.Null(r.AvgMs);
+    }
+
+    [Fact]
+    public async Task Healing_rebuilds_the_routes_of_every_node_and_reads_the_neighbours_afterwards()
+    {
+        await using var rig = await StartAsync();
+        rig.AddNode(5);
+        rig.AddNode(6);
+        var steps = new List<HealProgress>();
+
+        var r = (await rig.Driver.HealNetworkAsync(progress: new Progress<HealProgress>(steps.Add))).ValueOrThrow();
+        await Task.Delay(100);
+
+        Assert.Equal(2, r.Succeeded);
+        Assert.False(r.Cancelled);
+        Assert.Equal(2, rig.Fake.Requests.Count(m => m.Function == FunctionType.RequestNodeNeighborUpdate));
+        Assert.NotNull(rig.Driver.Nodes[5].NeighborsUpdatedAt);
+        Assert.Contains(steps, s => s.Message == "Done");
+        Assert.False(rig.Driver.IsHealing);
+    }
+
+    [Fact]
+    public async Task Healing_can_be_limited_to_flagged_nodes_and_skips_dead_ones()
+    {
+        await using var rig = await StartAsync();
+        var (_, five) = rig.AddNode(5);
+        rig.AddNode(6);
+        var (_, seven) = rig.AddNode(7);
+        seven.Status = NodeStatus.Dead;
+        five.MoveSuspicion = new MoveSuspicion(DateTimeOffset.UtcNow, ["It moved."]);
+
+        var r = (await rig.Driver.HealNetworkAsync(new HealOptions { OnlyFlagged = true })).ValueOrThrow();
+
+        Assert.Equal(HealNodeStatus.Succeeded, r.Nodes.Single(n => n.NodeId == 5).Status);
+        Assert.Equal(HealNodeStatus.Skipped, r.Nodes.Single(n => n.NodeId == 6).Status);
+        Assert.Equal(HealNodeStatus.Skipped, r.Nodes.Single(n => n.NodeId == 7).Status);
+        Assert.Null(five.MoveSuspicion); // rebuilt, so the mark is gone
+        Assert.Single(rig.Fake.Requests, m => m.Function == FunctionType.RequestNodeNeighborUpdate);
+    }
+
+    [Fact]
+    public async Task A_sleeping_node_is_healed_when_it_wakes_and_skipped_when_sleepers_are_excluded()
+    {
+        await using var rig = await StartAsync();
+        var (mock, sleeper) = rig.AddNode(6);
+        sleeper.Protocol = new NodeProtocolInfo { IsListening = false, IsRouting = true, SupportedDataRates = DataRates.Rate40k, ProtocolVersion = 3, HasSpecificDeviceClass = true };
+        sleeper.Status = NodeStatus.Asleep;
+
+        var skipped = (await rig.Driver.HealNetworkAsync(new HealOptions { IncludeSleeping = false })).ValueOrThrow();
+        Assert.Equal(HealNodeStatus.Skipped, Assert.Single(skipped.Nodes).Status);
+
+        var run = rig.Driver.HealNetworkAsync(new HealOptions { SleepingWait = TimeSpan.FromSeconds(10) });
+        await Task.Delay(300);
+        Assert.True(rig.Driver.IsHealing);
+        Assert.True(sleeper.WaitingForWakeUp);
+        mock.WakeUp();
+        var r = (await run.WaitAsync(TimeSpan.FromSeconds(10))).ValueOrThrow();
+
+        Assert.Equal(HealNodeStatus.Succeeded, Assert.Single(r.Nodes).Status);
+    }
+
+    [Fact]
+    public async Task A_sleeping_node_that_does_not_wake_in_time_is_reported_and_only_one_run_goes_at_a_time()
+    {
+        await using var rig = await StartAsync();
+        var (_, sleeper) = rig.AddNode(6);
+        sleeper.Protocol = new NodeProtocolInfo { IsListening = false, IsRouting = true, SupportedDataRates = DataRates.Rate40k, ProtocolVersion = 3, HasSpecificDeviceClass = true };
+        sleeper.Status = NodeStatus.Asleep;
+
+        var first = rig.Driver.HealNetworkAsync(new HealOptions { SleepingWait = TimeSpan.FromMilliseconds(600) });
+        await Task.Delay(150);
+        var second = await rig.Driver.HealNetworkAsync();
+        Assert.True(second.IsFailure);
+
+        var r = (await first.WaitAsync(TimeSpan.FromSeconds(10))).ValueOrThrow();
+        Assert.Equal(HealNodeStatus.NotAwake, Assert.Single(r.Nodes).Status);
+        Assert.Equal(1, r.Failed);
+    }
+
+    [Fact]
+    public async Task Cancelling_a_heal_reports_the_nodes_that_were_not_reached()
+    {
+        await using var rig = await StartAsync();
+        rig.AddNode(5);
+        rig.AddNode(6);
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+
+        var r = (await rig.Driver.HealNetworkAsync(cancellationToken: cts.Token)).ValueOrThrow();
+
+        Assert.True(r.Cancelled);
+        Assert.All(r.Nodes, n => Assert.Equal(HealNodeStatus.Cancelled, n.Status));
+        Assert.DoesNotContain(rig.Fake.Requests, m => m.Function == FunctionType.RequestNodeNeighborUpdate);
     }
 }
