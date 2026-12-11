@@ -365,7 +365,8 @@ jobs:
           set -e
           curl -sSLo rclone.zip "https://downloads.rclone.org/$WEBDAV_SERVER_RCLONE/rclone-$WEBDAV_SERVER_RCLONE-windows-amd64.zip"
           echo "$WEBDAV_SERVER_RCLONE_SHA256  rclone.zip" | sha256sum -c -
-          unzip -q rclone.zip
+          # Git for Windows no longer ships unzip (2.56): unpack with PowerShell.
+          pwsh -NoProfile -Command "Expand-Archive -Path rclone.zip -DestinationPath . -Force"
           mkdir -p "$RUNNER_TEMP/dav"
           MSYS_NO_PATHCONV=1 openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj "/CN=localhost" \
             -addext "subjectAltName=DNS:localhost" -keyout "$RUNNER_TEMP/srv.key" -out "$RUNNER_TEMP/srv.crt"
