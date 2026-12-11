@@ -1,0 +1,21 @@
+{
+  "$schema": "../schema/device.app.schema.json",
+  "device": "danfoss/lc-13",
+  "icon": "radiator",
+  "category": "climate",
+  "views": [
+    {
+      "id": "main",
+      "title": "Radiator",
+      "widgets": [
+        {
+          "type": "thermostat",
+          "label": "Heating",
+          "bindings": {"setpoint": {"cc": "ThermostatSetpoint", "property": "setpoint", "key": 1}},
+          "text": "The thermostat sleeps: a new setpoint is sent at its next wake-up (up to the wake-up interval)."
+        },
+        {"type": "battery"}
+      ]
+    }
+  ]
+}

@@ -1,0 +1,353 @@
+using CL.ZWave;
+using CL.ZWave.Cc;
+using CL.ZWave.Cc.Application;
+using CL.ZWave.Cc.Management;
+using CL.ZWave.Core;
+using CL.ZWave.Driver;
+using CL.ZWave.Nodes;
+using CL.ZWave.Serial.Host;
+using ZWave.Tests.Mocks;
+
+namespace ZWave.Tests;
+
+/// <summary>Tier D: values, wake-up queue, node interview and network cache against the mock network.</summary>
+public class NodeTests
+{
+    private static readonly ZWaveTimeouts Fast = new()
+    {
+        Ack = TimeSpan.FromMilliseconds(300),
+        Response = TimeSpan.FromMilliseconds(500),
+        SendDataCallback = TimeSpan.FromMilliseconds(1000),
+        SendDataAbort = TimeSpan.FromMilliseconds(800),
+    };
+
+    private sealed class Rig : IAsyncDisposable
+    {
+        public required FakeController Fake { get; init; }
+        public required MockNetwork Network { get; init; }
+        public required SerialApiHost Host { get; init; }
+        public required ZWaveDriver Driver { get; init; }
+
+        public async ValueTask DisposeAsync()
+        {
+            await Driver.DisposeAsync();
+            await Host.DisposeAsync();
+            await Fake.DisposeAsync();
+        }
+    }
+
+    private static async Task<Rig> StartAsync()
+    {
+        var fake = new FakeController();
+        var network = new MockNetwork(fake);
+        var host = new SerialApiHost(fake, Fast);
+        (await host.StartAsync()).ThrowIfFailure();
+        var driver = new ZWaveDriver(host, new ZWaveDriverOptions
+        {
+            ReportTimeout = TimeSpan.FromMilliseconds(300),
+            NonceTimeout = TimeSpan.FromMilliseconds(300),
+            SleepAfterIdle = TimeSpan.FromMilliseconds(200),
+        });
+        driver.Start(MockNetwork.HomeId, MockNetwork.ControllerId);
+        return new Rig { Fake = fake, Network = network, Host = host, Driver = driver };
+    }
+
+    private static MockNode SwitchNode(ushort id) => new(id)
+    {
+        Nif = [CommandClasses.ManufacturerSpecific, CommandClasses.BinarySwitch],
+        Handler = cc => cc switch
+        {
+            ManufacturerSpecificGet => [new ManufacturerSpecificReport(0x0060, 0x0015, 0x0001)],
+            BinarySwitchGet => [new BinarySwitchReport(true)],
+            _ => [],
+        },
+    };
+
+    [Fact]
+    public async Task Received_reports_update_values_and_raise_events()
+    {
+        await using var rig = await StartAsync();
+        rig.Network.Add(new MockNode(5));
+        var changed = new TaskCompletionSource<ValueChangedEventArgs>();
+        rig.Driver.ValueChanged += e => changed.TrySetResult(e);
+
+        rig.Network.SendToController(5, [0x25, 0x03, 0xFF]);
+
+        var e = await changed.Task.WaitAsync(TimeSpan.FromSeconds(2));
+        Assert.Equal(BinarySwitchCc.CurrentValue(), e.Id);
+        Assert.Equal(true, e.Value);
+        Assert.Equal(true, rig.Driver.Nodes[5].GetValue(BinarySwitchCc.CurrentValue()));
+    }
+
+    [Fact]
+    public async Task Basic_reports_are_mapped_to_the_actuator_cc()
+    {
+        await using var rig = await StartAsync();
+        rig.Network.Add(new MockNode(5));
+        var node = rig.Driver.GetOrAddNode(5);
+        node.SetCc(CommandClasses.BinarySwitch, new CcSupport(true));
+        node.DeviceClass = new DeviceClass(0x04, 0x10, 0x01); // the generic class picks the target (zwave-js)
+        var changed = new TaskCompletionSource<ValueChangedEventArgs>();
+        rig.Driver.ValueChanged += e => changed.TrySetResult(e);
+
+        rig.Network.SendToController(5, [0x20, 0x03, 0xFF]);
+
+        var e = await changed.Task.WaitAsync(TimeSpan.FromSeconds(2));
+        Assert.Equal(BinarySwitchCc.CurrentValue(), e.Id);
+    }
+
+    [Fact]
+    public async Task Basic_is_not_mapped_by_supported_ccs_alone_and_basic_set_is_the_basic_state()
+    {
+        await using var rig = await StartAsync();
+        rig.Network.Add(new MockNode(5));
+        var node = rig.Driver.GetOrAddNode(5);
+        node.SetCc(CommandClasses.BinarySensor, new CcSupport(true));
+        node.DeviceClass = new DeviceClass(0x04, 0x21, 0x01); // multilevel sensor: no mapping target
+        var changed = new List<ValueId>();
+        rig.Driver.ValueChanged += e => { lock (changed) changed.Add(e.Id); };
+
+        rig.Network.SendToController(5, [0x20, 0x01, 0xFF]); // Basic Set
+        rig.Network.SendToController(5, [0x20, 0x03, 0x00]); // Basic Report
+        await WaitUntilAsync(() => { lock (changed) return changed.Count >= 2; });
+        Assert.Equal(0, Convert.ToInt32(node.GetValue(BasicCc.CurrentValue()))); // the report came last
+        lock (changed) Assert.DoesNotContain(changed, id => id.CommandClass == CommandClasses.BinarySensor);
+    }
+
+    [Fact]
+    public async Task Set_value_sends_the_set_and_updates_optimistically()
+    {
+        await using var rig = await StartAsync();
+        var node = rig.Network.Add(new MockNode(2));
+
+        (await rig.Driver.SetValueAsync(2, BinarySwitchCc.TargetValue(), true)).ThrowIfFailure();
+
+        Assert.IsType<BinarySwitchSet>(Assert.Single(node.Received));
+        Assert.Equal(true, rig.Driver.Nodes[2].GetValue(BinarySwitchCc.CurrentValue()));
+    }
+
+    [Fact]
+    public async Task Poll_value_returns_the_reported_state()
+    {
+        await using var rig = await StartAsync();
+        rig.Network.Add(new MockNode(2) { Handler = cc => cc is BinarySwitchGet ? [new BinarySwitchReport(false)] : [] });
+        var v = (await rig.Driver.PollValueAsync(2, BinarySwitchCc.CurrentValue())).ValueOrThrow();
+        Assert.Equal(false, v);
+    }
+
+    [Fact]
+    public async Task Commands_for_a_sleeping_node_wait_for_its_wake_up_and_it_is_sent_back_to_sleep()
+    {
+        await using var rig = await StartAsync();
+        var mock = rig.Network.Add(new MockNode(6)
+        {
+            Protocol = new NodeProtocolInfo { IsListening = false, IsRouting = true, SupportedDataRates = DataRates.Rate40k, HasSpecificDeviceClass = true },
+            Handler = cc => cc is BatteryGet ? [new BatteryReport(55)] : [],
+        });
+        var node = rig.Driver.GetOrAddNode(6);
+        node.Protocol = mock.Protocol;
+        rig.Driver.SetStatus(node, NodeStatus.Asleep);
+
+        var pending = rig.Driver.GetAsync(new BatteryGet { NodeId = 6 });
+        await Task.Delay(200);
+        Assert.False(pending.IsCompleted);
+        Assert.Empty(mock.Frames);
+
+        mock.WakeUp();
+        var report = (await pending.WaitAsync(TimeSpan.FromSeconds(3))).ValueOrThrow();
+        Assert.Equal(55, report.Level);
+
+        await WaitUntilAsync(() => mock.Received.OfType<WakeUpNoMoreInformation>().Any());
+        await WaitUntilAsync(() => node.Status == NodeStatus.Asleep);
+        Assert.False(mock.Awake);
+    }
+
+    [Fact]
+    public async Task Interview_of_a_listening_node_completes_and_stores_values()
+    {
+        await using var rig = await StartAsync();
+        rig.Network.Add(SwitchNode(2));
+        var ready = new TaskCompletionSource<ZWaveNode>();
+        rig.Driver.NodeReady += n => ready.TrySetResult(n);
+
+        (await rig.Driver.InterviewNodeAsync(2)).ThrowIfFailure();
+
+        var node = rig.Driver.Nodes[2];
+        Assert.Equal(InterviewStage.Complete, node.InterviewStage);
+        Assert.Same(node, await ready.Task.WaitAsync(TimeSpan.FromSeconds(1)));
+        Assert.True(node.Supports(CommandClasses.BinarySwitch));
+        Assert.Equal(((ushort)0x0060, (ushort)0x0015, (ushort)0x0001), node.ProductIds);
+        Assert.Equal(true, node.GetValue(BinarySwitchCc.CurrentValue()));
+        Assert.Equal(SecurityClass.None, node.HighestSecurityClass);
+        Assert.Equal(NodeStatus.Alive, node.Status);
+    }
+
+    [Fact]
+    public async Task Interview_of_a_sleeping_node_waits_for_wake_up()
+    {
+        await using var rig = await StartAsync();
+        var mock = rig.Network.Add(new MockNode(6)
+        {
+            Protocol = new NodeProtocolInfo { IsListening = false, IsRouting = true, SupportedDataRates = DataRates.Rate40k, HasSpecificDeviceClass = true },
+            DeviceClass = new DeviceClass(0x04, 0x07, 0x01),
+            Nif = [CommandClasses.Battery, CommandClasses.WakeUp],
+            Handler = cc => cc switch
+            {
+                BatteryGet => [new BatteryReport(80)],
+                WakeUpIntervalGet => [new WakeUpIntervalReport(3600, 1)],
+                _ => [],
+            },
+        });
+
+        var interview = rig.Driver.InterviewNodeAsync(6);
+        await WaitUntilAsync(() => interview.IsCompleted || (rig.Driver.Nodes.TryGetValue(6, out var n) && n.InterviewStage == InterviewStage.ProtocolInfo));
+        if (interview.IsCompleted) Assert.Fail($"interview ended early: {(await interview).Error?.Message}");
+        await Task.Delay(100);
+        Assert.False(interview.IsCompleted);
+
+        mock.WakeUp();
+        (await interview.WaitAsync(TimeSpan.FromSeconds(10))).ThrowIfFailure();
+
+        var node = rig.Driver.Nodes[6];
+        Assert.Equal(InterviewStage.Complete, node.InterviewStage);
+        Assert.True(node.IsSleeping);
+        await WaitUntilAsync(() => mock.Received.OfType<WakeUpNoMoreInformation>().Any());
+    }
+
+    [Fact]
+    public async Task A_sleeping_node_does_not_hold_up_the_listening_nodes_after_it()
+    {
+        await using var rig = await StartAsync();
+        var sleeper = rig.Network.Add(new MockNode(3)
+        {
+            Protocol = new NodeProtocolInfo { IsListening = false, IsRouting = true, SupportedDataRates = DataRates.Rate40k, HasSpecificDeviceClass = true },
+            DeviceClass = new DeviceClass(0x04, 0x07, 0x01),
+            Nif = [CommandClasses.Battery, CommandClasses.WakeUp],
+            Handler = cc => cc switch
+            {
+                BatteryGet => [new BatteryReport(80)],
+                WakeUpIntervalGet => [new WakeUpIntervalReport(3600, 1)],
+                _ => [],
+            },
+        });
+        rig.Network.Add(SwitchNode(4));
+        rig.Driver.GetOrAddNode(3);
+        rig.Driver.GetOrAddNode(4);
+
+        var all = rig.Driver.InterviewAllAsync();
+        await WaitUntilAsync(() => rig.Driver.Nodes[4].IsReady);
+        Assert.False(all.IsCompleted);
+        Assert.False(rig.Driver.Nodes[3].IsReady);
+
+        sleeper.WakeUp();
+        await all.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.True(rig.Driver.Nodes[3].IsReady);
+    }
+
+    [Fact]
+    public async Task Interview_order_follows_dependencies()
+    {
+        var node = new ZWaveNode(2);
+        foreach (var cc in new[] { CommandClasses.MultilevelSwitch, CommandClasses.BinarySwitch, CommandClasses.Basic, CommandClasses.Security2 })
+            node.SetCc(cc, new CcSupport(true));
+        var order = NodeInterview.Order(node, 0);
+        Assert.DoesNotContain(CommandClasses.Basic, order);
+        Assert.DoesNotContain(CommandClasses.Security2, order);
+        Assert.Contains(CommandClasses.BinarySwitch, order);
+        foreach (var cc in order)
+        {
+            foreach (var dep in CcRegistry.Get(cc)!.Interviewer!.DependsOn.Where(order.Contains))
+                Assert.True(order.ToList().IndexOf(dep) < order.ToList().IndexOf(cc), $"{dep} must come before {cc}");
+        }
+        await Task.CompletedTask;
+    }
+
+    [Fact]
+    public void Network_cache_round_trips_a_node()
+    {
+        var node = new ZWaveNode(7)
+        {
+            Protocol = new NodeProtocolInfo { IsListening = false, IsRouting = true, SupportedDataRates = DataRates.Rate40k | DataRates.Rate100k, ProtocolVersion = 3, HasSpecificDeviceClass = true, SupportsSecurity = true },
+            DeviceClass = new DeviceClass(4, 8, 6),
+            InterviewStage = InterviewStage.Complete,
+            ProductIds = (0x60, 0x15, 0x01),
+        };
+        node.SetCc(CommandClasses.ThermostatSetpoint, new CcSupport(true, Secure: true, Version: 3));
+        node.SetCc(CommandClasses.BinarySwitch, new CcSupport(true), 2);
+        node.SetSecurityClass(SecurityClass.S2Unauthenticated, true);
+        node.SetSecurityClass(SecurityClass.S2AccessControl, false);
+        node.SetValue(BinarySwitchCc.CurrentValue(2), true);
+        node.SetValue(new ValueId(CommandClasses.Battery, 0, "level"), 80);
+        node.SetValue(new ValueId(CommandClasses.ThermostatSetpoint, 0, "setpoint", "1"), 23.5);
+        node.SetValue(new ValueId(CommandClasses.MultiChannel, 0, "endpointIndizes"), new byte[] { 1, 2 });
+        node.SetValue(new ValueId(CommandClasses.MultiChannel, 1, "endpointCCs"), new[] { CommandClasses.BinarySwitch });
+        node.SetValue(new ValueId(CommandClasses.Basic, 0, "duration"), Duration.Unknown); // not cacheable: dropped
+
+        var json = NetworkCache.Serialize(0xC0FFEE01, [node]);
+        var restored = Assert.Single(NetworkCache.Deserialize(json, 0xC0FFEE01).ValueOrThrow());
+
+        Assert.Equal(7, restored.Id);
+        Assert.Equal(node.Protocol, restored.Protocol);
+        Assert.Equal(node.DeviceClass, restored.DeviceClass);
+        Assert.Equal(InterviewStage.Complete, restored.InterviewStage);
+        Assert.Equal(node.ProductIds, restored.ProductIds);
+        Assert.Equal(new CcSupport(true, Secure: true, Version: 3), restored.GetCc(CommandClasses.ThermostatSetpoint));
+        Assert.True(restored.Supports(CommandClasses.BinarySwitch, 2));
+        Assert.Equal(SecurityClass.S2Unauthenticated, restored.HighestSecurityClass);
+        Assert.False(restored.HasSecurityClass(SecurityClass.S2AccessControl));
+        Assert.Equal(true, restored.GetValue(BinarySwitchCc.CurrentValue(2)));
+        Assert.Equal(80, restored.GetValue(new ValueId(CommandClasses.Battery, 0, "level")));
+        Assert.Equal(23.5, restored.GetValue(new ValueId(CommandClasses.ThermostatSetpoint, 0, "setpoint", "1")));
+        Assert.Equal(new byte[] { 1, 2 }, restored.GetValue(new ValueId(CommandClasses.MultiChannel, 0, "endpointIndizes")));
+        Assert.Equal(new[] { CommandClasses.BinarySwitch }, restored.GetValue(new ValueId(CommandClasses.MultiChannel, 1, "endpointCCs")));
+        Assert.False(restored.HasValue(new ValueId(CommandClasses.Basic, 0, "duration")));
+        Assert.Equal(NodeStatus.Asleep, restored.Status);
+    }
+
+    [Fact]
+    public void Network_cache_rejects_another_network()
+    {
+        var json = NetworkCache.Serialize(0xC0FFEE01, [new ZWaveNode(2)]);
+        Assert.Equal(ZWaveErrors.CacheInvalid, NetworkCache.Deserialize(json, 0x12345678).Error!.Code);
+        Assert.Equal(ZWaveErrors.CacheInvalid, NetworkCache.Deserialize("{not json", 0xC0FFEE01).Error!.Code);
+    }
+
+    [Fact]
+    public async Task Interviewed_node_survives_a_restart_through_the_cache()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"zwave-cache-test-{Guid.NewGuid():N}.json");
+        try
+        {
+            await using (var rig = await StartAsync())
+            {
+                rig.Network.Add(SwitchNode(2));
+                (await rig.Driver.InterviewNodeAsync(2)).ThrowIfFailure();
+                (await rig.Driver.SaveCacheAsync(path)).ThrowIfFailure();
+            }
+            await using (var rig = await StartAsync())
+            {
+                var mock = rig.Network.Add(SwitchNode(2));
+                (await rig.Driver.LoadCacheAsync(path)).ThrowIfFailure();
+                var node = rig.Driver.Nodes[2];
+                Assert.True(node.IsReady);
+                await rig.Driver.InterviewAllAsync();
+                Assert.Empty(mock.Frames); // nothing re-interviewed
+                Assert.Equal(true, node.GetValue(BinarySwitchCc.CurrentValue()));
+            }
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    private static async Task WaitUntilAsync(Func<bool> condition)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(5);
+        while (!condition())
+        {
+            if (DateTime.UtcNow > deadline) Assert.Fail("Condition not met in time.");
+            await Task.Delay(10);
+        }
+    }
+}

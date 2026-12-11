@@ -1,0 +1,38 @@
+{
+  "$schema": "../schema/device.schema.json",
+  "id": "danfoss/lc-13",
+  "manufacturer": "Danfoss",
+  "name": "LC-13 Living Connect",
+  "description": "Battery radiator thermostat",
+  "credits": "Parameters from the zwave-js device database (0x0002/lc-13.json), MIT license",
+  "match": [
+    {"manufacturerId": "0x0002", "productType": "0x0005", "productId": "0x0004"},
+    {"manufacturerId": "0x0002", "productType": "0x8005", "productId": "0x0001"},
+    {"manufacturerId": "0x0002", "productType": "0x8005", "productId": "0x0002"}
+  ],
+  "associations": [
+    {"group": 1, "label": "Target for Wakeup and Override Notifications", "maxNodes": 1, "lifeline": true}
+  ],
+  "values": [
+    {"value": {"cc": "ThermostatSetpoint", "property": "supportedSetpointTypes"}, "preset": [1]},
+    {
+      "value": {"cc": "ThermostatSetpoint", "property": "setpoint", "key": 1},
+      "metadata": {"min": 4, "max": 28, "unit": "°C"}
+    },
+    {
+      "value": {"cc": "WakeUp", "property": "wakeUpInterval"},
+      "recommended": {
+        "value": 300,
+        "reason": "Danfoss's own setting: new setpoints arrive within 5 minutes, and the thermostat keeps in touch with the controller."
+      }
+    }
+  ],
+  "queryOnWakeup": [
+    {"cc": "Battery", "property": "level"},
+    {"cc": "ThermostatSetpoint", "property": "setpoint", "key": 1}
+  ],
+  "notes": [
+    "Unless the battery level and the heating setpoint are queried at every wake-up, the thermostat thinks it lost the controller and shows E5.",
+    "Thermostat Setpoint V2 cannot report the supported range: the device uses 4-28 °C and only the heating setpoint."
+  ]
+}
