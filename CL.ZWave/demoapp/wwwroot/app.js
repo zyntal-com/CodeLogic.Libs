@@ -608,6 +608,7 @@ function drawNodes() {
     el("span", { class: "fw-semibold" }, `${n.id} · ${n.name}`),
     el("small", { class: "d-flex flex-wrap align-items-center gap-3" },
       el("span", { class: `badge badge-subtle ${n.status === "Dead" ? "theme-danger" : n.status === "Alive" || n.status === "Awake" ? "theme-success" : "theme-secondary"}` }, n.status.toLowerCase()),
+      n.waitingForWakeUp ? el("span", { class: "badge badge-subtle theme-warning" }, "waiting for wake-up") : null,
       el("span", {}, [n.ready ? "ready" : "not interviewed", n.deviceId ?? "no device file"].join(" · "))));
   }));
 }

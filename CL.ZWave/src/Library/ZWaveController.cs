@@ -315,7 +315,7 @@ public sealed class ZWaveController : IAsyncDisposable
         try
         {
             if (reinterview) _reinterviewed = true;
-            await driver.InterviewAllAsync(ct, reinterview).ConfigureAwait(false);
+            await driver.InterviewAllAsync(ct, reinterview, Config.SkipSleepingOnStart).ConfigureAwait(false);
         }
         catch (OperationCanceledException) { }
         catch (Exception ex) when (ex is not OutOfMemoryException)

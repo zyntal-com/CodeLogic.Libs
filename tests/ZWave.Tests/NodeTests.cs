@@ -200,6 +200,39 @@ public class NodeTests
     }
 
     [Fact]
+    public async Task Skipping_sleeping_nodes_leaves_them_out_and_waiting_is_visible()
+    {
+        await using var rig = await StartAsync();
+        rig.Network.Add(SwitchNode(2));
+        var sleeper = rig.Network.Add(new MockNode(3)
+        {
+            Protocol = new NodeProtocolInfo { IsListening = false, IsRouting = true, SupportedDataRates = DataRates.Rate40k, HasSpecificDeviceClass = true },
+            DeviceClass = new DeviceClass(0x04, 0x07, 0x01),
+            Nif = [CommandClasses.Battery, CommandClasses.WakeUp],
+            Handler = cc => cc switch
+            {
+                BatteryGet => [new BatteryReport(80)],
+                WakeUpIntervalGet => [new WakeUpIntervalReport(3600, 1)],
+                _ => [],
+            },
+        });
+        rig.Driver.GetOrAddNode(2);
+        rig.Driver.GetOrAddNode(3);
+
+        await rig.Driver.InterviewAllAsync(skipSleeping: true);
+        Assert.True(rig.Driver.Nodes[2].IsReady);
+        Assert.False(rig.Driver.Nodes[3].IsReady);
+
+        var all = rig.Driver.InterviewAllAsync();
+        await Task.Delay(300);
+        Assert.True(rig.Driver.Nodes[3].WaitingForWakeUp);
+        sleeper.WakeUp();
+        await all.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.False(rig.Driver.Nodes[3].WaitingForWakeUp);
+        Assert.True(rig.Driver.Nodes[3].IsReady);
+    }
+
+    [Fact]
     public async Task Interview_of_a_sleeping_node_waits_for_wake_up()
     {
         await using var rig = await StartAsync();

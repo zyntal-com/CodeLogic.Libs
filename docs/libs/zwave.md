@@ -91,6 +91,7 @@ Each entry in `controllers`:
 | `tcpHost`, `tcpPort` | `""`, 6638 | Serial-over-TCP bridge, used when `port` is empty. |
 | `interviewOnStart` | `true` | Interview new or unfinished nodes after start-up. |
 | `reinterviewOnStart` | `false` | Interview every node from scratch after start-up (slow; sleeping nodes wait for their wake-up). Replaces the refresh for that start. |
+| `skipSleepingOnStart` | `false` | Leave battery devices out of the start-up interview and re-interview, so nothing waits for them. |
 | `refreshOnConnect` | `true` | Read the changing values of every node after start-up and after a reconnect ([state](#value-state)). |
 | `useCache` | `true` | Keep interview results between restarts. |
 | `reportTimeoutMs` | 1000 | How long to wait for a node's report. |

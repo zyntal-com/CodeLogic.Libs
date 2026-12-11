@@ -93,7 +93,8 @@ public sealed partial class ZWaveDriver
         if (!node.IsSleeping || node.Status == NodeStatus.Awake) return Result.Success();
         var tcs = _wakeUps.GetOrAdd(node.Id, _ => new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously));
         if (node.Status == NodeStatus.Awake) return Result.Success();
-        _log.Debug($"Z-Wave: waiting for node {node.Id} to wake up");
+        _log.Info($"Z-Wave: waiting for node {node.Id} to wake up (battery device: wake it by hand to go faster)");
+        node.WaitingForWakeUp = true;
         try
         {
             await tcs.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -102,6 +103,10 @@ public sealed partial class ZWaveDriver
         catch (OperationCanceledException)
         {
             return Error.Unavailable(ZWaveErrors.Cancelled, $"Stopped waiting for node {node.Id} to wake up.");
+        }
+        finally
+        {
+            node.WaitingForWakeUp = false;
         }
     }
 
@@ -361,11 +366,13 @@ public sealed partial class ZWaveDriver
     /// </summary>
     /// <param name="cancellationToken">Cancels the interviews.</param>
     /// <param name="reinterview">Start every node's interview over, also the ones that are ready (values stay until replaced).</param>
-    public async Task InterviewAllAsync(CancellationToken cancellationToken = default, bool reinterview = false)
+    /// <param name="skipSleeping">Leave battery devices that sleep alone: they are not reset and not interviewed.</param>
+    public async Task InterviewAllAsync(CancellationToken cancellationToken = default, bool reinterview = false, bool skipSleeping = false)
     {
         var interview = new NodeInterview(this);
+        bool Skipped(ZWaveNode n) => skipSleeping && n.IsSleeping;
         if (reinterview)
-            foreach (var n in _nodes.Values.Where(n => n.Id != Context.OwnNodeId)) n.InterviewStage = InterviewStage.None;
+            foreach (var n in _nodes.Values.Where(n => n.Id != Context.OwnNodeId && !Skipped(n))) n.InterviewStage = InterviewStage.None;
         var pending = _nodes.Values.Where(n => n.Id != Context.OwnNodeId && !n.IsReady).OrderBy(n => n.Id).ToList();
         var sleeping = new List<Task>();
         foreach (var node in pending)
@@ -375,6 +382,11 @@ public sealed partial class ZWaveDriver
             if (info.IsFailure)
             {
                 _log.Info($"Z-Wave: node {node.Id} interview stopped: {info.Error!.Message}");
+                continue;
+            }
+            if (Skipped(node))
+            {
+                _log.Info($"Z-Wave: node {node.Id} is a battery device; left out of the start-up interview");
                 continue;
             }
             if (!node.IsSleeping)

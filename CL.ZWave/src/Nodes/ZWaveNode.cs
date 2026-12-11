@@ -68,6 +68,9 @@ public sealed class ZWaveNode(ushort id)
     /// </summary>
     public bool IsSleeping => Protocol is { IsListening: false, FrequentListening: FrequentListening.No };
 
+    /// <summary>True while an interview or command waits for this sleeping node's next Wake Up Notification.</summary>
+    public bool WaitingForWakeUp { get; internal set; }
+
     /// <summary>Do not send the node back to sleep when its queue runs empty (zwave-js <c>keepAwake</c>).</summary>
     public bool KeepAwake { get; set; }
 

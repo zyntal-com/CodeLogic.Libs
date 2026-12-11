@@ -98,6 +98,7 @@ app.MapGet("/api/nodes", () => zwave.Controllers.Values.Where(c => c.Driver is n
         status = n.Status.ToString(),
         ready = n.IsReady,
         sleeping = n.IsSleeping,
+        waitingForWakeUp = n.WaitingForWakeUp,
     })));
 
 app.MapGet("/api/nodes/{controller}/{id:int}/views", (string controller, int id) =>
