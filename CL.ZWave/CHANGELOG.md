@@ -22,6 +22,7 @@ comes from JSON device files that the application supplies.
   sleeping nodes and dead nodes are skipped. The network cache now keeps list values (supported sensor types, scales).
 - **Views:** `BoundValue.State` carries each value's `ValueState`, so a UI can show its age and whether it is confirmed.
   The demo shows "2 min ago" and an "unconfirmed" mark on its cards, a Refresh button per node and "Refresh all".
+- **Demo:** a Mesh page (own SVG graph, findings, link test, heal with a schedule that lives in the demo), a Batteries page and a proper top menu with links to the project.
 - **Mesh:** route statistics from transmit reports (`ZWaveNode.Statistics`), neighbour tables (`RefreshNeighborsAsync`),
   moved-node detection (`MoveSuspicion`, `ZWaveNodeMovedEvent`), `AnalyzeMesh` with findings and suggested actions,
   `TestLinkAsync` and `HealNetworkAsync` (no timer in the library). All kept in the network cache.

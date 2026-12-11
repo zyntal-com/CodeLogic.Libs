@@ -57,3 +57,54 @@ kbd { font-family: var(--bs-font-mono, ui-monospace, monospace); padding: 0.1rem
 /* Toast */
 .app-toast { position: fixed; right: 1rem; bottom: 4rem; max-width: 26rem; z-index: 20; opacity: 0; transition: opacity 0.2s; pointer-events: none; margin: 0; }
 .app-toast.show { opacity: 1; }
+
+/* Header and footer */
+.app-header { position: sticky; top: 0; z-index: 10; }
+.brand-mark { display: inline-grid; place-items: center; width: 1.6rem; height: 1.6rem; border-radius: 0.4rem; background: var(--bs-primary-bg, #2563eb); color: #fff; font-weight: 700; font-size: 0.95rem; }
+.app-footer { padding-block: 0.75rem; margin-top: 1.5rem; }
+
+/* Mesh page */
+.mesh-box { height: calc(100vh - 16rem); min-height: 26rem; border: 1px solid var(--bs-border-color, #8885); border-radius: 0.5rem; overflow: hidden; background: var(--bs-bg-1, transparent); touch-action: none; }
+.mesh-svg { width: 100%; height: 100%; display: block; cursor: grab; user-select: none; }
+.mesh-svg .link { stroke: var(--bs-fg-3, #888); stroke-width: 1.2; opacity: 0.5; }
+.mesh-svg .link.oneway { stroke: #d97706; stroke-dasharray: 2 4; opacity: 0.9; }
+.mesh-svg .link.main { stroke-width: 3.5; opacity: 0.95; stroke: #2563eb; }
+.mesh-svg .link.main.rate-1 { stroke: #dc2626; }
+.mesh-svg .link.main.rate-2 { stroke: #d97706; }
+.mesh-svg .link.main.rate-3 { stroke: #16a34a; }
+.mesh-svg .link.backup { stroke-width: 2; stroke-dasharray: 8 5; stroke: #7c3aed; opacity: 0.8; }
+.mesh-svg .link.failed { stroke: #dc2626; stroke-width: 3; stroke-dasharray: 2 5; }
+.mesh-svg .link.faded, .mesh-svg .node.faded { opacity: 0.12; }
+.mesh-svg .rssi { font: 11px var(--bs-font-mono, monospace); fill: var(--bs-fg-2, currentColor); text-anchor: middle; paint-order: stroke; stroke: var(--bs-bg-1, #fff); stroke-width: 3px; }
+.mesh-svg .rssi.weak { fill: #dc2626; font-weight: 700; }
+.mesh-svg .node { cursor: pointer; outline: none; }
+.mesh-svg .node .ring { fill: none; stroke: transparent; stroke-width: 4; }
+.mesh-svg .node.warning .ring { stroke: #d97706; }
+.mesh-svg .node.problem .ring { stroke: #dc2626; }
+.mesh-svg .node.selected .ring, .mesh-svg .node:focus-visible .ring { stroke: var(--bs-primary-bg, #2563eb); stroke-width: 5; }
+.mesh-svg .node polygon, .mesh-svg .node rect { fill: #64748b; stroke: var(--bs-bg-1, #fff); stroke-width: 2; }
+.mesh-svg .node.hop-0 polygon { fill: #0f172a; }
+.mesh-svg .node.hop-1 polygon, .mesh-svg .node.hop-1 rect { fill: #16a34a; }
+.mesh-svg .node.hop-2 polygon, .mesh-svg .node.hop-2 rect { fill: #0d9488; }
+.mesh-svg .node.hop-3 polygon, .mesh-svg .node.hop-3 rect { fill: #d97706; }
+.mesh-svg .node.hop-x polygon, .mesh-svg .node.hop-x rect { fill: #94a3b8; }
+.mesh-svg .node.dead polygon, .mesh-svg .node.dead rect { fill: #b91c1c; }
+.mesh-svg .node.asleep polygon, .mesh-svg .node.asleep rect { opacity: 0.7; }
+.mesh-svg .node.pinned .ring { stroke-dasharray: 3 3; stroke: var(--bs-fg-3, #888); }
+.mesh-svg .node .id { fill: #fff; font: 700 13px system-ui; text-anchor: middle; pointer-events: none; }
+.mesh-svg .node .bat { font: 11px system-ui; fill: var(--bs-fg-2, currentColor); text-anchor: middle; }
+.mesh-svg .node .bat.low { fill: #dc2626; font-weight: 700; }
+.mesh-svg .node .moved { font-size: 18px; fill: #d97706; }
+.finding { border: 1px solid var(--bs-border-color, #8885); border-left-width: 4px; border-radius: 0.4rem; padding: 0.6rem 0.75rem; cursor: pointer; }
+.finding.sev-problem { border-left-color: #dc2626; }
+.finding.sev-warning { border-left-color: #d97706; }
+.finding.sev-info { border-left-color: #64748b; }
+.mesh-legend .lg { display: inline-block; width: 0.8rem; height: 0.8rem; background: #64748b; vertical-align: middle; margin-inline-end: 0.2rem; }
+.mesh-legend .lg-star { clip-path: polygon(50% 0, 62% 38%, 100% 38%, 69% 60%, 80% 100%, 50% 75%, 20% 100%, 31% 60%, 0 38%, 38% 38%); background: #0f172a; }
+.mesh-legend .lg-hex { clip-path: polygon(25% 0, 75% 0, 100% 50%, 75% 100%, 25% 100%, 0 50%); background: #16a34a; }
+.mesh-legend .lg-line { display: inline-block; width: 1.4rem; border-top: 3px solid #888; vertical-align: middle; margin-inline-end: 0.2rem; }
+.mesh-legend .lg-line.n { border-top-width: 1px; }
+.mesh-legend .lg-line.r { border-color: #16a34a; }
+.mesh-legend .lg-line.b { border-top-style: dashed; border-color: #7c3aed; }
+.mesh-legend .lg-line.f { border-top-style: dotted; border-color: #dc2626; }
+.mesh-legend .lg-line.o { border-top-style: dotted; border-top-width: 2px; border-color: #d97706; }

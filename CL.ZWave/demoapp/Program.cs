@@ -2,6 +2,9 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Threading.Channels;
 using CL.ZWave.Devices.Views;
+using CL.ZWave.Driver;
+using CL.ZWave.Mesh;
+using ZWave.Demo;
 using CL.ZWave.Library;
 using CL.ZWave.Serial.Host;
 using CodeLogic;
@@ -67,6 +70,8 @@ builder.Services.ConfigureHttpJsonOptions(o =>
     o.SerializerOptions.NumberHandling = JsonNumberHandling.AllowNamedFloatingPointLiterals;
 });
 var app = builder.Build();
+var heal = new HealScheduler(zwave, libraryDir, allowWrites);
+heal.Start(app.Lifetime.ApplicationStopping);
 app.UseDefaultFiles();
 app.UseStaticFiles();
 
@@ -126,6 +131,87 @@ app.MapGet("/api/nodes/{controller}/{id:int}/neighbors", async (string controlle
     return r.IsFailure ? Results.Json(new { error = r.Error!.Message }, statusCode: 400) : Results.Json(new { node = id, neighbors = r.Value });
 });
 
+// ── Mesh ──────────────────────────────────────────────────────────────────
+// Reads and link tests are always allowed (a link test is ordinary traffic and changes nothing on a device). Healing writes:
+// it needs --allow-writes and a body with confirm: true.
+app.MapGet("/api/mesh/{controller}", (string controller) =>
+{
+    var c = zwave.Controller(controller);
+    if (c.IsFailure) return Results.NotFound();
+    var snap = c.Value!.GetMeshSnapshot();
+    if (snap.IsFailure) return Results.Json(new { error = snap.Error!.Message }, statusCode: 400);
+    var analysis = MeshAnalyzer.Analyze(snap.Value!);
+    return Results.Text(JsonSerializer.Serialize(new { snapshot = snap.Value, analysis }, json), "application/json");
+});
+
+app.MapPost("/api/mesh/{controller}/neighbors/refresh", async (string controller, CancellationToken ct) =>
+{
+    var c = zwave.Controller(controller);
+    if (c.IsFailure) return Results.NotFound();
+    var r = await c.Value!.RefreshNeighborsAsync(false, ct);
+    return r.IsFailure ? Results.Json(new { error = r.Error!.Message }, statusCode: 400) : Results.Json(new { nodes = r.Value });
+});
+
+app.MapPost("/api/mesh/{controller}/nodes/{id:int}/link-test", async (string controller, int id, int? count, CancellationToken ct) =>
+{
+    var c = zwave.Controller(controller);
+    if (c.IsFailure) return Results.NotFound();
+    var r = await c.Value!.TestLinkAsync((ushort)id, count ?? 5, ct);
+    return r.IsFailure ? Results.Json(new { error = r.Error!.Message }, statusCode: 400) : Results.Text(JsonSerializer.Serialize(r.Value, json), "application/json");
+});
+
+app.MapPost("/api/mesh/{controller}/nodes/{id:int}/dismiss-move", (string controller, int id) =>
+{
+    var c = zwave.Controller(controller);
+    if (c.IsFailure || c.Value!.Driver is null) return Results.NotFound();
+    c.Value.Driver.ClearMoveSuspicion((ushort)id);
+    return Results.Json(new { ok = true });
+});
+
+app.MapGet("/api/heal", () => HealState());
+
+app.MapPost("/api/mesh/{controller}/heal", (string controller, HealRequest body) =>
+{
+    if (!allowWrites) return Results.Json(new { error = "Healing writes to the network. Start the demo with --allow-writes." }, statusCode: 403);
+    if (body.Confirm != true) return Results.Json(new { error = "Healing needs confirm: true." }, statusCode: 400);
+    var error = heal.Start(controller, new HealOptions
+    {
+        Nodes = body.Nodes?.Select(n => (ushort)n).ToArray(),
+        OnlyFlagged = body.OnlyFlagged,
+        IncludeSleeping = body.IncludeSleeping ?? true,
+    }, "manual");
+    return error is null ? Results.Json(HealState()) : Results.Json(new { error }, statusCode: 409);
+});
+
+app.MapDelete("/api/heal", () => { heal.Cancel(); return Results.Json(new { ok = true }); });
+
+app.MapPut("/api/heal/schedule", (HealSchedule schedule) =>
+{
+    var error = heal.SetSchedule(schedule);
+    return error is null ? Results.Json(HealState()) : Results.Json(new { error }, statusCode: 400);
+});
+
+// ── Battery overview ──────────────────────────────────────────────────────
+app.MapGet("/api/battery", () => zwave.Controllers.Values.Where(c => c.Driver is not null).SelectMany(c =>
+{
+    var snap = c.Driver!.GetMeshSnapshot();
+    var analysis = MeshAnalyzer.Analyze(snap);
+    return snap.Nodes.Where(n => !n.IsController && (n.IsSleeping || n.BatteryPercent is not null)).Select(n => new
+    {
+        controller = c.Name,
+        id = n.Id,
+        name = n.Name,
+        battery = n.BatteryPercent,
+        status = n.Status.ToString(),
+        sleeping = n.IsSleeping,
+        lastSeen = n.LastSeen,
+        wakeUpInterval = n.WakeUpIntervalSeconds,
+        score = analysis.Nodes.FirstOrDefault(a => a.Id == n.Id)?.Score,
+        findings = analysis.Findings.Where(f => f.Nodes.Count > 0 && f.Nodes[0] == n.Id && f.Severity >= FindingSeverity.Warning).Select(f => new { f.Code, f.Severity, f.Title }),
+        waiting = c.Driver.Nodes.TryGetValue(n.Id, out var live) && live.WaitingForWakeUp,
+    });
+}).OrderBy(n => n.battery ?? 101).ThenBy(n => n.id));
+
 app.MapGet("/api/nodes/{controller}/{id:int}/views", (string controller, int id) =>
 {
     var c = zwave.Controller(controller);
@@ -163,11 +249,16 @@ app.MapGet("/api/stream", async (HttpContext http, CancellationToken ct) =>
         bus.Subscribe<ZWaveNodeReadyEvent>(e => channel.Writer.TryWrite(("event", new { type = "ready", controller = e.Controller, nodeId = e.NodeId }))),
         bus.Subscribe<ZWaveFeatureEvent>(e => channel.Writer.TryWrite(("event", new { type = "feature", controller = e.Controller, nodeId = e.NodeId, feature = e.Feature, name = e.Name, data = e.Data, time = DateTimeOffset.Now }))),
         bus.Subscribe<ZWaveValueNotificationEvent>(e => channel.Writer.TryWrite(("event", new { type = "notification", controller = e.Controller, nodeId = e.NodeId, commandClass = e.ValueId.CommandClass.ToString(), property = e.ValueId.Property, key = e.ValueId.PropertyKey, value = e.Value, time = DateTimeOffset.Now }))),
+        bus.Subscribe<ZWaveNodeRoutesChangedEvent>(e => channel.Writer.TryWrite(("mesh", new { type = "routes", controller = e.Controller, nodeId = e.NodeId }))),
+        bus.Subscribe<ZWaveNeighborsRefreshedEvent>(e => channel.Writer.TryWrite(("mesh", new { type = "neighbors", controller = e.Controller }))),
+        bus.Subscribe<ZWaveNodeMovedEvent>(e => channel.Writer.TryWrite(("mesh", new { type = "moved", controller = e.Controller, nodeId = e.NodeId }))),
         bus.Subscribe<ZWaveControllerReadyEvent>(e => channel.Writer.TryWrite(("event", new { type = "controller", controller = e.Controller }))),
         bus.Subscribe<ZWaveControllerLostEvent>(e => channel.Writer.TryWrite(("event", new { type = "controller", controller = e.Controller }))),
     ];
     var unsubscribeLog = liveLog.Subscribe(line => channel.Writer.TryWrite(("log", line!)));
     var unsubscribeSerial = serialFeed.Subscribe(line => channel.Writer.TryWrite(("serial", line!)));
+    Action onHeal = () => channel.Writer.TryWrite(("heal", HealState()));
+    heal.Changed += onHeal;
     try
     {
         await http.Response.WriteAsync(": connected\n\n", ct);
@@ -196,6 +287,7 @@ app.MapGet("/api/stream", async (HttpContext http, CancellationToken ct) =>
         foreach (var s in subscriptions) s.Dispose();
         unsubscribeLog();
         unsubscribeSerial();
+        heal.Changed -= onHeal;
     }
 });
 
@@ -206,6 +298,16 @@ Console.WriteLine(allowWrites ? "Writes are ALLOWED (--allow-writes)." : "Read-o
 await app.RunAsync();
 await StopAsync();
 return 0;
+
+object HealState() => new
+{
+    allowWrites,
+    running = heal.Running,
+    schedule = heal.Schedule,
+    next = heal.NextRun(),
+    progress = heal.Progress,
+    last = heal.Last,
+};
 
 string? ArgValue(string name)
 {
@@ -250,3 +352,6 @@ internal sealed class LiveFeed<T>(int capacity)
         };
     }
 }
+
+/// <summary>The body of a manual heal.</summary>
+record HealRequest(bool? Confirm, int[]? Nodes, bool OnlyFlagged, bool? IncludeSleeping);

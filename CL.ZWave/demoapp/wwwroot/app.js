@@ -2,6 +2,8 @@
 // app format has a renderer below; values and metadata come from /api/nodes/{controller}/{id}/views. Credential slot
 // widgets (keypads) also get a guided learn wizard that ends with a test scan.
 import { Dialog } from "./lib/bootstrap/bootstrap.bundle.min.js";
+import { initMesh, showMesh, meshEvent } from "./mesh.js";
+import { initBattery, showBattery, batteryEvent } from "./battery.js";
 
 const state = { info: null, nodes: [], current: null, view: null, tab: 0, activity: {}, scans: {} };
 const nodeKey = (controller, id) => `${controller}/${id}`;
@@ -870,19 +872,23 @@ async function startSerial() {
   $("#serial-clear").onclick = () => { serial.lines = []; $("#serial-count").textContent = "0 lines"; redrawSerial(); };
 }
 
-function showPage(name) {
-  const serialPage = name === "serial";
-  $("#page-devices").hidden = serialPage;
-  $("#page-serial").hidden = !serialPage;
-  for (const [id, active] of [["#go-devices", !serialPage], ["#go-serial", serialPage]]) {
-    $(id).classList.toggle("active", active);
-    $(id).setAttribute("aria-selected", String(active));
+const PAGES = ["devices", "mesh", "battery", "serial"];
+function showPage(name, push = true) {
+  if (!PAGES.includes(name)) name = "devices";
+  for (const p of PAGES) {
+    $(`#page-${p}`).hidden = p !== name;
+    $(`#go-${p}`).classList.toggle("active", p === name);
+    $(`#go-${p}`).setAttribute("aria-selected", String(p === name));
   }
-  if (serialPage) redrawSerial();
+  if (push && location.hash !== `#${name}`) history.replaceState(null, "", `#${name}`);
+  document.title = `CL.ZWave · ${$(`#go-${name}`).textContent}`;
+  if (name === "serial") redrawSerial();
+  if (name === "mesh") showMesh().catch((e) => toast(e.message));
+  if (name === "battery") showBattery();
 }
 
-$("#go-devices").addEventListener("click", () => showPage("devices"));
-$("#go-serial").addEventListener("click", () => showPage("serial"));
+for (const p of PAGES) $(`#go-${p}`).addEventListener("click", () => showPage(p));
+addEventListener("hashchange", () => showPage(location.hash.slice(1), false));
 
 // ── Start ─────────────────────────────────────────────────────────────────
 
@@ -897,6 +903,9 @@ function scheduleRefresh(nodeChanged) {
 
 async function start() {
   state.info = await api("/api/info");
+  const shared = { api, el, ago, toast, state };
+  initMesh(shared);
+  initBattery(shared);
   const mode = $("#mode");
   mode.textContent = state.info.allowWrites ? "writes allowed" : "read-only";
   mode.className = `badge ${state.info.allowWrites ? "theme-warning" : "badge-subtle theme-secondary"}`;
@@ -913,13 +922,17 @@ async function start() {
   const stream = new EventSource("/api/stream");
   stream.addEventListener("log", (m) => addLog(JSON.parse(m.data)));
   stream.addEventListener("serial", (m) => addSerial(JSON.parse(m.data)));
+  stream.addEventListener("mesh", (m) => meshEvent("mesh", JSON.parse(m.data)));
+  stream.addEventListener("heal", (m) => meshEvent("heal", JSON.parse(m.data)));
   stream.addEventListener("event", (m) => {
+    batteryEvent();
     const e = JSON.parse(m.data);
     remember(e);
     const c = state.current;
     scheduleRefresh(c && e.controller === c.controller && e.nodeId === c.id);
   });
   addEventListener("pagehide", () => stream.close());
+  showPage(location.hash.slice(1), false);
 }
 
 start().catch((e) => toast(e.message));
