@@ -75,6 +75,28 @@ const valueBlock = (bound, unit) =>
 const toolbar = (...items) => el("div", { class: "d-flex flex-wrap align-items-center gap-3" }, ...items);
 const hint = (text) => (text ? el("small", { class: "fg-3" }, text) : null);
 
+// How fresh a value is: "2 min ago" (kept current by a timer) and an "unconfirmed" mark for values the node has not
+// reported in this run (from the cache, or set by a command, or from a node that stopped answering).
+function ago(iso) {
+  const s = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 1000));
+  if (s < 60) return "just now";
+  if (s < 3600) return `${Math.floor(s / 60)} min ago`;
+  if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
+  return `${Math.floor(s / 86400)} d ago`;
+}
+
+function freshness(w) {
+  const states = [w.value, ...Object.values(w.bindings ?? {})].map((b) => b?.state).filter(Boolean);
+  if (!states.length) return null;
+  const known = states.filter((s) => s.updatedAt && !s.updatedAt.startsWith("0001"));
+  const newest = known.length ? known.map((s) => s.updatedAt).sort().at(-1) : null;
+  const unconfirmed = states.some((s) => !s.confirmed);
+  return el("small", { class: "d-flex flex-wrap align-items-center gap-2 fg-3" },
+    newest ? el("span", { class: "age", "data-updated": newest, title: `${new Date(newest).toLocaleString()} · ${states.at(-1).source}` }, ago(newest)) : el("span", {}, "age unknown"),
+    unconfirmed ? el("span", { class: "badge badge-subtle theme-warning", title: "The node has not reported this value in this run; it may be out of date." }, "unconfirmed") : null);
+}
+setInterval(() => { for (const e of document.querySelectorAll(".age")) e.textContent = ago(e.dataset.updated); }, 15000);
+
 // A widget card. Wide widgets (sections, optimized settings) take the whole row.
 function card(w, ...content) {
   const wide = w.type === "section" || w.type === "recommendations";
@@ -82,7 +104,8 @@ function card(w, ...content) {
     el("div", { class: "card-body" },
       el("h3", { class: "fs-sm fw-semibold fg-3 mb-0" }, w.label),
       ...content,
-      hint(w.text)));
+      hint(w.text),
+      w.type === "section" || w.type === "recommendations" ? null : freshness(w)));
 }
 
 // ── Actions ───────────────────────────────────────────────────────────────
@@ -596,6 +619,38 @@ $("#learn").addEventListener("close", () => { if (wiz) { cancelPending(); wiz = 
 
 // ── Pages ─────────────────────────────────────────────────────────────────
 
+async function refreshNode(ev) {
+  const n = state.current;
+  const button = ev.currentTarget;
+  button.disabled = true;
+  try {
+    await api(`/api/nodes/${encodeURIComponent(n.controller)}/${n.id}/refresh`, { method: "POST" });
+    toast(n.sleeping ? `${n.name}: sleeps, refreshed at its next wake-up` : `${n.name}: refreshed`);
+  } catch (e) {
+    toast(`${n.name}: ${e.message}`);
+  } finally {
+    button.disabled = false;
+    await loadView();
+  }
+}
+
+$("#refresh-all").addEventListener("click", async (ev) => {
+  const button = ev.currentTarget;
+  button.disabled = true;
+  button.textContent = "Refreshing…";
+  try {
+    await api("/api/refresh", { method: "POST" });
+    toast("Refreshed every node that can be reached; sleeping ones at their next wake-up");
+  } catch (e) {
+    toast(e.message);
+  } finally {
+    button.disabled = false;
+    button.textContent = "Refresh all";
+    await loadNodes();
+    await loadView();
+  }
+});
+
 function drawNodes() {
   $("#nodes").replaceChildren(...state.nodes.map((n) => {
     const active = state.current && state.current.id === n.id && state.current.controller === n.controller;
@@ -635,7 +690,8 @@ function drawView() {
       el("div", { class: "d-flex flex-wrap align-items-center gap-3 fs-sm fg-3" },
         el("span", {}, v.deviceId ? `Device file ${v.deviceId}` : "No device file"),
         el("span", { class: "badge badge-outline theme-secondary" }, v.isGeneric ? "generic view" : "app file view"),
-        v.category ? el("span", {}, v.category) : null)),
+        v.category ? el("span", {}, v.category) : null,
+        el("button", { type: "button", class: "btn btn-sm btn-outline theme-secondary", onclick: refreshNode, title: "Read this node's changing values again" }, "Refresh"))),
     activityFeed(activityOpen),
     v.views.length > 1
       ? el("div", { class: "nav nav-underline", role: "tablist" }, v.views.map((view, i) => el("button", {
@@ -676,6 +732,7 @@ function describe(e) {
     case "value": return `${e.commandClass} · ${e.property}${e.key ? " · " + e.key : ""} = ${short(e.value)}`;
     case "status": return `status: ${e.status.toLowerCase()}`;
     case "ready": return "interview complete";
+    case "refreshed": return e.success ? "values refreshed" : `refresh incomplete: ${e.error}`;
     default: return null;
   }
 }

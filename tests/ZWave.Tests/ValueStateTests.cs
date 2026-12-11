@@ -65,6 +65,18 @@ public class ValueStateTests
     }
 
     [Fact]
+    public void Views_carry_the_state_of_their_values()
+    {
+        var node = new ZWaveNode(2);
+        var stamp = new DateTimeOffset(2026, 12, 11, 8, 0, 0, TimeSpan.Zero);
+        node.SetValue(Level, 80, new ValueState(stamp, ValueSource.Cache, false));
+
+        var bound = CL.ZWave.Devices.Views.ViewBuilder.Bind(node, Level);
+        Assert.Equal(new ValueState(stamp, ValueSource.Cache, false), bound.State);
+        Assert.Null(CL.ZWave.Devices.Views.ViewBuilder.Bind(node, new ValueId(CommandClasses.Battery, 0, "other")).State);
+    }
+
+    [Fact]
     public void Lists_of_supported_types_and_scales_survive_the_cache()
     {
         // The CCs store these as List<int>; without them a refresh after a restart cannot tell what to read.

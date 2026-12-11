@@ -99,7 +99,23 @@ app.MapGet("/api/nodes", () => zwave.Controllers.Values.Where(c => c.Driver is n
         ready = n.IsReady,
         sleeping = n.IsSleeping,
         waitingForWakeUp = n.WaitingForWakeUp,
+        lastSeen = n.LastSeen,
     })));
+
+// Refreshing only reads values, so it is allowed without --allow-writes.
+app.MapPost("/api/refresh", async (CancellationToken ct) =>
+{
+    foreach (var c in zwave.Controllers.Values) await c.RefreshAsync(null, ct);
+    return Results.Json(new { ok = true });
+});
+
+app.MapPost("/api/nodes/{controller}/{id:int}/refresh", async (string controller, int id, CancellationToken ct) =>
+{
+    var c = zwave.Controller(controller);
+    if (c.IsFailure) return Results.NotFound();
+    var r = await c.Value!.RefreshAsync((ushort)id, ct);
+    return r.IsFailure ? Results.Json(new { error = r.Error!.Message, code = r.Error.Code }, statusCode: 400) : Results.Json(new { ok = true });
+});
 
 app.MapGet("/api/nodes/{controller}/{id:int}/views", (string controller, int id) =>
 {
@@ -134,6 +150,7 @@ app.MapGet("/api/stream", async (HttpContext http, CancellationToken ct) =>
     [
         bus.Subscribe<ZWaveValueChangedEvent>(e => channel.Writer.TryWrite(("event", new { type = "value", controller = e.Controller, nodeId = e.NodeId, valueId = e.ValueId.ToString(), commandClass = e.ValueId.CommandClass.ToString(), property = e.ValueId.Property, key = e.ValueId.PropertyKey, value = e.Value, time = DateTimeOffset.Now }))),
         bus.Subscribe<ZWaveNodeStatusEvent>(e => channel.Writer.TryWrite(("event", new { type = "status", controller = e.Controller, nodeId = e.NodeId, status = e.Status.ToString() }))),
+        bus.Subscribe<ZWaveNodeRefreshedEvent>(e => channel.Writer.TryWrite(("event", new { type = "refreshed", controller = e.Controller, nodeId = e.NodeId, success = e.Success, error = e.Error, time = DateTimeOffset.Now }))),
         bus.Subscribe<ZWaveNodeReadyEvent>(e => channel.Writer.TryWrite(("event", new { type = "ready", controller = e.Controller, nodeId = e.NodeId }))),
         bus.Subscribe<ZWaveFeatureEvent>(e => channel.Writer.TryWrite(("event", new { type = "feature", controller = e.Controller, nodeId = e.NodeId, feature = e.Feature, name = e.Name, data = e.Data, time = DateTimeOffset.Now }))),
         bus.Subscribe<ZWaveValueNotificationEvent>(e => channel.Writer.TryWrite(("event", new { type = "notification", controller = e.Controller, nodeId = e.NodeId, commandClass = e.ValueId.CommandClass.ToString(), property = e.ValueId.Property, key = e.ValueId.PropertyKey, value = e.Value, time = DateTimeOffset.Now }))),

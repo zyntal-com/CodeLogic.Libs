@@ -28,7 +28,10 @@
   <main class="container-fluid app-main" id="page-devices">
     <div class="row g-7">
       <div class="col-12 md:col-4 lg:col-3">
-        <h2 class="fs-sm fw-semibold fg-3 mb-3">Nodes</h2>
+        <div class="d-flex align-items-center justify-content-between mb-3">
+          <h2 class="fs-sm fw-semibold fg-3 mb-0">Nodes</h2>
+          <button type="button" id="refresh-all" class="btn btn-sm btn-outline theme-secondary" title="Read the changing values of every node again (reads only; sleeping nodes at their next wake-up)">Refresh all</button>
+        </div>
         <div id="nodes" class="list-group" aria-label="Nodes"></div>
       </div>
       <section id="node" class="col-12 md:col-8 lg:col-9" aria-live="polite">

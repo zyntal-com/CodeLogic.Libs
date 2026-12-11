@@ -262,7 +262,7 @@ the node value store, the network cache, `RefreshValuesAsync` per CC, the wake-u
 4. **Health (done).** Mains nodes silent for `healthMinutes` (default 60) get a NoOperation ping at `Poll` priority;
    status events follow. A dead node is pinged with back-off, and its values are marked unconfirmed until it
    answers again.
-5. **Demo.** Value age ("2 min ago") and an "unconfirmed" mark on cards; a refresh button per node and a
+5. **Demo (done; per-value poll settings are not shown).** Value age ("2 min ago") and an "unconfirmed" mark on cards; a refresh button per node and a
    "Refresh all" with progress; the poll settings shown per value.
 
 Tests: mock network with a fake clock: refresh order and priority, wake-up queueing, skip-if-fresh polling,

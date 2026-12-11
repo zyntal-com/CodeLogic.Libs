@@ -210,6 +210,9 @@ The controller does this for every interviewed node after each connect (`refresh
 - Settings and stored data (Configuration, associations, user codes) are not part of it: read those on request.
 - A node that does not answer is marked dead and not asked again in that round.
 
+A view widget's `BoundValue` carries the `ValueState` of its value as `State`, so a UI can show how old a value is and
+mark it unconfirmed, as the demo does.
+
 **Health.** A node that can be reached and was silent for `healthMinutes` gets a No Operation ping at the lowest
 priority. An answer keeps it alive; no answer marks it dead and its values become unconfirmed (`Confirmed = false`). A
 dead node is pinged again after 1, 2, 4 … minutes (never later than `healthMinutes`), and when it answers it is

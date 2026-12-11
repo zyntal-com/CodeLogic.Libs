@@ -26,7 +26,8 @@ public sealed record ViewModel(string Id, string Title, IReadOnlyList<WidgetMode
 /// <param name="Id">The value.</param>
 /// <param name="Current">Its current value, or null.</param>
 /// <param name="Metadata">Its metadata, or null.</param>
-public sealed record BoundValue(ValueId Id, object? Current, ValueMetadata? Metadata);
+/// <param name="State">When the value was stored, where it came from and whether the node confirmed it; null when there is no value.</param>
+public sealed record BoundValue(ValueId Id, object? Current, ValueMetadata? Metadata, Nodes.ValueState? State = null);
 
 /// <summary>A resolved widget: everything needed to draw it and to act on it.</summary>
 public sealed record WidgetModel
