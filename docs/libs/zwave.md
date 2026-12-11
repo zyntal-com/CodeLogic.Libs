@@ -218,6 +218,12 @@ priority. An answer keeps it alive; no answer marks it dead and its values becom
 dead node is pinged again after 1, 2, 4 … minutes (never later than `healthMinutes`), and when it answers it is
 refreshed. Nodes that sleep are not pinged.
 
+**Sleeping nodes that never wake.** An interview waits for a sleeping node's wake-up for two of its wake-up intervals
+(24 hours while the interval is not known yet, for instance a node that was never interviewed). After that the node is
+marked dead, its values become unconfirmed and the interview stops waiting. The node is not given up: when it wakes
+later, it is alive again and its interview continues where it stopped. A node that was never interviewed starts its
+interview at its first wake-up, also when no interview was waiting.
+
 **Polling** is off by default. With `polling` on, the values a device file lists under `poll` are read at their interval
 (60 seconds at the least), at the lowest priority, within `pollsPerMinute`. A value that a report or an earlier poll
 updated within its interval is skipped, so devices that report are never polled. Devices that sleep and dead nodes are

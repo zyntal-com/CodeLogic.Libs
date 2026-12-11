@@ -22,6 +22,8 @@ comes from JSON device files that the application supplies.
   sleeping nodes and dead nodes are skipped. The network cache now keeps list values (supported sensor types, scales).
 - **Views:** `BoundValue.State` carries each value's `ValueState`, so a UI can show its age and whether it is confirmed.
   The demo shows "2 min ago" and an "unconfirmed" mark on its cards, a Refresh button per node and "Refresh all".
+- **Wake-up timeout:** an interview waits two wake-up intervals (24 h when unknown) for a sleeping node, then marks it
+  dead instead of waiting for ever. When the node wakes, it is alive again and its interview continues.
 - **Health:** `healthMinutes` (default 60, 0 is off): a node that can be reached and was silent that long gets a No Operation ping at the lowest priority. No answer marks it dead and its values unconfirmed; dead nodes are pinged with back-off and refreshed when they answer. `ZWaveNode.LastSeen` is new.
 - **Refresh:** `RefreshAsync` reads the changing values of one node or all nodes at the lowest priority, sleeping nodes
   at their next wake-up (`ZWaveNodeRefreshedEvent`). The controller option `refreshOnConnect` (default on) does it

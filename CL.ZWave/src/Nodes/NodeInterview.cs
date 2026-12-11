@@ -38,6 +38,19 @@ public sealed class NodeInterview(ZWaveDriver driver)
     public async Task<Result> InterviewAsync(ZWaveNode node, CancellationToken cancellationToken = default)
     {
         if (node.Id == driver.Context.OwnNodeId) return Result.Success();
+        if (!driver.TryBeginInterview(node.Id)) return Result.Success(); // one is running already; it carries on
+        try
+        {
+            return await InterviewCoreAsync(node, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            driver.EndInterview(node.Id);
+        }
+    }
+
+    private async Task<Result> InterviewCoreAsync(ZWaveNode node, CancellationToken cancellationToken)
+    {
         Log.Info($"Z-Wave: interviewing node {node.Id} (stage {node.InterviewStage})");
         node.KeepAwake = true;
         try
@@ -103,7 +116,7 @@ public sealed class NodeInterview(ZWaveDriver driver)
 
     private async Task<Result> QueryNodeInfoAsync(ZWaveNode node, CancellationToken ct)
     {
-        var awake = await driver.WaitForWakeUpAsync(node, ct).ConfigureAwait(false);
+        var awake = await driver.WaitForWakeUpAsync(node, ct, driver.WakeUpTimeout(node)).ConfigureAwait(false);
         if (awake.IsFailure) return awake;
         var nif = await driver.Host.SendAsync(new RequestNodeInfoRequest(node.Id), ct).ConfigureAwait(false);
         if (nif.IsFailure) return nif.Error!;

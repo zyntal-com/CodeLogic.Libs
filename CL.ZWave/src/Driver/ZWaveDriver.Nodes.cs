@@ -92,7 +92,10 @@ public sealed partial class ZWaveDriver
     }
 
     /// <summary>Waits until a sleeping node is awake (returns at once for nodes that do not sleep).</summary>
-    public async Task<Result> WaitForWakeUpAsync(ZWaveNode node, CancellationToken cancellationToken = default)
+    /// <param name="node">The node.</param>
+    /// <param name="cancellationToken">Stops the wait.</param>
+    /// <param name="timeout">How long to wait; null waits until the node wakes or the token is cancelled.</param>
+    public async Task<Result> WaitForWakeUpAsync(ZWaveNode node, CancellationToken cancellationToken = default, TimeSpan? timeout = null)
     {
         if (!node.IsSleeping || node.Status == NodeStatus.Awake) return Result.Success();
         var tcs = _wakeUps.GetOrAdd(node.Id, _ => new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously));
@@ -101,8 +104,17 @@ public sealed partial class ZWaveDriver
         node.WaitingForWakeUp = true;
         try
         {
-            await tcs.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+            if (timeout is { } limit) await tcs.Task.WaitAsync(limit, cancellationToken).ConfigureAwait(false);
+            else await tcs.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
             return Result.Success();
+        }
+        catch (TimeoutException)
+        {
+            _wakeUps.TryRemove(node.Id, out _);
+            var waited = timeout?.TotalMinutes ?? 0;
+            _log.Info($"Z-Wave: node {node.Id} did not wake up within {waited:0.#} minutes; marking it dead until it does");
+            SetStatus(node, NodeStatus.Dead);
+            return Error.Timeout(ZWaveErrors.NodeTimeout, $"Node {node.Id} did not wake up within {waited:0.#} minutes.");
         }
         catch (OperationCanceledException)
         {
@@ -114,12 +126,28 @@ public sealed partial class ZWaveDriver
         }
     }
 
+    /// <summary>How long to wait for a sleeping node: a few of its wake-up intervals, or the fallback while the interval is unknown.</summary>
+    /// <param name="node">The node.</param>
+    public TimeSpan WakeUpTimeout(ZWaveNode node) =>
+        node.GetValue(WakeUpCc.WakeUpInterval) is { } v && Cch.ToInt(v) is > 0 and var seconds
+            ? TimeSpan.FromSeconds((double)seconds * Math.Max(1, Options.WakeUpWaitIntervals))
+            : Options.WakeUpWaitFallback;
+
+    private readonly ConcurrentDictionary<ushort, byte> _interviewing = new();
+
+    internal bool TryBeginInterview(ushort nodeId) => _interviewing.TryAdd(nodeId, 0);
+
+    internal void EndInterview(ushort nodeId) => _interviewing.TryRemove(nodeId, out _);
+
     private void OnWakeUp(ZWaveNode node)
     {
         SetStatus(node, NodeStatus.Awake);
         _lastActivity[node.Id] = Environment.TickCount64;
         ScheduleSleep(node);
         RefreshAfterWakeUp(node);
+        // A node that was never interviewed, or whose interview gave up waiting for it, continues now it is awake.
+        if (!node.IsReady && node.InterviewStage < InterviewStage.Complete && !_interviewing.ContainsKey(node.Id) && _cts is { } icts)
+            _ = Task.Run(() => new NodeInterview(this).InterviewAsync(node, icts.Token), CancellationToken.None);
         RunDeviceHook(node, d => d.OnWakeUp());
     }
 

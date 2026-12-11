@@ -36,18 +36,20 @@ public class NodeTests
         }
     }
 
-    private static async Task<Rig> StartAsync()
+    private static Task<Rig> StartAsync() => StartAsync(new ZWaveDriverOptions
+    {
+        ReportTimeout = TimeSpan.FromMilliseconds(300),
+        NonceTimeout = TimeSpan.FromMilliseconds(300),
+        SleepAfterIdle = TimeSpan.FromMilliseconds(200),
+    });
+
+    private static async Task<Rig> StartAsync(ZWaveDriverOptions options)
     {
         var fake = new FakeController();
         var network = new MockNetwork(fake);
         var host = new SerialApiHost(fake, Fast);
         (await host.StartAsync()).ThrowIfFailure();
-        var driver = new ZWaveDriver(host, new ZWaveDriverOptions
-        {
-            ReportTimeout = TimeSpan.FromMilliseconds(300),
-            NonceTimeout = TimeSpan.FromMilliseconds(300),
-            SleepAfterIdle = TimeSpan.FromMilliseconds(200),
-        });
+        var driver = new ZWaveDriver(host, options);
         driver.Start(MockNetwork.HomeId, MockNetwork.ControllerId);
         return new Rig { Fake = fake, Network = network, Host = host, Driver = driver };
     }
@@ -230,6 +232,50 @@ public class NodeTests
         await all.WaitAsync(TimeSpan.FromSeconds(10));
         Assert.False(rig.Driver.Nodes[3].WaitingForWakeUp);
         Assert.True(rig.Driver.Nodes[3].IsReady);
+    }
+
+    [Fact]
+    public async Task A_sleeping_node_that_never_wakes_is_marked_dead_and_the_interview_continues_when_it_does()
+    {
+        await using var rig = await StartAsync(new ZWaveDriverOptions
+        {
+            ReportTimeout = TimeSpan.FromMilliseconds(300),
+            SleepAfterIdle = TimeSpan.FromMilliseconds(200),
+            WakeUpWaitFallback = TimeSpan.FromMilliseconds(400),
+        });
+        var sleeper = rig.Network.Add(new MockNode(3)
+        {
+            Protocol = new NodeProtocolInfo { IsListening = false, IsRouting = true, SupportedDataRates = DataRates.Rate40k, HasSpecificDeviceClass = true },
+            DeviceClass = new DeviceClass(0x04, 0x07, 0x01),
+            Nif = [CommandClasses.Battery, CommandClasses.WakeUp],
+            Handler = cc => cc switch
+            {
+                BatteryGet => [new BatteryReport(80)],
+                WakeUpIntervalGet => [new WakeUpIntervalReport(3600, 1)],
+                _ => [],
+            },
+        });
+        rig.Driver.GetOrAddNode(3);
+
+        var r = await rig.Driver.InterviewNodeAsync(3).WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.True(r.IsFailure);
+        Assert.Equal(ZWaveErrors.NodeTimeout, r.Error!.Code);
+        Assert.Equal(NodeStatus.Dead, rig.Driver.Nodes[3].Status);
+        Assert.False(rig.Driver.Nodes[3].WaitingForWakeUp);
+
+        sleeper.WakeUp(); // it was only out of reach: the interview picks up where it stopped
+        await WaitUntilAsync(() => rig.Driver.Nodes[3].IsReady);
+        Assert.NotEqual(NodeStatus.Dead, rig.Driver.Nodes[3].Status);
+    }
+
+    [Fact]
+    public async Task The_wake_up_wait_is_a_few_wake_up_intervals_or_the_fallback()
+    {
+        await using var rig = await StartAsync();
+        var node = rig.Driver.GetOrAddNode(3);
+        Assert.Equal(TimeSpan.FromHours(24), rig.Driver.WakeUpTimeout(node));
+        node.SetValue(WakeUpCc.WakeUpInterval, 3600);
+        Assert.Equal(TimeSpan.FromHours(2), rig.Driver.WakeUpTimeout(node));
     }
 
     [Fact]
