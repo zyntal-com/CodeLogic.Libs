@@ -199,10 +199,16 @@ public sealed class ZWaveLibrary : ILibrary, IAsyncDisposable
     // ── Shortcuts to the default controller ───────────────────────────────────
 
     /// <summary>Sets a value on the default controller's network.</summary>
-    public Task<Result> SetValueAsync(ushort nodeId, ValueId valueId, object? value, ValueSetOptions? options = null, CancellationToken cancellationToken = default) =>
-        Controller() is { IsSuccess: true } c ? c.Value!.SetValueAsync(nodeId, valueId, value, options, cancellationToken) : Task.FromResult<Result>(Controller().Error!);
+    public Task<Result> SetValueAsync(ushort nodeId, ValueId valueId, object? value, ValueSetOptions? options = null, CancellationToken cancellationToken = default)
+    {
+        var c = Controller();
+        return c.IsFailure ? Task.FromResult<Result>(c.Error!) : c.Value!.SetValueAsync(nodeId, valueId, value, options, cancellationToken);
+    }
 
     /// <summary>Polls a value on the default controller's network.</summary>
-    public Task<Result<object?>> PollValueAsync(ushort nodeId, ValueId valueId, CancellationToken cancellationToken = default) =>
-        Controller() is { IsSuccess: true } c ? c.Value!.PollValueAsync(nodeId, valueId, cancellationToken) : Task.FromResult<Result<object?>>(Controller().Error!);
+    public Task<Result<object?>> PollValueAsync(ushort nodeId, ValueId valueId, CancellationToken cancellationToken = default)
+    {
+        var c = Controller();
+        return c.IsFailure ? Task.FromResult<Result<object?>>(c.Error!) : c.Value!.PollValueAsync(nodeId, valueId, cancellationToken);
+    }
 }

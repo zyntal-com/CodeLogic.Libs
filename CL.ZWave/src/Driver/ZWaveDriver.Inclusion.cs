@@ -639,13 +639,19 @@ public sealed partial class ZWaveDriver
         return await StopInclusionAsync(waitForCallback: false).ConfigureAwait(false);
     }
 
+    private static bool MatchesNwiHomeId(string dsk, ReadOnlySpan<byte> nwiHomeId)
+    {
+        var parsed = Dsk.Parse(dsk);
+        return !parsed.IsFailure && Dsk.NwiHomeId(parsed.Value!).AsSpan().SequenceEqual(nwiHomeId);
+    }
+
     private void OnSmartStartRequest(ApplicationUpdateSmartStartHomeId request)
     {
         ProvisioningEntry? entry;
         lock (_provisioningLock)
         {
             entry = _provisioning.FirstOrDefault(e => e.Active && e.NodeId is null && e.LongRange == request.IsLongRange
-                && Dsk.Parse(e.Dsk) is { IsSuccess: true } d && Dsk.NwiHomeId(d.Value!).AsSpan().SequenceEqual(request.NwiHomeId));
+                && MatchesNwiHomeId(e.Dsk, request.NwiHomeId));
         }
         if (entry is null)
         {

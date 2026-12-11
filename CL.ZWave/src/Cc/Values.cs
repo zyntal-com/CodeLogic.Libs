@@ -215,10 +215,21 @@ public static class CcEncoding
     /// <param name="scale">The scale.</param>
     /// <param name="precision">Decimal places, or null for as few as the value needs.</param>
     /// <param name="size">Least number of value bytes (1, 2 or 4), or null for the smallest that fits.</param>
+    /// <exception cref="ArgumentOutOfRangeException">The value does not fit in 4 bytes at the precision.</exception>
     public static PayloadWriter WriteFloatWithScale(this PayloadWriter writer, double value, byte scale, int? precision = null, int? size = null)
     {
         var p = precision ?? GetPrecision(value);
-        var raw = (long)Math.Round(value * Math.Pow(10, p));
+        var raw = Math.Round(value * Math.Pow(10, p));
+        // Without a fixed precision, give up decimals until the value fits in 4 bytes.
+        while (precision is null && p > 0 && raw is < int.MinValue or > int.MaxValue)
+            raw = Math.Round(value * Math.Pow(10, --p));
+        if (raw is < int.MinValue or > int.MaxValue || double.IsNaN(raw))
+            throw new ArgumentOutOfRangeException(nameof(value), value, $"{value} does not fit in 4 bytes with {p} decimal place(s).");
+        return WriteFloat(writer, (long)raw, p, scale, size);
+    }
+
+    private static PayloadWriter WriteFloat(PayloadWriter writer, long raw, int p, byte scale, int? size)
+    {
         var width = raw is >= sbyte.MinValue and <= sbyte.MaxValue ? 1 : raw is >= short.MinValue and <= short.MaxValue ? 2 : 4;
         if (size is { } wanted && wanted > width) width = wanted >= 4 ? 4 : 2;
         writer.Byte((byte)(((p & 0x07) << 5) | ((scale & 0x03) << 3) | width));

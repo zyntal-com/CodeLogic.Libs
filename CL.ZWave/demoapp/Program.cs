@@ -101,15 +101,19 @@ app.MapGet("/api/nodes", () => zwave.Controllers.Values.Where(c => c.Driver is n
     })));
 
 app.MapGet("/api/nodes/{controller}/{id:int}/views", (string controller, int id) =>
-    zwave.Controller(controller) is { IsSuccess: true } c && c.Value!.GetViews((ushort)id) is { IsSuccess: true } v
-        ? Results.Text(JsonSerializer.Serialize(v.Value, json), "application/json")
-        : Results.NotFound());
+{
+    var c = zwave.Controller(controller);
+    if (c.IsFailure) return Results.NotFound();
+    var v = c.Value!.GetViews((ushort)id);
+    return v.IsFailure ? Results.NotFound() : Results.Text(JsonSerializer.Serialize(v.Value, json), "application/json");
+});
 
 app.MapPost("/api/nodes/{controller}/{id:int}/invoke", async (string controller, int id, WidgetAction action, CancellationToken ct) =>
 {
     if (!allowWrites)
         return Results.Json(new { error = "The demo is read-only. Start it with --allow-writes to send commands." }, statusCode: 403);
-    if (zwave.Controller(controller) is not { IsSuccess: true } c) return Results.NotFound();
+    var c = zwave.Controller(controller);
+    if (c.IsFailure) return Results.NotFound();
     var r = await c.Value!.InvokeAsync((ushort)id, action, ct);
     return r.IsSuccess
         ? Results.Text(JsonSerializer.Serialize(new { ok = true, result = r.Value }, json), "application/json")

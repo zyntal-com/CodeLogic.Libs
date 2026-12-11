@@ -130,6 +130,8 @@ public sealed class SerialApiHost : IAsyncDisposable
     public async Task<Result> StartAsync(CancellationToken cancellationToken = default)
     {
         if (_running) return Result.Success();
+        // After a lost connection the old loops are still set up: end them first (they wait on the old channel).
+        await StopAsync().ConfigureAwait(false);
         var opened = await _transport.OpenAsync(cancellationToken).ConfigureAwait(false);
         if (opened.IsFailure) return opened;
 
@@ -363,7 +365,7 @@ public sealed class SerialApiHost : IAsyncDisposable
 
         var callbackTimeout = request.CallbackTimeout ?? Timeouts.SendDataCallback;
         var callbackStarted = Time.GetTimestamp();
-        var abortSent = !request.IsSendData;
+        var abortSent = !request.IsSendData || responseTimedOut; // the response timeout already sent the abort
         while (true)
         {
             SerialMessage? msg;

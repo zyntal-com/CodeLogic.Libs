@@ -223,6 +223,11 @@ public sealed partial class ZWaveDriver : IAsyncDisposable
         {
             return Error.Unavailable(ZWaveErrors.Cancelled, "The command was cancelled while queued.");
         }
+        catch (Exception ex) when (ex is ArgumentException or OverflowException)
+        {
+            // A value the command cannot encode, found while serializing it.
+            return Error.Validation(ZWaveErrors.PayloadInvalid, $"The command for node {node.Id} cannot be sent: {ex.Message}");
+        }
         finally
         {
             EndActivity(node);
@@ -368,6 +373,15 @@ public sealed partial class ZWaveDriver : IAsyncDisposable
         var useClass = securityClass == SecurityClass.Temporary ? (SecurityClass?)null : securityClass;
         var encap = new Security2MessageEncapsulation(payload, useClass);
 
+        // A SPAN set up under another class (e.g. from a frame the node sent with a lower class) gives nonces the
+        // node cannot match with this class's key: start a fresh SPAN for this class instead.
+        if (useClass is { } wanted && m.GetSpanState(node.Id) == SpanState.Span
+            && m.GetSpanSecurityClass(node.Id) is { } spanClass && spanClass != SecurityClass.Temporary && spanClass != wanted)
+        {
+            _log.Debug($"Z-Wave: the S2 SPAN with node {node.Id} uses {spanClass}; starting a new one for {wanted}");
+            m.ClearSpan(node.Id);
+        }
+
         for (var attempt = 0; attempt < 2; attempt++)
         {
             if (m.GetSpanState(node.Id) is SpanState.None or SpanState.LocalEi)
@@ -456,6 +470,9 @@ public sealed partial class ZWaveDriver : IAsyncDisposable
             }
             return Result.Success();
         }
+        if (bytes.Length > max)
+            return Error.Validation(ZWaveErrors.PayloadTooLong,
+                $"The command for node {node.Id} is {bytes.Length} bytes; the controller takes {max} and the node has no Transport Service.");
         return await SendBytesAsync(node, bytes, options, ct).ConfigureAwait(false);
     }
 
@@ -688,7 +705,8 @@ public sealed partial class ZWaveDriver : IAsyncDisposable
                 NodeId = node.Id,
                 EndpointIndex = inner.EndpointIndex,
             };
-            await SendReplyAsync(node.Id, reply, inner.SecurityClass ?? SecurityClass.None).ConfigureAwait(false);
+            // Not awaited: an encrypted reply may wait for a nonce report, and only this receive loop delivers it.
+            _ = Task.Run(() => SendReplyAsync(node.Id, reply, inner.SecurityClass ?? SecurityClass.None));
         }
     }
 

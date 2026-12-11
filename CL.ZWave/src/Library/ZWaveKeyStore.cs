@@ -54,9 +54,9 @@ public sealed class ZWaveKeyStore
             {
                 var dir = Path.GetDirectoryName(Path.GetFullPath(path));
                 if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
-                File.WriteAllText(path, root.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
-                RestrictPermissions(path);
+                Write(path, root.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
             }
+            RestrictPermissions(path); // also a file someone put there with looser permissions
             return new ZWaveKeyStore(classic, longRange);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException)
@@ -83,8 +83,19 @@ public sealed class ZWaveKeyStore
         return generated;
     }
 
+    // On Unix the file is created readable by its owner only, so the keys are never readable by others.
+    private static void Write(string path, string json)
+    {
+        var options = new FileStreamOptions { Mode = FileMode.Create, Access = FileAccess.Write };
+        if (!OperatingSystem.IsWindows()) options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+        using var stream = new FileStream(path, options);
+        using var writer = new StreamWriter(stream);
+        writer.Write(json);
+    }
+
     private static void RestrictPermissions(string path)
     {
+        if (!File.Exists(path)) return;
         if (OperatingSystem.IsWindows()) return;
         try
         {

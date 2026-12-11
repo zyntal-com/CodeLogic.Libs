@@ -247,8 +247,9 @@ public sealed class NodeInterview(ZWaveDriver driver)
             {
                 supported.AddRange(report.CommandClasses.Supported);
                 if (report.ReportsToFollow == 0) break;
-                r = await driver.WaitForAsync((inner, _) => inner.NodeId == node.Id && inner is SecurityCommandsSupportedReport, TimeSpan.FromSeconds(5), ct)
-                    .ConfigureAwait(false) is { IsSuccess: true } next ? next.Value : Error.Timeout(ZWaveErrors.NodeTimeout, "missing report");
+                var next = await driver.WaitForAsync((inner, _) => inner.NodeId == node.Id && inner is SecurityCommandsSupportedReport, TimeSpan.FromSeconds(5), ct)
+                    .ConfigureAwait(false);
+                r = next.IsFailure ? Error.Timeout(ZWaveErrors.NodeTimeout, "missing report") : next.Value;
             }
             if (r.IsSuccess)
             {

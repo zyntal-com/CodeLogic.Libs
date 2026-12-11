@@ -154,4 +154,14 @@ public class CompatTests
         w.WriteFloatWithScale(value, 0, precision, size);
         Assert.Equal(expected, w.ToArray());
     }
+
+    [Fact]
+    public void Float_encoding_gives_up_decimals_to_fit_4_bytes_and_refuses_what_never_fits()
+    {
+        var w = new PayloadWriter();
+        w.WriteFloatWithScale(1000.0 / 3, 0); // 7 decimals would need more than 4 bytes; 6 fit
+        Assert.Equal(new byte[] { 0xC4, 0x13, 0xDE, 0x43, 0x55 }, w.ToArray());
+        Assert.Throws<ArgumentOutOfRangeException>(() => new PayloadWriter().WriteFloatWithScale(1000.0 / 3, 0, precision: 7));
+        Assert.Throws<ArgumentOutOfRangeException>(() => new PayloadWriter().WriteFloatWithScale(3e9, 0));
+    }
 }

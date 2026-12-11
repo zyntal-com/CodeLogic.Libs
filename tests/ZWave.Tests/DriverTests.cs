@@ -3,9 +3,11 @@ using CL.ZWave.Cc;
 using CL.ZWave.Cc.Application;
 using CL.ZWave.Cc.Encapsulation;
 using CL.ZWave.Cc.Management;
+using CL.ZWave.Cc.Specialized;
 using CL.ZWave.Core;
 using CL.ZWave.Driver;
 using CL.ZWave.Nodes;
+using CL.ZWave.Serial.Api.Application;
 using CL.ZWave.Serial.Host;
 using ZWave.Tests.Mocks;
 
@@ -81,6 +83,26 @@ public class DriverTests
         Assert.True(r.IsSuccess);
         Assert.Null(r.Value);
         Assert.IsType<BinarySwitchSet>(Assert.Single(node.Received));
+    }
+
+    [Fact]
+    public async Task A_command_too_large_for_the_controller_is_refused_as_a_result()
+    {
+        await using var rig = await StartAsync();
+        var node = rig.Network.Add(new MockNode(2));
+        var big = new UnknownCommand(new CcFrame(CommandClasses.Basic, 0x01, new byte[60], 2, 0, FrameType.Singlecast)) { NodeId = 2 };
+        var r = await rig.Driver.SendCommandAsync(big);
+        Assert.Equal(ZWaveErrors.PayloadTooLong, r.Error!.Code);
+        Assert.Empty(node.Received);
+    }
+
+    [Fact]
+    public async Task A_value_the_command_cannot_encode_is_refused_as_a_result()
+    {
+        await using var rig = await StartAsync();
+        rig.Network.Add(new MockNode(2));
+        var r = await rig.Driver.SendCommandAsync(new ThermostatSetpointSet(1, 1000.0 / 3, 0, precision: 7) { NodeId = 2 });
+        Assert.Equal(ZWaveErrors.PayloadInvalid, r.Error!.Code);
     }
 
     [Fact]
