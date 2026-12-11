@@ -72,7 +72,7 @@
       href: mail/receiving-templates.md
 - name: CL.Mqtt
   href: mqtt.md
-- name: CL.Zwave
+- name: CL.ZWave
   href: zwave.md
 - name: CL.SocialConnect
   href: socialconnect.md

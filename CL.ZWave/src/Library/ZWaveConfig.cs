@@ -1,0 +1,155 @@
+using System.Text.RegularExpressions;
+using CodeLogic.Core.Configuration;
+
+namespace CL.ZWave.Library;
+
+/// <summary>
+/// Configuration of <c>CL.ZWave</c>, serialized to / from <c>config.zwave.json</c>: one entry per Z-Wave controller
+/// (stick or serial-over-TCP bridge). Network keys are not part of it: each controller keeps them in
+/// <c>&lt;name&gt;/keys.json</c> in the library's data directory (see <see cref="ZWaveKeyStore"/>).
+/// </summary>
+/// <example>
+/// <code>
+/// {
+///   "enabled": true,
+///   "defaultController": "House",
+///   "deviceFolders": [ "devices" ],
+///   "controllers": [
+///     { "name": "House",  "port": "COM3" },
+///     { "name": "Garage", "tcpHost": "192.168.1.20", "tcpPort": 6638 }
+///   ]
+/// }
+/// </code>
+/// </example>
+[ConfigSection("zwave")]
+public sealed partial class ZWaveConfig : ConfigModelBase
+{
+    /// <summary>Master switch for every controller.</summary>
+    [ConfigField(Label = "Enabled", Description = "Turn all Z-Wave controllers on or off.", Group = "General", Order = 0)]
+    public bool Enabled { get; set; } = true;
+
+    /// <summary>The controller used when no name is given. Empty: the first enabled controller.</summary>
+    [ConfigField(Label = "Default controller", Description = "Controller used when no name is given.", Group = "General", Order = 1)]
+    public string DefaultController { get; set; } = "";
+
+    /// <summary>The controllers. Each is its own Z-Wave network with its own keys and cache.</summary>
+    [ConfigField(Label = "Controllers", Group = "Controllers", Order = 10)]
+    public List<ZWaveControllerConfig> Controllers { get; set; } = [new() { Name = "Default" }];
+
+    /// <summary>
+    /// Folders with device files (<c>&lt;manufacturer&gt;/&lt;device&gt;.json</c> + <c>.app.json</c>), relative to the
+    /// application's base directory; the first folder wins. Empty: no device files.
+    /// </summary>
+    [ConfigField(Label = "Device folders", Description = "Folders with device files, first wins (relative to the application).", Group = "General", Order = 2)]
+    public List<string> DeviceFolders { get; set; } = [];
+
+    /// <summary>Enabled controllers (none when the library is disabled).</summary>
+    public IEnumerable<ZWaveControllerConfig> EnabledControllers => Enabled ? Controllers.Where(c => c is { Enabled: true }) : [];
+
+    /// <summary>Checks the settings.</summary>
+    public override ConfigValidationResult Validate()
+    {
+        if (!Enabled) return ConfigValidationResult.Valid();
+        List<ConfigFieldError> errors = [];
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var endpoints = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        for (var i = 0; i < Controllers.Count; i++)
+        {
+            var c = Controllers[i];
+            var path = $"controllers[{i}]";
+            if (c is null)
+            {
+                errors.Add(new(path, "Controller settings are missing."));
+                continue;
+            }
+            if (string.IsNullOrWhiteSpace(c.Name) || !NamePattern().IsMatch(c.Name))
+                errors.Add(new($"{path}.name", "The name must be 1-40 letters, digits, '-' or '_' (it is also a folder name)."));
+            else if (!names.Add(c.Name))
+                errors.Add(new($"{path}.name", $"The name '{c.Name}' is used twice."));
+            if (!c.Enabled) continue;
+            errors.AddRange(c.Validate(path));
+            if (c.Endpoint is { } ep && !endpoints.Add(ep))
+                errors.Add(new(path, $"Two controllers use {ep}."));
+        }
+        for (var i = 0; i < DeviceFolders.Count; i++)
+        {
+            if (string.IsNullOrWhiteSpace(DeviceFolders[i])) errors.Add(new($"deviceFolders[{i}]", "The folder is empty."));
+        }
+        if (!string.IsNullOrWhiteSpace(DefaultController) && !names.Contains(DefaultController))
+            errors.Add(new("defaultController", $"Default controller '{DefaultController}' is not configured."));
+        return errors.Count == 0 ? ConfigValidationResult.Valid() : ConfigValidationResult.Invalid(errors);
+    }
+
+    [GeneratedRegex("^[A-Za-z0-9_-]{1,40}$")]
+    private static partial Regex NamePattern();
+}
+
+/// <summary>One Z-Wave controller: a USB stick on a serial port, or a serial-over-TCP bridge.</summary>
+public sealed class ZWaveControllerConfig
+{
+    /// <summary>Name used in code, events and logs, and as the folder for its keys and cache.</summary>
+    [ConfigField(Label = "Name", Description = "Name of the controller (letters, digits, '-' and '_').", Order = 0)]
+    public string Name { get; set; } = "";
+
+    /// <summary>Whether this controller is used.</summary>
+    [ConfigField(Label = "Enabled", Order = 1)]
+    public bool Enabled { get; set; } = true;
+
+    /// <summary>Serial port of the Z-Wave stick (COM3, /dev/ttyUSB0, /dev/serial/by-id/...). Empty when TCP is used.</summary>
+    [ConfigField(Label = "Serial port", Description = "Serial port of the Z-Wave controller.", Group = "Connection", Order = 10)]
+    public string Port { get; set; } = "";
+
+    /// <summary>Host of a serial-over-TCP bridge (ser2net, ESPHome). Used when <see cref="Port"/> is empty.</summary>
+    [ConfigField(Label = "TCP host", Description = "Host of a serial-over-TCP bridge, instead of a local port.", Group = "Connection", Order = 11)]
+    public string TcpHost { get; set; } = "";
+
+    /// <summary>Port of the serial-over-TCP bridge.</summary>
+    [ConfigField(Label = "TCP port", Group = "Connection", Order = 12)]
+    public int TcpPort { get; set; } = 6638;
+
+    /// <summary>Interview nodes that are not ready yet when the controller starts.</summary>
+    [ConfigField(Label = "Interview on start", Description = "Interview new or unfinished nodes after start-up.", Group = "Behaviour", Order = 20)]
+    public bool InterviewOnStart { get; set; } = true;
+
+    /// <summary>Keep the interview results in the data directory so restarts do not re-interview the network.</summary>
+    [ConfigField(Label = "Network cache", Description = "Store interview results between restarts.", Group = "Behaviour", Order = 21)]
+    public bool UseCache { get; set; } = true;
+
+    /// <summary>How long to wait for a node's report, in milliseconds (zwave-js <c>timeouts.report</c>).</summary>
+    [ConfigField(Label = "Report timeout (ms)", Group = "Timeouts", Order = 30)]
+    public int ReportTimeoutMs { get; set; } = 1000;
+
+    /// <summary>Attempts when a node does not acknowledge (zwave-js <c>attempts.sendData</c>).</summary>
+    [ConfigField(Label = "Send attempts", Group = "Timeouts", Order = 31)]
+    public int SendAttempts { get; set; } = 3;
+
+    /// <summary>Seconds between attempts to reach the controller when it is missing or was unplugged.</summary>
+    [ConfigField(Label = "Reconnect interval (s)", Group = "Timeouts", Order = 32)]
+    public int ReconnectSeconds { get; set; } = 10;
+
+    /// <summary>
+    /// Write every serial frame and node command, decoded, to <c>zwave-serial-&lt;name&gt;.log</c> in the library's
+    /// logs folder (10 MB per file, 5 rolled files). For diagnosing devices; the log holds user codes and tags in
+    /// clear text.
+    /// </summary>
+    [ConfigField(Label = "Serial log file", Group = "Diagnostics", Order = 40)]
+    public bool SerialLog { get; set; }
+
+    /// <summary>Whether a serial port or a TCP host is set.</summary>
+    public bool IsConfigured => !string.IsNullOrWhiteSpace(Port) || !string.IsNullOrWhiteSpace(TcpHost);
+
+    /// <summary>The port or <c>tcp://host:port</c>, or null when not configured.</summary>
+    public string? Endpoint => !string.IsNullOrWhiteSpace(Port) ? Port.Trim()
+        : !string.IsNullOrWhiteSpace(TcpHost) ? $"tcp://{TcpHost.Trim()}:{TcpPort}" : null;
+
+    /// <summary>Checks the settings of this controller; field paths start with <paramref name="path"/>.</summary>
+    public IEnumerable<ConfigFieldError> Validate(string path)
+    {
+        // No port and no host is allowed: the controller then stays idle until one is configured.
+        if (string.IsNullOrWhiteSpace(Port) && !string.IsNullOrWhiteSpace(TcpHost) && TcpPort is < 1 or > 65535)
+            yield return new($"{path}.tcpPort", "The TCP port must be between 1 and 65535.");
+        if (ReportTimeoutMs is < 100 or > 60_000) yield return new($"{path}.reportTimeoutMs", "The report timeout must be between 100 and 60000 ms.");
+        if (SendAttempts is < 1 or > 5) yield return new($"{path}.sendAttempts", "Send attempts must be between 1 and 5.");
+        if (ReconnectSeconds is < 1 or > 3600) yield return new($"{path}.reconnectSeconds", "The reconnect interval must be between 1 and 3600 seconds.");
+    }
+}

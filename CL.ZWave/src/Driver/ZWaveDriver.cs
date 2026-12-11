@@ -1,0 +1,797 @@
+using System.Collections.Concurrent;
+using CL.ZWave.Cc;
+using CL.ZWave.Cc.Encapsulation;
+using CL.ZWave.Cc.Management;
+using CL.ZWave.Controller;
+using CL.ZWave.Core;
+using CL.ZWave.Nodes;
+using CL.ZWave.Security;
+using CL.ZWave.Serial;
+using CL.ZWave.Serial.Api;
+using CL.ZWave.Serial.Api.Application;
+using CL.ZWave.Serial.Api.Transport;
+using CL.ZWave.Serial.Host;
+using CodeLogic.Core.Logging;
+using CodeLogic.Core.Results;
+
+namespace CL.ZWave.Driver;
+
+/// <summary>A command a node sent, unwrapped.</summary>
+/// <param name="NodeId">The sender.</param>
+/// <param name="Command">The innermost command (endpoint, security class and encapsulation flags set).</param>
+/// <param name="Received">The command as received (outermost layer).</param>
+/// <param name="Status">Receive status.</param>
+public sealed record ReceivedCommand(ushort NodeId, CommandClass Command, CommandClass Received, ReceiveStatus Status);
+
+/// <summary>
+/// The CC layer on top of <see cref="SerialApiHost"/>: sends commands with the right encapsulation (Supervision, Multi
+/// Channel, CRC-16 or S2/S0), runs the S2/S0 nonce exchanges, waits for reports, and turns received frames into
+/// unwrapped commands (decrypting, answering nonce requests and Supervision, reassembling Transport Service datagrams).
+/// </summary>
+/// <remarks>
+/// Ported from zwave-js <c>driver/Driver.ts</c> (<c>sendCommand</c>, <c>encapsulateCommands</c>, <c>handleRequest</c>,
+/// <c>unwrapCommands</c>) and <c>MessageGenerators.ts</c> (<c>secureMessageGeneratorS2/S0</c>,
+/// <c>maybeTransportServiceGenerator</c>). Generators are async methods here; a transaction holds the
+/// <see cref="PriorityGate"/> while protocol replies go out without it.
+/// </remarks>
+public sealed partial class ZWaveDriver : IAsyncDisposable
+{
+    private readonly ILogger _log;
+    private readonly PriorityGate _gate = new();
+    private readonly ConcurrentDictionary<ushort, ZWaveNode> _nodes = new();
+    private readonly List<Waiter> _waiters = [];
+    private readonly Lock _waiterLock = new();
+    private readonly ConcurrentDictionary<(ushort Node, byte Session), TransportServiceSession> _transportSessions = new();
+    private readonly ConcurrentDictionary<ushort, SecurityCommandEncapsulation> _s0Partials = new();
+    private CancellationTokenSource? _cts;
+    private Task? _receiveLoop;
+    private int _supervisionSession;
+
+    private sealed record Waiter(Func<CommandClass, CommandClass, bool> Match, TaskCompletionSource<CommandClass> Tcs);
+
+    /// <summary>Creates a driver on a started host.</summary>
+    public ZWaveDriver(SerialApiHost host, ZWaveDriverOptions? options = null, ILogger? logger = null)
+    {
+        Host = host;
+        Options = options ?? new ZWaveDriverOptions();
+        _log = logger ?? NullLogger.Instance;
+        Context = new CcContext
+        {
+            GetSupportedVersion = (node, ep, cc) => _nodes.TryGetValue(node, out var n) ? n.GetVersion(cc, ep) : (byte)0,
+            GetHighestSecurityClass = node => _nodes.TryGetValue(node, out var n) ? n.HighestSecurityClass : null,
+            HasSecurityClass = (node, c) => _nodes.TryGetValue(node, out var n) ? n.HasSecurityClass(c) : null,
+            SetSecurityClass = (node, c, granted) => GetOrAddNode(node).SetSecurityClass(c, granted),
+        };
+        ApplyKeys();
+        CommandReceived += OnFirmwareUpdateCommand;
+    }
+
+    /// <summary>The Serial API host.</summary>
+    public SerialApiHost Host { get; }
+
+    /// <summary>Settings.</summary>
+    public ZWaveDriverOptions Options { get; }
+
+    /// <summary>The CC encoding/parsing context.</summary>
+    public CcContext Context { get; }
+
+    /// <summary>The controller identity, after <see cref="StartAsync"/>.</summary>
+    public ControllerIdentity? Identity { get; private set; }
+
+    /// <summary>Known nodes.</summary>
+    public IReadOnlyDictionary<ushort, ZWaveNode> Nodes => _nodes;
+
+    /// <summary>Transactions waiting for the queue.</summary>
+    public int QueueLength => _gate.Waiting;
+
+    /// <summary>A node sent a command (after unwrapping and protocol handling).</summary>
+    public event Action<ReceivedCommand>? CommandReceived;
+
+    /// <summary>Another unsolicited Serial API message arrived (node info, SerialApiStarted, ...).</summary>
+    public event Action<ISerialApiMessage>? MessageReceived;
+
+    /// <summary>Raw CC bytes as received from a node, before decryption or unwrapping (diagnostics).</summary>
+    public event Action<ushort, ReadOnlyMemory<byte>>? FrameReceived;
+
+    /// <summary>A received frame could not be used (decryption failure, unknown command).</summary>
+    public event Action<ushort, UnknownCommand>? CommandDropped;
+
+    /// <summary>Reads the controller identity (read-only queries) and starts receiving.</summary>
+    public async Task<Result> StartAsync(CancellationToken cancellationToken = default)
+    {
+        var id = await ControllerIdentity.QueryAsync(Host, cancellationToken).ConfigureAwait(false);
+        if (id.IsFailure) return id.Error!;
+        Identity = id.Value;
+        Start(id.Value!.HomeId, id.Value.OwnNodeId);
+        foreach (var n in id.Value.AllNodeIds) GetOrAddNode(n);
+        return Result.Success();
+    }
+
+    /// <summary>Starts receiving with a known home ID and own node ID.</summary>
+    public void Start(uint homeId, ushort ownNodeId)
+    {
+        if (_receiveLoop is not null) throw new InvalidOperationException("The driver is already started.");
+        Context.HomeId = homeId;
+        Context.OwnNodeId = ownNodeId;
+        Context.NodeIdType = Host.Context.NodeIdType;
+        if (Context.SecurityManagerS0 is { } s0) s0.OwnNodeId = ownNodeId;
+        _cts = new CancellationTokenSource();
+        _receiveLoop = Task.Run(() => ReceiveLoopAsync(_cts.Token));
+    }
+
+    /// <summary>Stops receiving.</summary>
+    public async Task StopAsync()
+    {
+        if (_cts is null) return;
+        await _cts.CancelAsync().ConfigureAwait(false);
+        if (_receiveLoop is not null)
+        {
+            try { await _receiveLoop.ConfigureAwait(false); }
+            catch (OperationCanceledException) { }
+        }
+        _cts.Dispose();
+        _cts = null;
+        _receiveLoop = null;
+        lock (_waiterLock)
+        {
+            foreach (var w in _waiters) w.Tcs.TrySetCanceled();
+            _waiters.Clear();
+        }
+    }
+
+    /// <inheritdoc/>
+    public async ValueTask DisposeAsync() => await StopAsync().ConfigureAwait(false);
+
+    /// <summary>The node, created on first use.</summary>
+    public ZWaveNode GetOrAddNode(ushort nodeId) => _nodes.GetOrAdd(nodeId, id => new ZWaveNode(id));
+
+    /// <summary>Removes a node (after exclusion).</summary>
+    public bool RemoveNode(ushort nodeId)
+    {
+        Context.SecurityManager2For(nodeId)?.DeleteNonce(nodeId);
+        Context.SecurityManagerS0?.DeleteAllNoncesFor(nodeId);
+        return _nodes.TryRemove(nodeId, out _);
+    }
+
+    private void ApplyKeys()
+    {
+        var keys = Options.NetworkKeys;
+        if (keys.Any(k => SecurityClasses.IsS2(k.Key)))
+        {
+            var m = new SecurityManager2();
+            foreach (var (c, k) in keys.Where(k => SecurityClasses.IsS2(k.Key))) m.SetKey(c, k);
+            // During S2 bootstrapping the joining node verifies a granted S0 key with S2 encryption under that key.
+            if (keys.TryGetValue(SecurityClass.S0Legacy, out var s0Key)) m.SetKey(SecurityClass.S0Legacy, s0Key);
+            Context.SecurityManager2 = m;
+        }
+        if (Options.LongRangeNetworkKeys.Count > 0)
+        {
+            var lr = new SecurityManager2();
+            foreach (var (c, k) in Options.LongRangeNetworkKeys) lr.SetKey(c, k);
+            Context.SecurityManagerLongRange = lr;
+        }
+        if (keys.TryGetValue(SecurityClass.S0Legacy, out var s0))
+            Context.SecurityManagerS0 = new SecurityManagerS0(s0, Context.OwnNodeId, Options.S0NonceLifetime);
+    }
+
+    // ── Sending ─────────────────────────────────────────────────────────────
+
+    /// <summary>
+    /// Sends a command to its node (<see cref="CommandClass.NodeId"/>, <see cref="CommandClass.EndpointIndex"/>) and, if
+    /// it expects one, returns the report. With Supervision the result is the final <see cref="SupervisionReport"/>.
+    /// </summary>
+    public async Task<Result<CommandClass?>> SendCommandAsync(CommandClass command, SendCommandOptions? options = null,
+        CancellationToken cancellationToken = default)
+    {
+        options ??= SendCommandOptions.Default;
+        var node = GetOrAddNode(command.NodeId);
+        BeginActivity(node);
+        try
+        {
+            // Sleeping nodes: wait for the Wake Up Notification (zwave-js wake-up queue).
+            if (node.IsSleeping && node.Status != NodeStatus.Awake && !options.SendEvenIfAsleep)
+            {
+                var awake = await WaitForWakeUpAsync(node, cancellationToken).ConfigureAwait(false);
+                if (awake.IsFailure) return awake.Error!;
+            }
+
+            IDisposable slot;
+            try
+            {
+                slot = await _gate.AcquireAsync(options.Priority, cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                return Error.Unavailable(ZWaveErrors.Cancelled, "The command was cancelled while queued.");
+            }
+            Result<CommandClass?> result;
+            using (slot)
+                result = await SendCoreAsync(command, options, cancellationToken).ConfigureAwait(false);
+
+            // A sleeping node that does not ACK has gone back to sleep: wait for the next wake-up and try once more.
+            if (result.IsFailure && result.Error!.Code == ZWaveErrors.CallbackFailed && node.IsSleeping && !options.SendEvenIfAsleep)
+            {
+                SetStatus(node, NodeStatus.Asleep);
+                var awake = await WaitForWakeUpAsync(node, cancellationToken).ConfigureAwait(false);
+                if (awake.IsFailure) return awake.Error!;
+                using (await _gate.AcquireAsync(options.Priority, cancellationToken).ConfigureAwait(false))
+                    result = await SendCoreAsync(command, options, cancellationToken).ConfigureAwait(false);
+            }
+            return result;
+        }
+        catch (OperationCanceledException)
+        {
+            return Error.Unavailable(ZWaveErrors.Cancelled, "The command was cancelled while queued.");
+        }
+        finally
+        {
+            EndActivity(node);
+        }
+    }
+
+    /// <summary>Sends a Get and returns the typed report.</summary>
+    public async Task<Result<TReport>> GetAsync<TReport>(CcGet<TReport> get, SendCommandOptions? options = null, CancellationToken cancellationToken = default)
+        where TReport : CommandClass
+    {
+        var r = await SendCommandAsync(get, options, cancellationToken).ConfigureAwait(false);
+        if (r.IsFailure) return r.Error!;
+        return r.Value is TReport report
+            ? report
+            : Error.Timeout(ZWaveErrors.NodeTimeout, $"Node {get.NodeId} did not send a {typeof(TReport).Name}.");
+    }
+
+    /// <summary>
+    /// Every node command as the driver sees it: received commands after decryption and unwrapping, and commands
+    /// before they are encapsulated and sent. Together with <see cref="SerialApiHost.FrameTraced"/> this is the serial
+    /// monitor. Commands are also logged at Trace level.
+    /// </summary>
+    public event Action<SerialTraceEntry>? CommandTraced;
+
+    private void TraceCommand(TraceDirection direction, CommandClass command)
+    {
+        var handler = CommandTraced;
+        var log = _log.IsEnabled(LogLevel.Trace);
+        if (handler is null && !log) return;
+        var entry = SerialTraceDecoder.Command(direction, command, Host.Time.GetUtcNow(), CommandBytes(command).Span);
+        if (log) _log.Trace($"Z-Wave {entry}");
+        if (handler is null) return;
+        try
+        {
+            handler(entry);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            _log.Debug($"Z-Wave: a CommandTraced handler threw: {ex.Message}");
+        }
+    }
+
+    // The plain bytes of a traced command: as received, or as it will be serialized (before encapsulation).
+    private ReadOnlyMemory<byte> CommandBytes(CommandClass command)
+    {
+        if (!command.ReceivedBytes.IsEmpty) return command.ReceivedBytes;
+        try
+        {
+            return command.Serialize(Context);
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or NotSupportedException or OverflowException)
+        {
+            return ReadOnlyMemory<byte>.Empty;
+        }
+    }
+
+    private async Task<Result<CommandClass?>> SendCoreAsync(CommandClass command, SendCommandOptions options, CancellationToken ct)
+    {
+        var node = GetOrAddNode(command.NodeId);
+        RunDeviceHook(node, d => d.OnSendingCommand(command));
+        TraceCommand(TraceDirection.Out, command);
+        var payload = command;
+        var endpoint = command.EndpointIndex;
+        SupervisionGet? supervised = null;
+
+        if (options.UseSupervision && !command.ExpectsReport && node.Supports(CommandClasses.Supervision) && node.Device?.UseSupervision != false)
+        {
+            var session = (byte)(Interlocked.Increment(ref _supervisionSession) & 0x3F);
+            payload = supervised = new SupervisionGet(session, payload);
+        }
+        if (endpoint > 0)
+        {
+            payload = node.GetVersion(CommandClasses.MultiChannel) == 1
+                ? new MultiChannelEncapsulationV1(payload, endpoint)
+                : new MultiChannelEncapsulation(payload, endpoint);
+        }
+
+        var securityClass = options.SecurityClass ?? ChooseSecurityClass(node, command);
+        var expected = supervised is not null || (command.ExpectsReport && !options.NoReport);
+        Func<CommandClass, bool> isAnswer = supervised is not null
+            ? r => r is SupervisionReport sr && sr.SessionId == supervised.SessionId
+            : r => command.IsExpectedReport(r) && r.EndpointIndex == endpoint;
+
+        var result = securityClass switch
+        {
+            SecurityClass.S0Legacy => await SendS0Async(node, payload, options, expected ? isAnswer : null, ct).ConfigureAwait(false),
+            { } c when SecurityClasses.IsS2(c) || c == SecurityClass.Temporary =>
+                await SendS2Async(node, payload, c, options, expected ? isAnswer : null, ct).ConfigureAwait(false),
+            _ => await SendPlainAsync(node, options.UseCrc16 ? new Crc16Encapsulation(payload) : payload, options, expected ? isAnswer : null, ct)
+                .ConfigureAwait(false),
+        };
+        if (result.IsFailure || supervised is null || result.Value is not SupervisionReport first) return result;
+        return await FollowSupervisionAsync(node, first, supervised.SessionId, ct).ConfigureAwait(false);
+    }
+
+    private SecurityClass ChooseSecurityClass(ZWaveNode node, CommandClass command)
+    {
+        if (CcRegistry.Get(command.Cc)?.NeverSecure == true) return SecurityClass.None;
+        var highest = node.HighestSecurityClass;
+        if (highest is null or SecurityClass.None) return SecurityClass.None;
+        // A CC listed as supported non-securely in the NIF goes out plain unless it is also listed as secure.
+        var cc = node.GetCc(command.Cc, command.EndpointIndex);
+        if (cc is { Secure: false } && cc.IsSupported && command.Cc != CommandClasses.Security2 && command.Cc != CommandClasses.Security)
+            return SecurityClass.None;
+        if (highest == SecurityClass.S0Legacy && Context.SecurityManagerS0 is null) return SecurityClass.None;
+        if (SecurityClasses.IsS2(highest.Value) && Context.SecurityManager2For(node.Id)?.HasKeysFor(highest.Value) != true) return SecurityClass.None;
+        return highest.Value;
+    }
+
+    private async Task<Result<CommandClass?>> FollowSupervisionAsync(ZWaveNode node, SupervisionReport report, byte session, CancellationToken ct)
+    {
+        while (report.Status == SupervisionStatus.Working && report.MoreUpdatesFollow)
+        {
+            var wait = (report.RemainingDuration?.Value ?? TimeSpan.Zero) + Options.SupervisionGrace;
+            var next = await WaitForAsync((inner, _) => inner.NodeId == node.Id && inner is SupervisionReport s && s.SessionId == session, wait, ct)
+                .ConfigureAwait(false);
+            if (next.IsFailure) return next.Error!;
+            report = (SupervisionReport)next.Value!;
+        }
+        return report.Status switch
+        {
+            SupervisionStatus.Success or SupervisionStatus.Working => report,
+            SupervisionStatus.NoSupport => Error.Validation(ZWaveErrors.SupervisionNoSupport, $"Node {node.Id} does not support the supervised command."),
+            _ => Error.Conflict(ZWaveErrors.SupervisionFailed, $"Node {node.Id} reported that the supervised command failed."),
+        };
+    }
+
+    private async Task<Result<CommandClass?>> SendPlainAsync(ZWaveNode node, CommandClass frame, SendCommandOptions options,
+        Func<CommandClass, bool>? isAnswer, CancellationToken ct)
+    {
+        using var waiter = isAnswer is null ? null : Arm((inner, _) => inner.NodeId == node.Id && isAnswer(inner));
+        var sent = await SendFrameAsync(node, frame, options, ct).ConfigureAwait(false);
+        if (sent.IsFailure) return sent.Error!;
+        if (waiter is null) return (CommandClass?)null;
+        return await waiter.WaitAsync(options.ReportTimeout ?? Options.ReportTimeout, ct).ConfigureAwait(false);
+    }
+
+    private async Task<Result<CommandClass?>> SendS2Async(ZWaveNode node, CommandClass payload, SecurityClass securityClass,
+        SendCommandOptions options, Func<CommandClass, bool>? isAnswer, CancellationToken ct)
+    {
+        var m = Context.SecurityManager2For(node.Id);
+        if (m is null) return Error.Validation(ZWaveErrors.SecurityNotInitialized, "S2 is not set up (no network keys).");
+        var useClass = securityClass == SecurityClass.Temporary ? (SecurityClass?)null : securityClass;
+        var encap = new Security2MessageEncapsulation(payload, useClass);
+
+        for (var attempt = 0; attempt < 2; attempt++)
+        {
+            if (m.GetSpanState(node.Id) is SpanState.None or SpanState.LocalEi)
+            {
+                var nonce = await RequestS2NonceAsync(node, options, ct).ConfigureAwait(false);
+                if (nonce.IsFailure) return nonce.Error!;
+            }
+
+            // The node answers either with the report or, when it could not decrypt, with a Nonce Report (resync).
+            using var waiter = Arm((inner, outer) => inner.NodeId == node.Id &&
+                ((isAnswer is not null && inner.Encapsulation.HasFlag(EncapsulationFlags.Security) && isAnswer(inner))
+                 || inner is Security2NonceReport { Sos: true }));
+            var sent = await SendFrameAsync(node, encap, options, ct).ConfigureAwait(false);
+            if (sent.IsFailure) return sent.Error!;
+
+            // Without an expected report, a resync still has to be noticed: wait briefly for a Nonce Report.
+            var timeout = isAnswer is null ? TimeSpan.FromMilliseconds(250) : options.ReportTimeout ?? Options.ReportTimeout;
+            var answer = await waiter.WaitAsync(timeout, ct).ConfigureAwait(false);
+            if (answer.IsFailure) return isAnswer is null ? (CommandClass?)null : answer;
+            if (answer.Value is Security2NonceReport)
+            {
+                _log.Debug($"Z-Wave: node {node.Id} could not decrypt our S2 frame; resending once");
+                encap.PrepareRetransmission();
+                continue;
+            }
+            return answer;
+        }
+        return Error.Conflict(ZWaveErrors.DecryptFailed, $"Node {node.Id} could not decrypt the S2 frame after a resync.");
+    }
+
+    private async Task<Result> RequestS2NonceAsync(ZWaveNode node, SendCommandOptions options, CancellationToken ct)
+    {
+        using var waiter = Arm((inner, _) => inner.NodeId == node.Id && inner is Security2NonceReport { Sos: true });
+        var sent = await SendFrameAsync(node, new Security2NonceGet(), options, ct).ConfigureAwait(false);
+        if (sent.IsFailure) return sent.Error!;
+        var r = await waiter.WaitAsync(Options.NonceTimeout, ct).ConfigureAwait(false);
+        return r.IsSuccess ? Result.Success() : Error.Timeout(ZWaveErrors.NoNonce, $"Node {node.Id} did not send an S2 nonce.");
+    }
+
+    private async Task<Result<CommandClass?>> SendS0Async(ZWaveNode node, CommandClass payload, SendCommandOptions options,
+        Func<CommandClass, bool>? isAnswer, CancellationToken ct)
+    {
+        var s0 = Context.SecurityManagerS0;
+        if (s0 is null) return Error.Validation(ZWaveErrors.SecurityNotInitialized, "S0 is not set up (no network key).");
+
+        var nonce = s0.TakeFreeNonce(node.Id);
+        if (nonce is null)
+        {
+            using var nonceWaiter = Arm((inner, _) => inner.NodeId == node.Id && inner is SecurityNonceReport);
+            var asked = await SendFrameAsync(node, new SecurityNonceGet(), options, ct).ConfigureAwait(false);
+            if (asked.IsFailure) return asked.Error!;
+            var report = await nonceWaiter.WaitAsync(Options.NonceTimeout, ct).ConfigureAwait(false);
+            if (report.IsFailure) return Error.Timeout(ZWaveErrors.NoNonce, $"Node {node.Id} did not send an S0 nonce.");
+            nonce = ((SecurityNonceReport)report.Value!).Nonce;
+        }
+
+        using var waiter = isAnswer is null ? null : Arm((inner, _) => inner.NodeId == node.Id && isAnswer(inner));
+        var sent = await SendFrameAsync(node, new SecurityCommandEncapsulation(payload, nonce, alternativeNetworkKey: options.S0NetworkKeyOverride), options, ct).ConfigureAwait(false);
+        if (sent.IsFailure) return sent.Error!;
+        if (waiter is null) return (CommandClass?)null;
+        return await waiter.WaitAsync(options.ReportTimeout ?? Options.ReportTimeout, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>Serializes and sends one frame with SendData, splitting it with Transport Service if it is too large.</summary>
+    private async Task<Result> SendFrameAsync(ZWaveNode node, CommandClass frame, SendCommandOptions options, CancellationToken ct)
+    {
+        frame.NodeId = node.Id;
+        byte[] bytes;
+        try
+        {
+            bytes = frame.Serialize(Context);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or ArgumentException)
+        {
+            return Error.Validation(ZWaveErrors.PayloadInvalid, $"Cannot encode {frame.GetType().Name}: {ex.Message}");
+        }
+
+        var max = Identity?.MaxPayloadSize ?? 46;
+        if (bytes.Length > max && node.Supports(CommandClasses.TransportService))
+        {
+            var session = (byte)(Random.Shared.Next(16));
+            foreach (var segment in TransportServiceCc.Segment(bytes, session))
+            {
+                var r = await SendBytesAsync(node, segment.Serialize(Context), options, ct).ConfigureAwait(false);
+                if (r.IsFailure) return r;
+            }
+            return Result.Success();
+        }
+        return await SendBytesAsync(node, bytes, options, ct).ConfigureAwait(false);
+    }
+
+    private async Task<Result> SendBytesAsync(ZWaveNode node, byte[] bytes, SendCommandOptions options, CancellationToken ct)
+    {
+        var attempts = Math.Max(1, options.MaxSendAttempts ?? Options.MaxSendAttempts);
+        Error? last = null;
+        for (var attempt = 1; attempt <= attempts; attempt++)
+        {
+            var r = await Host.SendAsync(new SendDataRequest(node.Id, bytes, options.TransmitOptions), ct).ConfigureAwait(false);
+            if (r.IsSuccess)
+            {
+                if (node.Status is NodeStatus.Dead or NodeStatus.Unknown) SetStatus(node, node.IsSleeping ? NodeStatus.Awake : NodeStatus.Alive);
+                return Result.Success();
+            }
+            last = r.Error;
+            if (r.Error!.Code == ZWaveErrors.Cancelled) return r.Error;
+            if (attempt < attempts)
+            {
+                _log.Debug($"Z-Wave: sending to node {node.Id} failed ({r.Error.Message}), attempt {attempt}; retrying");
+                try { await Task.Delay(TimeSpan.FromMilliseconds(500), Host.Time, ct).ConfigureAwait(false); }
+                catch (OperationCanceledException) { return Error.Unavailable(ZWaveErrors.Cancelled, "Cancelled."); }
+            }
+        }
+        if (last!.Code == ZWaveErrors.CallbackFailed && node.CanBeReached) SetStatus(node, NodeStatus.Dead);
+        return last;
+    }
+
+    /// <summary>Sends a protocol reply at once, without taking the queue (nonces, Supervision reports, segment control).</summary>
+    private async Task SendReplyAsync(ushort nodeId, CommandClass reply, SecurityClass? securityClass = null)
+    {
+        try
+        {
+            var node = GetOrAddNode(nodeId);
+            var options = new SendCommandOptions { Priority = MessagePriority.Immediate, SecurityClass = securityClass ?? SecurityClass.None, MaxSendAttempts = 1 };
+            var r = await SendCoreAsync(reply, options, _cts?.Token ?? CancellationToken.None).ConfigureAwait(false);
+            if (r.IsFailure) _log.Debug($"Z-Wave: reply {reply.GetType().Name} to node {nodeId} failed: {r.Error!.Message}");
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            _log.Error($"Z-Wave: reply {reply.GetType().Name} to node {nodeId} threw", ex);
+        }
+    }
+
+    // ── Waiting ─────────────────────────────────────────────────────────────
+
+    /// <summary>Waits for a received command (innermost, outermost) matching the predicate.</summary>
+    public async Task<Result<CommandClass>> WaitForAsync(Func<CommandClass, CommandClass, bool> match, TimeSpan timeout, CancellationToken cancellationToken = default)
+    {
+        using var w = Arm(match);
+        var r = await w.WaitAsync(timeout, cancellationToken).ConfigureAwait(false);
+        return r.IsSuccess ? r.Value! : r.Error!;
+    }
+
+    private ArmedWaiter Arm(Func<CommandClass, CommandClass, bool> match)
+    {
+        var w = new Waiter(match, new TaskCompletionSource<CommandClass>(TaskCreationOptions.RunContinuationsAsynchronously));
+        lock (_waiterLock) _waiters.Add(w);
+        return new ArmedWaiter(this, w);
+    }
+
+    private sealed class ArmedWaiter(ZWaveDriver owner, Waiter waiter) : IDisposable
+    {
+        public async Task<Result<CommandClass?>> WaitAsync(TimeSpan timeout, CancellationToken ct)
+        {
+            try
+            {
+                return await waiter.Tcs.Task.WaitAsync(timeout, owner.Host.Time, ct).ConfigureAwait(false);
+            }
+            catch (TimeoutException)
+            {
+                return Error.Timeout(ZWaveErrors.NodeTimeout, "The node did not answer in time.");
+            }
+            catch (OperationCanceledException)
+            {
+                return Error.Unavailable(ZWaveErrors.Cancelled, "Cancelled.");
+            }
+        }
+
+        public void Dispose()
+        {
+            lock (owner._waiterLock) owner._waiters.Remove(waiter);
+        }
+    }
+
+    private bool Deliver(CommandClass inner, CommandClass outer)
+    {
+        Waiter? hit = null;
+        lock (_waiterLock)
+        {
+            foreach (var w in _waiters)
+            {
+                bool ok;
+                try { ok = w.Match(inner, outer); }
+                catch (Exception ex) when (ex is not OutOfMemoryException)
+                {
+                    _log.Error("Z-Wave: a command waiter threw", ex);
+                    ok = false;
+                }
+                if (!ok || w.Tcs.Task.IsCompleted) continue;
+                hit = w;
+                break;
+            }
+            if (hit is not null) _waiters.Remove(hit);
+        }
+        return hit?.Tcs.TrySetResult(inner) == true;
+    }
+
+    // ── Receiving ───────────────────────────────────────────────────────────
+
+    private async Task ReceiveLoopAsync(CancellationToken ct)
+    {
+        try
+        {
+            await foreach (var message in Host.Unsolicited.ReadAllAsync(ct).ConfigureAwait(false))
+            {
+                try
+                {
+                    await HandleMessageAsync(message).ConfigureAwait(false);
+                }
+                catch (Exception ex) when (ex is not OutOfMemoryException and not OperationCanceledException)
+                {
+                    _log.Error($"Z-Wave: handling {message} threw", ex);
+                }
+            }
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+    }
+
+    /// <summary>Handles one unsolicited Serial API message (public for tests and custom hosts).</summary>
+    public async Task HandleMessageAsync(SerialMessage message)
+    {
+        var parsed = MessageRegistry.ParseUnsolicited(message, Host.Context);
+        if (parsed.IsFailure)
+        {
+            _log.Debug($"Z-Wave: cannot parse {message}: {parsed.Error!.Message}");
+            return;
+        }
+        if (parsed.Value is IReceivedCommand rc)
+        {
+            await HandleCommandBytesAsync(rc.SourceNodeId, rc.CommandBytes, rc.Status).ConfigureAwait(false);
+            return;
+        }
+        if (parsed.Value is ApplicationUpdateSmartStartHomeId smartStart) OnSmartStartRequest(smartStart);
+        MessageReceived?.Invoke(parsed.Value!);
+    }
+
+    private async Task HandleCommandBytesAsync(ushort source, ReadOnlyMemory<byte> bytes, ReceiveStatus status)
+    {
+        if (status.FromForeignHomeId) return;
+        FrameReceived?.Invoke(source, bytes);
+        var node = GetOrAddNode(source);
+        if (node.Status is NodeStatus.Dead or NodeStatus.Unknown && node.CanBeReached) SetStatus(node, NodeStatus.Alive);
+
+        var cc = CcRegistry.Parse(bytes, source, Context, 0, status.FrameType);
+        await HandleCommandAsync(node, cc, status).ConfigureAwait(false);
+    }
+
+    private async Task HandleCommandAsync(ZWaveNode node, CommandClass cc, ReceiveStatus status)
+    {
+        switch (cc)
+        {
+            case UnknownCommand { Error: Security2DecodeException s2 } unknown:
+                await HandleS2DecodeErrorAsync(node, s2).ConfigureAwait(false);
+                CommandDropped?.Invoke(node.Id, unknown);
+                return;
+            case UnknownCommand unknown when unknown.Reason is not null:
+                _log.Debug($"Z-Wave: dropped a command from node {node.Id}: {unknown.Reason}");
+                CommandDropped?.Invoke(node.Id, unknown);
+                return;
+            case Security2NonceGet:
+                await AnswerS2NonceGetAsync(node).ConfigureAwait(false);
+                return;
+            case SecurityNonceGet:
+                await AnswerS0NonceGetAsync(node).ConfigureAwait(false);
+                return;
+            case TransportServiceFirstSegment or TransportServiceSubsequentSegment:
+                await HandleSegmentAsync(node, cc, status).ConfigureAwait(false);
+                return;
+        }
+
+        // S0: a first half waits for its second; the NonceGet variant also asks us for a nonce.
+        if (cc is SecurityCommandEncapsulation s0)
+        {
+            if (s0.RequestNonce) _ = AnswerS0NonceGetAsync(node);
+            if (s0.ExpectMoreMessages)
+            {
+                _s0Partials[node.Id] = s0;
+                return;
+            }
+            if (s0.Sequenced && s0.SecondFrame)
+            {
+                if (!_s0Partials.TryRemove(node.Id, out var first)) return;
+                try { s0.MergePartial(first, Context); }
+                catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or PayloadTooShortException)
+                {
+                    _log.Debug($"Z-Wave: S0 sequence from node {node.Id} could not be merged: {ex.Message}");
+                    return;
+                }
+            }
+            if (s0.Encapsulated is null) return;
+        }
+
+        // Unwrap: collect the layers to find Supervision and the innermost command(s).
+        SupervisionGet? supervision = null;
+        var current = cc;
+        while (current is IEncapsulatingCc { Encapsulated: { } inner })
+        {
+            if (current is SupervisionGet sg) supervision = sg;
+            current = inner;
+        }
+
+        IReadOnlyList<CommandClass> commands = current is IMultiEncapsulatingCc multi ? multi.EncapsulatedCommands : [current];
+        foreach (var command in commands)
+        {
+            if (command is Security2NonceGet) await AnswerS2NonceGetAsync(node).ConfigureAwait(false);
+            if (command is WakeUpNotification) OnWakeUp(node);
+            if (!RunDeviceHook(node, d => d.OnCommandReceived(command))) ApplyValues(node, command);
+            Deliver(command, cc);
+            CommandReceived?.Invoke(new ReceivedCommand(node.Id, command, cc, status));
+            TraceCommand(TraceDirection.In, command);
+        }
+
+        if (supervision is not null && status.FrameType == FrameType.Singlecast)
+        {
+            // zwave-js answers Success once the command was handled (NoSupport for unknown commands).
+            var inner = supervision.Encapsulated!;
+            var reply = new SupervisionReport(supervision.SessionId, inner is UnknownCommand ? SupervisionStatus.NoSupport : SupervisionStatus.Success)
+            {
+                NodeId = node.Id,
+                EndpointIndex = inner.EndpointIndex,
+            };
+            await SendReplyAsync(node.Id, reply, inner.SecurityClass ?? SecurityClass.None).ConfigureAwait(false);
+        }
+    }
+
+    private async Task HandleS2DecodeErrorAsync(ZWaveNode node, Security2DecodeException error)
+    {
+        var m = Context.SecurityManager2For(node.Id);
+        if (m is null) return;
+        switch (error.Error)
+        {
+            case Security2DecodeError.NoSpan or Security2DecodeError.CannotDecode when _bootstrappingS2Node == node.Id:
+                // zwave-js: before the temporary key exists the frame is ignored; with it, a first failure without a
+                // SPAN gets a nonce and a repeated one means the PIN was wrong.
+                if (!m.TempKeys.ContainsKey(node.Id))
+                {
+                    _log.Debug($"Z-Wave: ignoring an S2 frame from node {node.Id}: its DSK is not verified yet");
+                }
+                else if (m.GetSpanState(node.Id) == SpanState.None)
+                {
+                    await SendReplyAsync(node.Id, new Security2NonceReport(true, false, m.GenerateNonce(node.Id)) { NodeId = node.Id }).ConfigureAwait(false);
+                }
+                else
+                {
+                    _log.Warning($"Z-Wave: cannot decode S2 from node {node.Id} during bootstrapping; the PIN is probably wrong");
+                    _cancelBootstrapS2?.TrySetResult(KexFailType.BootstrappingCanceled);
+                }
+                break;
+            case Security2DecodeError.NoSpan or Security2DecodeError.CannotDecode:
+                // Resync: hand out a new receiver EI.
+                _log.Debug($"Z-Wave: cannot decode S2 from node {node.Id} ({error.Error}); sending a nonce");
+                await SendReplyAsync(node.Id, new Security2NonceReport(true, false, m.GenerateNonce(node.Id)) { NodeId = node.Id }).ConfigureAwait(false);
+                break;
+            case Security2DecodeError.NoMpan:
+                await SendReplyAsync(node.Id, new Security2NonceReport(false, true) { NodeId = node.Id }).ConfigureAwait(false);
+                break;
+        }
+    }
+
+    private async Task AnswerS2NonceGetAsync(ZWaveNode node)
+    {
+        var m = Context.SecurityManager2For(node.Id);
+        if (m is null) return;
+        if (_bootstrappingS2Node == node.Id)
+        {
+            lock (_bootstrapLock)
+            {
+                // The joining node wants to send its KEX Set echo, which we cannot decrypt before the temporary key
+                // exists (the user may still be entering the PIN): answer once it does.
+                if (!m.TempKeys.ContainsKey(node.Id))
+                {
+                    _deferredS2NonceGet = true;
+                    return;
+                }
+            }
+        }
+        await SendReplyAsync(node.Id, new Security2NonceReport(true, false, m.GenerateNonce(node.Id)) { NodeId = node.Id }).ConfigureAwait(false);
+    }
+
+    private async Task AnswerS0NonceGetAsync(ZWaveNode node)
+    {
+        var nonce = Context.SecurityManagerS0?.GenerateNonce(node.Id);
+        if (nonce is null) return;
+        await SendReplyAsync(node.Id, new SecurityNonceReport(nonce) { NodeId = node.Id }).ConfigureAwait(false);
+    }
+
+    private async Task HandleSegmentAsync(ZWaveNode node, CommandClass segment, ReceiveStatus status)
+    {
+        TransportServiceSession? session;
+        switch (segment)
+        {
+            case TransportServiceFirstSegment first:
+                session = TransportServiceSession.Start(node.Id, first);
+                _transportSessions[(node.Id, first.SessionId)] = session;
+                break;
+            case TransportServiceSubsequentSegment next:
+                if (!_transportSessions.TryGetValue((node.Id, next.SessionId), out session))
+                {
+                    // We missed the first segment: ask for it.
+                    session = new TransportServiceSession(node.Id, next.SessionId, next.DatagramSize);
+                    _transportSessions[(node.Id, next.SessionId)] = session;
+                }
+                session.Add(next.DatagramOffset, next.PartialDatagram);
+                break;
+            default:
+                return;
+        }
+
+        if (session.IsComplete)
+        {
+            _transportSessions.TryRemove((node.Id, session.SessionId), out _);
+            await SendReplyAsync(node.Id, new TransportServiceSegmentComplete(session.SessionId) { NodeId = node.Id }).ConfigureAwait(false);
+            var cc = CcRegistry.Parse(session.Datagram, node.Id, Context, 0, status.FrameType);
+            await HandleCommandAsync(node, cc, status).ConfigureAwait(false);
+            return;
+        }
+
+        // Ask for the first gap if no further segment arrives within the timeout.
+        var token = session.LastActivity;
+        _ = Task.Run(async () =>
+        {
+            try { await Task.Delay(Options.TransportServiceSegmentTimeout, Host.Time).ConfigureAwait(false); }
+            catch (OperationCanceledException) { return; }
+            if (session.LastActivity != token || session.IsComplete || session.FirstMissingOffset is not { } gap) return;
+            await SendReplyAsync(node.Id, new TransportServiceSegmentRequest(session.SessionId, (ushort)gap) { NodeId = node.Id }).ConfigureAwait(false);
+        });
+    }
+}

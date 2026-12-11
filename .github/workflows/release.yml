@@ -60,7 +60,7 @@ jobs:
           $allProjects = @(
             'CL.Common', 'CL.GameNetQuery', 'CL.GitHelper', 'CL.Imaging', 'CL.Mail',
             'CL.Mqtt', 'CL.NetUtils',
-            'CL.SocialConnect', 'CL.Storage', 'CL.SystemStats', 'CL.TwoFactorAuth', 'CL.Zwave',
+            'CL.SocialConnect', 'CL.Storage', 'CL.SystemStats', 'CL.TwoFactorAuth', 'CL.ZWave',
             'CL.Data', 'CL.Data.MySql', 'CL.Data.PostgreSql', 'CL.Data.SqlServer', 'CL.Data.Sqlite', 'CL.Data.Design', 'CL.Data.Tools'
           )
 
