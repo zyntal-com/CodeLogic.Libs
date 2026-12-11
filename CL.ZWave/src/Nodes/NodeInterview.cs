@@ -277,7 +277,8 @@ public sealed class NodeInterview(ZWaveDriver driver)
 }
 
 /// <summary>Connects a CC interviewer to a node endpoint through the driver.</summary>
-internal sealed class NodeInterviewContext(ZWaveDriver driver, ZWaveNode node, byte endpoint, CommandClasses cc) : ICcInterviewContext
+internal sealed class NodeInterviewContext(ZWaveDriver driver, ZWaveNode node, byte endpoint, CommandClasses cc,
+    MessagePriority priority = MessagePriority.Normal, ValueSource source = ValueSource.Report) : ICcInterviewContext
 {
     public ushort NodeId => node.Id;
     public IDeviceInterviewOverrides? Device => node.Device;
@@ -304,7 +305,7 @@ internal sealed class NodeInterviewContext(ZWaveDriver driver, ZWaveNode node, b
     {
         command.NodeId = node.Id;
         command.EndpointIndex = endpoint;
-        var r = await driver.SendCommandAsync(command, new SendCommandOptions { NoReport = true }, cancellationToken).ConfigureAwait(false);
+        var r = await driver.SendCommandAsync(command, new SendCommandOptions { NoReport = true, Priority = priority }, cancellationToken).ConfigureAwait(false);
         return r.IsSuccess ? Result.Success() : r.Error!;
     }
 
@@ -312,11 +313,11 @@ internal sealed class NodeInterviewContext(ZWaveDriver driver, ZWaveNode node, b
     {
         get.NodeId = node.Id;
         get.EndpointIndex = endpoint;
-        return driver.GetAsync(get, null, cancellationToken);
+        return driver.GetAsync(get, priority == MessagePriority.Normal ? null : new SendCommandOptions { Priority = priority }, cancellationToken);
     }
 
     public object? GetValue(ValueId id) => node.GetValue(id);
-    public void SetValue(ValueId id, object? value) => driver.StoreValue(node, new ValueUpdate(id, value));
+    public void SetValue(ValueId id, object? value) => driver.StoreValue(node, new ValueUpdate(id, value), source);
     public void SetMetadata(ValueId id, ValueMetadata metadata) => node.SetMetadata(id, metadata);
     public void SetSupported(CommandClasses other, bool supported) => node.UpdateCc(other, s => s with { IsSupported = supported }, endpoint);
     public void SetVersion(CommandClasses other, byte version) => node.UpdateCc(other, s => s with { Version = version }, endpoint);

@@ -256,6 +256,8 @@ public sealed class ZWaveController : IAsyncDisposable
             var count = driver.Identity!.AllNodeIds.Count();
             _log.Info($"Z-Wave {Name}: controller ready, home {driver.Context.HomeId:X8}, node {driver.Context.OwnNodeId}, {count} node(s)");
             _events?.Publish(new ZWaveControllerReadyEvent(Name, driver.Context.HomeId, driver.Context.OwnNodeId, count));
+            // The refresh covers the nodes that are interviewed already (the interview reads the others), at the lowest priority.
+            if (Config.RefreshOnConnect) _ = Task.Run(() => RefreshOnConnectAsync(driver, ct), CancellationToken.None);
             if (Config.InterviewOnStart) _ = Task.Run(() => InterviewAsync(driver, ct), CancellationToken.None);
             return Result.Success();
         }
@@ -270,6 +272,7 @@ public sealed class ZWaveController : IAsyncDisposable
         if (_events is not { } events) return;
         driver.ValueChanged += e => events.Publish(new ZWaveValueChangedEvent(Name, e.Node.Id, e.Id, e.PreviousValue, e.Value, e.Source));
         driver.ValueConfirmed += e => events.Publish(new ZWaveValueConfirmedEvent(Name, e.Node.Id, e.Id, e.Value, e.Source));
+        driver.NodeRefreshed += e => events.Publish(new ZWaveNodeRefreshedEvent(Name, e.Node.Id, e.Success, e.Error?.Message));
         driver.ValueNotification += e => events.Publish(new ZWaveValueNotificationEvent(Name, e.Node.Id, e.Id, e.Value));
         driver.NodeStatusChanged += (n, s) => events.Publish(new ZWaveNodeStatusEvent(Name, n.Id, s));
         driver.NodeAdded += r => events.Publish(new ZWaveNodeAddedEvent(Name, r.Node.Id, r.LowSecurity));
@@ -281,6 +284,29 @@ public sealed class ZWaveController : IAsyncDisposable
             if (Config.UseCache) _ = SaveCacheAsync();
         };
     }
+
+    private async Task RefreshOnConnectAsync(ZWaveDriver driver, CancellationToken ct)
+    {
+        try
+        {
+            var r = await driver.RefreshAsync(null, ct).ConfigureAwait(false);
+            if (r.IsFailure) _log.Debug($"Z-Wave {Name}: refresh after connect: {r.Error!.Message}");
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            _log.Error($"Z-Wave {Name}: refresh after connect failed", ex);
+        }
+    }
+
+    /// <summary>
+    /// Reads the changing values of a node, or of every node, again (see <see cref="ZWaveDriver.RefreshAsync"/>).
+    /// A sleeping node is read at its next wake-up.
+    /// </summary>
+    /// <param name="nodeId">One node, or null for every node.</param>
+    /// <param name="cancellationToken">Cancels the refresh.</param>
+    public Task<Result> RefreshAsync(ushort? nodeId = null, CancellationToken cancellationToken = default) =>
+        _driver is { } d ? d.RefreshAsync(nodeId, cancellationToken) : Task.FromResult<Result>(NotConnected());
 
     private async Task InterviewAsync(ZWaveDriver driver, CancellationToken ct)
     {

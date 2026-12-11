@@ -48,6 +48,13 @@ public sealed record ZWaveValueChangedEvent(string Controller, ushort NodeId, Va
 /// <param name="Source">What confirmed it.</param>
 public sealed record ZWaveValueConfirmedEvent(string Controller, ushort NodeId, ValueId ValueId, object? Value, ValueSource Source) : IEvent;
 
+/// <summary>The values of a node were read again (a refresh after connect, at wake-up or on request).</summary>
+/// <param name="Controller">Name of the controller whose network the node is in.</param>
+/// <param name="NodeId">The node.</param>
+/// <param name="Success">False when the node could not be read completely.</param>
+/// <param name="Error">Why, when it failed.</param>
+public sealed record ZWaveNodeRefreshedEvent(string Controller, ushort NodeId, bool Success, string? Error) : IEvent;
+
 /// <summary>A node sent a stateless event (scene, notification event).</summary>
 /// <param name="Controller">Name of the controller whose network the node is in.</param>
 /// <param name="NodeId">The node.</param>

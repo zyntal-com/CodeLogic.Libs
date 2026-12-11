@@ -110,6 +110,7 @@ public sealed partial class ZWaveDriver
         SetStatus(node, NodeStatus.Awake);
         _lastActivity[node.Id] = Environment.TickCount64;
         ScheduleSleep(node);
+        RefreshAfterWakeUp(node);
         RunDeviceHook(node, d => d.OnWakeUp());
     }
 

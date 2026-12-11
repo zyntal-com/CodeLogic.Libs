@@ -11,6 +11,12 @@ comes from JSON device files that the application supplies.
 
 ### Added
 
+- **Value state:** each stored value has `UpdatedAt`, `Source` and `Confirmed` (`ZWaveNode.GetState`), kept in the
+  network cache. Values from the cache are unconfirmed until the node reports them: `ZWaveValueConfirmedEvent` for the
+  same value, `ZWaveValueChangedEvent` (now with `Source`) for a different one.
+- **Refresh:** `RefreshAsync` reads the changing values of one node or all nodes at the lowest priority, sleeping nodes
+  at their next wake-up (`ZWaveNodeRefreshedEvent`). The controller option `refreshOnConnect` (default on) does it
+  after every connect.
 - **Library:**
   - `ZWaveLibrary` with any number of controllers, configured as the `controllers` array in `config.zwave.json`.
     Each entry is a serial port or a serial-over-TCP bridge and is reached with `Controller(name)` or

@@ -90,6 +90,7 @@ Each entry in `controllers`:
 | `port` | `""` | Serial port: `COM3`, `/dev/ttyUSB0`, `/dev/serial/by-id/...`. |
 | `tcpHost`, `tcpPort` | `""`, 6638 | Serial-over-TCP bridge, used when `port` is empty. |
 | `interviewOnStart` | `true` | Interview new or unfinished nodes after start-up. |
+| `refreshOnConnect` | `true` | Read the changing values of every node after start-up and after a reconnect ([state](#value-state)). |
 | `useCache` | `true` | Keep interview results between restarts. |
 | `reportTimeoutMs` | 1000 | How long to wait for a node's report. |
 | `sendAttempts` | 3 | Attempts when a node does not acknowledge. |
@@ -151,7 +152,9 @@ information as .NET events (`ValueChanged`, `ValueNotification`, `NodeStatusChan
 | `ZWaveControllerLostEvent` | The connection broke; the library reconnects. |
 | `ZWaveNodeReadyEvent` | A node finished its interview. |
 | `ZWaveNodeStatusEvent` | A node became alive, dead, asleep or awake. |
-| `ZWaveValueChangedEvent` | A value changed (report, or an optimistic update after a successful set). |
+| `ZWaveValueChangedEvent` | A value changed (report, or an optimistic update after a successful set). `Source` says which. |
+| `ZWaveValueConfirmedEvent` | A value from the cache, or one set by a command, was reported with the same value: it is confirmed now. |
+| `ZWaveNodeRefreshedEvent` | A node's values were read again: after connect, at wake-up or on request. |
 | `ZWaveValueNotificationEvent` | A stateless event value, e.g. Central Scene key presses. |
 | `ZWaveNodeAddedEvent`, `ZWaveNodeRemovedEvent` | Inclusion or exclusion changed the network. |
 | `ZWaveFeatureEvent` | A [device-file feature](#features) reported something, e.g. `credentialRead` when a keypad read a tag. |
@@ -180,6 +183,34 @@ var current = node.GetValue(BinarySwitchCc.CurrentValue());
 - **No Supervision:** the value is updated optimistically, and the driver polls it back where the CC defines a poll.
 - **Sleeping nodes:** battery devices that are not listening get the command at their next wake-up. They are sent
   back to sleep when nothing more is queued.
+
+### Value state
+
+Every stored value knows how much to trust it: `node.GetState(valueId)` returns a `ValueState`.
+
+| Member | Meaning |
+|---|---|
+| `UpdatedAt` | When the value was last stored; `Age(now)` gives how old it is. Unknown for a cache written by an older version. |
+| `Source` | `Report` (the node sent it), `Poll`, `Refresh`, `Set` (stored when a command went out, before the node reported back) or `Cache` (from the last run). |
+| `Confirmed` | True once the node itself reported the value in this run. False for values from the cache and for values set by a command that the node has not reported back. |
+
+After a restart, a value is `Confirmed = false` until the node reports it. A report with the same value raises
+`ZWaveValueConfirmedEvent`; a different value raises `ZWaveValueChangedEvent`. The age is kept in the cache.
+
+**Refresh.** `RefreshAsync(nodeId?)` on a controller (or `ZWaveDriver.RefreshAsync`) reads the values that change by
+themselves again, as zwave-js `refreshValues` does: switch and sensor state, meters, thermostat state, locks, battery.
+The controller does this for every interviewed node after each connect (`refreshOnConnect`).
+
+- The reads go out at the lowest priority, so they never delay a command.
+- A sleeping node is read at its next wake-up (`IsRefreshPending(nodeId)`).
+- Settings and stored data (Configuration, associations, user codes) are not part of it: read those on request.
+- A node that does not answer is marked dead and not asked again in that round.
+
+```csharp
+var r = await zwave.Controller()!.Value!.RefreshAsync();   // every node
+await garage.RefreshAsync(7);                              // one node
+var state = house.Driver!.Nodes[5].GetState(BinarySwitchCc.CurrentValue());
+```
 
 ## Security
 

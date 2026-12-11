@@ -111,6 +111,10 @@ public sealed class ZWaveControllerConfig
     [ConfigField(Label = "Interview on start", Description = "Interview new or unfinished nodes after start-up.", Group = "Behaviour", Order = 20)]
     public bool InterviewOnStart { get; set; } = true;
 
+    /// <summary>Read the values of the nodes again after every connect, so cached or stale values are confirmed.</summary>
+    [ConfigField(Label = "Refresh on connect", Description = "Read the changing values of every node after start-up and after the stick was reconnected. Sleeping nodes are read when they wake up.", Group = "Behaviour", Order = 22)]
+    public bool RefreshOnConnect { get; set; } = true;
+
     /// <summary>Keep the interview results in the data directory so restarts do not re-interview the network.</summary>
     [ConfigField(Label = "Network cache", Description = "Store interview results between restarts.", Group = "Behaviour", Order = 21)]
     public bool UseCache { get; set; } = true;
