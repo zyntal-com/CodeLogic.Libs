@@ -182,6 +182,12 @@ public sealed class ZWaveNode(ushort id)
     /// <summary>Why the node is thought to have moved, or null. Cleared when its routes are rebuilt.</summary>
     public MoveSuspicion? MoveSuspicion { get; internal set; }
 
+    /// <summary>
+    /// When we last changed the node's neighbours or routes ourselves (a neighbour update or route rebuild). Route and
+    /// neighbour changes shortly after are what we caused, not a sign that the node was moved.
+    /// </summary>
+    public DateTimeOffset? RoutesChangedByUsAt { get; internal set; }
+
     // ── Values ──────────────────────────────────────────────────────────────
 
     /// <summary>All stored values.</summary>

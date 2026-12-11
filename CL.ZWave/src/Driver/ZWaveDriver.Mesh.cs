@@ -77,8 +77,17 @@ public sealed partial class ZWaveDriver
         });
         if (newLwr is null || newLwr.SameShape(oldLwr)) return;
         InvokeSafely(() => NodeRoutesChanged?.Invoke(node), "NodeRoutesChanged");
-        if (MoveDetector.FromRoutes(oldLwr, newLwr) is { Count: > 0 } reasons) SuspectMove(node, reasons);
+        if (MoveCanBeJudged(node, true) && MoveDetector.FromRoutes(oldLwr, newLwr) is { Count: > 0 } reasons) SuspectMove(node, reasons);
     }
+
+    /// <summary>How long after our own neighbour update or route rebuild changes are not read as a move.</summary>
+    private static readonly TimeSpan OwnChangeGrace = TimeSpan.FromHours(6);
+
+    // A node whose neighbours or routes we changed ourselves just got new ones: that is no sign of a move. A node whose
+    // neighbour table is empty had no real route before, so a "direct" route in the past tells nothing either.
+    private static bool MoveCanBeJudged(ZWaveNode node, bool fromRoutes) =>
+        !(node.RoutesChangedByUsAt is { } at && DateTimeOffset.UtcNow - at < OwnChangeGrace)
+        && !(fromRoutes && node.Neighbors is { Count: 0 });
 
     private void SuspectMove(ZWaveNode node, IReadOnlyList<string> reasons)
     {
@@ -189,7 +198,7 @@ public sealed partial class ZWaveDriver
                 var previous = node.Neighbors;
                 node.Neighbors = [.. r.Value!.Order()];
                 node.NeighborsUpdatedAt = DateTimeOffset.UtcNow;
-                if (node.Id != Context.OwnNodeId && MoveDetector.FromNeighbors(previous, node.Neighbors, Context.OwnNodeId) is { Count: > 0 } reasons)
+                if (node.Id != Context.OwnNodeId && MoveCanBeJudged(node, false) && MoveDetector.FromNeighbors(previous, node.Neighbors, Context.OwnNodeId) is { Count: > 0 } reasons)
                 {
                     SuspectMove(node, reasons);
                     moved.Add(node.Id);

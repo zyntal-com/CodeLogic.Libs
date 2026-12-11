@@ -89,6 +89,11 @@ public sealed partial class ZWaveDriver
             return Error.Conflict(ZWaveErrors.NeighborUpdateFailed, $"Node {nodeId} could not update its neighbor list.");
         if (r.IsFailure) return r.Error!;
         _log.Info($"Z-Wave: node {nodeId} updated its neighbor list");
+        if (_nodes.TryGetValue(nodeId, out var updated))
+        {
+            updated.RoutesChangedByUsAt = DateTimeOffset.UtcNow;
+            updated.MoveSuspicion = null;
+        }
         return Result.Success();
     }
 
@@ -379,7 +384,11 @@ public sealed partial class ZWaveDriver
                 }
             }
             _log.Info($"Z-Wave: rebuilt the routes of node {nodeId}");
-            if (node is not null) node.MoveSuspicion = null; // the routes are new, so what looked like a move is dealt with
+            if (node is not null)
+            {
+                node.MoveSuspicion = null; // the routes are new, so what looked like a move is dealt with
+                node.RoutesChangedByUsAt = DateTimeOffset.UtcNow;
+            }
             return Result.Success();
         }
         finally

@@ -420,4 +420,33 @@ public class MeshStatisticsTests
         Assert.All(r.Nodes, n => Assert.Equal(HealNodeStatus.Cancelled, n.Status));
         Assert.DoesNotContain(rig.Fake.Requests, m => m.Function == FunctionType.RequestNodeNeighborUpdate);
     }
+
+    [Fact]
+    public async Task A_route_change_after_our_own_rebuild_or_for_a_node_without_neighbours_is_not_a_move()
+    {
+        await using var rig = await StartAsync();
+        var (mock, node) = rig.AddNode(5);
+
+        node.Neighbors = [];                       // no neighbours: the old "direct" route tells nothing
+        mock.Route = new MockRoute([], -60);
+        await rig.PingAsync(5);
+        mock.Route = new MockRoute([7], -60);
+        await rig.PingAsync(5);
+        Assert.Null(node.MoveSuspicion);
+
+        node.Neighbors = [1, 7];                   // now it has neighbours, but we just rebuilt its routes
+        node.RoutesChangedByUsAt = DateTimeOffset.UtcNow;
+        mock.Route = new MockRoute([], -60);
+        await rig.PingAsync(5);
+        mock.Route = new MockRoute([11], -60);
+        await rig.PingAsync(5);
+        Assert.Null(node.MoveSuspicion);
+
+        node.RoutesChangedByUsAt = DateTimeOffset.UtcNow.AddHours(-7);   // long ago: a real change counts again
+        mock.Route = new MockRoute([], -60);
+        await rig.PingAsync(5);
+        mock.Route = new MockRoute([11], -60);
+        await rig.PingAsync(5);
+        Assert.NotNull(node.MoveSuspicion);
+    }
 }
