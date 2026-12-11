@@ -473,4 +473,48 @@ public class MeshStatisticsTests
         await rig.PingAsync(5);
         Assert.NotNull(node.MoveSuspicion);
     }
+
+    [Fact]
+    public async Task A_rebuild_that_stopped_carries_on_where_it_was_when_the_node_wakes_again()
+    {
+        await using var rig = await StartAsync();
+        var (mock, sleeper) = rig.AddNode(6);
+        sleeper.Protocol = new NodeProtocolInfo { IsListening = false, IsRouting = true, SupportedDataRates = DataRates.Rate40k, ProtocolVersion = 3, HasSpecificDeviceClass = true };
+        sleeper.Status = NodeStatus.Asleep;
+        mock.Acks = false;                         // the first wake-up: the node does not take part
+
+        var seen = new System.Collections.Concurrent.ConcurrentQueue<HealProgress>();
+        var run = rig.Driver.HealNetworkAsync(new HealOptions { SleepingWait = TimeSpan.FromSeconds(20), WakeUpRounds = 3 }, new Progress<HealProgress>(seen.Enqueue));
+        await Task.Delay(300);
+        mock.WakeUp();                             // round 1 fails
+        await Task.Delay(1500);
+        mock.Acks = true;
+        mock.WakeUp();                             // round 2 works
+
+        var r = (await run.WaitAsync(TimeSpan.FromSeconds(30))).ValueOrThrow();
+        await Task.Delay(100);
+
+        Assert.Equal(HealNodeStatus.Succeeded, Assert.Single(r.Nodes).Status);
+        Assert.Contains(seen, p => p.Message.Contains("again", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task A_sleeper_that_never_finishes_is_reported_as_failed_after_its_wake_up_rounds()
+    {
+        await using var rig = await StartAsync();
+        var (mock, sleeper) = rig.AddNode(6);
+        sleeper.Protocol = new NodeProtocolInfo { IsListening = false, IsRouting = true, SupportedDataRates = DataRates.Rate40k, ProtocolVersion = 3, HasSpecificDeviceClass = true };
+        sleeper.Status = NodeStatus.Asleep;
+        mock.Acks = false;
+
+        var run = rig.Driver.HealNetworkAsync(new HealOptions { SleepingWait = TimeSpan.FromSeconds(20), WakeUpRounds = 2 });
+        for (var i = 0; i < 2; i++)
+        {
+            await Task.Delay(1500);
+            mock.WakeUp();
+        }
+
+        var r = (await run.WaitAsync(TimeSpan.FromSeconds(30))).ValueOrThrow();
+        Assert.Equal(HealNodeStatus.Failed, Assert.Single(r.Nodes).Status);
+    }
 }

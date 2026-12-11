@@ -20,6 +20,12 @@ public sealed record HealOptions
     /// <summary>How long to wait for a sleeping node to wake up before giving up on it in this run.</summary>
     public TimeSpan SleepingWait { get; init; } = TimeSpan.FromHours(1);
 
+    /// <summary>
+    /// How many wake-ups a sleeping node gets. Some battery devices go back to sleep after a few seconds, before a whole
+    /// rebuild is done; the work then continues where it stopped at the next wake-up.
+    /// </summary>
+    public int WakeUpRounds { get; init; } = 4;
+
     /// <summary>Skip nodes that are marked dead (they cannot take part).</summary>
     public bool SkipDead { get; init; } = true;
 }
@@ -31,6 +37,8 @@ public enum HealNodeStatus
     Succeeded,
     /// <summary>The rebuild failed.</summary>
     Failed,
+    /// <summary>The neighbour update worked but the rest did not finish (the node fell asleep and did not wake up again in this run).</summary>
+    Partial,
     /// <summary>The node was left out (dead, sleeping with sleepers excluded, or not flagged).</summary>
     Skipped,
     /// <summary>A sleeping node did not wake up in time.</summary>
@@ -55,6 +63,9 @@ public sealed record HealResult(IReadOnlyList<HealNodeResult> Nodes, bool Cancel
 
     /// <summary>How many nodes failed or did not wake up.</summary>
     public int Failed => Nodes.Count(n => n.Status is HealNodeStatus.Failed or HealNodeStatus.NotAwake);
+
+    /// <summary>How many nodes were only partly healed.</summary>
+    public int Partial => Nodes.Count(n => n.Status == HealNodeStatus.Partial);
 }
 
 /// <summary>Progress of a heal run.</summary>
@@ -160,33 +171,57 @@ public sealed partial class ZWaveDriver
                 }
             }
 
-            // Sleeping nodes: each waits for its own wake-up from the start, then takes its turn at the lock.
+            // Sleeping nodes: each waits for its own wake-up, takes its turn at the lock, and carries on at the next
+            // wake-up when it falls asleep before the rebuild is done.
             var sleeperTasks = sleepers.Select(async node =>
             {
-                lock (waiting) waiting.Add(node.Id);
-                Report(node.Id, null, $"Waiting for node {node.Id} to wake up");
-                var awake = await WaitForWakeUpAsync(node, cancellationToken, options.SleepingWait).ConfigureAwait(false);
-                if (awake.IsFailure)
+                var state = new RebuildState();
+                string? last = null;
+                for (var round = 1; round <= Math.Max(1, options.WakeUpRounds); round++)
                 {
-                    Finish(node.Id, cancellationToken.IsCancellationRequested ? HealNodeStatus.Cancelled : HealNodeStatus.NotAwake, awake.Error!.Message);
-                    return;
+                    // A node that stopped answering in the last round is asleep again: wait for a new wake-up, not the old one.
+                    if (round > 1 && node.Status == NodeStatus.Awake) node.Status = NodeStatus.Asleep;
+                    lock (waiting) waiting.Add(node.Id);
+                    Report(node.Id, null, round == 1 ? $"Waiting for node {node.Id} to wake up" : $"Waiting for node {node.Id} to wake up again ({(state.Stage > 0 ? "neighbours updated" : "not started")})");
+                    var awake = await WaitForWakeUpAsync(node, cancellationToken, options.SleepingWait).ConfigureAwait(false);
+                    lock (waiting) waiting.Remove(node.Id);
+                    if (awake.IsFailure)
+                    {
+                        if (cancellationToken.IsCancellationRequested) Finish(node.Id, HealNodeStatus.Cancelled, "Cancelled.");
+                        else if (state.Stage > 0) Finish(node.Id, HealNodeStatus.Partial, $"The neighbour list was updated, the rest was not done: {awake.Error!.Message}");
+                        else Finish(node.Id, HealNodeStatus.NotAwake, awake.Error!.Message);
+                        return;
+                    }
+                    node.KeepAwake = true;
+                    try
+                    {
+                        await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+                        try
+                        {
+                            Report(node.Id, null, $"Rebuilding the routes of node {node.Id}");
+                            var r = await RebuildNodeRoutesResumableAsync(node.Id, null, state, cancellationToken).ConfigureAwait(false);
+                            if (r.IsSuccess) { Finish(node.Id, HealNodeStatus.Succeeded, null); return; }
+                            last = r.Error!.Message;
+                            if (r.Error.Code == ZWaveErrors.Cancelled) { Finish(node.Id, HealNodeStatus.Cancelled, "Cancelled."); return; }
+                        }
+                        finally
+                        {
+                            gate.Release();
+                        }
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        Finish(node.Id, HealNodeStatus.Cancelled, "Cancelled.");
+                        return;
+                    }
+                    finally
+                    {
+                        node.KeepAwake = false;
+                        ReleaseKeepAwake(node);
+                    }
                 }
-                lock (waiting) waiting.Remove(node.Id); // awake now
-                node.KeepAwake = true; // hold it while it waits for its turn
-                try
-                {
-                    await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
-                    try { await HealOneAsync(node).ConfigureAwait(false); }
-                    finally { gate.Release(); }
-                }
-                catch (OperationCanceledException)
-                {
-                    Finish(node.Id, HealNodeStatus.Cancelled, "Cancelled.");
-                }
-                finally
-                {
-                    node.KeepAwake = false;
-                }
+                Finish(node.Id, state.Stage > 0 ? HealNodeStatus.Partial : HealNodeStatus.Failed,
+                    state.Stage > 0 ? $"The neighbour list was updated; the rest did not finish in {options.WakeUpRounds} wake-ups. {last}" : last);
             }).ToList();
 
             // Nodes that are reachable now: one after the other, closest to the controller first.

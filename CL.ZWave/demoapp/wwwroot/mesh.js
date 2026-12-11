@@ -397,7 +397,7 @@ function renderHeal(force) {
     p?.waiting?.length ? el("small", { class: "fg-3 d-block" }, `Waiting for ${p.waiting.join(", ")} to wake up (battery nodes are done at their next wake-up; the button on the node speeds it up).`) : null);
   else if (last) status.append(
     el("small", { class: "fg-3 d-block mb-1" }, `Last run (${last.trigger}) ${ctx.ago(last.started)}${last.cancelled ? " · cancelled" : ""}${last.error ? ` · ${last.error}` : ""}`),
-    ...last.nodes.map((n) => el("div", { class: "fs-sm" }, el("span", { class: `badge theme-${n.status === "Succeeded" ? "success" : n.status === "Skipped" ? "secondary" : "danger"} me-2` }, n.status), `node ${n.nodeId}${n.message ? ` · ${n.message}` : ""}`)));
+    ...last.nodes.map((n) => el("div", { class: "fs-sm" }, el("span", { class: `badge theme-${n.status === "Succeeded" ? "success" : n.status === "Skipped" ? "secondary" : n.status === "Partial" ? "warning" : "danger"} me-2` }, n.status), `node ${n.nodeId}${n.message ? ` · ${n.message}` : ""}`)));
   else status.append(el("small", { class: "fg-3" }, "No heal has run yet."));
   $("#heal-status").replaceChildren(status);
 }
