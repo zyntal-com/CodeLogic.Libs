@@ -2,6 +2,11 @@
 
 ## 5.0 result caching and data integrity
 
+- Writes retry only connection opens. Transaction callbacks retry contention failures only after successful rollback. Commit attempts are never replayed. An uncertain commit returns `data.commit_unconfirmed` with the underlying error when available.
+- Failed savepoint recovery blocks further work and commit. Tracked saves report `data.rollback_failed` with both causes. Joined tracking scopes reject use after the transaction ends.
+- SQLite rechecks migration history under the writer lock. Cancelled migration delegates return `data.cancelled`. Failed nontransactional migrations invalidate potentially stale cached results.
+- Cache delivery and cleanup failures have a diagnostic counter. The database cache bus retries failed deliveries on the next poll.
+
 - Compiled queries can opt into scalar argument keys to defer SQL parameter binding until a miss.
 - Query cache policies can select XXH128, verified XXH3-64, SHA-256 or experimental MeowHash128.
 - Soft deletes advance numeric concurrency tokens. Set-based setters apply the target column converter to captured and literal values. Joined hierarchy writes roll back both rows on failure inside a caller-owned transaction.

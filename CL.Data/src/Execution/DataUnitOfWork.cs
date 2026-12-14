@@ -41,6 +41,7 @@ public sealed class DataUnitOfWork
     {
         ArgumentNullException.ThrowIfNull(root);
         if (_requiresReconciliation) return Reconcile();
+        if (_db.Transaction?.Inactive is { } inactive) return inactive;
         var staged = new DataUnitOfWork(_db);
         var visited = staged.VisitNewGraph(root);
         if (visited.IsFailure) return visited.Error!;
@@ -74,6 +75,7 @@ public sealed class DataUnitOfWork
     {
         ArgumentNullException.ThrowIfNull(entity);
         if (_requiresReconciliation) return Reconcile();
+        if (_db.Transaction?.Inactive is { } inactive) return inactive;
         if (_entries.ContainsKey(entity)) return entity;
         var mapping = EntityAccessorRegistry.Get<T>();
         if (mapping.IsFailure) return mapping.Error!;
@@ -101,6 +103,7 @@ public sealed class DataUnitOfWork
     {
         ArgumentNullException.ThrowIfNull(query);
         if (_requiresReconciliation) return Reconcile();
+        if (_db.Transaction?.Inactive is { } inactive) return inactive;
         var source = query(_db.Query<T>());
         if (!ReferenceEquals(source.Database.Root, _db.Root) || !Equals(source.Database.CurrentTenant, _tenant) ||
             !ReferenceEquals(source.Database.Transaction, _db.Transaction))
@@ -141,6 +144,7 @@ public sealed class DataUnitOfWork
     {
         ArgumentNullException.ThrowIfNull(relationship);
         if (_requiresReconciliation) return Reconcile();
+        if (_db.Transaction?.Inactive is { } inactive) return inactive;
         if (!_entries.TryGetValue(parent, out var principal) || !_entries.TryGetValue(child, out var dependent))
             return DataErrors.Validation("Add or attach both entities before linking them.");
         var map = EntityAccessorRegistry.Get<TChild>();
@@ -178,6 +182,7 @@ public sealed class DataUnitOfWork
     public async ValueTask<Result<int>> SaveChangesAsync(CancellationToken ct = default)
     {
         if (_requiresReconciliation) return Reconcile();
+        if (_db.Transaction?.Inactive is { } inactive) return inactive;
         var planned = PlanWrites();
         if (planned.IsFailure) return planned.Error!;
         var pending = planned.Value!;
@@ -207,7 +212,17 @@ public sealed class DataUnitOfWork
         }
 
         var restore = new Stack<Action>();
-        var saved = false;
+        async ValueTask<Error> RecoverAsync(Error original)
+        {
+            if (savepoint is null) return original;
+            var name = savepoint;
+            savepoint = null;
+            var recovered = await tx.RollbackToSavepointAsync(name, CancellationToken.None).ConfigureAwait(false);
+            if (recovered.IsSuccess) return original;
+            _requiresReconciliation = true;
+            return DataErrors.RollbackFailed(original, recovered.Error!);
+        }
+
         try
         {
             foreach (var entry in pending)
@@ -217,7 +232,7 @@ public sealed class DataUnitOfWork
                     foreach (var link in _links.Where(l => l.Dependent == entry && l.NeedsFixup()))
                         restore.Push(link.Fixup());
                 var written = await entry.WriteAsync(target, ct).ConfigureAwait(false);
-                if (written.IsFailure) return written.Error!;
+                if (written.IsFailure) return await RecoverAsync(written.Error!).ConfigureAwait(false);
             }
             if (savepoint is null)
             {
@@ -228,9 +243,9 @@ public sealed class DataUnitOfWork
             else
             {
                 var released = await tx.ReleaseSavepointAsync(savepoint, ct).ConfigureAwait(false);
-                if (released.IsFailure) return released.Error!;
+                if (released.IsFailure) return await RecoverAsync(released.Error!).ConfigureAwait(false);
             }
-            saved = true;
+            savepoint = null;
             foreach (var entry in pending)
             {
                 if (entry.State == EntryState.Removed) Forget(entry);
@@ -246,8 +261,12 @@ public sealed class DataUnitOfWork
         }
         finally
         {
-            if (savepoint is not null && !saved)
-                await tx.RollbackToSavepointAsync(savepoint, CancellationToken.None).ConfigureAwait(false);
+            // An unexpected exception still needs recovery. Preserve the exception and poison the scope on failure.
+            if (savepoint is not null)
+            {
+                var recovered = await tx.RollbackToSavepointAsync(savepoint, CancellationToken.None).ConfigureAwait(false);
+                _requiresReconciliation = recovered.IsFailure;
+            }
             if (!_requiresReconciliation)
                 while (restore.TryPop(out var undo)) undo();
             if (joined is null) await tx.DisposeAsync().ConfigureAwait(false);   // rolls back unless committed
@@ -287,7 +306,7 @@ public sealed class DataUnitOfWork
     }
 
     /// <summary>Returns the failure used when the caller must determine whether the last commit succeeded.</summary>
-    private static Error Reconcile() => DataErrors.Validation("Reconcile the commit outcome and start a new unit of work.");
+    private static Error Reconcile() => DataErrors.Validation("Reconcile the transaction outcome and start a new unit of work.");
     /// <summary>Distinguishes pending inserts, tracked existing rows and scheduled deletes.</summary>
     private enum EntryState { Added, Attached, Removed }
 

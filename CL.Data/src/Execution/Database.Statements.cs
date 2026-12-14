@@ -106,7 +106,7 @@ public sealed partial class Database
 
     /// <summary>
     /// Runs <paramref name="work"/> in a transaction: commits when it succeeds, rolls back when it fails or throws, and
-    /// retries the whole unit (up to <paramref name="maxAttempts"/>) after a deadlock or lock timeout. Inside an existing
+    /// retries the whole unit (up to <paramref name="maxAttempts"/>) after a work deadlock or lock timeout and successful rollback. Inside an existing
     /// transaction the work joins it instead.
     /// </summary>
     public async ValueTask<Result<TResult>> InTransactionAsync<TResult>(Func<DataTransaction, CancellationToken, ValueTask<Result<TResult>>> work,
@@ -133,18 +133,15 @@ public sealed partial class Database
                 throw;
             }
 
-            Error? failure;
             if (result.IsSuccess)
             {
                 var committed = await transaction.CommitAsync(ct).ConfigureAwait(false);
-                if (committed.IsSuccess) return result;
-                failure = committed.Error!;
+                return committed.IsSuccess ? result : committed.Error!;
             }
-            else
-            {
-                await transaction.RollbackAsync(CancellationToken.None).ConfigureAwait(false);
-                failure = result.Error!;
-            }
+            if (transaction.IsCompleted) return result;
+            var failure = result.Error!;
+            var rolledBack = await transaction.RollbackAsync(CancellationToken.None).ConfigureAwait(false);
+            if (rolledBack.IsFailure) return DataErrors.RollbackFailed(failure, rolledBack.Error!);
 
             if (attempt >= maxAttempts || !IsRetryable(failure)) return failure;
             try
@@ -792,7 +789,10 @@ public sealed partial class Database
             if (transaction is not null)
             {
                 if (result.IsFailure)
-                    await transaction.RollbackToSavepointAsync(savepoint, CancellationToken.None).ConfigureAwait(false);
+                {
+                    var recovered = await transaction.RollbackToSavepointAsync(savepoint, CancellationToken.None).ConfigureAwait(false);
+                    if (recovered.IsFailure) return DataErrors.RollbackFailed(result.Error!, recovered.Error!);
+                }
                 var released = await transaction.ReleaseSavepointAsync(savepoint, CancellationToken.None).ConfigureAwait(false);
                 if (result.IsSuccess && released.IsFailure) return released.Error!;
             }
@@ -979,27 +979,33 @@ public sealed partial class Database
                 return Executor.Map(ex, ctx.CancellationToken);
             }
 
-            await using (transaction.ConfigureAwait(false))
+            try
             {
                 var result = await Executor.ExecuteAsync(node, ctx.Spec, state, body, connection, transaction, ctx.CancellationToken, ctx).ConfigureAwait(false);
+                if (result.IsSuccess)
+                {
+                    var committed = await Executor.CommitAsync(node, connection, transaction, ctx.CancellationToken).ConfigureAwait(false);
+                    if (committed.IsSuccess) return result;
+                    dirty = true;
+                    ctx.FailedTransient = false;
+                    return committed.Error!;
+                }
                 try
                 {
-                    if (result.IsSuccess)
-                    {
-                        await transaction.CommitAsync(ctx.CancellationToken).ConfigureAwait(false);
-                        node.ConfirmResult(connection, true);
-                    }
-                    else await transaction.RollbackAsync(CancellationToken.None).ConfigureAwait(false);
+                    await transaction.RollbackAsync(CancellationToken.None).ConfigureAwait(false);
                 }
                 catch (Exception ex)
                 {
-                    // A failed commit leaves the outcome unknown: report it, but never retry it.
                     dirty = true;
                     var error = Executor.Map(ex, ctx.CancellationToken);
                     ctx.FailedTransient = false;
-                    return error;
+                    return DataErrors.RollbackFailed(result.Error!, error);
                 }
                 return result;
+            }
+            finally
+            {
+                if (!await DataNode.DisposeTransactionAsync(transaction).ConfigureAwait(false)) dirty = true;
             }
         }
         finally

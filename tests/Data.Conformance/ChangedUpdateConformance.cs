@@ -87,8 +87,13 @@ public abstract class ChangedUpdateConformance(ProviderFixture fixture) : Confor
         await using (discarded)
         {
             var unit = discarded.Db.CreateUnitOfWork();
-            unit.Add(new Product { Sku = "TX-2", Name = "discarded" }).ValueOrThrow();
+            var provisional = unit.Add(new Product { Sku = "TX-2", Name = "discarded" }).ValueOrThrow();
             Assert.Equal(1, (await unit.SaveChangesAsync()).ValueOrThrow());
+            provisional.Stock++;
+            Assert.Equal(1, (await unit.SaveChangesAsync()).ValueOrThrow());
+            (await discarded.RollbackAsync()).ThrowIfFailure();
+            Assert.True((await unit.SaveChangesAsync()).IsFailure);
+            Assert.True(unit.Attach(provisional).IsFailure);
         }
         Assert.Equal(1L, (await Db.Query<Product>().CountAsync()).ValueOrThrow());
     }

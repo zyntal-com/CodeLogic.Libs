@@ -17,7 +17,27 @@ using Data.Conformance;
 namespace Data.Sqlite.Tests;
 
 [Collection("sqlite")]
-public sealed class SqliteExecutionFixesTests(SqliteFixture fixture) : ExecutionFixesConformance(fixture);
+public sealed class SqliteExecutionFixesTests(SqliteFixture fixture) : ExecutionFixesConformance(fixture)
+{
+    [Fact]
+    public async Task A_trigger_ending_the_transaction_during_save_reports_both_errors()
+    {
+        await using var tx = (await Db.BeginTransactionAsync()).ValueOrThrow();
+        (await tx.Db.ExecuteSqlAsync(SqlText.Raw(
+            "CREATE TRIGGER stop_save BEFORE INSERT ON conf_products WHEN NEW.Sku = 'stop' " +
+            "BEGIN SELECT RAISE(ROLLBACK, 'stop'); END"))).ValueOrThrow();
+        var unit = tx.Db.CreateUnitOfWork();
+        var first = unit.Add(new Product { Sku = "first" }).ValueOrThrow();
+        unit.Add(new Product { Sku = "stop" }).ValueOrThrow();
+        var failure = (await unit.SaveChangesAsync()).Error!;
+        Assert.Equal("data.rollback_failed", failure.Code);
+        Assert.NotNull(failure.InnerError);
+        Assert.NotNull(failure.InnerError.InnerError);
+        Assert.True(first.Id > 0);
+        Assert.True((await tx.CommitAsync()).IsFailure);
+        Assert.True((await unit.SaveChangesAsync()).IsFailure);
+    }
+}
 
 /// <summary>The read-your-writes window starts when a write becomes visible, also when it did not pass the pipeline as a write.</summary>
 public sealed class StickyAfterWriteTests : IAsyncLifetime
@@ -141,6 +161,20 @@ public sealed class DatabaseCacheBusOrderTests : IAsyncLifetime
     private async Task CommitAsync(long id, string tag) =>
         (await _db.ExecuteSqlAsync(
             $"INSERT INTO {Sql.Identifier(DatabaseCacheBus.Table)} (id, node, tags, created_at) VALUES ({id}, {"other-node"}, {tag}, {_clock.Now})")).ValueOrThrow();
+
+    [Fact]
+    public async Task Failed_delivery_is_reported_and_retried()
+    {
+        await using var bus = new DatabaseCacheBus(_db);
+        bus.Subscribe(_ => throw new InvalidOperationException());
+        (await bus.PollAsync()).ValueOrThrow();
+        await CommitAsync(1, "a");
+        Assert.True((await bus.PollAsync()).IsFailure);
+        List<string> received = [];
+        bus.Subscribe(received.AddRange);
+        Assert.Equal(1, (await bus.PollAsync()).ValueOrThrow());
+        Assert.Equal(["a"], received);
+    }
 
     [Fact]
     public async Task A_row_that_commits_after_a_higher_id_is_delivered_once_and_old_ids_are_not_read_forever()

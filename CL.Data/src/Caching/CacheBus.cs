@@ -30,10 +30,15 @@ public sealed class InProcessCacheBus(string channel = "default") : ICacheInvali
     /// <inheritdoc />
     public ValueTask PublishAsync(IReadOnlyList<string> tags, CancellationToken ct = default)
     {
-        if (Channels.TryGetValue(channel, out var members))
-            foreach (var member in members.Keys)
-                if (!ReferenceEquals(member, this)) member._handler?.Invoke(tags);
-        return ValueTask.CompletedTask;
+        if (!Channels.TryGetValue(channel, out var members)) return ValueTask.CompletedTask;
+        Exception? failure = null;
+        foreach (var member in members.Keys)
+        {
+            if (ReferenceEquals(member, this)) continue;
+            try { member._handler?.Invoke(tags); }
+            catch (Exception ex) { failure ??= ex; }
+        }
+        return failure is null ? ValueTask.CompletedTask : ValueTask.FromException(failure);
     }
 
     /// <inheritdoc />
@@ -100,7 +105,12 @@ public sealed class DatabaseCacheBus : ICacheInvalidationBus
     /// <inheritdoc />
     public async ValueTask PublishAsync(IReadOnlyList<string> tags, CancellationToken ct = default)
     {
-        if (tags.Count == 0 || (await EnsureAsync(ct).ConfigureAwait(false)).IsFailure) return;
+        if (tags.Count == 0) return;
+        if ((await EnsureAsync(ct).ConfigureAwait(false)).IsFailure)
+        {
+            Telemetry.DataTelemetry.RecoveryFailed("cache.publish");
+            return;
+        }
         var node = Node;
         string text;
         if (tags.Any(tag => tag.Contains('\n')))
@@ -118,9 +128,10 @@ public sealed class DatabaseCacheBus : ICacheInvalidationBus
             text = string.Join('\n', tags);
             if (text.Length > MaxTagsLength) text = ConnectionWildcard(tags[0]);
         }
-        await _db.ExecuteSqlAsync(
+        var published = await _db.ExecuteSqlAsync(
             $"INSERT INTO {CL.Data.Schema.SystemTables.Name(_db, Table)} ({SqlKit.Identifier("node")}, {SqlKit.Identifier("tags")}, {SqlKit.Identifier("created_at")}) VALUES ({node}, {text}, {_db.Options.Time.GetUtcNow()})",
             ct, invalidate: false).ConfigureAwait(false);
+        if (published.IsFailure) Telemetry.DataTelemetry.RecoveryFailed("cache.publish");
     }
 
     /// <summary>Reads invalidations published by other nodes since the last poll and applies them. Returns how many rows were applied.</summary>
@@ -142,9 +153,18 @@ public sealed class DatabaseCacheBus : ICacheInvalidationBus
             var encoded = row.Node.EndsWith(EncodedSuffix, StringComparison.Ordinal);
             var sender = encoded ? row.Node.AsSpan(0, row.Node.Length - EncodedSuffix.Length) : row.Node.AsSpan();
             if (sender.SequenceEqual(Node)) continue;
-            _handler?.Invoke(encoded
-                ? row.Tags[..row.Tags.IndexOf('\n')].Split(',').Select(tag => System.Text.Encoding.UTF8.GetString(Convert.FromBase64String(tag))).ToArray()
-                : row.Tags.Split('\n'));
+            try
+            {
+                _handler?.Invoke(encoded
+                    ? row.Tags[..row.Tags.IndexOf('\n')].Split(',').Select(tag => System.Text.Encoding.UTF8.GetString(Convert.FromBase64String(tag))).ToArray()
+                    : row.Tags.Split('\n'));
+            }
+            catch (Exception ex)
+            {
+                _seen.Remove(row.Id);
+                Telemetry.DataTelemetry.RecoveryFailed("cache.receive");
+                return Errors.DataErrors.ProviderError("Cache invalidation delivery failed.", ex.GetType().Name);
+            }
             applied++;
         }
 

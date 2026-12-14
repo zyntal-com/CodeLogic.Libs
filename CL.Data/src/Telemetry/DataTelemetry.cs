@@ -36,6 +36,15 @@ public static class DataTelemetry
         "Duration of database client operations.",
         advice: new InstrumentAdvice<double> { HistogramBucketBoundaries = [0.001, 0.005, 0.01, 0.05, 0.1, 0.5, 1, 5, 10] });
 
+    private static readonly Counter<long> RecoveryFailures = Meter.CreateCounter<long>("cl.data.recovery.failures",
+        "{failure}", "Cache invalidation and driver cleanup failures.");
+
+    internal static void RecoveryFailed(string operation)
+    {
+        try { RecoveryFailures.Add(1, new KeyValuePair<string, object?>("operation", operation)); }
+        catch { /* a faulty metrics listener must not change the database outcome */ }
+    }
+
     internal static readonly Counter<long> Rows = Meter.CreateCounter<long>("cl.data.rows", "{row}", "Rows read or affected.");
     internal static readonly Counter<long> Retries = Meter.CreateCounter<long>("cl.data.retries", "{retry}", "Commands retried after a transient failure.");
     // Observed from the caches' own counters, so a cache hit does not also update an instrument.

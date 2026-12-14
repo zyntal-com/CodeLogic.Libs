@@ -120,8 +120,8 @@ invalidations travel:
 | `Database` | rows in a small `cl_data_cache_bus` table that every node polls (`DatabaseCacheBus`) | several nodes, with no extra infrastructure |
 
 **Delivery:**
-- Publishing never blocks or fails a write. If a publish fails, the other nodes fall back to their TTL.
-- `DatabaseCacheBus` delivers within one poll interval and prunes old rows. Multiline entity keys retain their exact tags. During a rolling upgrade, older subscribers invalidate the affected connection for those messages.
+- A publication failure leaves the database result intact. Monitor `cl.data.recovery.failures` for publish, subscriber and invalidation failures. Each in-process recipient gets a delivery attempt even if another throws. Remote nodes can retain stale entries until expiry when publication fails.
+- `DatabaseCacheBus` polls periodically and prunes old rows. A failed receiver returns a poll error and the next poll retries the row. The ten-second overlap covers short commit reordering. A transaction delayed longer can be missed. Use bounded TTLs and uncached primary reads for reconciliation. Multiline entity keys retain their exact tags. During a rolling upgrade, older subscribers invalidate the affected connection for those messages.
 - In code, `cache.UseBus(new InProcessCacheBus("channel"))` links caches inside one process.
 
 ## Statistics

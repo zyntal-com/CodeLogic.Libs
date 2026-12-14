@@ -88,6 +88,47 @@ public abstract class MigrationConformance(ProviderFixture fixture) : Conformanc
 
     private async Task<TableSchema?> ItemsAsync() => (await Db.Provider.Introspector!.ReadTableAsync(Db, "mig_items")).ValueOrThrow();
 
+    private sealed class MigrationBarrier : IDataInterceptor
+    {
+        private int _arrivals;
+        private readonly TaskCompletionSource _release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public async ValueTask OnExecutedAsync(CommandContext context, Error? error)
+        {
+            if (context.InTransaction || !context.Spec.Sql.Contains(MigrationRunner.HistoryTable) ||
+                !context.Spec.Sql.Contains("applied_at") || !context.Spec.Sql.StartsWith("SELECT", StringComparison.Ordinal)) return;
+            if (Interlocked.Increment(ref _arrivals) == 2) _release.TrySetResult();
+            await _release.Task.WaitAsync(TimeSpan.FromSeconds(15));
+        }
+    }
+
+    [SkippableFact]
+    public async Task Concurrent_sqlite_runners_execute_each_direction_once()
+    {
+        RequireProvider();
+        Skip.If(Db.Provider.Name != "sqlite");
+        await ResetAsync();
+        int calls = 0;
+        ValueTask<Result> Count(IMigrationContext context, CancellationToken ct)
+        {
+            Interlocked.Increment(ref calls);
+            return ValueTask.FromResult(Result.Success());
+        }
+        var migration = new DelegateMigration("1.0.0", 1, "race", Count, Count);
+        foreach (var up in new[] { true, false })
+        {
+            await using var db = Fixture.CreateDatabase(new DatabaseOptions { Interceptors = [new MigrationBarrier()] });
+            calls = 0;
+            var results = await Task.WhenAll(Enumerable.Range(0, 2).Select(_ => Task.Run(async () =>
+            {
+                var runner = db.Migrations([migration]);
+                return up ? await runner.MigrateAsync() : await runner.RollbackAsync(new MigrationVersion("0.0.0", 0));
+            })));
+            Assert.Equal(1, calls);
+            Assert.Single(results.SelectMany(r => r.ValueOrThrow().Applied));
+        }
+    }
+
     private sealed class CommandReads : IDataInterceptor
     {
         public int Reads;
@@ -186,6 +227,10 @@ public abstract class MigrationConformance(ProviderFixture fixture) : Conformanc
         var irreversible = new DelegateMigration("1.0.0", 3, "no way back", (c, ct) => ValueTask.FromResult(Result.Success()));
         (await Db.Migrations([CreateTable(), Seed(), irreversible]).MigrateAsync()).ValueOrThrow();
 
+        var differentBody = new DelegateMigration("1.0.0", 3, "no way back", (_, _) => throw new InvalidOperationException());
+        var unchanged = await Db.Migrations([CreateTable(), Seed(), differentBody]).MigrateAsync();
+        Assert.Empty(unchanged.ValueOrThrow().ChecksumChanged);
+
         var refused = await Db.Migrations([CreateTable(), Seed(), irreversible]).RollbackAsync(new MigrationVersion("0.0.0", 0));
         Assert.True(refused.IsFailure);
         Assert.Equal(DataErrors.UnsupportedCode, refused.Error!.Code);
@@ -195,6 +240,44 @@ public abstract class MigrationConformance(ProviderFixture fixture) : Conformanc
         var applied = (await edited.AppliedAsync()).ValueOrThrow();
         Assert.True(Assert.Single(applied, a => a.Id == "1.0.0/002").ChecksumChanged);
         Assert.Equal(["1.0.0/002"], (await edited.MigrateAsync()).ValueOrThrow().ChecksumChanged);
+    }
+
+    [SkippableFact]
+    public async Task Cancelled_delegate_returns_a_failure_without_history()
+    {
+        RequireProvider();
+        await ResetAsync();
+        using var source = new CancellationTokenSource();
+        var runner = Db.Migrations([new DelegateMigration("2.0.0", 1, "cancel", (_, ct) =>
+        {
+            source.Cancel();
+            throw new OperationCanceledException(ct);
+        })]);
+        var result = await runner.MigrateAsync(ct: source.Token);
+        Assert.Equal(DataErrors.CancelledCode, result.Error!.Code);
+        Assert.Empty((await runner.AppliedAsync()).ValueOrThrow());
+    }
+
+    [SkippableFact]
+    public async Task Failed_ddl_migration_does_not_leave_pre_ddl_rows_cached()
+    {
+        RequireProvider();
+        await ResetAsync();
+        using var cache = new CL.Data.Caching.DataCache();
+        await using var db = Fixture.CreateDatabase(new DatabaseOptions { Cache = cache });
+        var failing = new DelegateMigration("2.0.0", 1, "implicit commit", async (c, ct) =>
+        {
+            Assert.Equal(0L, (await db.Query<MigrationItem>().WithCache().CountAsync(ct)).ValueOrThrow());
+            (await c.Db.Repository<MigrationItem>().InsertAsync(new MigrationItem { Name = "before DDL" }, ct)).ValueOrThrow();
+            (await c.ExecuteAsync($"CREATE TABLE {Sql.Identifier("mig_failed")} (id INT NOT NULL)", ct)).ValueOrThrow();
+            return DataErrors.Validation("after DDL");
+        });
+        var runner = db.Migrations([CreateTable(), failing]);
+        var failure = (await runner.MigrateAsync()).Error!;
+        Assert.Equal(DataErrors.ValidationCode, failure.InnerError?.Code);
+        var durable = (await db.Query<MigrationItem>().CountAsync()).ValueOrThrow();
+        Assert.Equal(db.Provider.Ddl.TransactionalDdl ? 0L : 1L, durable);
+        Assert.Equal(durable, (await db.Query<MigrationItem>().WithCache().CountAsync()).ValueOrThrow());
     }
 
     [SkippableFact]
