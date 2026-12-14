@@ -11,6 +11,27 @@ comes from JSON device files that the application supplies.
 
 ### Added
 
+- **Value state:** each stored value has `UpdatedAt`, `Source` and `Confirmed` (`ZWaveNode.GetState`), kept in the
+  network cache. Values from the cache are unconfirmed until the node reports them: `ZWaveValueConfirmedEvent` for the
+  same value, `ZWaveValueChangedEvent` (now with `Source`) for a different one.
+- **Options:** `reinterviewOnStart` (interview every node from scratch after start-up), `skipSleepingOnStart` (leave
+  battery devices out of the start-up interview), `polling` and `pollsPerMinute`. A node waiting for a wake-up shows
+  `WaitingForWakeUp`.
+- **Polling (opt-in):** a device file can list values under `poll` with an interval (60 s at the least). With `polling`
+  on, due values are read at the lowest priority within the per-minute budget; values updated within the interval,
+  sleeping nodes and dead nodes are skipped. The network cache now keeps list values (supported sensor types, scales).
+- **Views:** `BoundValue.State` carries each value's `ValueState`, so a UI can show its age and whether it is confirmed.
+  The demo shows "2 min ago" and an "unconfirmed" mark on its cards, a Refresh button per node and "Refresh all".
+- **Demo:** a Mesh page (own SVG graph, findings, link test, heal with a schedule that lives in the demo), a Batteries page and a proper top menu with links to the project.
+- **Mesh:** route statistics from transmit reports (`ZWaveNode.Statistics`), neighbour tables (`RefreshNeighborsAsync`),
+  moved-node detection (`MoveSuspicion`, `ZWaveNodeMovedEvent`), `AnalyzeMesh` with findings and suggested actions,
+  `TestLinkAsync` and `HealNetworkAsync` (no timer in the library). All kept in the network cache.
+- **Wake-up timeout:** an interview waits two wake-up intervals (24 h when unknown) for a sleeping node, then marks it
+  dead instead of waiting for ever. When the node wakes, it is alive again and its interview continues.
+- **Health:** `healthMinutes` (default 60, 0 is off): a node that can be reached and was silent that long gets a No Operation ping at the lowest priority. No answer marks it dead and its values unconfirmed; dead nodes are pinged with back-off and refreshed when they answer. `ZWaveNode.LastSeen` is new.
+- **Refresh:** `RefreshAsync` reads the changing values of one node or all nodes at the lowest priority, sleeping nodes
+  at their next wake-up (`ZWaveNodeRefreshedEvent`). The controller option `refreshOnConnect` (default on) does it
+  after every connect.
 - **Library:**
   - `ZWaveLibrary` with any number of controllers, configured as the `controllers` array in `config.zwave.json`.
     Each entry is a serial port or a serial-over-TCP bridge and is reached with `Controller(name)` or

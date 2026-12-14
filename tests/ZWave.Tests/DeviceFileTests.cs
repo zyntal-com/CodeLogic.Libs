@@ -95,6 +95,8 @@ public class DeviceFileTests
     [InlineData("""{ "id": "x/y", "manufacturer": "M", "name": "N", "match": [ { "manufacturerId": 1 } ], "interview": { "userCodes": "wipe" } }""", "$.interview.userCodes", "leave")]
     [InlineData("""{ "id": "x/y", "manufacturer": "M", "name": "N", "match": [ { "manufacturerId": 1 } ], "values": [ { "value": { "cc": "Nope", "property": "p" }, "preset": 1 } ] }""", "$.values[0].value.cc", "command class")]
     [InlineData("""{ "id": "x/y", "manufacturer": "M", "name": "N", "match": [ { "manufacturerId": 1 } ], "colour": "red" }""", "$.colour", "Unknown field")]
+    [InlineData("""{ "id": "x/y", "manufacturer": "M", "name": "N", "match": [ { "manufacturerId": 1 } ], "poll": [ { "value": { "cc": "BinarySwitch", "property": "currentValue" }, "seconds": 10 } ] }""", "$.poll[0].seconds", "60 to 86400")]
+    [InlineData("""{ "id": "x/y", "manufacturer": "M", "name": "N", "match": [ { "manufacturerId": 1 } ], "poll": [ { "seconds": 120 } ] }""", "$.poll[0].value", "Required")]
     [InlineData("""{ "id": "x/y", """, "line", "Not valid JSON")]
     public void Invalid_device_files_are_reported_with_the_field(string json, string path, string message)
     {

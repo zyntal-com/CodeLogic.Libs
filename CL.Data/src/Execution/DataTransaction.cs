@@ -20,6 +20,8 @@ public sealed class DataTransaction : IAsyncDisposable
     private readonly IReadOnlyList<string> _teardown;
     private List<string>? _deferredInvalidations;
     private bool _completed;
+    private Error? _rollbackOnly;
+    private Error? _unconfirmed;
     private bool _dirty;
     private bool _wrote;
 
@@ -35,7 +37,7 @@ public sealed class DataTransaction : IAsyncDisposable
     /// <summary>The database bound to this transaction.</summary>
     public Database Db { get; }
 
-    /// <summary>True after a commit or rollback.</summary>
+    /// <summary>True after a commit (including an unconfirmed outcome), rollback or disposal.</summary>
     public bool IsCompleted => _completed;
 
     /// <summary>A repository inside the transaction.</summary>
@@ -80,34 +82,28 @@ public sealed class DataTransaction : IAsyncDisposable
     /// <summary>Commits.</summary>
     public async ValueTask<Result> CommitAsync(CancellationToken ct = default)
     {
-        if (_completed) return DataErrors.Validation("The transaction is already completed.");
-        try
+        if (Inactive is { } inactive) return inactive;
+        var result = await _owner.Executor.CommitAsync(_owner.Primary, _connection, _transaction, ct).ConfigureAwait(false);
+        if (result.IsFailure)
         {
-            await _transaction.CommitAsync(ct).ConfigureAwait(false);
-            _completed = true;
-            _owner.Primary.ConfirmResult(_connection, true);
+            if (result.Error!.Code != DataErrors.CommitUnconfirmedCode) return result;
+            _dirty = true;
+            _unconfirmed = result.Error;
         }
-        catch (Exception ex)
-        {
-            _dirty = true;   // the outcome is unknown: reset the session before it is reused
-            InvalidateDeferred();   // the server may have committed: cached results of the written tables cannot be trusted
-            if (_wrote) _owner.NoteWrite();   // and reads must not go to a replica that may not have the rows yet
-            return _owner.Executor.Map(ex, ct);
-        }
+        _completed = true;
 
-        // The database has committed: nothing after this point may turn the result into a failure (a caller that retries
-        // would apply the work twice).
+        // The database may have committed. Keep the outcome even if cache invalidation fails.
         // The rows become visible now, not when their statements ran: the read-your-writes window starts here.
         if (_wrote) _owner.NoteWrite();
         InvalidateDeferred();
-        return Result.Success();
+        return result;
     }
 
     private void InvalidateDeferred()
     {
         if (_deferredInvalidations is not { Count: > 0 } tags) return;
         try { _owner.Options.Cache?.Invalidate(tags.Distinct().ToArray()); }
-        catch { /* the entries fall back to their TTL */ }
+        catch { Telemetry.DataTelemetry.RecoveryFailed("cache.invalidate"); }
     }
 
     /// <summary>Records that the transaction changed rows outside the pipeline (native bulk copy, caller code on its connection).</summary>
@@ -119,6 +115,7 @@ public sealed class DataTransaction : IAsyncDisposable
     /// <summary>Rolls back.</summary>
     public async ValueTask<Result> RollbackAsync(CancellationToken ct = default)
     {
+        if (_unconfirmed is not null) return _unconfirmed;
         if (_completed) return Result.Success();
         try
         {
@@ -129,7 +126,8 @@ public sealed class DataTransaction : IAsyncDisposable
         catch (Exception ex)
         {
             _dirty = true;
-            return _owner.Executor.Map(ex, ct);
+            _rollbackOnly = _owner.Executor.Map(ex, ct);
+            return _rollbackOnly;
         }
     }
 
@@ -137,9 +135,19 @@ public sealed class DataTransaction : IAsyncDisposable
     public ValueTask<Result> SavepointAsync(string name, CancellationToken ct = default) =>
         SavepointCoreAsync(name, static (t, n, token) => t.SaveAsync(n, token), "SAVEPOINT ", ct);
 
-    /// <summary>Rolls back to a savepoint; the transaction stays open.</summary>
-    public ValueTask<Result> RollbackToSavepointAsync(string name, CancellationToken ct = default) =>
-        SavepointCoreAsync(name, static (t, n, token) => t.RollbackAsync(n, token), "ROLLBACK TO SAVEPOINT ", ct);
+    /// <summary>On success the transaction stays usable. Failure requires a full rollback.</summary>
+    public async ValueTask<Result> RollbackToSavepointAsync(string name, CancellationToken ct = default)
+    {
+        var result = await SavepointCoreAsync(name, static (t, n, token) => t.RollbackAsync(n, token),
+            "ROLLBACK TO SAVEPOINT ", ct).ConfigureAwait(false);
+        if (result.IsFailure && Inactive is null)
+        {
+            _dirty = true;
+            _rollbackOnly = Error.Internal(DataErrors.RollbackFailedCode,
+                "Savepoint rollback failed. Roll back the entire transaction.", null, result.Error);
+        }
+        return result;
+    }
 
     /// <summary>Releases a savepoint (a no-op where the provider has no release).</summary>
     public ValueTask<Result> ReleaseSavepointAsync(string name, CancellationToken ct = default) =>
@@ -153,7 +161,7 @@ public sealed class DataTransaction : IAsyncDisposable
         string? fallbackSql, CancellationToken ct)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
-        if (_completed) return DataErrors.Validation("The transaction is already completed.");
+        if (Inactive is { } inactive) return inactive;
         if (!_owner.Provider.Capabilities.Savepoints)
             return DataErrors.Unsupported($"Provider '{_owner.Provider.Name}' does not support savepoints.");
         try
@@ -184,8 +192,7 @@ public sealed class DataTransaction : IAsyncDisposable
         Func<DbCommand, TState, CancellationToken, ValueTask<TResult>> body, CancellationToken ct,
         CL.Data.Pipeline.CommandContext? context = null)
     {
-        if (_completed)
-            return ValueTask.FromResult<Result<TResult>>(DataErrors.Validation("The transaction is already completed."));
+        if (Inactive is { } inactive) return ValueTask.FromResult<Result<TResult>>(inactive);
         if (context is null or { IsWrite: true }) _wrote = true;
         return _owner.Executor.ExecuteAsync(_owner.Primary, spec, state, body, _connection, _transaction, ct, context);
     }
@@ -197,8 +204,10 @@ public sealed class DataTransaction : IAsyncDisposable
     /// </summary>
     internal (DbConnection Connection, DbTransaction Transaction) Handles => (_connection, _transaction);
 
-    /// <summary>The error for work on a completed transaction; null while the transaction is active.</summary>
-    internal Error? Inactive => _completed ? DataErrors.Validation("The transaction is already completed.") : null;
+    /// <summary>Blocks work after completion or failed recovery while still permitting a full rollback.</summary>
+    internal Error? Inactive => _unconfirmed ?? (_completed
+        ? DataErrors.Validation("The transaction is already completed.")
+        : _rollbackOnly);
 
     /// <inheritdoc />
     public async ValueTask DisposeAsync()
@@ -206,10 +215,10 @@ public sealed class DataTransaction : IAsyncDisposable
         if (!_completed)
         {
             try { await _transaction.RollbackAsync(CancellationToken.None).ConfigureAwait(false); }
-            catch { _dirty = true; /* the connection may already be broken; a reset (or disposing it) ends the transaction */ }
+            catch { _dirty = true; Telemetry.DataTelemetry.RecoveryFailed("transaction.rollback"); }
             _completed = true;
         }
-        await _transaction.DisposeAsync().ConfigureAwait(false);
+        if (!await DataNode.DisposeTransactionAsync(_transaction).ConfigureAwait(false)) _dirty = true;
         foreach (var statement in _teardown)
         {
             try
@@ -219,7 +228,7 @@ public sealed class DataTransaction : IAsyncDisposable
                 command.CommandText = statement;
                 await command.ExecuteNonQueryAsync(CancellationToken.None).ConfigureAwait(false);
             }
-            catch { _dirty = true; /* a broken connection is discarded by the pool anyway */ }
+            catch { _dirty = true; Telemetry.DataTelemetry.RecoveryFailed("session.teardown"); }
         }
         await _owner.Primary.ReturnAsync(_connection, _dirty).ConfigureAwait(false);
     }

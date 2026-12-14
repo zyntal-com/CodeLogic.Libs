@@ -13,27 +13,129 @@
   <link rel="stylesheet" href="app.css">
 </head>
 <body>
-  <nav class="navbar bg-1 border-bottom">
-    <div class="container-fluid d-flex flex-wrap align-items-center gap-5">
-      <span class="navbar-brand fw-semibold">CL.ZWave</span>
-      <div class="nav nav-pills" role="tablist" aria-label="Pages">
-        <button type="button" class="nav-link active" id="go-devices" role="tab" aria-selected="true">Devices</button>
-        <button type="button" class="nav-link" id="go-serial" role="tab" aria-selected="false">Serial monitor</button>
+  <header class="app-header bg-1 border-bottom">
+    <nav class="navbar" aria-label="Main">
+      <div class="container-fluid d-flex flex-wrap align-items-center gap-5">
+        <a class="navbar-brand fw-semibold d-flex align-items-center gap-3" href="#devices"><span class="brand-mark" aria-hidden="true">Z</span> CL.ZWave</a>
+        <div class="nav nav-pills flex-fill" role="tablist" aria-label="Pages">
+          <button type="button" class="nav-link active" id="go-devices" role="tab" aria-selected="true">Devices</button>
+          <button type="button" class="nav-link" id="go-mesh" role="tab" aria-selected="false">Mesh</button>
+          <button type="button" class="nav-link" id="go-battery" role="tab" aria-selected="false">Batteries</button>
+          <button type="button" class="nav-link" id="go-serial" role="tab" aria-selected="false">Serial monitor</button>
+        </div>
+        <div class="d-flex flex-wrap align-items-center gap-4">
+          <span id="controllers" class="fs-sm fg-3"></span>
+          <span id="mode" class="badge badge-subtle theme-secondary"></span>
+          <a class="nav-link fs-sm" href="https://github.com/zyntal-com/CodeLogic.Libs/tree/main/CL.ZWave" target="_blank" rel="noopener">Project</a>
+          <a class="nav-link fs-sm" href="https://github.com/zyntal-com/CodeLogic.Libs" target="_blank" rel="noopener">GitHub</a>
+          <a class="nav-link fs-sm" href="https://www.nuget.org/packages/CodeLogic.Libs.ZWave" target="_blank" rel="noopener">NuGet</a>
+        </div>
       </div>
-      <span id="mode" class="badge badge-subtle theme-secondary"></span>
-      <span id="controllers" class="fs-sm fg-3"></span>
-    </div>
-  </nav>
+    </nav>
+  </header>
 
   <main class="container-fluid app-main" id="page-devices">
     <div class="row g-7">
       <div class="col-12 md:col-4 lg:col-3">
-        <h2 class="fs-sm fw-semibold fg-3 mb-3">Nodes</h2>
+        <div class="d-flex align-items-center justify-content-between mb-3">
+          <h2 class="fs-sm fw-semibold fg-3 mb-0">Nodes</h2>
+          <button type="button" id="refresh-all" class="btn btn-sm btn-outline theme-secondary" title="Read the changing values of every node again (reads only; sleeping nodes at their next wake-up)">Refresh all</button>
+        </div>
         <div id="nodes" class="list-group" aria-label="Nodes"></div>
       </div>
       <section id="node" class="col-12 md:col-8 lg:col-9" aria-live="polite">
         <p class="fg-3">Pick a node.</p>
       </section>
+    </div>
+  </main>
+
+  <main class="container-fluid app-main" id="page-mesh" hidden>
+    <div class="row g-7">
+      <div class="col-12 lg:col-8">
+        <div class="d-flex flex-wrap align-items-center gap-3 mb-3">
+          <select class="form-control form-control-sm w-auto" id="mesh-layout" aria-label="Layout">
+            <option value="rings">Rings by hops</option>
+            <option value="force">Force layout</option>
+          </select>
+          <input type="search" class="form-control form-control-sm w-auto" id="mesh-search" placeholder="Find a node" aria-label="Find a node">
+          <label class="d-flex align-items-center gap-2"><input type="checkbox" class="check" id="mesh-neighbors" checked> Neighbours</label>
+          <label class="d-flex align-items-center gap-2"><input type="checkbox" class="check" id="mesh-routes" checked> Routes</label>
+          <label class="d-flex align-items-center gap-2"><input type="checkbox" class="check" id="mesh-backup"> Backup routes</label>
+          <button type="button" class="btn-outline theme-secondary btn-sm" id="mesh-fit">Fit</button>
+          <button type="button" class="btn-outline theme-secondary btn-sm" id="mesh-unpin" title="Forget the positions you dragged">Reset layout</button>
+          <button type="button" class="btn-outline theme-primary btn-sm" id="mesh-refresh" title="Read the neighbour tables from the controller (sends nothing to the nodes)">Refresh neighbours</button>
+        </div>
+        <div class="mesh-box" id="mesh-svg-wrap"></div>
+        <div class="d-flex flex-wrap gap-5 mt-3 fs-sm fg-3 mesh-legend" aria-label="Legend">
+          <span><i class="lg lg-star"></i> controller</span>
+          <span><i class="lg lg-hex"></i> mains, repeats</span>
+          <span><i class="lg lg-sq"></i> battery</span>
+          <span><i class="lg-line n"></i> neighbour</span>
+          <span><i class="lg-line r"></i> last working route (colour = speed)</span>
+          <span><i class="lg-line b"></i> backup route</span>
+          <span><i class="lg-line f"></i> failed hop</span>
+          <span><i class="lg-line o"></i> one-way</span>
+          <span id="mesh-hint"></span>
+        </div>
+      </div>
+      <div class="col-12 lg:col-4 vstack gap-5">
+        <div class="d-flex align-items-center gap-4" id="mesh-score"></div>
+        <section class="card"><div class="card-body" id="mesh-node" aria-live="polite"></div></section>
+        <section><h2 class="fs-sm fw-semibold fg-3">What the analysis found</h2><div class="vstack gap-3" id="mesh-findings"></div></section>
+        <section class="card">
+          <div class="card-body vstack gap-3">
+            <h2 class="fs-sm fw-semibold fg-3 mb-0">Heal the network</h2>
+            <small class="fg-3">Healing writes: nodes find their neighbours again and get new routes. A schedule is off until you turn it on.</small>
+            <div id="heal-confirm" hidden></div>
+            <div class="d-flex flex-wrap gap-3">
+              <button type="button" class="btn btn-sm theme-primary" id="heal-flagged">Heal flagged nodes…</button>
+              <button type="button" class="btn btn-sm btn-outline theme-primary" id="heal-now">Heal everything…</button>
+              <button type="button" class="btn btn-sm btn-outline theme-danger" id="heal-cancel" hidden>Stop</button>
+            </div>
+            <div id="heal-status" aria-live="polite"></div>
+            <form id="heal-form" class="vstack gap-3 border-top pt-3">
+              <label class="d-flex align-items-center gap-3"><input type="checkbox" class="check" id="heal-enabled"> Heal automatically</label>
+              <div class="d-flex flex-wrap align-items-center gap-3">
+                <input type="time" class="form-control form-control-sm w-auto" id="heal-time" value="03:00" aria-label="Time of day">
+                <div class="d-flex flex-wrap gap-3" id="heal-days" role="group" aria-label="Days">
+                  <label><input type="checkbox" class="check" value="1"> Mon</label>
+                  <label><input type="checkbox" class="check" value="2"> Tue</label>
+                  <label><input type="checkbox" class="check" value="3"> Wed</label>
+                  <label><input type="checkbox" class="check" value="4"> Thu</label>
+                  <label><input type="checkbox" class="check" value="5"> Fri</label>
+                  <label><input type="checkbox" class="check" value="6"> Sat</label>
+                  <label><input type="checkbox" class="check" value="0"> Sun</label>
+                </div>
+              </div>
+              <label class="d-flex align-items-center gap-3"><input type="checkbox" class="check" id="heal-only-flagged"> Only nodes the analysis flags</label>
+              <label class="d-flex align-items-center gap-3"><input type="checkbox" class="check" id="heal-sleeping"> Include battery nodes (at their next wake-up)</label>
+              <div class="d-flex align-items-center gap-3"><button type="submit" class="btn btn-sm btn-outline theme-secondary">Save schedule</button><small class="fg-3" id="heal-next"></small></div>
+            </form>
+          </div>
+        </section>
+      </div>
+    </div>
+  </main>
+
+  <main class="container-fluid app-main" id="page-battery" hidden>
+    <div class="vstack gap-5">
+      <div class="d-flex flex-wrap align-items-center gap-4">
+        <h2 class="fs-5 mb-0">Battery devices</h2>
+        <div class="d-flex flex-wrap gap-3" id="battery-summary"></div>
+        <span class="flex-fill"></span>
+        <label class="d-flex align-items-center gap-2"><input type="checkbox" class="check" id="battery-low"> Low only</label>
+        <select class="form-control form-control-sm w-auto" id="battery-sort" aria-label="Sort by">
+          <option value="battery">Lowest charge first</option>
+          <option value="seen">Longest silent first</option>
+          <option value="node">Node number</option>
+        </select>
+      </div>
+      <div class="table-responsive">
+        <table class="table table-sm align-middle">
+          <thead><tr><th>Node</th><th>Device</th><th>Battery</th><th>Status</th><th>Last heard</th><th>Wakes every</th><th>Problems</th></tr></thead>
+          <tbody id="battery-rows"></tbody>
+        </table>
+      </div>
     </div>
   </main>
 
@@ -110,5 +212,11 @@
 
   <div id="toast" class="app-toast alert theme-inverse shadow-lg" role="status"></div>
   <script type="module" src="app.js"></script>
+  <footer class="app-footer border-top fs-sm fg-3">
+    <div class="container-fluid d-flex flex-wrap justify-content-between gap-3">
+      <span>CL.ZWave demo, a port of the zwave-js Serial API for .NET</span>
+      <span><a href="https://github.com/zyntal-com/CodeLogic.Libs/tree/main/CL.ZWave" target="_blank" rel="noopener">Source</a> · <a href="https://github.com/zyntal-com/CodeLogic.Libs/issues" target="_blank" rel="noopener">Issues</a> · <a href="https://github.com/zyntal-com/CodeLogic.Libs/blob/main/docs/libs/zwave.md" target="_blank" rel="noopener">Docs</a></span>
+    </div>
+  </footer>
 </body>
 </html>

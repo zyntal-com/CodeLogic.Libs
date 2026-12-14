@@ -256,7 +256,11 @@ public sealed class ZWaveController : IAsyncDisposable
             var count = driver.Identity!.AllNodeIds.Count();
             _log.Info($"Z-Wave {Name}: controller ready, home {driver.Context.HomeId:X8}, node {driver.Context.OwnNodeId}, {count} node(s)");
             _events?.Publish(new ZWaveControllerReadyEvent(Name, driver.Context.HomeId, driver.Context.OwnNodeId, count));
-            if (Config.InterviewOnStart) _ = Task.Run(() => InterviewAsync(driver, ct), CancellationToken.None);
+            // The refresh covers the nodes that are interviewed already (the interview reads the others), at the lowest priority.
+            if (Config.HealthMinutes > 0) _ = Task.Run(() => driver.RunHealthChecksAsync(TimeSpan.FromMinutes(Config.HealthMinutes), ct), CancellationToken.None);
+            if (Config.Polling) _ = Task.Run(() => driver.RunPollingAsync(Math.Clamp(Config.PollsPerMinute, 1, 60), ct), CancellationToken.None);
+            if (Config.RefreshOnConnect && !(Config.ReinterviewOnStart && !_reinterviewed)) _ = Task.Run(() => RefreshOnConnectAsync(driver, ct), CancellationToken.None);
+            if (Config.InterviewOnStart || Config.ReinterviewOnStart) _ = Task.Run(() => InterviewAsync(driver, ct, Config.ReinterviewOnStart && !_reinterviewed), CancellationToken.None);
             return Result.Success();
         }
         finally
@@ -268,7 +272,13 @@ public sealed class ZWaveController : IAsyncDisposable
     private void Wire(ZWaveDriver driver)
     {
         if (_events is not { } events) return;
-        driver.ValueChanged += e => events.Publish(new ZWaveValueChangedEvent(Name, e.Node.Id, e.Id, e.PreviousValue, e.Value));
+        driver.ValueChanged += e => events.Publish(new ZWaveValueChangedEvent(Name, e.Node.Id, e.Id, e.PreviousValue, e.Value, e.Source));
+        driver.ValueConfirmed += e => events.Publish(new ZWaveValueConfirmedEvent(Name, e.Node.Id, e.Id, e.Value, e.Source));
+        driver.NodeRoutesChanged += n => events.Publish(new ZWaveNodeRoutesChangedEvent(Name, n.Id));
+        driver.NeighborsRefreshed += e => events.Publish(new ZWaveNeighborsRefreshedEvent(Name, e.Nodes, e.Moved));
+        driver.NodeMoveSuspected += n => events.Publish(new ZWaveNodeMovedEvent(Name, n.Id, n.MoveSuspicion?.Reasons ?? []));
+        driver.HealProgressed += e => events.Publish(new ZWaveHealProgressEvent(Name, e.Done, e.Total, e.NodeId, e.Status?.ToString(), e.Message));
+        driver.NodeRefreshed += e => events.Publish(new ZWaveNodeRefreshedEvent(Name, e.Node.Id, e.Success, e.Error?.Message));
         driver.ValueNotification += e => events.Publish(new ZWaveValueNotificationEvent(Name, e.Node.Id, e.Id, e.Value));
         driver.NodeStatusChanged += (n, s) => events.Publish(new ZWaveNodeStatusEvent(Name, n.Id, s));
         driver.NodeAdded += r => events.Publish(new ZWaveNodeAddedEvent(Name, r.Node.Id, r.LowSecurity));
@@ -281,11 +291,75 @@ public sealed class ZWaveController : IAsyncDisposable
         };
     }
 
-    private async Task InterviewAsync(ZWaveDriver driver, CancellationToken ct)
+    private async Task RefreshOnConnectAsync(ZWaveDriver driver, CancellationToken ct)
     {
         try
         {
-            await driver.InterviewAllAsync(ct).ConfigureAwait(false);
+            // The controller answers from memory, so reading the neighbour tables is free; it also lets a moved node show up now.
+            var nb = await driver.RefreshNeighborsAsync(false, ct).ConfigureAwait(false);
+            if (nb.IsFailure) _log.Debug($"Z-Wave {Name}: neighbour tables after connect: {nb.Error!.Message}");
+            var r = await driver.RefreshAsync(null, ct).ConfigureAwait(false);
+            if (r.IsFailure) _log.Debug($"Z-Wave {Name}: refresh after connect: {r.Error!.Message}");
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            _log.Error($"Z-Wave {Name}: refresh after connect failed", ex);
+        }
+    }
+
+    /// <summary>
+    /// Reads the changing values of a node, or of every node, again (see <see cref="ZWaveDriver.RefreshAsync"/>).
+    /// A sleeping node is read at its next wake-up.
+    /// </summary>
+    /// <param name="nodeId">One node, or null for every node.</param>
+    /// <param name="cancellationToken">Cancels the refresh.</param>
+    public Task<Result> RefreshAsync(ushort? nodeId = null, CancellationToken cancellationToken = default) =>
+        _driver is { } d ? d.RefreshAsync(nodeId, cancellationToken) : Task.FromResult<Result>(NotConnected());
+
+    private bool _reinterviewed; // only the first connect after start-up re-interviews, not every reconnect
+
+    /// <summary>
+    /// Reads the neighbour table of every node from the controller (no radio traffic) and notes nodes that seem to have moved.
+    /// At most once a minute unless <paramref name="force"/> is set.
+    /// </summary>
+    /// <param name="force">Read again even when the tables were read less than a minute ago.</param>
+    /// <param name="cancellationToken">Cancels the read.</param>
+    public Task<Result<int>> RefreshNeighborsAsync(bool force = false, CancellationToken cancellationToken = default) =>
+        _driver is { } d ? d.RefreshNeighborsAsync(force, cancellationToken) : Task.FromResult<Result<int>>(NotConnected());
+
+    /// <summary>The network as plain facts, for drawing it and for <see cref="AnalyzeMesh"/>.</summary>
+    public Result<CL.ZWave.Mesh.MeshSnapshot> GetMeshSnapshot() =>
+        _driver is { } d ? d.GetMeshSnapshot() : NotConnected();
+
+    /// <summary>What is wrong with the mesh, why, and what would help (see <see cref="CL.ZWave.Mesh.MeshAnalyzer"/>).</summary>
+    /// <param name="options">Thresholds; null uses the defaults.</param>
+    public Result<CL.ZWave.Mesh.MeshAnalysis> AnalyzeMesh(CL.ZWave.Mesh.MeshAnalyzerOptions? options = null) =>
+        _driver is { } d ? d.AnalyzeMesh(options) : NotConnected();
+
+    /// <summary>Sends a few No Operation frames to a node and reports the success rate, timing, route and signal.</summary>
+    /// <param name="nodeId">The node (a node that sleeps must be awake).</param>
+    /// <param name="count">How many frames (1 to 20).</param>
+    /// <param name="cancellationToken">Stops the test.</param>
+    public Task<Result<LinkTestResult>> TestLinkAsync(ushort nodeId, int count = 5, CancellationToken cancellationToken = default) =>
+        _driver is { } d ? d.TestLinkAsync(nodeId, count, cancellationToken) : Task.FromResult<Result<LinkTestResult>>(NotConnected());
+
+    /// <summary>
+    /// Rebuilds the routes of the network node by node (see <see cref="ZWaveDriver.HealNetworkAsync"/>). This writes to the
+    /// controller and the nodes. The library has no timer: an application schedules it.
+    /// </summary>
+    /// <param name="options">What to heal; null heals every node.</param>
+    /// <param name="progress">Told about every step.</param>
+    /// <param name="cancellationToken">Stops the run.</param>
+    public Task<Result<HealResult>> HealNetworkAsync(HealOptions? options = null, IProgress<HealProgress>? progress = null, CancellationToken cancellationToken = default) =>
+        _driver is { } d ? d.HealNetworkAsync(options, progress, cancellationToken) : Task.FromResult<Result<HealResult>>(NotConnected());
+
+    private async Task InterviewAsync(ZWaveDriver driver, CancellationToken ct, bool reinterview = false)
+    {
+        try
+        {
+            if (reinterview) _reinterviewed = true;
+            await driver.InterviewAllAsync(ct, reinterview, Config.SkipSleepingOnStart).ConfigureAwait(false);
         }
         catch (OperationCanceledException) { }
         catch (Exception ex) when (ex is not OutOfMemoryException)

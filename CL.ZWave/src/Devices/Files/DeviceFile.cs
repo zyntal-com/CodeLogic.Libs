@@ -45,6 +45,9 @@ public sealed record DeviceFile
     /// <summary>Values to refresh every time the device wakes up.</summary>
     public IReadOnlyList<ValueId> QueryOnWakeup { get; init; } = [];
 
+    /// <summary>Values to read every so often for devices that do not report them (used only when polling is on).</summary>
+    public IReadOnlyList<DevicePoll> Poll { get; init; } = [];
+
     /// <summary>Fixes for a device that does not follow the specification.</summary>
     public Compat.DeviceCompat Compat { get; init; } = Devices.Compat.DeviceCompat.None;
 
@@ -92,6 +95,15 @@ public sealed record DeviceInterviewOptions
 
     /// <summary>Read the listed parameters after the interview (needed for Configuration CC V1/V2). Default true.</summary>
     public bool ReadParameters { get; init; } = true;
+}
+
+/// <summary>A value that is read at an interval, for devices that do not report it by themselves.</summary>
+/// <param name="Value">The value to read.</param>
+/// <param name="Seconds">Interval, at least <see cref="MinSeconds"/>.</param>
+public sealed record DevicePoll(ValueId Value, int Seconds)
+{
+    /// <summary>The shortest interval allowed; it protects the radio.</summary>
+    public const int MinSeconds = 60;
 }
 
 /// <summary>An association group.</summary>

@@ -39,7 +39,7 @@ public static class DeviceFileReader
         var root = doc.RootElement;
         if (!r.IsObject(root, "$")) return null;
         r.KnownFields(root, "$", "$schema", "id", "manufacturer", "name", "description", "credits", "notes", "match", "interview",
-            "associations", "parameters", "values", "queryOnWakeup", "compat", "features");
+            "associations", "parameters", "values", "queryOnWakeup", "poll", "compat", "features");
 
         var id = r.RequiredString(root, "$", "id");
         if (id is not null && !IdPattern(id)) r.Error("$.id", "The ID must be '<manufacturer-folder>/<name>' in lower case letters, digits and '-'.");
@@ -57,6 +57,7 @@ public static class DeviceFileReader
             Parameters = r.Array(root, "$", "parameters", required: false, ReadParameter),
             Values = r.Array(root, "$", "values", required: false, ReadValueOverride),
             QueryOnWakeup = r.Array<ValueId>(root, "$", "queryOnWakeup", required: false, (rr, e, p) => rr.ValueRef(e, p) ?? default),
+            Poll = r.Array(root, "$", "poll", required: false, ReadPoll),
             Compat = root.TryGetProperty("compat", out var cp) ? ReadCompat(r, cp, "$.compat") : Compat.DeviceCompat.None,
             Features = r.Array(root, "$", "features", required: false, ReadFeature),
             Source = source,
@@ -187,6 +188,21 @@ public static class DeviceFileReader
             FloatEncoding = encoding,
             Supervision = r.OptionalBool(e, path, "supervision") ?? true,
         };
+    }
+
+    private static DevicePoll? ReadPoll(Reader r, JsonElement e, string path)
+    {
+        if (!r.IsObject(e, path)) return null;
+        r.KnownFields(e, path, "value", "seconds");
+        var seconds = r.RequiredLong(e, path, "seconds");
+        if (seconds is < DevicePoll.MinSeconds or > 86400) r.Error(path + ".seconds", $"The interval must be {DevicePoll.MinSeconds} to 86400 seconds.");
+        if (!e.TryGetProperty("value", out var ve))
+        {
+            r.Error(path + ".value", "Required.");
+            return null;
+        }
+        var id = r.ValueRef(ve, path + ".value");
+        return id is null || seconds is null ? null : new DevicePoll(id.Value, (int)seconds);
     }
 
     private static DeviceAssociation? ReadAssociation(Reader r, JsonElement e, string path)

@@ -245,24 +245,24 @@ Goal: every value has a known freshness, and the library brings stale state back
 start-up, after the stick was gone, and for devices that do not report on their own. Built on what exists:
 the node value store, the network cache, `RefreshValuesAsync` per CC, the wake-up hook, the `Poll` priority.
 
-1. **Value state.** Each stored value gets `UpdatedAt` (when last set), `Source` (`Report`, `Poll`, `Refresh`,
+1. **Value state (done).** Each stored value gets `UpdatedAt` (when last set), `Source` (`Report`, `Poll`, `Refresh`,
    `Cache`, `Set`) and `Confirmed` (false for values loaded from the cache or set but not yet reported back).
    `ZWaveNode.GetState(valueId)` returns value plus state; the cache keeps `updatedAt`, so the age survives a
    restart. Events: `ZWaveValueChangedEvent` gains the source; a new `ZWaveValueConfirmedEvent` when a cached
    value is confirmed unchanged (so a page can drop a "not confirmed" mark without a value change).
-2. **Refresh round on connect** (config `refreshOnConnect`, default on). After start-up and after every reconnect:
+2. **Refresh round on connect (done)** (config `refreshOnConnect`, default on). After start-up and after every reconnect:
    - listening and FLiRS nodes: one node at a time, at `Poll` priority, run each CC's `RefreshValuesAsync`
      (the "dynamic" values only, as zwave-js `refreshValues`); a node that does not answer is marked dead;
    - sleeping nodes: the refresh is queued and runs at the node's next wake-up (with the wake-up queue);
    - progress event `ZWaveRefreshEvent` (node, done/total) and a `RefreshAsync(nodeId?)` API for on demand.
-3. **Polling, opt-in.** A device file value or parameter may carry `"poll": <seconds>`; the controller config may
+3. **Polling, opt-in (done; `"poll": [{value, seconds}]` list, no per-CC default).** A device file value or parameter may carry `"poll": <seconds>`; the controller config may
    set a default for all values of a CC (e.g. Meter). A poll is skipped when the value was updated (by any
    source) within the interval: devices that report are never polled. Never for sleeping nodes. A minimum
    interval (60 s) and a global budget (max polls per minute) protect the radio.
-4. **Health.** Mains nodes silent for `healthMinutes` (default 60) get a NoOperation ping at `Poll` priority;
+4. **Health (done).** Mains nodes silent for `healthMinutes` (default 60) get a NoOperation ping at `Poll` priority;
    status events follow. A dead node is pinged with back-off, and its values are marked unconfirmed until it
    answers again.
-5. **Demo.** Value age ("2 min ago") and an "unconfirmed" mark on cards; a refresh button per node and a
+5. **Demo (done; per-value poll settings are not shown).** Value age ("2 min ago") and an "unconfirmed" mark on cards; a refresh button per node and a
    "Refresh all" with progress; the poll settings shown per value.
 
 Tests: mock network with a fake clock: refresh order and priority, wake-up queueing, skip-if-fresh polling,

@@ -10,8 +10,8 @@ namespace CL.Data.Pipeline;
 /// circuit breaker.
 /// <list type="bullet">
 /// <item>Never inside a user transaction: the transaction is no longer usable after a failure, so only the caller can retry it.</item>
-/// <item>Reads retry every transient failure. Writes retry only when the statement certainly did not take effect: the
-/// connection could not be opened, or the server rolled the statement back (deadlock, lock timeout).</item>
+/// <item>Reads retry every transient failure. Writes retry only when opening failed.
+/// A statement error cannot rule out an already committed prefix of a batch.</item>
 /// <item>The breaker counts node failures only (unreachable, connection lost), not deadlocks, timeouts of slow queries or
 /// constraint violations. An open circuit fails fast with <c>data.circuit_open</c>.</item>
 /// <item>A failed retry returns the last CL.Data error unchanged, so callers keep matching on <c>data.*</c> codes.</item>
@@ -72,6 +72,6 @@ internal sealed class ResilienceMiddleware(RetryPolicy? retry, TimeProvider time
         if (!context.FailedTransient && !context.FailedOpening) return false;
         if (error.Code == DataErrors.AccessDeniedCode) return false;
         if (!context.IsWrite) return true;
-        return context.FailedOpening || error.Code is DataErrors.DeadlockCode or DataErrors.LockTimeoutCode;
+        return context.FailedOpening;
     }
 }

@@ -82,6 +82,10 @@ await runner.RollbackAsync(new MigrationVersion("2.0.0", 0));         // down to
 - **Tracking:** applied migrations are recorded in `cl_data_migrations` with a checksum. `AppliedAsync()` reports migrations with a changed version-and-description checksum. Rollback requires every applied migration above the target to be registered and reversible before it changes the database.
 - **The context:** `IMigrationContext` runs SQL, applies schema changes, reads live tables, and can sync an entity's table (`SyncTableAsync<T>()`).
 
+Changing only a migration body, helper or SQL resource leaves its checksum unchanged. Ship a new version for corrections. SQLite rechecks each step after acquiring its writer lock. Run migrations in one direction at a time. On servers the advisory lock belongs to a separate connection. Stop competing runners and verify history if that connection is lost.
+
+MySQL DDL may commit earlier writes even when a migration fails before recording history. Failed steps invalidate the cache, but schema changes can remain. Take a verified backup before destructive work. Inspect schema and history before resuming. After a restore is interrupted following a drop, keep clients offline until all tables and constraints are verified.
+
 ## Seeding
 
 ```csharp
