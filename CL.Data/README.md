@@ -42,6 +42,12 @@ var cheap = await db.Query<Product>().WithCache().Where(p => p.Price < 20m).Orde
 - **Bulk copy:** native on every provider.
 - **Mapping:** a source generator built with Roslyn 5.12 writes the mapping at build time and supports Native AOT. Custom types such as typed IDs and value objects use value converters. [Entities](../docs/libs/data/index.md#value-converters)
 
+### Handling interrupted writes
+
+Writes retry only connection opens. A transaction callback may run again after a deadlock or lock timeout and successful rollback. Use `maxAttempts: 1` for operations with external effects or implicit commits. On `data.rollback_failed`, roll back the entire transaction and discard its tracking scopes. On `data.commit_unconfirmed`, reconcile the operation ID on the primary before considering another write. Disposal cannot undo a durable commit.
+
+Migration checksums cover version and description only. Keep released migrations immutable. A failed MySQL migration or restore can leave durable changes. Inspect the schema and history before resuming.
+
 **Measured:** within a few percent of raw ADO.NET and Dapper. Against CL.MySQL2 4.9 it uses 20–45% less memory, and cached reads take microseconds.
 
 **Documentation:** [docs/libs/data](../docs/libs/data/index.md).

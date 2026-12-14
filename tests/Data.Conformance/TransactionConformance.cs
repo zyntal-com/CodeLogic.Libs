@@ -65,6 +65,19 @@ public abstract class TransactionConformance(ProviderFixture fixture) : Conforma
     }
 
     [SkippableFact]
+    public async Task Failed_savepoint_rollback_requires_full_rollback()
+    {
+        RequireProvider();
+        await using var tx = (await Db.BeginTransactionAsync()).ValueOrThrow();
+        (await tx.Repository<Product>().InsertAsync(New("pending"))).ValueOrThrow();
+        Assert.True((await tx.RollbackToSavepointAsync("missing")).IsFailure);
+        Assert.True((await tx.CommitAsync()).IsFailure);
+        Assert.True((await tx.Query<Product>().CountAsync()).IsFailure);
+        (await tx.RollbackAsync()).ThrowIfFailure();
+        Assert.Equal(0L, (await Db.Query<Product>().CountAsync()).ValueOrThrow());
+    }
+
+    [SkippableFact]
     public async Task Nested_units_join_the_outer_transaction_and_savepoints_roll_back_parts()
     {
         RequireProvider();

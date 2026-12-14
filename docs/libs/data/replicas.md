@@ -75,9 +75,9 @@ Failover of the primary is left to the drivers, configured through CL.Data:
 
 **What is retried:**
 - **Reads** retry every transient failure.
-- **Writes** retry only when they certainly didn't take effect: the connection couldn't be opened, or the server rolled the statement back (deadlock, lock timeout).
+- **Writes** retry only connection opens. A deadlock or lock timeout in a later statement can leave earlier statements committed. Mark side-effecting functions with `SqlIntent.Write` or `SqlIntent.SideEffect`.
 - **Never retried:** a transient failure after a write was sent, and a failed commit, because the outcome is unknown.
-- **User transactions:** nothing inside them is retried, since the transaction can't be used after a failure. Wrap the block in `db.InTransactionAsync(..., maxAttempts: 3)` to retry it as a whole on deadlocks.
+- Individual commands inside a transaction never retry. Only use whole-block retries for replayable work confined to the transaction. See [transaction recovery](learn-transactions.md).
 
 After the last attempt you get the original error (`data.deadlock`, `data.unavailable`, ...), not a wrapper.
 

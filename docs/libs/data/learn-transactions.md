@@ -12,8 +12,15 @@
 - **Success** commits.
 - **An error result** rolls back, and `InTransactionAsync` returns that error.
 - **An exception** rolls back and propagates.
-- **A deadlock or lock timeout** retries the whole block, up to `maxAttempts` (3) times. Keep the block free of side
-  effects outside the database, such as sending e-mail, because it may run more than once.
+- A deadlock or lock timeout returned by the callback permits another attempt only after successful rollback. The default is three total attempts. Let the helper own commit and rollback. Recreate mutable inputs on each attempt. Use `maxAttempts: 1` for external side effects, procedures with independent commits or MySQL DDL.
+
+### Recovering after a failure
+
+A failed savepoint rollback blocks further commands and commit. Roll back the entire transaction and discard its scopes. On `data.rollback_failed`, follow `InnerError` to see the original failure followed by the recovery failure.
+
+Cancellation before commit dispatch returns `data.cancelled`. Known rejections such as a deferred foreign-key violation keep their specific codes. Lost acknowledgement, cancellation during commit or unconfirmed synchronous replication can return `data.commit_unconfirmed`. Commit attempts never retry. Disposal cannot prove whether the server committed. Check nested errors from migration and schema operations too.
+
+Use a durable unique operation ID and reconcile on the authoritative primary without caching. An interrupted autocommit write, procedure or bulk copy can also have taken effect even if it returns a timeout, cancellation or provider error. Never replay a write based solely on its error kind.
 
 [!code-csharp[Roll back with an error](../../../samples/Data.Tutorial/Transactions.cs#rollback)]
 
@@ -52,6 +59,7 @@ Every CL.Data call returns `Result` or `Result<T>`. Switch on it to handle the c
 | `ValidationError` | `data.validation`, `data.translation_failed`, `data.parameter_limit`, `data.tenant_missing` | A query or value CL.Data refuses before sending anything |
 | `TimeoutError` | `data.timeout`, `data.lock_timeout` | `commandTimeoutSeconds` passed, or a row lock wasn't granted in time |
 | `UnavailableError` | `data.unavailable`, `data.cancelled`, `data.circuit_open`, `data.no_healthy_node`, `data.lock_not_acquired` | Server down, circuit open, `CancellationToken` cancelled, lock held elsewhere |
+| `InternalError` | `data.rollback_failed` | Recovery failed and the transaction must be discarded |
 | `NotFoundError` | `data.not_found` | A row the operation requires doesn't exist |
 
 `DataErrors` (`CL.Data.Errors`) has every code as a constant. Codes are stable across versions, so it's safe to match on them.

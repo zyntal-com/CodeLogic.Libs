@@ -97,13 +97,33 @@ public sealed class DataNode : IAsyncDisposable
     /// </summary>
     internal ValueTask ReturnAsync(DbConnection connection, bool dirty = false, bool handedToUser = false)
     {
-        if (_provider is null) return connection.DisposeAsync();
+        if (_provider is null) return CloseAsync(connection);
         var mark = SessionTracker.Take(connection);
         dirty |= mark != SessionMark.None;
         handedToUser |= mark == SessionMark.HandedToUser;
         return dirty && connection.State == System.Data.ConnectionState.Open
             ? ResetAndReturnAsync(connection, handedToUser)
-            : connection.DisposeAsync();   // clean, or broken (the driver drops a broken session)
+            : CloseAsync(connection);
+    }
+
+    private static async ValueTask CloseAsync(DbConnection connection)
+    {
+        try { await connection.DisposeAsync().ConfigureAwait(false); }
+        catch { Telemetry.DataTelemetry.RecoveryFailed("connection.dispose"); }
+    }
+
+    internal static async ValueTask<bool> DisposeTransactionAsync(DbTransaction transaction)
+    {
+        try
+        {
+            await transaction.DisposeAsync().ConfigureAwait(false);
+            return true;
+        }
+        catch
+        {
+            Telemetry.DataTelemetry.RecoveryFailed("transaction.dispose");
+            return false;
+        }
     }
 
     private async ValueTask ResetAndReturnAsync(DbConnection connection, bool handedToUser)
@@ -130,8 +150,7 @@ public sealed class DataNode : IAsyncDisposable
         }
         finally
         {
-            try { await connection.DisposeAsync().ConfigureAwait(false); }
-            catch { /* returning a connection must not throw */ }
+            await CloseAsync(connection).ConfigureAwait(false);
         }
     }
 

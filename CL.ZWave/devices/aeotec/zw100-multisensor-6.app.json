@@ -1,0 +1,27 @@
+{
+  "$schema": "../schema/device.app.schema.json",
+  "device": "aeotec/zw100-multisensor-6",
+  "icon": "sensor",
+  "category": "sensors",
+  "views": [
+    {
+      "id": "main",
+      "title": "Sensors",
+      "widgets": [
+        {"type": "binarySensor", "label": "Motion", "value": {"cc": "BinarySensor", "property": "Any"}},
+        {"type": "binarySensor", "label": "Motion", "value": {"cc": "Notification", "property": "Home Security", "key": "Motion sensor status"}, "on": [8]},
+        {"type": "binarySensor", "label": "Tamper", "value": {"cc": "Notification", "property": "Home Security", "key": "Cover status"}, "on": [3]},
+        {"type": "sensor", "label": "Temperature", "value": {"cc": "MultilevelSensor", "property": "Air temperature"}},
+        {"type": "sensor", "label": "Humidity", "value": {"cc": "MultilevelSensor", "property": "Humidity"}, "unit": "%"},
+        {"type": "sensor", "label": "Light", "value": {"cc": "MultilevelSensor", "property": "Illuminance"}, "unit": "lux"},
+        {"type": "sensor", "label": "UV index", "value": {"cc": "MultilevelSensor", "property": "Ultraviolet"}},
+        {"type": "battery"}
+      ]
+    },
+    {
+      "id": "settings",
+      "title": "Settings",
+      "widgets": [{"type": "parameters"}]
+    }
+  ]
+}

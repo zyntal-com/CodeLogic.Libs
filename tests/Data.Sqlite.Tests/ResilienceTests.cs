@@ -73,13 +73,52 @@ public sealed class ResilienceTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Writes_retry_only_when_the_statement_certainly_did_not_apply()
+    public async Task An_autocommitted_prefix_is_never_replayed()
+    {
+        var (db, _) = Create();
+        var result = await db.ExecuteSqlAsync(SqlText.Raw(
+            "INSERT INTO res_items VALUES ('prefix'); INSERT INTO res_items VALUES ('deadlock')"));
+        Assert.Equal(DataErrors.DeadlockCode, result.Error!.Code);
+        Assert.Equal(1L, await Count(db));
+    }
+
+    [Fact]
+    public async Task Transaction_callback_that_already_committed_is_never_replayed()
+    {
+        var (db, _) = Create();
+        var result = await db.InTransactionAsync(async (tx, ct) =>
+        {
+            (await Insert(tx.Db, "prefix")).ValueOrThrow();
+            (await tx.CommitAsync(ct)).ThrowIfFailure();
+            return (Result)DataErrors.Deadlock();
+        });
+        Assert.True(result.IsFailure);
+        Assert.Equal(1L, await Count(db));
+    }
+
+    [Fact]
+    public async Task Replaying_a_callback_requires_a_successful_rollback()
+    {
+        var (db, _) = Create();
+        int calls = 0;
+        var result = await db.InTransactionAsync(async (tx, ct) =>
+        {
+            (await Insert(tx.Db, "prefix")).ValueOrThrow();
+            return ++calls == 1 ? DataErrors.LockTimeout() : Result.Success();
+        });
+        result.ThrowIfFailure();
+        Assert.Equal(2, calls);
+        Assert.Equal(1L, await Count(db));
+    }
+
+    [Fact]
+    public async Task Writes_are_never_retried_after_dispatch()
     {
         var (db, source) = Create(retries: 2);
         var before = source.Opens;
-        var deadlock = await Insert(db, "deadlock");                        // rolled back by the server: safe to retry
+        var deadlock = await Insert(db, "deadlock");                        // no proof the entire command was rolled back
         Assert.Equal(DataErrors.DeadlockCode, deadlock.Error!.Code);
-        Assert.Equal(before + 3, source.Opens);
+        Assert.Equal(before + 1, source.Opens);
 
         before = source.Opens;
         var transient = await Insert(db, "transient");                      // outcome unknown: never retried

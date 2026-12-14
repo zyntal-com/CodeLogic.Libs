@@ -1,0 +1,29 @@
+{
+  "$schema": "../schema/device.app.schema.json",
+  "device": "wintop/mini-keypad-rfid",
+  "icon": "keypad",
+  "category": "security",
+  "views": [
+    {
+      "id": "main",
+      "title": "Keypad",
+      "widgets": [
+        {"type": "binarySensor", "label": "Tamper", "value": {"cc": "Notification", "property": "Home Security", "key": "Cover status"}, "on": [3]},
+        {"type": "event", "label": "Last action", "value": {"cc": "Notification", "property": "Access Control"}},
+        {"type": "battery"},
+        {
+          "type": "credentialSlots",
+          "label": "Tags and codes",
+          "feature": "slots",
+          "actions": ["learn", "store", "clear", "read", "refresh"],
+          "text": "Learn: start it here, then press Home and swipe the tag (or type the code and press Enter). The keypad takes the change at its next wake-up: press Home, 1, Enter."
+        }
+      ]
+    },
+    {
+      "id": "settings",
+      "title": "Settings",
+      "widgets": [{"type": "parameters"}]
+    }
+  ]
+}

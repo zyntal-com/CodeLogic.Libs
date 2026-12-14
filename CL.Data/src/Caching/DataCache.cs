@@ -198,7 +198,7 @@ public sealed class DataCache : IDisposable
     private static async Task PublishSafelyAsync(ICacheInvalidationBus bus, IReadOnlyList<string> tags)
     {
         try { await bus.PublishAsync(tags).ConfigureAwait(false); }
-        catch { /* other nodes fall back to their TTL; the local write already succeeded */ }
+        catch { Telemetry.DataTelemetry.RecoveryFailed("cache.publish"); }
     }
 
     /// <summary>Drops every result carrying any of <paramref name="tags"/>.</summary>
@@ -225,7 +225,7 @@ public sealed class DataCache : IDisposable
         foreach (var handler in Delegate.EnumerateInvocationList(handlers))
         {
             try { handler(tags); }
-            catch { /* the subscriber's own failure */ }
+            catch { Telemetry.DataTelemetry.RecoveryFailed("cache.subscriber"); }
         }
     }
 

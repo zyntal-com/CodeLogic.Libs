@@ -1,0 +1,21 @@
+{
+  "$schema": "../schema/device.app.schema.json",
+  "device": "everspring/an179",
+  "icon": "switch",
+  "category": "lighting",
+  "views": [
+    {
+      "id": "main",
+      "title": "Switch",
+      "widgets": [
+        {"type": "switch", "label": "Power"},
+        {"type": "event", "label": "Load and power", "value": {"cc": "Notification", "property": "Power Management"}}
+      ]
+    },
+    {
+      "id": "settings",
+      "title": "Settings",
+      "widgets": [{"type": "parameters"}]
+    }
+  ]
+}
