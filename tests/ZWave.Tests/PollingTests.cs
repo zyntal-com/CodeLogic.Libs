@@ -45,12 +45,15 @@ public class PollingTests
         var (fake, host, driver, mock, node) = await StartAsync();
         await using var _ = driver; await using var __ = host; await using var ___ = fake;
 
-        Assert.Equal(1, await driver.PollDueAsync(T0, 10));
+        var started = DateTimeOffset.UtcNow;
+        Assert.Equal(1, await driver.PollDueAsync(started, 10));
         Assert.Single(mock.Received.OfType<BinarySwitchGet>());
         Assert.Equal(true, node.GetValue(BinarySwitchCc.CurrentValue()));
 
-        Assert.Equal(0, await driver.PollDueAsync(T0.AddSeconds(200), 10));   // not due yet
-        Assert.Equal(1, await driver.PollDueAsync(T0.AddSeconds(301), 10));   // due again
+        // The reply is timestamped by the driver, so measure the interval from that report.
+        var reported = node.GetState(BinarySwitchCc.CurrentValue())!.Value.UpdatedAt;
+        Assert.Equal(0, await driver.PollDueAsync(reported.AddSeconds(200), 10));   // not due yet
+        Assert.Equal(1, await driver.PollDueAsync(reported.AddSeconds(301), 10));   // due again
         Assert.Equal(2, mock.Received.OfType<BinarySwitchGet>().Count());
     }
 
