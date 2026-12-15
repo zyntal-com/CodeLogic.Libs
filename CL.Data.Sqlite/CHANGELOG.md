@@ -1,5 +1,9 @@
 # Changelog
 
+## 5.0 dependency updates (December 2026)
+
+- Upgrade Microsoft.Data.Sqlite from 11.0.0 to 11.0.1.
+
 ## 5.0 audit round 5
 
 - **Logical backups read one snapshot** in a deferred transaction, which does not take the writer lock.

@@ -13,7 +13,7 @@
     <Description>Z-Wave controller for CodeLogic 5 applications: Serial API host, Security S2 and S0, node interview, values, events, inclusion and SmartStart (ported from zwave-js)</Description>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="System.IO.Ports" Version="11.0.0" />
+    <PackageReference Include="System.IO.Ports" Version="11.0.1" />
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="ZWave.Tests" />

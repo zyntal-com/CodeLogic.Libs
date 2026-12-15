@@ -1,5 +1,9 @@
 # Changelog
 
+## 5.0 dependency updates (December 2026)
+
+- Upgrade AWSSDK.S3 from 4.1.3 to 4.1.100 and Google.Cloud.Storage.V1 from 5.0.0 to 5.1.0.
+
 ## 5.0 dependency refresh
 
 - Upgrade AWSSDK.S3 from 4.0.104.6 to 4.1.3, Azure.Storage.Blobs from 12.30.1 to 12.30.2, and SSH.NET from 2026.0.0 to 2026.0.1.

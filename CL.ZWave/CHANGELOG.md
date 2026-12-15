@@ -3,6 +3,10 @@
 All notable changes to **CodeLogic.ZWave** are documented here. Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## 5.0 dependency updates (December 2026)
+
+- Upgrade System.IO.Ports from 11.0.0 to 11.0.1.
+
 ## 5.0 (unreleased)
 
 First release. Targets **.NET 11** (`net11.0`) and **CodeLogic 5.0**. The protocol logic is ported from
