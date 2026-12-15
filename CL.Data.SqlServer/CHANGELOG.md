@@ -1,5 +1,14 @@
 # Changelog
 
+## 5.0 audit round 5
+
+- **Entities can be saved to tables with triggers.** SQL Server refuses `OUTPUT` without `INTO` on such a table (error 334), so inserts with an identity and updates with a `rowversion` failed. The first refusal is remembered for the table, and the generated values are then read with a query after the statement, in the same round trip. Raw SQL gets `data.returning_refused`.
+- **Decimal values in filters are not rounded to the column's scale.** `Where(p => p.Price > 10.005m)` on a `decimal(10,2)` compared with 10.01 (or 10.00), and a value too large for the column failed.
+- **A cancelled command returns `data.cancelled`** instead of `data.provider_error`.
+- A null `byte[]` is sent as `varbinary`.
+- `SqlFn.Least` and `SqlFn.Greatest` grow linearly with the number of arguments; the SQL doubled with each one. NULL arguments are skipped, as on PostgreSQL.
+- Logical backups read one snapshot when the database has `ALLOW_SNAPSHOT_ISOLATION ON`. Bulk inserts allocate 57% less. See CodeLogic.Data.
+
 ## 5.0 SQL Server identity and constraint restore
 
 - Logical restores preserve identity seeds, increments and the next generated value, including after rows were deleted. UNIQUE constraints keep their original SQL Server NULL semantics.

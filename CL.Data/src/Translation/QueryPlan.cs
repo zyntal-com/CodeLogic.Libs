@@ -114,6 +114,9 @@ internal sealed class PlanRecorder
     private readonly Dictionary<ParameterExpr, (int Root, Func<object?, SqlParameterValue> Binder)> _slots = new(ReferenceEqualityComparer.Instance);
     private bool _uncacheable;
 
+    /// <summary>The parameters that hold the current tenant (the standing tenant filter).</summary>
+    public HashSet<SqlParameterValue> Tenants { get; } = new(ReferenceEqualityComparer.Instance);
+
     /// <summary>
     /// The arguments parameter of a compiled query and the value to plan with. Roots that read it are evaluated with
     /// the probe value now and read the real arguments on every call.

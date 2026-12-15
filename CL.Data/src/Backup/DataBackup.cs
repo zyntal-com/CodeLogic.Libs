@@ -58,7 +58,9 @@ public sealed class DataBackup
 
     /// <summary>
     /// Writes <paramref name="tables"/> (default: every table in <paramref name="schema"/>) to
-    /// <paramref name="directory"/>, which must be empty or missing.
+    /// <paramref name="directory"/>, which must be empty or missing. All tables are read in one snapshot, so related rows
+    /// agree, without blocking writers. On SQL Server that needs <c>ALLOW_SNAPSHOT_ISOLATION ON</c>; without it the tables
+    /// are read one after the other.
     /// </summary>
     public async ValueTask<Result<BackupManifest>> BackupAsync(string directory, IReadOnlyList<string>? tables = null, string? schema = null, CancellationToken ct = default)
     {
@@ -66,6 +68,18 @@ public sealed class DataBackup
         if (_db.Provider.Introspector is not { } introspector) return DataErrors.Unsupported($"{_db.Provider.Name} has no schema introspector.");
         if (Directory.Exists(directory) && Directory.EnumerateFileSystemEntries(directory).Any())
             return DataErrors.Validation($"Backup directory '{directory}' is not empty.");
+
+        // Every table as of one moment: rows committed while the backup runs would otherwise be in some tables and not in others.
+        if (_db.Transaction is null)
+        {
+            var begun = await DataTransaction.BeginSnapshotAsync(_db, ct).ConfigureAwait(false);
+            if (begun.IsFailure) return begun.Error!;
+            if (begun.Value is { } snapshot)
+            {
+                await using var lifetime = snapshot.ConfigureAwait(false);   // rolls back: it only read
+                return await snapshot.Db.Backup.BackupAsync(directory, tables, schema, ct).ConfigureAwait(false);
+            }
+        }
 
         if (tables is null)
         {

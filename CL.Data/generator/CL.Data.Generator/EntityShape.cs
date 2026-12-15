@@ -11,6 +11,8 @@ internal sealed class ShapeProperty
 {
     public IPropertySymbol Symbol = null!;
     public string Name = "";
+    /// <summary>The name as C# code (<c>@class</c> for a keyword).</summary>
+    public string Identifier => Microsoft.CodeAnalysis.CSharp.SyntaxFacts.GetKeywordKind(Name) == Microsoft.CodeAnalysis.CSharp.SyntaxKind.None ? Name : "@" + Name;
     public ITypeSymbol Type = null!;
     public string TypeName = "";
     public bool Nullable;

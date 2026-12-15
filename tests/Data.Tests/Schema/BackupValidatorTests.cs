@@ -48,6 +48,7 @@ public sealed class BackupValidatorTests
     [InlineData("'{}'::text[]")]
     [InlineData("(CONVERT([bit],(0)))")]
     [InlineData("(datetime('now'))")]
+    [InlineData("(CONVERT([decimal](18,2),(0)))")]
     [InlineData("NULL")]
     public void Accepts_defaults(string sql) => Assert.True(BackupValidator.IsSafeDefault(sql));
 
@@ -62,6 +63,10 @@ public sealed class BackupValidatorTests
     [InlineData("1)")]
     [InlineData("\"col\"")]
     [InlineData("pg_sleep(10)")]
+    [InlineData("[dbo].[evil]()")]
+    [InlineData("([evil]())")]
+    [InlineData("0, x int")]
+    [InlineData("NULL.f()")]
     [InlineData("1 /* x */")]
     [InlineData("'x'::text select")]
     public void Rejects_defaults(string sql) => Assert.False(BackupValidator.IsSafeDefault(sql));

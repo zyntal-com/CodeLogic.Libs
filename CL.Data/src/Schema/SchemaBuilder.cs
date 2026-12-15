@@ -150,6 +150,7 @@ public static class SchemaBuilder
         {
             sb.Append(c.Name).Append(':').Append(c.StoreType).Append(c.Nullable ? "?" : "!").Append(c.Identity ? "+" : "").Append('=').Append(c.DefaultSql);
             if (c.CharacterSet is not null) sb.Append("/charset:").Append(c.CharacterSet).Append('/').Append(c.Collation);
+            else if (c.Collation is not null) sb.Append("/collation:").Append(c.Collation);
             if (c.Sparse is { } sparse) sb.Append("/sparse:").Append(sparse);
             sb.Append(';');
         }

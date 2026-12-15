@@ -54,8 +54,9 @@ internal static class ReadPlanner
         {
             var current = db.CurrentTenant;
             if (current is null) return DataErrors.TenantMissing(map.ClrType.Name);
-            filter = And(filter, new BinaryExpr(SqlBinaryOperator.Equal, new ColumnExpr(names.Of(tenant), alias),
-                new ParameterExpr(SqlParameterValue.ForColumn(current, tenant))));
+            var value = SqlParameterValue.ForColumn(current, tenant);
+            SqlTranslator.Compiling?.Tenants.Add(value);
+            filter = And(filter, new BinaryExpr(SqlBinaryOperator.Equal, new ColumnExpr(names.Of(tenant), alias), new ParameterExpr(value)));
         }
 
         foreach (var user in db.Options.Filters)

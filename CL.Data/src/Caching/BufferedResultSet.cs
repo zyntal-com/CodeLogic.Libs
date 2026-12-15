@@ -145,6 +145,9 @@ internal sealed class BufferedResultSet
 
         private object? Stored(int ordinal) => _current[ordinal];
 
+        // What a typed getter converts. A driver's reader throws for NULL; converting it would give 0, false or "".
+        private object Present(int ordinal) => Value(ordinal) ?? throw new InvalidCastException($"Column '{set.Names[ordinal]}' is NULL.");
+
         // The rows are shared by every replay: an array (BLOB, PostgreSQL array) is handed out as a copy, so a caller that
         // changes the bytes of its entity does not change what the next cached read returns.
         private object? Value(int ordinal)
@@ -203,26 +206,34 @@ internal sealed class BufferedResultSet
         {
             // A value type is never an array, so it needs no copy (the JIT drops the other branch per T).
             if (typeof(T).IsValueType && _current[ordinal] is T value) return value;
-            return Value(ordinal) is T typed ? typed : (T)Convert.ChangeType(Value(ordinal)!, typeof(T), CultureInfo.InvariantCulture);
+            var target = Nullable.GetUnderlyingType(typeof(T));
+            if (_current[ordinal] is null)
+            {
+                if (target is not null) return default!;
+                if (typeof(T) == typeof(object) || typeof(T) == typeof(DBNull)) return (T)(object)DBNull.Value;
+            }
+            var stored = Present(ordinal);
+            return stored is T typed ? typed : (T)Convert.ChangeType(stored, target ?? typeof(T), CultureInfo.InvariantCulture);
         }
-        public override bool GetBoolean(int ordinal) => _current[ordinal] is bool value ? value : Convert.ToBoolean(Value(ordinal), CultureInfo.InvariantCulture);
-        public override byte GetByte(int ordinal) => Convert.ToByte(Value(ordinal), CultureInfo.InvariantCulture);
-        public override char GetChar(int ordinal) => Convert.ToChar(Value(ordinal), CultureInfo.InvariantCulture);
-        public override DateTime GetDateTime(int ordinal) => _current[ordinal] is DateTime value ? value : Convert.ToDateTime(Value(ordinal), CultureInfo.InvariantCulture);
-        public override decimal GetDecimal(int ordinal) => _current[ordinal] is decimal value ? value : Convert.ToDecimal(Value(ordinal), CultureInfo.InvariantCulture);
-        public override double GetDouble(int ordinal) => _current[ordinal] is double value ? value : Convert.ToDouble(Value(ordinal), CultureInfo.InvariantCulture);
-        public override float GetFloat(int ordinal) => Convert.ToSingle(Value(ordinal), CultureInfo.InvariantCulture);
-        public override Guid GetGuid(int ordinal) => Value(ordinal) is Guid g ? g : Guid.Parse(Convert.ToString(Value(ordinal), CultureInfo.InvariantCulture)!);
-        public override short GetInt16(int ordinal) => Convert.ToInt16(Value(ordinal), CultureInfo.InvariantCulture);
-        public override int GetInt32(int ordinal) => _current[ordinal] is int value ? value : Convert.ToInt32(Value(ordinal), CultureInfo.InvariantCulture);
-        public override long GetInt64(int ordinal) => _current[ordinal] is long value ? value : Convert.ToInt64(Value(ordinal), CultureInfo.InvariantCulture);
-        public override string GetString(int ordinal) => _current[ordinal] as string ?? Convert.ToString(Value(ordinal), CultureInfo.InvariantCulture)!;
+        public override bool GetBoolean(int ordinal) => _current[ordinal] is bool value ? value : Convert.ToBoolean(Present(ordinal), CultureInfo.InvariantCulture);
+        public override byte GetByte(int ordinal) => Convert.ToByte(Present(ordinal), CultureInfo.InvariantCulture);
+        public override char GetChar(int ordinal) => Convert.ToChar(Present(ordinal), CultureInfo.InvariantCulture);
+        public override DateTime GetDateTime(int ordinal) => _current[ordinal] is DateTime value ? value : Convert.ToDateTime(Present(ordinal), CultureInfo.InvariantCulture);
+        public override decimal GetDecimal(int ordinal) => _current[ordinal] is decimal value ? value : Convert.ToDecimal(Present(ordinal), CultureInfo.InvariantCulture);
+        public override double GetDouble(int ordinal) => _current[ordinal] is double value ? value : Convert.ToDouble(Present(ordinal), CultureInfo.InvariantCulture);
+        public override float GetFloat(int ordinal) => Convert.ToSingle(Present(ordinal), CultureInfo.InvariantCulture);
+        public override Guid GetGuid(int ordinal) => Value(ordinal) is Guid g ? g : Guid.Parse(Convert.ToString(Present(ordinal), CultureInfo.InvariantCulture)!);
+        public override short GetInt16(int ordinal) => Convert.ToInt16(Present(ordinal), CultureInfo.InvariantCulture);
+        public override int GetInt32(int ordinal) => _current[ordinal] is int value ? value : Convert.ToInt32(Present(ordinal), CultureInfo.InvariantCulture);
+        public override long GetInt64(int ordinal) => _current[ordinal] is long value ? value : Convert.ToInt64(Present(ordinal), CultureInfo.InvariantCulture);
+        public override string GetString(int ordinal) => _current[ordinal] as string ?? Convert.ToString(Present(ordinal), CultureInfo.InvariantCulture)!;
 
         public override long GetBytes(int ordinal, long dataOffset, byte[]? buffer, int bufferOffset, int length)
         {
-            var bytes = (byte[])Stored(ordinal)!;
+            var bytes = (byte[])(Stored(ordinal) ?? Present(ordinal));
             if (buffer is null) return bytes.Length;
-            var n = (int)Math.Min(length, bytes.Length - dataOffset);
+            var n = (int)Math.Max(0, Math.Min(length, bytes.Length - dataOffset));
+            if (n == 0) return 0;
             Array.Copy(bytes, dataOffset, buffer, bufferOffset, n);
             return n;
         }
@@ -231,7 +242,8 @@ internal sealed class BufferedResultSet
         {
             var text = GetString(ordinal);
             if (buffer is null) return text.Length;
-            var n = (int)Math.Min(length, text.Length - dataOffset);
+            var n = (int)Math.Max(0, Math.Min(length, text.Length - dataOffset));
+            if (n == 0) return 0;
             text.CopyTo((int)dataOffset, buffer, bufferOffset, n);
             return n;
         }

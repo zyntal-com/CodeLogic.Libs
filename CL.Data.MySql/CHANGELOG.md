@@ -1,5 +1,13 @@
 # Changelog
 
+## 5.0 audit round 5
+
+- **Schema sync keeps a column's default and comment when it changes the column.** `MODIFY COLUMN` restates the whole definition, so widening a column dropped a `DEFAULT` or `COMMENT` that only the database declares. A default is kept when it is still valid for the new type.
+- **`[Column(Comment = ...)]` is written** when sync creates, adds or changes a column, and a restored backup has its column comments again. Comments alone are not compared, so existing columns are not altered for them.
+- **ENUM and SET members keep their case and spaces.** `enum('Active','On Hold')` was created as `enum('active','onhold')`. Columns created this way show up as a difference, because their members differ.
+- **`WithConnectionAsync` with `prepareStatements` takes 3.2 ms instead of 6.5 ms.** The connection pool is cleared afterwards only when the callback prepared a statement.
+- A changed collation, consistent backups and other fixes: see CodeLogic.Data.
+
 ## 5.0 MySQL index and schema checks
 
 - Logical backup and restore require ordinary B-tree indexes. Tables with FULLTEXT, SPATIAL or other unsupported index types require a native backup. Changes in numeric signedness require Full schema sync.

@@ -20,9 +20,9 @@ public class RefreshTests
         public required MockNetwork Network { get; init; }
         public required SerialApiHost Host { get; init; }
         public required ZWaveDriver Driver { get; init; }
-        public List<ValueChangedEventArgs> Changed { get; } = [];
-        public List<ValueConfirmedEventArgs> Confirmed { get; } = [];
-        public List<NodeRefreshedEventArgs> Refreshed { get; } = [];
+        public RecordedList<ValueChangedEventArgs> Changed { get; } = [];
+        public RecordedList<ValueConfirmedEventArgs> Confirmed { get; } = [];
+        public RecordedList<NodeRefreshedEventArgs> Refreshed { get; } = [];
 
         public async ValueTask DisposeAsync()
         {

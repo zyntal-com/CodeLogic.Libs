@@ -79,6 +79,25 @@ public sealed class DataTransaction : IAsyncDisposable
         }
     }
 
+    /// <summary>A transaction that reads one snapshot of the database, or null when the provider offers none here.</summary>
+    internal static async ValueTask<Result<DataTransaction?>> BeginSnapshotAsync(Database owner, CancellationToken ct)
+    {
+        DbConnection? connection = null;
+        try
+        {
+            connection = await owner.Primary.DataSource.OpenConnectionAsync(ct).ConfigureAwait(false);
+            if (await owner.Provider.BeginSnapshotAsync(connection, ct).ConfigureAwait(false) is { } transaction)
+                return new DataTransaction(owner, connection, transaction, []);
+            await owner.Primary.ReturnAsync(connection).ConfigureAwait(false);
+            return Result<DataTransaction?>.Success(null);
+        }
+        catch (Exception ex)
+        {
+            if (connection is not null) await owner.Primary.ReturnAsync(connection, dirty: true).ConfigureAwait(false);
+            return owner.Executor.Map(ex, ct);
+        }
+    }
+
     /// <summary>Commits.</summary>
     public async ValueTask<Result> CommitAsync(CancellationToken ct = default)
     {

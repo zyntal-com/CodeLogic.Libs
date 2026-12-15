@@ -35,10 +35,15 @@ public sealed class MySqlDdlGenerator(SqlDialect dialect) : DdlGenerator(dialect
     {
         if (column.Collation is { } collation) MySqlDdlToken.Checked(collation);
         var definition = base.ColumnDefinition(column, table);
-        if (column.OnUpdateSql is not { } onUpdate) return definition;
+        if (column.OnUpdateSql is not { } onUpdate) return definition + CommentClause(column);
         if (!IsCurrentTimestamp(onUpdate)) throw new SqlRenderException($"Column '{column.Name}' has an ON UPDATE value other than CURRENT_TIMESTAMP.");
-        return definition + " ON UPDATE " + onUpdate;
+        return definition + " ON UPDATE " + onUpdate + CommentClause(column);
     }
+
+    // Doubled quotes and backslashes end no literal, whether or not NO_BACKSLASH_ESCAPES is set.
+    private static string CommentClause(ColumnSchema column) => column.Comment is { Length: > 0 } comment
+        ? " COMMENT '" + comment.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("'", "''", StringComparison.Ordinal) + "'"
+        : "";
 
     // CURRENT_TIMESTAMP, CURRENT_TIMESTAMP() or CURRENT_TIMESTAMP(0..6): the only ON UPDATE value MySQL has.
     private static bool IsCurrentTimestamp(string value)
@@ -131,11 +136,33 @@ public sealed class MySqlDdlGenerator(SqlDialect dialect) : DdlGenerator(dialect
         if (to.OnUpdateSql is null && change.From.OnUpdateSql is { } onUpdate
             && (type.StartsWith("timestamp", StringComparison.OrdinalIgnoreCase) || type.StartsWith("datetime", StringComparison.OrdinalIgnoreCase)))
             to = to with { OnUpdateSql = onUpdate };
+        // Nor are a comment or a default only the database declares: restating the column without them would drop them.
+        if (to.Comment is null && change.From.Comment is { } comment) to = to with { Comment = comment };
+        if (to.DefaultSql is null && !to.Identity && change.From.DefaultSql is { } kept && (to.Nullable || !kept.Equals("NULL", StringComparison.OrdinalIgnoreCase)))
+        {
+            var (from, target) = (Family(change.From.StoreType), Family(type));
+            if (from == target && target != "") to = to with { DefaultSql = kept };
+            else if (from == "char" && target == "text") to = to with { DefaultSql = kept.StartsWith('(') ? kept : $"({kept})" };   // TEXT takes only expressions
+        }
         if (to.CharacterSet is not null || to.Collation is not null) return to;
         var character = type.StartsWith("char", StringComparison.OrdinalIgnoreCase) || type.StartsWith("varchar", StringComparison.OrdinalIgnoreCase)
             || type.Contains("text", StringComparison.OrdinalIgnoreCase) || type.StartsWith("enum(", StringComparison.OrdinalIgnoreCase)
             || type.StartsWith("set(", StringComparison.OrdinalIgnoreCase);
         return character ? to with { CharacterSet = change.From.CharacterSet, Collation = change.From.Collation } : to;
+    }
+
+    // Types whose defaults can be carried over to one another as they are; any other type only to itself.
+    private static string Family(string storeType)
+    {
+        var name = storeType.Split('(', ' ')[0].ToLowerInvariant();
+        return name switch
+        {
+            "char" or "varchar" => "char",
+            "tinytext" or "text" or "mediumtext" or "longtext" => "text",
+            "tinyint" or "smallint" or "mediumint" or "int" or "bigint" => "int",
+            "enum" or "set" => storeType,   // the member may be gone
+            _ => name,
+        };
     }
 
     /// <inheritdoc />

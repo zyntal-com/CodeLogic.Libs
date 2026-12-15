@@ -700,7 +700,9 @@ public sealed partial class Database
         var total = 0;
         foreach (var command in commands)
         {
-            var rendered = Render(command.Statement);
+            var readBack = command is { Returns: true, Rows: 1 } && ReadsBack(command.Table);
+        retry:
+            var rendered = Render(readBack ? WritePlanner.ReadBack(command, accessor, entities[command.EntityIndex(0)], WriteContext) : command.Statement);
             if (rendered.IsFailure) return rendered.Error!;
 
             // Without RETURNING only the first identity of a multi-row INSERT is reported. Where the provider's identities
@@ -796,7 +798,12 @@ public sealed partial class Database
                 var released = await transaction.ReleaseSavepointAsync(savepoint, CancellationToken.None).ConfigureAwait(false);
                 if (result.IsSuccess && released.IsFailure) return released.Error!;
             }
-            if (result.IsFailure) return result.Error!;
+            if (result.IsFailure)
+            {
+                if (readBack || command is not { Returns: true, Rows: 1 } || !NoteReadsBack(command.Table, result.Error!)) return result.Error!;
+                readBack = true;
+                goto retry;   // refused before it ran
+            }
             if (command.Check == RowCheck.Empty)
             {
                 if (result.Value != 0) return DataErrors.Conflict($"A row in '{command.Table}' with the same key belongs to another tenant.");
@@ -944,8 +951,13 @@ public sealed partial class Database
         {
             var error = _executor.Fail(ctx, ex, opening, ct);
             if (node.TracksSessions && !opening && !CommandExecutor.IsStatementError(error)) dirty = true;
-            if (reader is not null) await reader.DisposeAsync().ConfigureAwait(false);
-            if (command is not null) await command.DisposeAsync().ConfigureAwait(false);
+            // Closing a broken reader can throw too: the first error is the one to report, and the connection still goes back.
+            try
+            {
+                if (reader is not null) await reader.DisposeAsync().ConfigureAwait(false);
+                if (command is not null) await command.DisposeAsync().ConfigureAwait(false);
+            }
+            catch { dirty = true; }
             if (owned is not null) await node.ReturnAsync(owned, dirty).ConfigureAwait(false);
             else if (dirty && _transaction is { } tx) SessionTracker.MarkDirty(tx.Handles.Connection);
             return error;

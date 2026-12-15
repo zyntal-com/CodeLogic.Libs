@@ -261,7 +261,7 @@ work.Relate(order, line, lines).ThrowIfFailure();
 var changed = await work.SaveChangesAsync();
 ```
 
-Use one unit of work per operation. A successful commit accepts snapshots. After an ambiguous commit, check the outcome using an application identifier before starting a fresh unit of work.
+Use one unit of work per operation. A successful commit accepts snapshots. After a commit the database refused, the changes are still pending: correct the cause and save again. After an ambiguous commit (`data.commit_unconfirmed`), check the outcome using an application identifier before starting a fresh unit of work.
 
 ## Explicit mappings and LINQ
 

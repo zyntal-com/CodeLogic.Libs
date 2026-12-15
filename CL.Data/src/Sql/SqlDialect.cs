@@ -159,6 +159,18 @@ public abstract class SqlDialect
         if (select.Offset is not null) w.Append(" OFFSET ").Expr(select.Offset);
     }
 
+    /// <summary>
+    /// True when the dialect can render <see cref="InsertStatement.ReadBack"/> and <see cref="UpdateStatement.ReadBackWhere"/>, for
+    /// tables on which the server refuses to return columns from the statement itself (SQL Server: tables with triggers).
+    /// </summary>
+    public virtual bool CanReadBack => false;
+
+    /// <summary>
+    /// True when a locking read may also aggregate, group or remove duplicates. Where it may not (PostgreSQL), the rows are
+    /// locked in a derived table and the outer query computes over them.
+    /// </summary>
+    public virtual bool LocksComputedRows => true;
+
     /// <summary>Writes a locking clause. Default: <c>FOR UPDATE</c>/<c>FOR SHARE</c> with <c>NOWAIT</c>/<c>SKIP LOCKED</c>.</summary>
     public virtual void RenderLock(SqlWriter w, LockClause clause)
     {

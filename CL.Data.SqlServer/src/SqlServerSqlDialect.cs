@@ -19,6 +19,9 @@ public sealed class SqlServerSqlDialect : SqlDialect
     /// <inheritdoc />
     protected override string LongCountPrefix => "COUNT_BIG(";
 
+    /// <inheritdoc />
+    public override bool CanReadBack => true;
+
     private const string ExcludedAlias = "excluded";
 
     /// <inheritdoc />
@@ -152,15 +155,21 @@ public sealed class SqlServerSqlDialect : SqlDialect
             w.Expr(args[0]);
             return;
         }
-        // Fold pairwise: f(a, b, c) = f(f(a, b), c).
-        SqlExpr folded = args[0];
-        for (var i = 1; i < args.Count; i++)
+        // One flat CASE: a value wins when it beats every later one (an earlier one that lost was beaten by one of them).
+        // NULLs are skipped, as LEAST/GREATEST do on SQL Server 2022. Nesting the pairs would double the SQL per argument.
+        var comparison = op == "<=" ? SqlBinaryOperator.LessThanOrEqual : SqlBinaryOperator.GreaterThanOrEqual;
+        var whens = new CaseWhen[args.Count - 1];
+        for (var i = 0; i < whens.Length; i++)
         {
-            var next = args[i];
-            folded = new CaseExpr([new CaseWhen(new BinaryExpr(op == "<=" ? SqlBinaryOperator.LessThanOrEqual : SqlBinaryOperator.GreaterThanOrEqual,
-                folded, next), folded)], next);
+            SqlExpr? wins = null;
+            for (var j = i + 1; j < args.Count; j++)
+            {
+                var beats = new BinaryExpr(SqlBinaryOperator.Or, new BinaryExpr(comparison, args[i], args[j]), new IsNullExpr(args[j]));
+                wins = wins is null ? beats : new BinaryExpr(SqlBinaryOperator.And, wins, beats);
+            }
+            whens[i] = new CaseWhen(wins!, args[i]);
         }
-        w.Expr(folded);
+        w.Expr(new CaseExpr(whens, args[^1]));
     }
 
     /// <inheritdoc />
@@ -174,14 +183,15 @@ public sealed class SqlServerSqlDialect : SqlDialect
             {
                 if (insert.Rows.Count != 1)
                     throw new SqlRenderException("SQL Server requires one DEFAULT VALUES insert per row.");
-                Output(w, insert.Returning);
+                if (!insert.ReadBack) Output(w, insert.Returning);
                 w.Append(" DEFAULT VALUES");
                 return;
             }
             w.Append(" (").Identifiers(insert.Columns).Append(')');
-            Output(w, insert.Returning);
+            if (!insert.ReadBack) Output(w, insert.Returning);
             RenderInsertValues(w, insert);
         });
+        if (insert.ReadBack) ReadBack(w, target, insert.Returning, insert.ReadBackWhere, updated: false);
     }
 
     /// <summary>
@@ -206,8 +216,22 @@ public sealed class SqlServerSqlDialect : SqlDialect
     {
         w.Append("UPDATE ").Table(update.Table, withAlias: false).Append(" SET ");
         w.List(update.Set, static (writer, s) => writer.Identifier(s.Column).Append(" = ").Expr(s.Value));
-        Output(w, update.Returning);
+        if (update.ReadBackWhere is null) Output(w, update.Returning);
         if (update.Where is not null) w.Append(" WHERE ").Predicate(update.Where);
+        if (update.ReadBackWhere is { } row) ReadBack(w, update.Table, update.Returning, row, updated: true);
+    }
+
+    /// <summary>
+    /// The returned columns by a query after the statement: OUTPUT without INTO fails on a table with triggers (error 334).
+    /// An update that matched no row returns none (<c>@@ROWCOUNT</c>), as OUTPUT would. <c>SCOPE_IDENTITY()</c> is not
+    /// affected by what a trigger inserts.
+    /// </summary>
+    private static void ReadBack(SqlWriter w, TableRef table, IReadOnlyList<string> columns, SqlExpr? row, bool updated)
+    {
+        w.Append(";\nSELECT ").Identifiers(columns).Append(" FROM ").Table(table, withAlias: false).Append(" WHERE ");
+        if (row is null) w.Append("$IDENTITY = SCOPE_IDENTITY()");
+        else w.Predicate(row);
+        if (updated) w.Append(" AND @@ROWCOUNT > 0");
     }
 
     /// <inheritdoc />

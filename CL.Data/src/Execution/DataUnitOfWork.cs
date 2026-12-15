@@ -188,7 +188,7 @@ public sealed class DataUnitOfWork
         var pending = planned.Value!;
         if (pending.Count == 0) return 0;
         foreach (var entry in pending)
-            if (entry.KeyChanged)
+            if (entry.State != EntryState.Added && entry.KeyChanged)   // a new row's key is free until it is inserted
                 return DataErrors.Validation("The key of a tracked entity cannot be changed.");
 
         var joined = _db.Transaction;
@@ -212,6 +212,7 @@ public sealed class DataUnitOfWork
         }
 
         var restore = new Stack<Action>();
+        var saved = 0;
         async ValueTask<Error> RecoverAsync(Error original)
         {
             if (savepoint is null) return original;
@@ -231,6 +232,8 @@ public sealed class DataUnitOfWork
                 if (entry.State != EntryState.Removed)
                     foreach (var link in _links.Where(l => l.Dependent == entry && l.NeedsFixup()))
                         restore.Push(link.Fixup());
+                if (!entry.HasChanges) continue;   // linked to a new principal whose key it already had
+                saved++;
                 var written = await entry.WriteAsync(target, ct).ConfigureAwait(false);
                 if (written.IsFailure) return await RecoverAsync(written.Error!).ConfigureAwait(false);
             }
@@ -238,7 +241,13 @@ public sealed class DataUnitOfWork
             {
                 _requiresReconciliation = true;
                 var committed = await tx.CommitAsync(ct).ConfigureAwait(false);
-                if (committed.IsFailure) return committed.Error!;
+                if (committed.IsFailure)
+                {
+                    // Only an unknown outcome needs reconciling. After a definite rejection nothing was stored: the entries go
+                    // back to pending and the scope can save again.
+                    _requiresReconciliation = committed.Error!.Code == DataErrors.CommitUnconfirmedCode;
+                    return committed.Error;
+                }
             }
             else
             {
@@ -257,7 +266,7 @@ public sealed class DataUnitOfWork
             }
             restore.Clear();
             _requiresReconciliation = false;
-            return pending.Count;
+            return saved;
         }
         finally
         {
@@ -278,7 +287,9 @@ public sealed class DataUnitOfWork
     /// <summary>Orders pending writes by foreign-key dependency and reports cycles or dangling tracked dependents.</summary>
     private Result<List<Entry>> PlanWrites()
     {
-        var pending = _order.Where(e => e.HasChanges || _links.Any(l => l.Dependent == e && l.NeedsFixup())).ToList();
+        var pending = _order.Where(e => e.HasChanges || _links.Any(l => l.Dependent == e &&
+            // A new principal may get its key from the server, so a difference cannot be seen before it is inserted.
+            (l.NeedsFixup() || (e.State != EntryState.Removed && l.Principal.State == EntryState.Added)))).ToList();
         var ordered = new List<Entry>(pending.Count);
         if (_links.Count == 0) return pending;
         if (_links.Any(l => l.Principal.State == EntryState.Removed && l.Dependent.State != EntryState.Removed))
