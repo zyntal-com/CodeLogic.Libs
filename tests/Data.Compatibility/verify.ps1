@@ -18,7 +18,10 @@ $consumer = 'Data.Compatibility.dll'
 $mixed = Join-Path $output 'mixed'
 if (Test-Path $mixed) { Remove-Item $mixed -Recurse -Force }
 Copy-Item -LiteralPath $released -Destination $mixed -Recurse
-Copy-Item -LiteralPath (Join-Path $current 'CL.Common.dll') -Destination (Join-Path $mixed 'CL.Common.dll')
+# Its own package dependencies come along, as NuGet would upgrade them with it.
+foreach ($file in 'CL.Common.dll','System.IO.Hashing.dll','K4os.*.dll') {
+    Copy-Item -Path (Join-Path $current $file) -Destination $mixed -Force
+}
 dotnet (Join-Path $mixed $consumer)
 if ($LASTEXITCODE) { exit $LASTEXITCODE }
 dotnet (Join-Path $current $consumer)

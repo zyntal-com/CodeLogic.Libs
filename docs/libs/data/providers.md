@@ -8,7 +8,7 @@ connection settings, provider options, storage choices and the few provider-only
 | Package | `CodeLogic.Data.MySql` | `CodeLogic.Data.PostgreSql` | `CodeLogic.Data.SqlServer` | `CodeLogic.Data.Sqlite` |
 | Library | `MySqlDataLibrary` | `PostgreSqlDataLibrary` | `SqlServerDataLibrary` | `SqliteDataLibrary` |
 | `"provider"` | `mysql` | `postgresql` | `sqlserver` | `sqlite` |
-| Driver | MySqlConnector 3.0.0 | Npgsql 11.0.0 | Microsoft.Data.SqlClient 8.0.0 | Microsoft.Data.Sqlite 11.0.0 |
+| Driver | MySqlConnector 3.0.0 | Npgsql 11.0.0 | Microsoft.Data.SqlClient 8.0.0 | Microsoft.Data.Sqlite 11.0.1 |
 | Upsert | transactional UPDATE + conditional INSERT | `ON CONFLICT` | serializable UPDATE + INSERT | `ON CONFLICT` |
 | Generated values | last insert id | `RETURNING` | `OUTPUT INSERTED` | `RETURNING` |
 | Native bulk copy | `MySqlBulkCopy` (needs local infile) | `COPY ... (FORMAT BINARY)` | `SqlBulkCopy` | prepared inserts in one transaction |

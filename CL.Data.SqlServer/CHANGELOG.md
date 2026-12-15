@@ -1,5 +1,10 @@
 # Changelog
 
+## 5.0 dependency updates (December 2026)
+
+- **Security:** use Microsoft.Bcl.Cryptography 11.0.1. Microsoft.Data.SqlClient 8.0.0 brings in 10.0.15, which has a known high-severity vulnerability ([GHSA-jhxf-6qff-p2jg](https://github.com/advisories/GHSA-jhxf-6qff-p2jg)).
+- Upgrade System.Security.Cryptography.Pkcs from 11.0.0 to 11.0.1.
+
 ## 5.0 audit round 5
 
 - **Entities can be saved to tables with triggers.** SQL Server refuses `OUTPUT` without `INTO` on such a table (error 334), so inserts with an identity and updates with a `rowversion` failed. The first refusal is remembered for the table, and the generated values are then read with a query after the statement, in the same round trip. Raw SQL gets `data.returning_refused`.
