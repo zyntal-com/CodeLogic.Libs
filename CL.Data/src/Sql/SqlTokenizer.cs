@@ -67,8 +67,13 @@ internal ref struct SqlTokenizer(ReadOnlySpan<char> sql, SqlLexicon lexicon)
                     && (!_lexicon.DashCommentNeedsSpace || i + 2 >= span.Length || char.IsWhiteSpace(span[i + 2]) || char.IsControl(span[i + 2])))
                 || (c == '#' && _lexicon.HashComments))
             {
-                // Line comment.
-                while (i < span.Length && span[i] != '\n') i++;
+                // Line comment. A carriage return on its own ends it on SQL Server and PostgreSQL but not on MySQL and SQLite,
+                // so what follows may be code the server runs: not trusted.
+                while (i < span.Length && span[i] != '\n')
+                {
+                    if (span[i] == '\r' && i + 1 < span.Length && span[i + 1] != '\n') return Emit(SqlTokenKind.Invalid, i, span.Length);
+                    i++;
+                }
                 continue;
             }
             if (c == '/' && i + 1 < span.Length && span[i + 1] == '*')
@@ -100,7 +105,7 @@ internal ref struct SqlTokenizer(ReadOnlySpan<char> sql, SqlLexicon lexicon)
                 }
                 return Emit(SqlTokenKind.Quoted, start, i);
             }
-            if (_lexicon.DollarQuotes && c == '$' && i + 1 < span.Length && (span[i + 1] == '$' || char.IsLetter(span[i + 1])))
+            if (_lexicon.DollarQuotes && c == '$' && i + 1 < span.Length && (span[i + 1] is '$' or '_' || char.IsLetter(span[i + 1])))
             {
                 // PostgreSQL dollar quoting ($$...$$ or $tag$...$tag$); $1 placeholders fall through to a symbol.
                 var tagEnd = span[(i + 1)..].IndexOf('$');

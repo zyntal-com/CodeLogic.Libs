@@ -100,6 +100,7 @@ internal static class Scaffolder
             "bigint" or "int8" or "bigserial" => "long",
             "int" or "integer" or "int4" or "serial" => "int",
             "smallint" or "int2" => "short",
+            "tinyint" when provider == "mysql" && native is "tinyint(1)" => "bool",   // how CL.Data stores a bool, and how the driver reads it
             "tinyint" when provider == "mysql" => "sbyte",
             "tinyint" or "tinyint unsigned" => "byte",
             "smallint unsigned" => "ushort", "int unsigned" => "uint", "bigint unsigned" => "ulong",

@@ -41,6 +41,14 @@ internal static partial class BackupValidator
         "clock_timestamp",
     };
 
+    // SQL Server writes the type of CONVERT([bit],(0)) in brackets; any other bracketed name is an identifier.
+    private static readonly HashSet<string> BracketedTypes = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "bit", "tinyint", "smallint", "int", "bigint", "decimal", "numeric", "money", "smallmoney", "float", "real", "date", "time",
+        "datetime", "datetime2", "smalldatetime", "datetimeoffset", "char", "varchar", "nchar", "nvarchar", "text", "ntext",
+        "binary", "varbinary", "image", "uniqueidentifier", "xml", "sql_variant", "sysname",
+    };
+
     // Words that may follow the first word of a type (character varying, timestamp with time zone, int unsigned): never
     // NOT NULL, DEFAULT, REFERENCES, CHECK or other clauses.
     private static readonly HashSet<string> TypeContinuations = new(StringComparer.OrdinalIgnoreCase)
@@ -138,6 +146,8 @@ internal static partial class BackupValidator
             if (char.IsWhiteSpace(c)) { i++; continue; }
             if (c == '(') { depth++; i++; continue; }
             if (c == ')') { if (--depth < 0) return false; i++; continue; }
+            if (c == ',' && depth == 0) return false;   // would start another column
+            if (c == '.' && (i + 1 >= s.Length || !char.IsAsciiDigit(s[i + 1]))) return false;   // a qualified name
             if (c is ',' or '+' or '.') { i++; continue; }
             if (c == '-')
             {
@@ -188,7 +198,7 @@ internal static partial class BackupValidator
             {
                 var close = s[i..].IndexOf(']');
                 if (close < 2) return false;
-                foreach (var ch in s.Slice(i + 1, close - 1)) if (!char.IsAsciiLetterOrDigit(ch) && ch != '_') return false;
+                if (!BracketedTypes.Contains(s.Slice(i + 1, close - 1).ToString())) return false;   // [dbo].[f]() calls a function
                 i += close + 1;
                 continue;
             }

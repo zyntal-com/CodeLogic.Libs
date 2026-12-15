@@ -11,7 +11,7 @@ namespace CL.Data.Query;
 /// <summary>Where a parameter of a planned statement gets its value on each call.</summary>
 internal enum PlanParameterKind : byte
 {
-    /// <summary>The same value on every call (literals, the tenant, the row limit of a first-row read).</summary>
+    /// <summary>The same value on every call (literals, the row limit of a first-row read).</summary>
     Fixed,
     /// <summary>Computed from a captured value (a root of the plan).</summary>
     Root,
@@ -19,6 +19,8 @@ internal enum PlanParameterKind : byte
     Take,
     /// <summary>The query's <c>Skip</c>.</summary>
     Skip,
+    /// <summary>The current tenant.</summary>
+    Tenant,
 }
 
 /// <summary>One parameter of a planned statement, in the order the SQL names them.</summary>
@@ -39,6 +41,11 @@ internal sealed class StatementPlan(string sql, PlanParameter[] parameters, Comp
     public required EntityMap Map { get; init; }
     public required object? Tenant { get; init; }
     public required object Filters { get; init; }
+    /// <summary>
+    /// The tenant column when the plan serves every tenant (each call binds its own). Null when the plan is only for
+    /// <see cref="Tenant"/>: a registered filter may have read the tenant into a fixed value.
+    /// </summary>
+    public required ColumnMap? AnyTenant { get; init; }
 
     // What running it needs.
     public required object Accessor { get; init; }
@@ -50,10 +57,10 @@ internal sealed class StatementPlan(string sql, PlanParameter[] parameters, Comp
 
     /// <summary>True when this plan was made for the same mapping, tenant and standing filters.</summary>
     public bool Fits(EntityMap map, object? tenant, object filters) =>
-        ReferenceEquals(Map, map) && ReferenceEquals(Filters, filters) && Equals(Tenant, tenant);
+        ReferenceEquals(Map, map) && ReferenceEquals(Filters, filters) && (AnyTenant is not null ? tenant is not null : Equals(Tenant, tenant));
 
     /// <summary>The command for one call: the planned SQL with this call's values.</summary>
-    public CommandSpec Bind(object?[] rootValues, int? take, int? skip)
+    public CommandSpec Bind(object?[] rootValues, int? take, int? skip, object? tenant)
     {
         var bound = parameters.Length == 0 ? [] : new SqlParameterValue[parameters.Length];
         for (var i = 0; i < bound.Length; i++)
@@ -63,6 +70,7 @@ internal sealed class StatementPlan(string sql, PlanParameter[] parameters, Comp
             {
                 PlanParameterKind.Fixed => parameter.Fixed!,
                 PlanParameterKind.Root => parameter.Binder!(rootValues[parameter.Root]),
+                PlanParameterKind.Tenant => SqlParameterValue.ForColumn(tenant, AnyTenant),
                 PlanParameterKind.Take => SqlParameterValue.Of((long)take!.Value),
                 _ => SqlParameterValue.Of((long)skip!.Value),
             };

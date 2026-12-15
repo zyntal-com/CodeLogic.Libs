@@ -1,5 +1,10 @@
 # Changelog
 
+## 5.0 audit round 5
+
+- **Logical backups read one snapshot** in a deferred transaction, which does not take the writer lock.
+- Other fixes (unit of work, deletes with a null concurrency token, seeds): see CodeLogic.Data.
+
 ## 5.0 SQLite seeding, foreign keys and JSON
 
 - Concurrent seed runners recheck the version inside the write transaction. Logical restores preserve independent foreign keys on the same column. JSON containment compares typed fragments, including arrays and object subsets.

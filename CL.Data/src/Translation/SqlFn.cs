@@ -48,9 +48,9 @@ public static class SqlFn
     public static T Coalesce<T>(params T[] values) => throw OutsideQuery();
     /// <summary><paramref name="value"/>, or <paramref name="fallback"/> when it is null.</summary>
     public static T IfNull<T>(T value, T fallback) => throw OutsideQuery();
-    /// <summary>Smallest value.</summary>
+    /// <summary>Smallest value. NULLs are skipped on PostgreSQL and SQL Server; on MySQL and SQLite one NULL makes the result NULL.</summary>
     public static T Least<T>(params T[] values) => throw OutsideQuery();
-    /// <summary>Largest value.</summary>
+    /// <summary>Largest value. NULLs are handled as in <see cref="Least{T}"/>.</summary>
     public static T Greatest<T>(params T[] values) => throw OutsideQuery();
 
     /// <summary>Lower case.</summary>

@@ -68,10 +68,13 @@ public static partial class SchemaDiff
             var charsetChange = column.CharacterSet is not null &&
                 (!string.Equals(current.CharacterSet, column.CharacterSet, StringComparison.OrdinalIgnoreCase) ||
                  (column.Collation is not null && !string.Equals(current.Collation, column.Collation, StringComparison.OrdinalIgnoreCase)));
+            // Only where the catalog's collation was read (MySQL, SQL Server): unknown is not a difference.
+            var collationChange = column.CharacterSet is null && column.Collation is not null && current.Collation is not null &&
+                !string.Equals(current.Collation, column.Collation, StringComparison.OrdinalIgnoreCase);
             var sparseChange = column.Sparse is not null && current.Sparse != column.Sparse;
-            if (SameType(current.StoreType, column.StoreType) && current.Nullable == column.Nullable && !charsetChange && !sparseChange) continue;
+            if (SameType(current.StoreType, column.StoreType) && current.Nullable == column.Nullable && !charsetChange && !collationChange && !sparseChange) continue;
             // Changing storage or encoding can rewrite a table (or lose values); require explicit Full sync.
-            var widening = !charsetChange && !sparseChange &&
+            var widening = !charsetChange && !collationChange && !sparseChange &&
                            (SameType(current.StoreType, column.StoreType) || IsWidening(current.StoreType, column.StoreType))
                            && (column.Nullable || !current.Nullable);
             Plan(new AlterColumnChange(table, schema, current, column, desired), widening ? SchemaSyncLevel.Safe : SchemaSyncLevel.Full);

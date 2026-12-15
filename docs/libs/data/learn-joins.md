@@ -48,7 +48,7 @@ the provider:
 | Group | Functions |
 |---|---|
 | Dates (UTC) | `Year`, `Month`, `Day`, `Hour`, `Minute`, `DayOfWeek`, `Date`, `BucketUtc(value, seconds)`, `UtcNow()` |
-| Values | `Coalesce`, `IfNull`, `Least`, `Greatest` |
+| Values | `Coalesce`, `IfNull`, `Least`, `Greatest` (NULL arguments are skipped on PostgreSQL and SQL Server; on MySQL and SQLite one NULL makes the result NULL) |
 | Strings | `Lower`, `Upper`, `Trim`, `Length`, `Concat`, `Like(value, pattern)` |
 | Numbers | `Round(value, digits)`, `Floor`, `Ceiling`, `Abs` |
 | JSON | `SqlFn.Json.Value<T>(column, "$.a.b")`, `Exists`, `Contains` |

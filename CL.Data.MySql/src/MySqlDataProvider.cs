@@ -101,7 +101,24 @@ public sealed class MySqlDataProvider : DataProvider
     public override CL.Data.Sql.SqlText UnlockSql(string name) => $"SELECT RELEASE_LOCK({LockName(name)})";
 
     /// <inheritdoc />
-    public override string NormalizeStoreType(string storeType) => CL.Data.Schema.StoreTypeNormalizer.MySql(base.NormalizeStoreType(storeType));
+    public override string NormalizeStoreType(string storeType) => NormalizeMembers(storeType) ?? CL.Data.Schema.StoreTypeNormalizer.MySql(base.NormalizeStoreType(storeType));
+
+    // enum('Active','On hold'), set(...): the members are values, kept as they are; only the spaces around them go.
+    private static string? NormalizeMembers(string storeType)
+    {
+        var open = storeType.IndexOf('(', StringComparison.Ordinal);
+        if (open < 0) return null;
+        var keyword = storeType[..open].Trim().ToLowerInvariant();
+        if (keyword is not ("enum" or "set")) return null;
+        var result = new System.Text.StringBuilder(keyword, storeType.Length);
+        var quoted = false;
+        foreach (var c in storeType.AsSpan(open))
+        {
+            if (c == '\'') quoted = !quoted;   // a doubled quote toggles twice
+            if (quoted || !char.IsWhiteSpace(c)) result.Append(c);
+        }
+        return result.ToString();
+    }
 
     /// <inheritdoc />
     public override IReadOnlyDictionary<string, string> TableOptions(EntityMap map, DataConnectionConfig config) =>
@@ -200,7 +217,7 @@ public sealed class MySqlDataProvider : DataProvider
     public override async Task ResetSessionAsync(DbConnection connection, DataConnectionConfig config, bool handedToUser, CancellationToken ct)
     {
         var mysql = (MySqlConnection)connection;
-        if (handedToUser && config.PrepareStatements)
+        if (handedToUser && config.PrepareStatements && await HasPreparedAsync(mysql, ct).ConfigureAwait(false))
         {
             await MySqlConnection.ClearPoolAsync(mysql, ct).ConfigureAwait(false);
             return;
@@ -217,6 +234,18 @@ public sealed class MySqlDataProvider : DataProvider
         if (string.IsNullOrEmpty(database)) return;
         if (!string.Equals(current, database, StringComparison.Ordinal))
             await mysql.ChangeDatabaseAsync(database, ct).ConfigureAwait(false);
+    }
+
+    // The session's own count of prepares through the protocol (DbCommand.Prepare): the driver caches those handles per
+    // session and a reset invalidates them. CL.Data prepares nothing on MySQL, so any count is the caller's.
+    private static async Task<bool> HasPreparedAsync(MySqlConnection connection, CancellationToken ct)
+    {
+        var command = connection.CreateCommand();
+        await using var lifetime = command.ConfigureAwait(false);
+        command.CommandText = "SHOW SESSION STATUS LIKE 'Com_stmt_prepare'";
+        var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        await using var readerLifetime = reader.ConfigureAwait(false);
+        return !await reader.ReadAsync(ct).ConfigureAwait(false) || reader.GetString(1) != "0";   // unknown counts as prepared
     }
 
     /// <inheritdoc />
@@ -302,13 +331,16 @@ public sealed class MySqlTypeMapper : ITypeMapper
 
     /// <inheritdoc />
     public DbParameter CreateParameter<TValue>(string name, TValue value, ColumnMap? column) =>
-        new MySqlParameter(name, value switch
-        {
-            null => DBNull.Value,
-            DateTimeOffset dto => dto.UtcDateTime,
-            DateTime { Kind: DateTimeKind.Local } dt => dt.ToUniversalTime(),
-            _ => value,
-        });
+        new MySqlParameter(name, GetStoreValue(value, column));
+
+    /// <inheritdoc />
+    public object GetStoreValue<TValue>(TValue value, ColumnMap? column) => value switch
+    {
+        null => DBNull.Value,
+        DateTimeOffset dto => dto.UtcDateTime,
+        DateTime { Kind: DateTimeKind.Local } dt => dt.ToUniversalTime(),
+        _ => value,
+    };
 }
 
 /// <summary>Maps MySQL server error numbers to CL.Data errors.</summary>

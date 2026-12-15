@@ -37,7 +37,18 @@ internal sealed class ResilienceMiddleware(RetryPolicy? retry, TimeProvider time
             if (breaker is not null && !breaker.TryAcquire(out lease))
                 return DataErrors.CircuitOpen(node.Name, $"The circuit for node '{node.Name}' is open after repeated failures; retry later.");
 
-            var result = await next.InvokeAsync(context).ConfigureAwait(false);
+            Result<T> result;
+            try
+            {
+                result = await next.InvokeAsync(context).ConfigureAwait(false);
+            }
+            catch
+            {
+                // Failures are results; an exception comes from caller code or a defect. Give the lease back: a half-open
+                // circuit admits one trial at a time and would otherwise reject every later command.
+                lease.Ignore();
+                throw;
+            }
             if (result.IsSuccess)
             {
                 lease.Success();

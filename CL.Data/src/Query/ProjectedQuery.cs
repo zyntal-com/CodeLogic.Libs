@@ -1,4 +1,5 @@
 using System.Linq.Expressions;
+using CL.Data.Sql;
 using CL.Data.Writes;
 using CodeLogic.Core.Results;
 
@@ -43,6 +44,11 @@ public sealed class ProjectedQuery<T, TResult>
         if (projection.IsFailure) return projection.Error!;
 
         var statement = select with { Projection = projection.Value!.Columns, Distinct = _distinct };
+        // Paging without an order falls back to the key, which SELECT DISTINCT cannot sort by (it is not projected): the
+        // projected values themselves give distinct rows a stable order.
+        if (_distinct && select.Offset is not null && !_source.HasOrder)
+            statement = statement with { OrderBy = projection.Value.Columns.Where(c => c.Expression is not (ParameterExpr or LiteralExpr or NullExpr))
+                .Select(c => new OrderItem(c.Expression)).ToArray() };
         return await _source.Database.QueryProjectedAsync(statement, projection.Value.Materialize, table, DataTags.TableOnly(table), ct, _source.CachePolicy)
             .ConfigureAwait(false);
     }

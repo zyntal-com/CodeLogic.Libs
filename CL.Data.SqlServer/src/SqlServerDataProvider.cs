@@ -63,6 +63,19 @@ public sealed class SqlServerDataProvider : DataProvider
     public override ITypeMapper Types { get; } = new SqlServerTypeMapper();
 
     /// <inheritdoc/>
+    public override async ValueTask<DbTransaction?> BeginSnapshotAsync(DbConnection connection, CancellationToken ct)
+    {
+        // REPEATABLE READ would hold locks that block writers, and still see rows inserted meanwhile.
+        var command = connection.CreateCommand();
+        await using (command.ConfigureAwait(false))
+        {
+            command.CommandText = "SELECT snapshot_isolation_state FROM sys.databases WHERE database_id = DB_ID()";
+            if (await command.ExecuteScalarAsync(ct).ConfigureAwait(false) is not (byte)1) return null;
+        }
+        return await connection.BeginTransactionAsync(System.Data.IsolationLevel.Snapshot, ct).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
     public override string? GetColumnCollation(ColumnMap column) => column.Hint<SqlServerColumnAttribute>()?.Collation;
 
     /// <inheritdoc />
@@ -250,6 +263,9 @@ public sealed class SqlServerTypeMapper : ITypeMapper
     {
         switch (value)
         {
+            // An untyped NULL is sent as nvarchar, which varbinary columns refuse.
+            case null when typeof(TValue) == typeof(byte[]) || column?.ValueType == typeof(byte[]):
+                return new SqlParameter(name, SqlDbType.VarBinary, -1) { Value = DBNull.Value };
             case null:
                 return new SqlParameter(name, DBNull.Value);
             case string s:
@@ -263,6 +279,10 @@ public sealed class SqlServerTypeMapper : ITypeMapper
                 return new SqlParameter(name, SqlDbType.DateTimeOffset) { Value = dto.ToUniversalTime() };
             case byte[] bytes:
                 return new SqlParameter(name, SqlDbType.VarBinary, bytes.Length <= 8000 ? 8000 : -1) { Value = bytes };
+            // A value the column cannot hold exactly keeps its own digits: rounding it to the column's scale first would
+            // change what a comparison matches. A write is rounded by the server when it is stored.
+            case decimal m when column is { Precision: > 0 } && !Fits(m, column):
+                return new SqlParameter(name, SqlDbType.Decimal) { Value = m, Precision = 38, Scale = m.Scale };
             case decimal m when column is { Precision: > 0 }:
                 return new SqlParameter(name, SqlDbType.Decimal)
                 {
@@ -271,6 +291,26 @@ public sealed class SqlServerTypeMapper : ITypeMapper
             default:
                 return new SqlParameter(name, value);
         }
+    }
+
+    /// <inheritdoc />
+    public object GetStoreValue<TValue>(TValue value, ColumnMap? column) => value switch
+    {
+        null => DBNull.Value,
+        DateTime { Kind: DateTimeKind.Local } dt => dt.ToUniversalTime(),
+        DateTimeOffset dto => dto.ToUniversalTime(),
+        _ => value,
+    };
+
+    private static bool Fits(decimal value, ColumnMap column)
+    {
+        var scale = Math.Max(0, column.Scale);
+        if (value.Scale > scale && decimal.Round(value, Math.Min(scale, 28)) != value) return false;
+        var integerDigits = column.Precision - scale;
+        if (integerDigits >= 29) return true;
+        var limit = 1m;
+        for (var i = 0; i < integerDigits; i++) limit *= 10m;
+        return Math.Abs(decimal.Truncate(value)) < limit;
     }
 }
 
@@ -283,6 +323,10 @@ public sealed class SqlServerErrorClassifier : IErrorClassifier
         -2, 20, 64, 121, 233, 1205, 4060, 4221, 10053, 10054, 10060, 10928, 10929, 40143, 40197, 40501, 40540, 40613,
         42108, 42109, 49918, 49919, 49920,
     ];
+
+    /// <inheritdoc />
+    /// <remarks>SqlClient reports a cancelled command as error 0, class 11 ("Operation cancelled by user").</remarks>
+    public bool IsCancellation(Exception exception) => exception is SqlException { Number: 0, Class: 11 };
 
     /// <inheritdoc />
     public ErrorClassification Classify(Exception exception)
@@ -298,6 +342,7 @@ public sealed class SqlServerErrorClassifier : IErrorClassifier
             547 when sql.Message.Contains("FOREIGN KEY", StringComparison.OrdinalIgnoreCase) || sql.Message.Contains("REFERENCE", StringComparison.OrdinalIgnoreCase)
                 => new(DataErrors.ForeignKeyViolation("A foreign key constraint rejected the change.", details), false),
             547 or 515 => new(DataErrors.ConstraintViolation("A constraint rejected the change.", details), false),
+            334 => new(DataErrors.ReturningRefused("The table has triggers, so OUTPUT needs an INTO clause.", details), false),
             1205 or 3960 => new(DataErrors.Deadlock(details), true),
             1222 => new(DataErrors.LockNotAcquired("A requested row is locked by another transaction.", details), false),
             -2 => new(DataErrors.Timeout("The SQL Server command timed out.", details), true),

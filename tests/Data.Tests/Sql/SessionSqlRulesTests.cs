@@ -4,6 +4,14 @@ namespace Data.Tests.Sql;
 
 public sealed class SessionSqlRulesTests
 {
+    [Fact]
+    public void A_statement_with_an_executable_comment_is_not_a_plain_read()
+    {
+        var mysql = CL.Data.MySql.MySqlDataProvider.Instance.Dialect.Lexicon;
+        Assert.True(SqlClassifier.IsPlainRead("SELECT /* note */ 1", mysql));
+        Assert.False(SqlClassifier.IsPlainRead("SELECT 1 /*!50000 INTO OUTFILE 'x' */", mysql));
+    }
+
     private static readonly SessionSqlRules Rules = new(["SELECT", "INSERT", "UPDATE", "DELETE", "CREATE"], ["GET_LOCK", "TEMPORARY"]);
 
     [Theory]
@@ -36,6 +44,9 @@ public sealed class SessionSqlRulesTests
     [InlineData("LOCK TABLES t WRITE")]
     [InlineData("SELECT @x := 1")]                               // user variable
     [InlineData("SELECT a INTO @v FROM t")]
+    [InlineData("SELECT a INTO @p0 FROM t")]                     // named like a parameter, still a variable
+    [InlineData("SELECT @p0 := 1")]
+    [InlineData("SELECT 1 -- a\rSET @x = 1")]                    // a bare CR ends the comment on some servers only
     [InlineData("SELECT GET_LOCK('a', 0)")]
     [InlineData("SELECT `GET_LOCK`('a', 0)")]                    // quoted function names
     [InlineData("SELECT `get_lock` ('a', 0)")]

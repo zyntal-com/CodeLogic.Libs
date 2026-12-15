@@ -121,6 +121,15 @@ public static class DataErrors
 
     // ── Factories ───────────────────────────────────────────────────────────
 
+    /// <summary>
+    /// The server does not return columns from a write to this table (SQL Server: OUTPUT on a table with triggers). Entity
+    /// writes handle it themselves; raw SQL sees it.
+    /// </summary>
+    public const string ReturningRefusedCode = "data.returning_refused";
+
+    /// <summary>Creates a <see cref="ReturningRefusedCode"/> error.</summary>
+    public static Error ReturningRefused(string message, string? details = null) => Error.Validation(ReturningRefusedCode, message, details);
+
     /// <summary>Creates a <see cref="CommitUnconfirmedCode"/> error.</summary>
     public static Error CommitUnconfirmed(string? details = null) =>
         Error.Conflict(CommitUnconfirmedCode, "The commit outcome or synchronous replication could not be confirmed. Reconcile before retrying.", details);
