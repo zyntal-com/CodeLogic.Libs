@@ -81,8 +81,7 @@ internal static class SqlClassifier
         {
             switch (tokens.Kind)
             {
-                case SqlTokenKind.ExecutableComment:
-                    continue;
+                case SqlTokenKind.ExecutableComment:   // the server runs its content, which is not looked at
                 case SqlTokenKind.Invalid:
                     return false;
             }

@@ -121,6 +121,7 @@ internal sealed class CommandExecutor(DataProvider provider, int defaultTimeoutS
         if (exception is OperationCanceledException && ct.IsCancellationRequested) return DataErrors.Cancelled();
         try
         {
+            if (ct.IsCancellationRequested && Provider.Errors.IsCancellation(exception)) return DataErrors.Cancelled();
             return Provider.Errors.Classify(exception, includeSensitiveErrorDetails).Error;
         }
         catch

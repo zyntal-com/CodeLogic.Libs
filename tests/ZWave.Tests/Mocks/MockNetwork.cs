@@ -249,10 +249,10 @@ internal sealed class MockNode
     public Func<CommandClass, IEnumerable<CommandClass>> Handler { get; set; } = _ => [];
 
     /// <summary>Everything the node decoded (innermost commands).</summary>
-    public List<CommandClass> Received { get; } = [];
+    public RecordedList<CommandClass> Received { get; } = [];
 
     /// <summary>Raw frames received.</summary>
-    public List<byte[]> Frames { get; } = [];
+    public RecordedList<byte[]> Frames { get; } = [];
 
     public void Receive(byte[] bytes)
     {

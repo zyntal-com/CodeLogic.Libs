@@ -37,6 +37,8 @@ var plan = (await db.Schema.PlanAsync<Product>()).ValueOrThrow();   // what woul
 **Provider details:**
 - **SQLite** rebuilds a table for changes it can't `ALTER`, then checks foreign keys afterwards.
 - **MySQL** applies `[MySqlTable]`/`[MySqlColumn]` engine, charset and collation. Column encoding changes on existing tables require Full sync. SQL Server applies explicit `[SqlServerColumn(Sparse = true/false)]` storage settings; existing changes likewise require Full sync.
+- **Collations:** a declared `Collation` that differs from the database is a difference on MySQL and SQL Server (Full sync). PostgreSQL and SQLite don't report it, so there it applies only when a column is created.
+- **MySQL column changes** keep a default or comment that only the database declares, when it is still valid for the new type. Declared column comments are written with the column but not compared.
 - **SQL Server** adds `ISJSON` checks to JSON columns.
 
 **Backup before altering:** set `backupDirectory`, and sync writes a backup of a table before a change that can lose data
@@ -101,6 +103,7 @@ var result = (await seeds.RunAsync()).ValueOrThrow();   // Applied / UpToDate
 - **Idempotent:** row seeds upsert, so a seed can run on every start.
 - **Tracking:** seeds are recorded in `cl_data_seeds` by id and version. Bump the version to run a seed again.
 - **Order:** seeds run by `Order`, then by id.
+- **Errors:** a failed seed stops the run and returns the code of what went wrong (for example `data.duplicate_key`), with the seed's id in the message.
 
 ## Administration
 
@@ -133,9 +136,9 @@ Logical backup and restore refuse tables with PostgreSQL row security, partial o
 
 PostgreSQL restores UNLOGGED tables, fillfactor and the original tablespace. Create that tablespace on the destination first. SQL Server restores the identity seed, increment and generator position recorded in new manifests, and recreates UNIQUE constraints with their NULL semantics. Decimal identities with precision above 18 require a native backup. SQLite retains distinct foreign keys that reference different parents through the same column.
 
-For a consistent multi-table logical backup, open a transaction at a provider-supported snapshot isolation level and call
-`tx.Db.Backup.BackupAsync(...)`. Catalog queries, row exports and identity reads all use that transaction. A backup on
-the root database reads tables separately. SQLite also supports file snapshots. SQLite restores foreign-key cycles by
+A logical backup reads all its tables from one snapshot in a transaction of its own and does not block writers, so related
+rows agree. **SQL Server** needs `ALTER DATABASE ... SET ALLOW_SNAPSHOT_ISOLATION ON` for that; without it, tables are read
+one after the other. `tx.Db.Backup.BackupAsync(...)` uses your transaction instead, at its isolation level. SQLite also supports file snapshots. SQLite restores foreign-key cycles by
 checking integrity before commit. The server providers reject cyclic logical backups and cyclic manifests during preflight. Restore checks that every rows file holds exactly the rows the
 manifest lists, each with one value per column, so a file that was cut short is refused instead of restored with rows
 missing. Rows files must be plain files directly in the backup directory, and each must list every column of its table.

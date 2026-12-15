@@ -12,7 +12,7 @@ internal sealed partial class MockNetwork
     public Dictionary<ushort, ushort[]> Neighbors { get; } = [];
 
     /// <summary>Every route command (function and payload) the controller received.</summary>
-    public List<(FunctionType Function, byte[] Payload)> RouteRequests { get; } = [];
+    public RecordedList<(FunctionType Function, byte[] Payload)> RouteRequests { get; } = [];
 
     /// <summary>Priority routes the controller holds (set with SetPriorityRoute).</summary>
     public Dictionary<ushort, (byte[] Repeaters, byte Speed)> PriorityRoutes { get; } = [];

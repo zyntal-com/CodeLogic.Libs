@@ -1,5 +1,43 @@
 # Changelog
 
+## 5.0 audit round 5
+
+### Behaviour changes
+
+- **Deleting a row whose nullable concurrency token is null checks the token.** `DeleteAsync` left it out of the `WHERE`, so it deleted any version. It now requires the stored token to be NULL as well, like an update does, and returns `data.concurrency` otherwise. To delete without a check use `DeleteByIdAsync`.
+- **Raw SQL containing an executable comment (`/*! ... */`) is not treated as a plain read.** It runs as a write on the primary and is not cached or retried; `SqlIntent.Read` still overrides this.
+- **Cached result readers throw `InvalidCastException` for NULL** in `GetInt32`, `GetString`, `GetFieldValue<int>` and the other typed getters, as a driver's reader does. They returned 0, false or an empty text.
+- **A failed seed keeps the error code of what went wrong** (`data.duplicate_key`, `data.commit_unconfirmed`, ...) instead of always `data.validation`. A seed that throws is still `data.validation`.
+
+### Fixed
+
+- **`Contains` on something that is not a collection is refused** with `data.translation_failed`. A `range.Contains(x.Value)` of a type of your own was translated as an empty list, so `Where` matched nothing and `!Contains` in a delete matched every row.
+- **A unit of work links an existing child to a new parent** whose key the database generates. The link was dropped without an error and the child kept its old foreign key. The key of an added entity can also be changed until it is saved.
+- **A unit of work can save again after a commit the database refused** (a deferred constraint) or that was cancelled before it was sent. Only `data.commit_unconfirmed` still needs a new scope.
+- **`[DataRow]` structs with settable properties are filled.** The reflection path set the values on a copy, so every row came back as `default`.
+- **Partial updates and upserts with `UpdateProperties` keep `[UpdatedBy]` when there is no current user.** They overwrote it with the value of the entity passed in, often null. Setting `[UpdatedBy]` in `UpdateAsync(x => new T { ... })` no longer writes the column twice, which PostgreSQL and SQL Server refuse.
+- **Bulk inserts report `data.commit_unconfirmed`** instead of hiding it in a `data.bulk_failed`, so a caller does not insert the rows twice.
+- **Session state changes hidden from the raw SQL check are found:** after a line comment ended by a bare carriage return, in PostgreSQL tags such as `$_$`, in `"pg_temp"` with quotes, and in assignments to `@p0`.
+- **`ForUpdate()` with `CountAsync`, an aggregate or `Distinct`** works on PostgreSQL, and `Skip(...).Select(...).Distinct()` without an order works on PostgreSQL and SQL Server.
+- **Enums in interpolated SQL** are sent as their number. PostgreSQL refused them.
+- **An exception during the trial call of a half-open circuit breaker** no longer leaves the breaker rejecting every later command. A stream that fails while opening always returns its connection.
+- **Logical backups read all tables from one snapshot,** so rows committed while the backup runs cannot be in one table and missing in another. Writers are not blocked. SQL Server needs `ALLOW_SNAPSHOT_ISOLATION ON` for this; without it tables are read one after the other, as before.
+- **A seed that throws `OperationCanceledException`** returns an error instead of throwing: `data.cancelled` when the caller cancelled.
+- **A changed `Collation` without a character set is a schema difference** (Full level) where the catalog's collation is read: MySQL and SQL Server. The schema fingerprint of tables that declare one changes, so they are compared once more at the next sync.
+- **Column defaults in a backup manifest are checked more strictly.** Calls of bracketed names (`[dbo].[f]()`), qualified names and a comma outside parentheses are refused.
+- **Source generator:** properties and parameters named with a keyword (`@class`) compile, and types whose generated file names were the same (`A.K_B` and the nested `A.K.B`, or names that differ only by case) no longer stop the generator.
+
+### Performance
+
+- Bulk inserts allocate 57% less on SQL Server (3,000 to 1,280 bytes per row of 10 columns) and 74% less on PostgreSQL (2,740 to 710). The time is unchanged.
+- One statement plan serves every tenant, unless a registered filter applies to the entity. With more than 8 active tenants no plan was reused; a query now allocates 4.5 KB instead of 6.2 KB there.
+- Replicas are probed at the same time, so one that does not answer does not delay the others.
+- The source generator does not write its files again after an edit that changes no entity.
+
+### Added
+
+- For provider authors: `DataProvider.BeginSnapshotAsync`, `ITypeMapper.GetStoreValue`, `IErrorClassifier.IsCancellation`, `SqlDialect.LocksComputedRows` and `SqlDialect.CanReadBack`, all with defaults. `data.returning_refused` is the error for raw SQL that uses `OUTPUT` on a SQL Server table with triggers.
+
 ## 5.0 result caching and data integrity
 
 - Writes retry only connection opens. Transaction callbacks retry contention failures only after successful rollback. Commit attempts are never replayed. An uncertain commit returns `data.commit_unconfirmed` with the underlying error when available.

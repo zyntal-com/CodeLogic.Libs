@@ -198,6 +198,8 @@ public sealed class QueryBuilder<T>
     internal QueryBuilder<T> FirstRow() => _state.Take == 0 ? this : Take(1);
 
     /// <summary>True when Take or Skip limit this query's rows.</summary>
+    internal bool HasOrder => _state.Order.Count > 0;
+
     internal bool HasPaging => _state.Take is not null || _state.Skip is > 0;
 
     internal Result<(SelectStatement Select, IEntityAccessor<T> Accessor, string Table)> PlanSelect() => BuildSelect();
@@ -739,9 +741,12 @@ public sealed class QueryBuilder<T>
             : batch.Select(k => WritePlanner.KeyPredicate(map, names, k)).Aggregate((l, r) => new BinaryExpr(SqlBinaryOperator.Or, l, r));
         var update = template with { Where = byKeys };
 
-        if (_db.Provider.Capabilities.Returning)
-            return await _db.QueryAsync(update with { Returning = map.Columns.Select(names.Of).ToArray() }, accessor, table,
+        if (_db.Provider.Capabilities.Returning && !_db.ReadsBack(table))
+        {
+            var returned = await _db.QueryAsync(update with { Returning = map.Columns.Select(names.Of).ToArray() }, accessor, table,
                 DataTags.TableOnly(table), ct).ConfigureAwait(false);
+            if (returned.IsSuccess || !_db.NoteReadsBack(table, returned.Error!)) return returned;
+        }
 
         var command = new WriteCommand(update, WriteKind.Update, names.Table, 0, DataTags.TableOnly(names.Table));
         var updated = await _db.ExecuteWritesAsync([command], Array.Empty<T>(), accessor, ct).ConfigureAwait(false);
@@ -775,7 +780,7 @@ public sealed class QueryBuilder<T>
         var now = ctx.Time.GetUtcNow();
         if (map.UpdatedAt is { } updatedAt && set.All(s => s.Column != names.Of(updatedAt)))
             set.Add(new SetItem(names.Of(updatedAt), TimeParam(updatedAt, now)));
-        if (map.UpdatedBy is { } updatedBy && ctx.User is not null)
+        if (map.UpdatedBy is { } updatedBy && ctx.User is not null && set.All(s => s.Column != names.Of(updatedBy)))
             set.Add(new SetItem(names.Of(updatedBy), new ParameterExpr(SqlParameterValue.ForColumn(ctx.User, updatedBy))));
         WritePlanner.AddVersionIncrement(map, names, set);
         return set;
@@ -838,7 +843,7 @@ public sealed class QueryBuilder<T>
             foreach (var candidate in plans)
             {
                 if (!candidate.Fits(map, tenant, filters) || !candidate.Roots.TryEvaluate(captured, out var values)) continue;
-                spec = candidate.Bind(values, state.Take, state.Skip);
+                spec = candidate.Bind(values, state.Take, state.Skip, tenant);
                 plan = candidate;
                 StatementPlanCache.Reused++;
                 return true;
@@ -881,11 +886,15 @@ public sealed class QueryBuilder<T>
         // A first-row read limits itself to one row; only a list read takes its limit from the query.
         var take = terminal == CompiledTerminal.List ? (select.Limit as ParameterExpr)?.Value : null;
         var skip = (select.Offset as ParameterExpr)?.Value;
+        // Without registered filters the tenant is only in the tenant condition, so one plan serves every tenant.
+        var anyTenant = map.TenantKey is { } tenantColumn && recorder.Tenants.Count > 0 && !_db.Options.Filters.Any(f => f.AppliesTo(map.ClrType))
+            ? tenantColumn : null;
         var parameters = new PlanParameter[rendered.Value!.Parameters.Count];
         for (var i = 0; i < parameters.Length; i++)
         {
             var value = rendered.Value.Parameters[i];
             parameters[i] = byValue.TryGetValue(value, out var source) ? new PlanParameter(PlanParameterKind.Root, null, source.Root, source.Binder)
+                : anyTenant is not null && recorder.Tenants.Contains(value) ? new PlanParameter(PlanParameterKind.Tenant, null, -1, null)
                 : ReferenceEquals(value, take) ? new PlanParameter(PlanParameterKind.Take, null, -1, null)
                 : ReferenceEquals(value, skip) ? new PlanParameter(PlanParameterKind.Skip, null, -1, null)
                 : new PlanParameter(PlanParameterKind.Fixed, value, -1, null);
@@ -895,6 +904,7 @@ public sealed class QueryBuilder<T>
         {
             Map = map,
             Tenant = tenant,
+            AnyTenant = anyTenant,
             Filters = filters,
             Accessor = accessor,
             Table = table,
@@ -904,7 +914,7 @@ public sealed class QueryBuilder<T>
         };
         if (!created.Roots.TryEvaluate(captured, out var first)) return false;
         cache.Add(shape, created);
-        spec = created.Bind(first, state.Take, state.Skip);
+        spec = created.Bind(first, state.Take, state.Skip, tenant);
         plan = created;
         return true;
     }

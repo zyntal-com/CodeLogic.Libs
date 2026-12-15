@@ -175,6 +175,8 @@ public static class WritePlanner
                 || column.Has(ColumnRoles.CreatedBy) || column.Has(ColumnRoles.TenantKey) || column.Has(ColumnRoles.ConcurrencyToken))
                 continue;
             var forced = column.Has(ColumnRoles.UpdatedAt) || column.Has(ColumnRoles.UpdatedBy);
+            // Without a current user the entity's UpdatedBy is whatever the caller left there: a partial update does not write it.
+            if (column.Has(ColumnRoles.UpdatedBy) && ctx.User is null) forced = false;
             if (onlyProperties is not null && !forced && !onlyProperties.Contains(column.PropertyName)) continue;
             set.Add(new SetItem(names.Of(column), Value(accessor, entity, column, collector)));
         }
@@ -232,7 +234,7 @@ public static class WritePlanner
         if (map.Key.IsEmpty) return DataErrors.NoPrimaryKey(map.ClrType.Name);
         var names = map.GetNames(ctx.Policy);
         object? token = map.ConcurrencyToken is { } t ? accessor.GetValue(entity, t.Ordinal) : null;
-        var planned = DeleteCore(map, names, accessor.GetKey(entity), ctx, hard, token);
+        var planned = DeleteCore(map, names, accessor.GetKey(entity), ctx, hard, token, checkToken: true);
         if (planned.IsFailure) return planned;
 
         var command = planned.Value!;
@@ -261,12 +263,14 @@ public static class WritePlanner
         return DeleteCore(map, map.GetNames(ctx.Policy), key, ctx, hard, token: null);
     }
 
-    private static Result<WriteCommand> DeleteCore(EntityMap map, EntityNames names, EntityKey key, WriteContext ctx, bool hard, object? token)
+    private static Result<WriteCommand> DeleteCore(EntityMap map, EntityNames names, EntityKey key, WriteContext ctx, bool hard, object? token,
+        bool checkToken = false)
     {
         var tenantScope = TenantPredicate(map, names, ctx);
         if (tenantScope.IsFailure) return tenantScope.Error!;
         var where = And(KeyPredicate(map, names, key), tenantScope.Value);
-        if (token is not null && map.ConcurrencyToken is { } t) where = And(where, Equal(names.Of(t), token, t));
+        // A null token is checked like any other value (IS NULL), as an update does: skipping it would delete an unseen version.
+        if (checkToken && map.ConcurrencyToken is { } t) where = And(where, Equal(names.Of(t), token, t));
         var table = TableOf(map, names, ctx);
 
         if (!hard && map.SoftDelete is { } soft)
@@ -384,7 +388,7 @@ public static class WritePlanner
                 else if (options.IncrementProperties.Contains(column.PropertyName))
                     updateSet.Add(new SetItem(name, new BinaryExpr(SqlBinaryOperator.Add, new ColumnExpr(name), new ExcludedExpr(name))));
                 else if (options.UpdateProperties is null || options.UpdateProperties.Contains(column.PropertyName)
-                         || column.Has(ColumnRoles.UpdatedAt) || column.Has(ColumnRoles.UpdatedBy))
+                         || column.Has(ColumnRoles.UpdatedAt) || (column.Has(ColumnRoles.UpdatedBy) && ctx.User is not null))
                     updateSet.Add(new SetItem(name, new ExcludedExpr(name)));
             }
         }
@@ -566,11 +570,11 @@ public static class WritePlanner
     /// One bulk-copy row: stamps <paramref name="entity"/> like an insert (audit, tenant, concurrency token) and returns the
     /// stored values of <paramref name="columns"/> (null = SQL NULL).
     /// </summary>
-    internal static Result<SqlParameterValue?[]> BulkRow<T>(IEntityAccessor<T> accessor, T entity, ColumnMap[] columns, WriteContext ctx)
+    internal static Result<SqlParameterValue?[]> BulkRow<T>(IEntityAccessor<T> accessor, T entity, ColumnMap[] columns, WriteContext ctx,
+        ValueCollector collector)
     {
         if (Stamp(accessor, entity, ctx, ctx.Time.GetUtcNow(), insert: true) is { } error) return error;
         var row = new SqlParameterValue?[columns.Length];
-        var collector = new ValueCollector();
         for (var c = 0; c < columns.Length; c++)
         {
             collector.Result = null;
@@ -598,6 +602,26 @@ public static class WritePlanner
     private static IReadOnlyList<string> Tags(string table, EntityKey key) => [DataTags.Table(table), DataTags.Entity(table, key)];
 
 
+    /// <summary>
+    /// <paramref name="command"/> without RETURNING: the statement, then a query for the generated values of its row by key
+    /// (SQL Server refuses OUTPUT on a table with triggers). Only for single-row commands.
+    /// </summary>
+    internal static SqlStatement ReadBack<T>(WriteCommand command, IEntityAccessor<T> accessor, T entity, WriteContext ctx)
+    {
+        var names = accessor.Map.GetNames(ctx.Policy);
+        return command.Statement switch
+        {
+            InsertStatement insert => insert with
+            {
+                // An identity is known only to the server: null lets the dialect use its last identity of this scope.
+                ReadBackWhere = command.ReturnedColumns.Any(c => c.Has(ColumnRoles.Identity)) ? null : KeyPredicate(accessor.Map, names, accessor.GetKey(entity)),
+                ReadBack = true,
+            },
+            UpdateStatement update => update with { ReadBackWhere = KeyPredicate(accessor.Map, names, accessor.GetKey(entity)) },
+            _ => command.Statement,
+        };
+    }
+
     private static int RowsPerStatement(int columns, WriteContext ctx, int multiplier)
     {
         var byParameters = ctx.Capabilities.ParameterLimit / Math.Max(1, columns * Math.Max(1, multiplier));
@@ -623,7 +647,7 @@ public static class WritePlanner
         _ => false,
     };
 
-    private sealed class ValueCollector : IColumnValueWriter
+    internal sealed class ValueCollector : IColumnValueWriter
     {
         public SqlParameterValue? Result;
 

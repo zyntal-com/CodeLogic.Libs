@@ -185,6 +185,16 @@ public sealed class SqlWriter
     /// <summary>Appends a full SELECT (used for statements and subqueries).</summary>
     public void Select(SelectStatement s)
     {
+        if (s.Lock is not null && !Dialect.LocksComputedRows && s.Joins.Count == 0 &&
+            (s.Distinct || s.GroupBy.Count > 0 || s.Projection.Any(static p => p.Expression is AggregateExpr)))
+        {
+            // Same alias inside and outside, so the outer expressions keep resolving.
+            s = s with
+            {
+                From = new TableRef(s.From.Name, null, s.From.Alias ?? s.From.Name) { Subquery = new SelectStatement(s.From) { Where = s.Where, Lock = s.Lock } },
+                Where = null, Lock = null,
+            };
+        }
         _sb.Append("SELECT ");
         if (s.Distinct) _sb.Append("DISTINCT ");
         Dialect.RenderSelectPrefix(this, s);

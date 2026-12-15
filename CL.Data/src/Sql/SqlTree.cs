@@ -320,6 +320,12 @@ public sealed record InsertStatement(TableRef Table, IReadOnlyList<string> Colum
 
     /// <summary>True when the rows bring their own values for the table's identity column (SQL Server needs IDENTITY_INSERT).</summary>
     public bool ExplicitIdentity { get; init; }
+
+    /// <summary>Read the returned columns with a query after the insert instead of RETURNING/OUTPUT (single-row inserts).</summary>
+    public bool ReadBack { get; init; }
+
+    /// <summary>With <see cref="ReadBack"/>: the inserted row; null is the row with the identity just generated.</summary>
+    public SqlExpr? ReadBackWhere { get; init; }
 }
 
 /// <summary><c>UPDATE</c>.</summary>
@@ -329,6 +335,9 @@ public sealed record UpdateStatement(TableRef Table, IReadOnlyList<SetItem> Set)
     public SqlExpr? Where { get; init; }
     /// <summary>Columns to return from the updated rows.</summary>
     public IReadOnlyList<string> Returning { get; init; } = [];
+
+    /// <summary>When set, the returned columns are read by a query for this row after the update instead of RETURNING/OUTPUT.</summary>
+    public SqlExpr? ReadBackWhere { get; init; }
 }
 
 /// <summary><c>DELETE</c>.</summary>

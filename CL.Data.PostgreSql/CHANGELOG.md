@@ -1,5 +1,12 @@
 # Changelog
 
+## 5.0 audit round 5
+
+- **Values of `timestamp` columns do not depend on the session's time zone.** For a column declared as `timestamp` (without time zone) through `NativeType` or `[PostgresColumn(Type = ...)]`, the value was sent as `timestamptz` and shifted by the server when the session is not in UTC; bulk copy failed. The UTC clock time is now stored and compared. **Rows written earlier from a session in another time zone hold shifted values and need a manual correction.**
+- **XML columns can be written,** also when declared through `[PostgresColumn(Type = "xml")]`.
+- Enums in interpolated SQL, `ForUpdate()` with aggregates or `Distinct`, `Skip().Select().Distinct()` and an explicit `[UpdatedBy]` no longer fail: see CodeLogic.Data.
+- `"pg_temp"` with quotes and `$_$` tags are recognised when CL.Data decides whether raw SQL may leave session state behind.
+
 ## 5.0 PostgreSQL backup and restore
 
 - Logical backup and restore preserve UNLOGGED tables, fillfactor and named tablespaces.

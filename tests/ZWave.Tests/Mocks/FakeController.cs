@@ -27,13 +27,13 @@ internal sealed class FakeController : IZWaveTransport
     public Func<SerialMessage, FakeController, Task>? OnRequest { get; set; }
 
     /// <summary>Every write from the host, in order.</summary>
-    public List<byte[]> Written { get; } = [];
+    public RecordedList<byte[]> Written { get; } = [];
 
     /// <summary>Data frames from the host, parsed.</summary>
-    public List<SerialMessage> Requests { get; } = [];
+    public RecordedList<SerialMessage> Requests { get; } = [];
 
     /// <summary>Single-byte headers the host sent (ACK/NAK).</summary>
-    public List<byte> HostHeaders { get; } = [];
+    public RecordedList<byte> HostHeaders { get; } = [];
 
     public Task<Result> OpenAsync(CancellationToken cancellationToken = default)
     {

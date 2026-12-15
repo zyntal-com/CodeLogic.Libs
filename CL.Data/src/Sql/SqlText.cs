@@ -15,6 +15,9 @@ public abstract class SqlParameterValue
     /// <summary>Creates the driver parameter through the provider's type mapper.</summary>
     public abstract DbParameter Create(ITypeMapper types, string name);
 
+    /// <summary>The value as the driver stores it (<see cref="DBNull.Value"/> for NULL), without creating a parameter where the provider can.</summary>
+    internal virtual object StoreValue(ITypeMapper types) => Create(types, "p").Value ?? DBNull.Value;
+
     /// <summary>Writes the value into a result-cache key (typed values without boxing).</summary>
     internal virtual void WriteKey(ref CL.Data.Caching.CacheKeyWriter writer) => writer.WriteObject(BoxedValue, 0);
 
@@ -38,6 +41,7 @@ public abstract class SqlParameterValue
     {
         public override object? BoxedValue => value;
         public override DbParameter Create(ITypeMapper types, string name) => types.CreateParameter(name, value, column);
+        internal override object StoreValue(ITypeMapper types) => types.GetStoreValue(value, column);
         internal override void WriteKey(ref CL.Data.Caching.CacheKeyWriter writer) => writer.WriteValue(value);
     }
 
@@ -64,15 +68,19 @@ public abstract class SqlParameterValue
     {
         public override object? BoxedValue => value;
         public override DbParameter Create(ITypeMapper types, string name) => types.CreateParameter(name, value, column);
+        internal override object StoreValue(ITypeMapper types) => types.GetStoreValue(value, column);
     }
 
     private sealed class Typed<T>(T value) : SqlParameterValue
     {
         public override object? BoxedValue => value;
-        public override DbParameter Create(ITypeMapper types, string name) =>
-            value is not null && ValueConverters.TryGet(typeof(T), out var converter)
-                ? types.CreateParameter(name, converter.ToStoreObject(value), null)
-                : types.CreateParameter(name, value, null);
+        public override DbParameter Create(ITypeMapper types, string name)
+        {
+            if (value is null) return types.CreateParameter(name, value, null);
+            if (ValueConverters.TryGet(typeof(T), out var converter)) return types.CreateParameter(name, converter.ToStoreObject(value), null);
+            // An enum without a converter is stored as its number, and not every driver accepts the enum itself.
+            return value is Enum ? ForColumn(value, null).Create(types, name) : types.CreateParameter(name, value, null);
+        }
         internal override void WriteKey(ref CL.Data.Caching.CacheKeyWriter writer) => writer.WriteValue(value);
     }
 }

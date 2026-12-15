@@ -202,6 +202,20 @@ public sealed partial class Database : IAsyncDisposable
     /// <summary>Connection name.</summary>
     public string Name { get; }
 
+    // Tables on which the server refused to return columns from a write (SQL Server: triggers), kept on the root.
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> _readBack = new(StringComparer.Ordinal);
+
+    /// <summary>True when generated values of <paramref name="table"/> must be read with a query after the write.</summary>
+    internal bool ReadsBack(string table) => !Root._readBack.IsEmpty && Root._readBack.ContainsKey(table);
+
+    /// <summary>Remembers <paramref name="table"/> when <paramref name="error"/> is that refusal. The statement did not run.</summary>
+    internal bool NoteReadsBack(string table, CodeLogic.Core.Results.Error error)
+    {
+        if (error.Code != CL.Data.Errors.DataErrors.ReturningRefusedCode || !Provider.Dialect.CanReadBack) return false;
+        Root._readBack[table] = true;
+        return true;
+    }
+
     /// <summary>The provider.</summary>
     public DataProvider Provider { get; }
 

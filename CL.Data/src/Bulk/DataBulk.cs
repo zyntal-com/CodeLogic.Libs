@@ -81,7 +81,8 @@ public sealed class BulkCopyRequest
         Rows[row][column] is { } value ? value.Create(Database.Provider.Types, "p") : NullParameter(column);
 
     /// <summary>The stored value as the driver sends it (<see cref="DBNull.Value"/> for NULL).</summary>
-    public object StoreValue(int row, int column) => Parameter(row, column).Value ?? DBNull.Value;
+    public object StoreValue(int row, int column) =>
+        Rows[row][column] is { } value ? value.StoreValue(Database.Provider.Types) : DBNull.Value;
 
     private DbParameter NullParameter(int column) => Database.Provider.Types.CreateParameter<object?>("p", null, Maps[column]);
 
@@ -142,10 +143,11 @@ public sealed class DataBulk<T>
         var attemptedCopy = false;
         try
         {
+            var collector = new WritePlanner.ValueCollector();
             List<SqlParameterValue?[]> chunk = new(Math.Min(options.ChunkSize, 1024));
             await foreach (var entity in entities.WithCancellation(ct).ConfigureAwait(false))
             {
-                var row = WritePlanner.BulkRow(accessor.Value!, entity, maps, ctx);
+                var row = WritePlanner.BulkRow(accessor.Value!, entity, maps, ctx, collector);
                 if (row.IsFailure) return row.Error!;
                 chunk.Add(row.Value!);
                 if (chunk.Count < options.ChunkSize) continue;
@@ -210,7 +212,7 @@ public sealed class DataBulk<T>
             // its metadata query): an interrupted copy leaves the session dirty.
             dirty = used is not null;
             var error = _db.Executor.Map(ex, ct);
-            return DataErrors.BulkFailed(table.Name, error.Message, error);
+            return Failed(table, error);
         }
         finally
         {
@@ -225,6 +227,10 @@ public sealed class DataBulk<T>
             else if (dirty && used is not null && _db.Primary.TracksSessions) CL.Data.Execution.SessionTracker.MarkDirty(used);
         }
     }
+
+    /// <summary>The chunk's error. An unconfirmed commit keeps its own code: the rows may be stored, so a retry could insert them twice.</summary>
+    private static Error Failed(TableRef table, Error error) =>
+        error.Code == DataErrors.CommitUnconfirmedCode ? error : DataErrors.BulkFailed(table.Name, error.Message, error);
 
     /// <summary>The fallback: multi-row INSERTs sized to the provider's parameter limit, through the normal command path.</summary>
     private async ValueTask<Result<long>> BatchedAsync(TableRef table, string[] columns, List<SqlParameterValue?[]> chunk, CancellationToken ct)
@@ -252,7 +258,7 @@ public sealed class DataBulk<T>
             };
             var affected = await _db.RunAsync(context, 0, static async (cmd, _, token) => await cmd.ExecuteNonQueryAsync(token).ConfigureAwait(false),
                 static n => n).ConfigureAwait(false);
-            if (affected.IsFailure) return DataErrors.BulkFailed(table.Name, affected.Error!.Message, affected.Error);
+            if (affected.IsFailure) return Failed(table, affected.Error!);
             total += affected.Value;
         }
         return total;
@@ -278,9 +284,8 @@ internal sealed class BulkRowReader(BulkCopyRequest request) : DbDataReader
             _values = null;
             return false;
         }
-        var values = new object[request.Columns.Count];
+        var values = _values ??= new object[request.Columns.Count];   // one buffer: consumers read the current row only
         for (var c = 0; c < values.Length; c++) values[c] = request.StoreValue(_row, c);
-        _values = values;
         return true;
     }
 

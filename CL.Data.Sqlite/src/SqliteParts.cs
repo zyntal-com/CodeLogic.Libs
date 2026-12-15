@@ -134,7 +134,11 @@ public sealed class SqliteTypeMapper : ITypeMapper
 
     /// <inheritdoc />
     public DbParameter CreateParameter<TValue>(string name, TValue value, ColumnMap? column) =>
-        new SqliteParameter(name, value is decimal number && ComparesAsNumber(column) ? ToNumber(number) : ToStore(value));
+        new SqliteParameter(name, GetStoreValue(value, column));
+
+    /// <inheritdoc />
+    public object GetStoreValue<TValue>(TValue value, ColumnMap? column) =>
+        value is decimal number && ComparesAsNumber(column) ? ToNumber(number) : ToStore(value);
 
     /// <summary>
     /// Microsoft.Data.Sqlite binds a decimal as TEXT. That is right next to a NUMERIC column, whose affinity converts it,

@@ -325,9 +325,16 @@ public sealed class PostgreSqlTypeMapper : ITypeMapper
     /// <inheritdoc />
     public DbParameter CreateParameter<TValue>(string name, TValue value, ColumnMap? column)
     {
+        var plainTimestamp = IsPlainTimestamp(column);
         var parameter = value switch
         {
             null => new NpgsqlParameter(name, DBNull.Value),
+            // Without a time zone the column stores the UTC wall clock. Sent as timestamptz, the server would shift the
+            // value by the session's time zone.
+            DateTime or DateTimeOffset when plainTimestamp => new NpgsqlParameter<DateTime>(name, NpgsqlDbType.Timestamp)
+            {
+                TypedValue = (DateTime)GetStoreValue(value, column),
+            },
             DateTimeOffset dto => new NpgsqlParameter<DateTimeOffset>(name, dto.ToUniversalTime()),
             DateTime dt => new NpgsqlParameter<DateTime>(name, dt.Kind switch
             {
@@ -338,8 +345,28 @@ public sealed class PostgreSqlTypeMapper : ITypeMapper
             _ => new NpgsqlParameter<TValue>(name, value),
         };
         if (column?.DataType == DataType.Json) parameter.NpgsqlDbType = NpgsqlDbType.Jsonb;
+        else if (column is not null && (column.DataType == DataType.Xml || "xml".Equals(DeclaredType(column), StringComparison.OrdinalIgnoreCase))) parameter.NpgsqlDbType = NpgsqlDbType.Xml;
         return parameter;
     }
+
+    /// <inheritdoc />
+    public object GetStoreValue<TValue>(TValue value, ColumnMap? column) => value switch
+    {
+        null => DBNull.Value,
+        DateTimeOffset dto when IsPlainTimestamp(column) => dto.DateTime - dto.Offset,
+        DateTimeOffset dto => dto.ToUniversalTime(),
+        DateTime dt => DateTime.SpecifyKind(dt.Kind == DateTimeKind.Local ? dt.ToUniversalTime() : dt,
+            IsPlainTimestamp(column) ? DateTimeKind.Unspecified : DateTimeKind.Utc),
+        _ => value,
+    };
+
+    private static string? DeclaredType(ColumnMap column) => column.Hint<PostgresColumnAttribute>()?.Type ?? column.NativeType;
+
+    /// <summary>True for a column declared as <c>timestamp</c> (without time zone) through its native type.</summary>
+    private static bool IsPlainTimestamp(ColumnMap? column) =>
+        column is not null && DeclaredType(column) is { } type &&
+        type.TrimStart().StartsWith("timestamp", StringComparison.OrdinalIgnoreCase) &&
+        !type.Contains("timestamptz", StringComparison.OrdinalIgnoreCase) && !type.Contains("with time zone", StringComparison.OrdinalIgnoreCase);
 }
 
 /// <summary>Maps PostgreSQL SQLSTATE codes to CL.Data errors.</summary>
@@ -602,6 +629,9 @@ public sealed class PostgreSqlBulkCopier : CL.Data.Bulk.BulkCopier
             for (var c = 0; c < typeNames.Length; c++)
             {
                 var value = request.StoreValue(row, c);
+                // The table decides here: COPY refuses a UTC value for a column without a time zone and the reverse.
+                if (value is DateTime time && typeNames[c] is "timestamp without time zone") value = DateTime.SpecifyKind(time, DateTimeKind.Unspecified);
+                else if (value is DateTimeOffset offset && typeNames[c] is "timestamp without time zone") value = offset.DateTime - offset.Offset;
                 if (value is DBNull) await writer.WriteNullAsync(ct).ConfigureAwait(false);
                 else if (typeNames[c] is { } typeName) await writer.WriteAsync(value, typeName, ct).ConfigureAwait(false);
                 else await writer.WriteAsync(value, ct).ConfigureAwait(false);

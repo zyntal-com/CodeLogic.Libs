@@ -20,6 +20,8 @@ set-based writes, upserts and bulk copy.
 
 A `[ConcurrencyToken]` integer is part of every update's `WHERE` clause and goes up by one on success. When someone
 else saved first, the update matches no row and returns `data.concurrency`: reload the row and apply the change again.
+`DeleteAsync(entity)` checks the token too. A null token only matches a row whose token is NULL; `DeleteByIdAsync` deletes
+without a check.
 On SQL Server, a `rowversion` column works too.
 
 ## Soft delete

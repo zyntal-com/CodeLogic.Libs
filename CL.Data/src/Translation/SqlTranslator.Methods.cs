@@ -18,7 +18,8 @@ internal sealed partial class ExpressionTranslator
         // and C# 14's MemoryExtensions.Contains(span, x.Col) for arrays.
         if (method.Name == nameof(Enumerable.Contains))
         {
-            if (call.Object is { } receiver && receiver.Type != typeof(string) && args.Count == 1)
+            if (call.Object is { } receiver && receiver.Type != typeof(string) && args.Count == 1
+                && typeof(IEnumerable).IsAssignableFrom(receiver.Type))   // a range or other type with its own Contains is not a list
                 return InList(receiver, args[0]);
             if (call.Object is null && args.Count == 2 && (declaring == typeof(Enumerable) || declaring == typeof(MemoryExtensions)
                     || declaring == typeof(Queryable)))

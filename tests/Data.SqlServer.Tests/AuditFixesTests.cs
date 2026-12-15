@@ -3,3 +3,4 @@ using Data.Conformance;
 namespace Data.SqlServer.Tests;
 
 [Collection("sqlserver")] public sealed class SqlServerAuditFixesTests(SqlServerFixture f) : AuditFixesConformance(f);
+[Collection("sqlserver")] public sealed class SqlServerAuditRound5Tests(SqlServerFixture f) : AuditRound5Conformance(f);

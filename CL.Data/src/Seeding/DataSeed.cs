@@ -145,7 +145,11 @@ public sealed class SeedRunner
             {
                 seeded = await seed.SeedAsync(tx.Db, token).ConfigureAwait(false);
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (OperationCanceledException) when (token.IsCancellationRequested)
+            {
+                return DataErrors.Cancelled();
+            }
+            catch (Exception ex)
             {
                 return DataErrors.Validation($"Seed '{seed.Id}' threw {ex.GetType().Name}.", ex.Message);
             }
@@ -159,7 +163,9 @@ public sealed class SeedRunner
             return inserted.IsFailure ? inserted.Error! : true;
         }, ct: ct).ConfigureAwait(false);
 
-        if (outcome.IsFailure) return DataErrors.Validation($"Seed '{seed.Id}' failed.", outcome.Error!.Message);
+        if (outcome.Error is { } failed)
+            // The code stays what went wrong (data.duplicate_key, data.commit_unconfirmed, ...); the message says where.
+            return failed with { Message = $"Seed '{seed.Id}' failed.", Details = failed.Details is null ? failed.Message : $"{failed.Message} {failed.Details}" };
         if (!outcome.Value) return false;
         _db.Publish(new CL.Data.Events.SeedAppliedEvent(_db.Name, _db.Provider.Name, _db.Options.Time.GetUtcNow(), seed.Id));
         return true;

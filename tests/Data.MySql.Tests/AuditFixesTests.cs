@@ -3,3 +3,4 @@ using Data.Conformance;
 namespace Data.MySql.Tests;
 
 [Collection("mysql")] public sealed class MySqlAuditFixesTests(MySqlFixture f) : AuditFixesConformance(f);
+[Collection("mysql")] public sealed class MySqlAuditRound5Tests(MySqlFixture f) : AuditRound5Conformance(f);
