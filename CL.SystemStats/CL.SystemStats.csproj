@@ -18,7 +18,7 @@
   <!-- Always restored so the project compiles on all platforms. The Windows provider uses it at runtime;
        the Linux provider doesn't. -->
   <ItemGroup>
-    <PackageReference Include="System.Diagnostics.PerformanceCounter" Version="11.0.0" />
+    <PackageReference Include="System.Diagnostics.PerformanceCounter" Version="11.0.1" />
     <InternalsVisibleTo Include="SystemStats.Tests" />
   </ItemGroup>
   <ItemGroup>

@@ -3,6 +3,10 @@
 All notable changes to **CodeLogic.Mail** are documented here. Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## 5.0 dependency updates (December 2026)
+
+- Upgrade MailKit and MimeKit from 5.0.0 to 5.1.0. If you use them directly: MimeKit now rejects addresses without a domain, and client-side arrival sorting needs `MessageSummaryItems.InternalDate`. CL.Mail itself behaves as before.
+
 ## 5.0 dependency refresh
 
 - Upgrade MailKit and MimeKit from 4.18.2 to 5.0.0 and use their updated SMTP send, IMAP capability and MIME transfer encoding APIs.

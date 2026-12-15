@@ -12,7 +12,7 @@ chainable pipeline, reads their metadata and analyses them. Every fallible call 
 | **Package** | [`CodeLogic.Imaging`](https://www.nuget.org/packages/CodeLogic.Imaging) |
 | **Library class** | `CL.Imaging.ImagingLibrary` (optional) |
 | **Config file** | `config.imaging.json` |
-| **Dependencies** | SkiaSharp 4.158.0 · SkiaSharp.NativeAssets.Linux.NoDependencies 4.158.0 |
+| **Dependencies** | SkiaSharp 4.159.0 · SkiaSharp.NativeAssets.Linux.NoDependencies 4.159.0 |
 
 Sub-pages:
 
