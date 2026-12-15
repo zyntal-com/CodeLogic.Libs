@@ -340,7 +340,7 @@ public class DeviceHandlerTests
 
         // The handler swallows Binary Switch reports: the value stays, the handler sees the command.
         mock.Send(new BinarySwitchReport(false));
-        await WaitUntilAsync(() => handler.Seen.OfType<BinarySwitchReport>().Any(r => r.CurrentValue == false));
+        await WaitUntilAsync(() => { lock (handler.Seen) return handler.Seen.OfType<BinarySwitchReport>().Any(r => r.CurrentValue == false); });
         Assert.Equal(true, node.GetValue(BinarySwitchCc.CurrentValue()));
     }
 
