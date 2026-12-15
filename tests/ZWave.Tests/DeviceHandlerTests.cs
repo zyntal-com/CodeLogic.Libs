@@ -496,7 +496,7 @@ public class DeviceHandlerTests
     {
         public bool Attached { get; private set; }
         public bool InterviewCompleted { get; private set; }
-        public List<CommandClass> Seen { get; } = [];
+        public RecordedList<CommandClass> Seen { get; } = [];
 
         protected override void OnAttached() => Attached = true;
         public override bool SkipInterview(CommandClasses cc, byte endpoint) => cc == CommandClasses.Battery;

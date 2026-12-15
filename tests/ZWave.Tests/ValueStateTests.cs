@@ -20,8 +20,8 @@ public class ValueStateTests
         public required MockNetwork Network { get; init; }
         public required SerialApiHost Host { get; init; }
         public required ZWaveDriver Driver { get; init; }
-        public List<ValueChangedEventArgs> Changed { get; } = [];
-        public List<ValueConfirmedEventArgs> Confirmed { get; } = [];
+        public RecordedList<ValueChangedEventArgs> Changed { get; } = [];
+        public RecordedList<ValueConfirmedEventArgs> Confirmed { get; } = [];
 
         public async ValueTask DisposeAsync()
         {
