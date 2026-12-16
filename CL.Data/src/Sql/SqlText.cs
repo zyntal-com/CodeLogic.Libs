@@ -77,7 +77,7 @@ public abstract class SqlParameterValue
         public override DbParameter Create(ITypeMapper types, string name)
         {
             if (value is null) return types.CreateParameter(name, value, null);
-            if (ValueConverters.TryGet(typeof(T), out var converter)) return types.CreateParameter(name, converter.ToStoreObject(value), null);
+            if (ValueConverters.TryGet(typeof(T) == typeof(object) ? value.GetType() : typeof(T), out var converter)) return types.CreateParameter(name, converter.ToStoreObject(value), null);
             // An enum without a converter is stored as its number, and not every driver accepts the enum itself.
             return value is Enum ? ForColumn(value, null).Create(types, name) : types.CreateParameter(name, value, null);
         }

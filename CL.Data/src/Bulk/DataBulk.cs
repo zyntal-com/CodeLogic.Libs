@@ -228,9 +228,9 @@ public sealed class DataBulk<T>
         }
     }
 
-    /// <summary>The chunk's error. An unconfirmed commit keeps its own code: the rows may be stored, so a retry could insert them twice.</summary>
+    /// <summary>The chunk's error. An unconfirmed commit keeps its own code: the rows may be stored, so a retry could insert them twice. So does a cancellation, which is no failure of the copy.</summary>
     private static Error Failed(TableRef table, Error error) =>
-        error.Code == DataErrors.CommitUnconfirmedCode ? error : DataErrors.BulkFailed(table.Name, error.Message, error);
+        error.Code is DataErrors.CommitUnconfirmedCode or DataErrors.CancelledCode ? error : DataErrors.BulkFailed(table.Name, error.Message, error);
 
     /// <summary>The fallback: multi-row INSERTs sized to the provider's parameter limit, through the normal command path.</summary>
     private async ValueTask<Result<long>> BatchedAsync(TableRef table, string[] columns, List<SqlParameterValue?[]> chunk, CancellationToken ct)

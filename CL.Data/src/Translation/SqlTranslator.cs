@@ -47,6 +47,29 @@ public static class SqlTranslator
     /// </summary>
     [ThreadStatic] internal static PlanRecorder? Compiling;
 
+    /// <summary>
+    /// <paramref name="expression"/> where it is ordered or compared by size. Durations get
+    /// <see cref="SqlFunction.IntervalOrder"/> on dialects whose stored form sorts differently (SQLite).
+    /// </summary>
+    internal static SqlExpr Ordered(SqlExpr expression, Type type, SqlDialect dialect) =>
+        dialect.IntervalsNeedOrdering && (Nullable.GetUnderlyingType(type) ?? type) == typeof(TimeSpan)
+            ? new FunctionExpr(SqlFunction.IntervalOrder, [expression])
+            : expression;
+
+    /// <summary>Translates an ORDER BY key or the operand of MIN and MAX (see <see cref="Ordered"/>).</summary>
+    internal static Result<SqlExpr> TranslateOrdered(LambdaExpression lambda, TranslationScope scope)
+    {
+        var value = TranslateValue(lambda, scope);
+        return value.IsFailure ? value : Ordered(value.Value!, Unconverted(lambda.Body).Type, scope.Dialect);
+    }
+
+    // x => (object)x.Duration: the type the column has, not the one the key was boxed to.
+    private static Expression Unconverted(Expression body)
+    {
+        while (body is UnaryExpression { NodeType: ExpressionType.Convert or ExpressionType.ConvertChecked } convert) body = convert.Operand;
+        return body;
+    }
+
     internal static Result<SqlExpr> TranslateAssignment(Expression body, TranslationScope scope, ColumnMap target) =>
         Run(body, scope, ValueMode, target);
 
@@ -181,7 +204,8 @@ internal sealed partial class ExpressionTranslator(TranslationScope scope)
     }
 
     private static bool IsInlineLiteral(object value) =>
-        value is bool or int or long or short or byte or sbyte or uint or ulong or ushort or decimal or double or float;
+        value is bool or int or long or short or byte or sbyte or uint or ulong or ushort or decimal
+        || (value is double d && double.IsFinite(d)) || (value is float f && float.IsFinite(f));   // SQL has no literal for infinity or NaN
 
     private SqlExpr Member(MemberExpression member)
     {
@@ -308,7 +332,8 @@ internal sealed partial class ExpressionTranslator(TranslationScope scope)
 
         var ctx = ContextColumn(left) ?? ContextColumn(right);
         if (op == SqlBinaryOperator.Concat) return new BinaryExpr(op, ConcatOperand(Value(left, ctx)), ConcatOperand(Value(right, ctx)));
-        return new BinaryExpr(op, Value(left, ctx), Value(right, ctx));
+        var size = op is SqlBinaryOperator.LessThan or SqlBinaryOperator.LessThanOrEqual or SqlBinaryOperator.GreaterThan or SqlBinaryOperator.GreaterThanOrEqual;
+        return new BinaryExpr(op, size ? SqlTranslator.Ordered(Value(left, ctx), left.Type, scope.Dialect) : Value(left, ctx), Value(right, ctx));
     }
 
     // In .NET a null string concatenates as "": in SQL a NULL operand makes the whole result NULL (|| and MySQL's CONCAT).

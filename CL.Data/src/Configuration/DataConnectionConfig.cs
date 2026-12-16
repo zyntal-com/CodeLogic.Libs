@@ -38,7 +38,7 @@ public sealed class DataConnectionConfig
     /// <summary>Provider name: <c>mysql</c>, <c>postgresql</c>, <c>sqlserver</c>, <c>sqlite</c>, or a third-party provider.</summary>
     [ConfigField(Label = "Provider", Required = true, InputType = ConfigInputType.Select,
         AllowedValues = "mysql,postgresql,sqlserver,sqlite", RequiresRestart = true, Group = "General", Order = 1)]
-    public string Provider { get; set; } = "";
+    public string Provider { get; set => field = value ?? ""; } = "";
 
     // ── Connection ──────────────────────────────────────────────────────────
 
@@ -63,7 +63,7 @@ public sealed class DataConnectionConfig
     /// driver supports it (MySqlConnector, Npgsql; SQL Server uses <c>SqlServer.FailoverPartner</c>).
     /// </summary>
     [ConfigField(Label = "Failover Hosts", RequiresRestart = true, Group = "Connection", Order = 13, Collapsed = true)]
-    public List<string> FailoverHosts { get; set; } = [];
+    public List<string> FailoverHosts { get; set => field = value ?? []; } = [];
 
     /// <summary>Database (schema) name; for SQLite the database file path, or <c>:memory:</c>.</summary>
     [ConfigField(Label = "Database", RequiresRestart = true, Group = "Connection", Order = 14)]
@@ -217,7 +217,7 @@ public sealed class DataConnectionConfig
 
     /// <summary>Read replicas of this connection.</summary>
     [ConfigField(Label = "Replicas", Group = "Replicas", Order = 90)]
-    public List<ReplicaConfig> Replicas { get; set; } = [];
+    public List<ReplicaConfig> Replicas { get; set => field = value ?? []; } = [];
 
     /// <summary>Where reads go when replicas are configured.</summary>
     [ConfigField(Label = "Read Preference", Group = "Replicas", Order = 91)]
@@ -227,7 +227,8 @@ public sealed class DataConnectionConfig
     [ConfigField(Label = "Sticky After Write (ms)", Min = 0, Group = "Replicas", Order = 92)]
     public int StickyAfterWriteMs { get; set; } = 2000;
 
-    /// <summary>Replicas lagging more than this many milliseconds are skipped (0 = no lag check).</summary>
+    /// <summary>Replicas lagging more than this many milliseconds are skipped (0 = no limit). A replica whose
+    /// replication has stopped is always skipped.</summary>
     [ConfigField(Label = "Max Replica Lag (ms)", Min = 0, Group = "Replicas", Order = 93)]
     public int MaxReplicaLagMs { get; set; } = 5000;
 
@@ -249,7 +250,7 @@ public sealed class DataConnectionConfig
 
     /// <summary>Additional native cluster member connection strings to try when the first endpoint cannot verify writer authority.</summary>
     [ConfigField(Label = "Writer Connection Strings", Secret = true, Group = "Replicas", Order = 99)]
-    public List<string> WriterConnectionStrings { get; set; } = [];
+    public List<string> WriterConnectionStrings { get; set => field = value ?? []; } = [];
 
     /// <summary>Seconds between replica health and lag checks.</summary>
     [ConfigField(Label = "Replica Probe Interval (s)", Min = 1, Group = "Replicas", Order = 94, Collapsed = true)]
@@ -306,6 +307,8 @@ public sealed class DataConnectionConfig
             errors.Add(new($"{path}.minPoolSize", "Min pool size cannot be negative."));
         if (MaxPoolSize < 1 || MaxPoolSize < MinPoolSize)
             errors.Add(new($"{path}.maxPoolSize", "Max pool size must be at least 1 and not below the min pool size."));
+        if (ConnectionLifetimeSeconds < 0)
+            errors.Add(new($"{path}.connectionLifetimeSeconds", "Connection lifetime cannot be negative (0 = no limit)."));
         if (ConnectTimeoutSeconds < 1)
             errors.Add(new($"{path}.connectTimeoutSeconds", "Connect timeout must be at least 1 second."));
         if (CommandTimeoutSeconds < 1)
@@ -326,6 +329,11 @@ public sealed class DataConnectionConfig
         {
             var replica = Replicas[i];
             var rp = $"{path}.replicas[{i}]";
+            if (replica is null)
+            {
+                errors.Add(new(rp, "Replica settings are missing."));
+                continue;
+            }
             if (string.IsNullOrWhiteSpace(replica.Name))
                 errors.Add(new($"{rp}.name", "Replica name is required."));
             else if (string.Equals(replica.Name, "primary", StringComparison.OrdinalIgnoreCase))
@@ -340,7 +348,7 @@ public sealed class DataConnectionConfig
                 errors.Add(new($"{rp}.weight", "Weight must be at least 1."));
         }
 
-        if (ReadPreference == ReadPreference.ReplicaOnly && Replicas.Count(r => r.Enabled) == 0)
+        if (ReadPreference == ReadPreference.ReplicaOnly && !Replicas.Any(r => r is { Enabled: true }))
             errors.Add(new($"{path}.readPreference", "ReplicaOnly needs at least one enabled replica."));
     }
 }

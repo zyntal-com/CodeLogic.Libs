@@ -58,8 +58,23 @@ internal sealed record SqliteNativeSchema(
         return new(tableName, generatedDefinitions, columnOrder, checks, tableChecks, indexes, triggers, virtualTable);
     }
 
-    public bool Mentions(string column) => Generated.ContainsKey(column) || ColumnClauses.ContainsKey(column) ||
-        Generated.Values.Concat(ColumnClauses.Values.SelectMany(c => c)).Concat(TableConstraints).Concat(Indexes.Values).Concat(Triggers)
+    /// <summary>The metadata after a column was renamed that nothing <see cref="Mentions"/>: its own collation goes with it.</summary>
+    public SqliteNativeSchema Rename(string from, string to)
+    {
+        string Name(string name) => name.Equals(from, StringComparison.OrdinalIgnoreCase) ? to : name;
+        return this with
+        {
+            ColumnOrder = ColumnOrder.Select(Name).ToArray(),
+            ColumnClauses = ColumnClauses.ToDictionary(c => Name(c.Key), c => c.Value, StringComparer.OrdinalIgnoreCase),
+        };
+    }
+
+    // COLLATE belongs to its column alone and names no other one: it can be dropped or renamed with it.
+    private static bool IsCollation(string clause) => clause.StartsWith("COLLATE", StringComparison.OrdinalIgnoreCase);
+
+    public bool Mentions(string column) => Generated.ContainsKey(column) ||
+        (ColumnClauses.TryGetValue(column, out var own) && !own.All(IsCollation)) ||
+        Generated.Values.Concat(ColumnClauses.Values.SelectMany(c => c).Where(c => !IsCollation(c))).Concat(TableConstraints).Concat(Indexes.Values).Concat(Triggers)
             .Any(sql => Tokens(sql).Any(t => t.Identifier.Equals(column, StringComparison.OrdinalIgnoreCase)));
 
     private static string[] ExtractClauses(string source, IReadOnlyList<Token> tokens)

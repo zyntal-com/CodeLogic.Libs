@@ -62,14 +62,16 @@ internal sealed partial class ExpressionTranslator
             }
 
             case "Min" when args.Count == 1:
-                return new AggregateExpr(SqlAggregate.Min, Value(Selector(args[0], group)));
+                return new AggregateExpr(SqlAggregate.Min, OrderedOperand(Selector(args[0], group)));
 
             case "Max" when args.Count == 1:
-                return new AggregateExpr(SqlAggregate.Max, Value(Selector(args[0], group)));
+                return new AggregateExpr(SqlAggregate.Max, OrderedOperand(Selector(args[0], group)));
         }
 
         throw Unsupported($"Group method '{name}' with these arguments cannot be translated to SQL.", call.ToString());
     }
+
+    private SqlExpr OrderedOperand(Expression body) => SqlTranslator.Ordered(Value(body), body.Type, scope.Dialect);
 
     /// <summary>The body of an aggregate's selector lambda, with its parameter bound to the grouped table.</summary>
     private Expression Selector(Expression argument, GroupScope group)

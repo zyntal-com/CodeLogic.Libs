@@ -15,6 +15,9 @@ public sealed class PostgreSqlSqlDialect : SqlDialect
     public override bool LocksComputedRows => false;   // FOR UPDATE is not allowed with DISTINCT, GROUP BY or aggregates
 
     /// <inheritdoc />
+    public override bool UpsertRejectsDuplicateKeys => true;   // SQLSTATE 21000
+
+    /// <inheritdoc />
     public override SqlLexicon Lexicon => SqlLexicon.PostgreSql;
 
     /// <inheritdoc />

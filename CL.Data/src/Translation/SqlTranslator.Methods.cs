@@ -317,8 +317,8 @@ internal sealed partial class ExpressionTranslator
             nameof(SqlFn.UtcNow) => new FunctionExpr(SqlFunction.UtcNow, []),
             nameof(SqlFn.Coalesce) => new FunctionExpr(SqlFunction.Coalesce, Expand(a[0])),
             nameof(SqlFn.IfNull) => Function(SqlFunction.Coalesce, a[0], a[1]),
-            nameof(SqlFn.Least) => new FunctionExpr(SqlFunction.Least, Expand(a[0])),
-            nameof(SqlFn.Greatest) => new FunctionExpr(SqlFunction.Greatest, Expand(a[0])),
+            nameof(SqlFn.Least) => new FunctionExpr(SqlFunction.Least, OrderedArguments(a[0])),
+            nameof(SqlFn.Greatest) => new FunctionExpr(SqlFunction.Greatest, OrderedArguments(a[0])),
             nameof(SqlFn.Lower) => Function(SqlFunction.Lower, a[0]),
             nameof(SqlFn.Upper) => Function(SqlFunction.Upper, a[0]),
             nameof(SqlFn.Trim) => Function(SqlFunction.Trim, a[0]),
@@ -336,6 +336,15 @@ internal sealed partial class ExpressionTranslator
     /// <summary>A date/time function's result in the form of the value the call returns (DateTimeOffset or DateTime).</summary>
     private static SqlExpr AsReturned(MethodCallExpression call, SqlExpr value) =>
         call.Type == typeof(DateTimeOffset) ? new FunctionExpr(SqlFunction.UtcOffset, [value]) : value;
+
+    /// <summary>The arguments of <c>Least</c> and <c>Greatest</c>, compared by the order of the first one.</summary>
+    private SqlExpr[] OrderedArguments(Expression array)
+    {
+        var arguments = Expand(array);
+        if (arguments.Length > 0 && array.Type.GetElementType() is { } element)
+            arguments[0] = SqlTranslator.Ordered(arguments[0], element, scope.Dialect);
+        return arguments;
+    }
 
     /// <summary>Arguments of a <c>params</c> array: each element when written inline, else the evaluated array's items.</summary>
     private SqlExpr[] Expand(Expression array)

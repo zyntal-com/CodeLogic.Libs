@@ -42,7 +42,13 @@ internal static class SystemTables
         foreach (var statement in db.Provider.Ddl.Generate(new CreateTableChange(table)))
         {
             var created = await db.ExecuteSqlAsync(SqlText.Raw(statement), ct).ConfigureAwait(false);
-            if (created.IsFailure) return DataErrors.SchemaSyncFailed(table.Name, statement, created.Error);
+            if (created.IsFailure)
+            {
+                // Another process may have created it since the check.
+                var raced = await introspector.ReadTableAsync(db, table.Name, table.Schema, ct).ConfigureAwait(false);
+                if (raced is { IsFailure: false, Value: not null }) return false;
+                return DataErrors.SchemaSyncFailed(table.Name, statement, created.Error);
+            }
         }
         return true;
     }

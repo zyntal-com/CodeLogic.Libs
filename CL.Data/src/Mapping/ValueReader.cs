@@ -83,6 +83,8 @@ public static class ValueReader<T>
         var field = reader.GetFieldType(ordinal);
         if (field == ValueType)
         {
+            // Drivers return a date and time without a kind (SQL Server datetime2); it is UTC, as everywhere else.
+            if (typeof(T) == typeof(DateTime)) return (T)(object)ValueConversion.AsUtc(reader.GetDateTime(ordinal));
             if (ValueType == Target) return reader.GetFieldValue<T>(ordinal);
             if (Typed is { } typed) return typed(reader, ordinal);
         }
@@ -258,7 +260,7 @@ public static class ValueConversion
 
     private static object Normalize(object value) => value is DateTime dt ? AsUtc(dt) : value;
 
-    private static DateTime AsUtc(DateTime value) => value.Kind switch
+    internal static DateTime AsUtc(DateTime value) => value.Kind switch
     {
         DateTimeKind.Utc => value,
         DateTimeKind.Local => value.ToUniversalTime(),

@@ -265,7 +265,7 @@ public abstract class SqlDialect
             case SqlFunction.CastBigInteger: w.Append("CAST(").Expr(a[0]).Append(" AS BIGINT)"); break;
             case SqlFunction.CastDouble: w.Append("CAST(").Expr(a[0]).Append(" AS DOUBLE PRECISION)"); break;
             case SqlFunction.CastDecimal: w.Append("CAST(").Expr(a[0]).Append(" AS DECIMAL(29, 10))"); break;
-            case SqlFunction.UtcOffset: w.Expr(a[0]); break;
+            case SqlFunction.UtcOffset or SqlFunction.IntervalOrder: w.Expr(a[0]); break;
             case SqlFunction.DayOfWeek:
             case SqlFunction.BucketUtc:
             case SqlFunction.JsonValue:
@@ -312,6 +312,18 @@ public abstract class SqlDialect
 
     /// <summary>Whether a conflict target must be declared in the entity's key or unique indexes.</summary>
     public virtual bool UpsertRequiresMappedConflictKey => false;
+
+    /// <summary>
+    /// Whether one upsert statement fails when two of its rows have the same conflict key (PostgreSQL, SQL Server). Such rows
+    /// are then written by separate statements, in order.
+    /// </summary>
+    public virtual bool UpsertRejectsDuplicateKeys => false;
+
+    /// <summary>
+    /// Whether <see cref="TimeSpan"/> columns are stored in a form whose own order is not the order of the durations. Their
+    /// columns are then wrapped in <see cref="SqlFunction.IntervalOrder"/> where values are ordered or compared by size.
+    /// </summary>
+    public virtual bool IntervalsNeedOrdering => false;
 
     /// <summary>Whether ascending ORDER BY puts NULL before every non-null value.</summary>
     public virtual bool NullsFirstAscending => true;
@@ -411,14 +423,17 @@ public abstract class SqlDialect
     public virtual void RenderUpsert(SqlWriter w, UpsertStatement upsert)
     {
         var insert = upsert.Insert;
-        w.Append("INSERT INTO ").Table(insert.Table, withAlias: false).Append(" (").Identifiers(insert.Columns).Append(')');
+        // A table named 'excluded' needs another name here: EXCLUDED is the incoming row.
+        var table = insert.Table.Name.Equals("excluded", StringComparison.OrdinalIgnoreCase) ? "upsert_target" : insert.Table.Name;
+        w.Append("INSERT INTO ").Table(insert.Table, withAlias: false);
+        if (table != insert.Table.Name) w.Append(" AS ").Identifier(table);
+        w.Append(" (").Identifiers(insert.Columns).Append(')');
         RenderInsertValues(w, insert);
         w.Append(" ON CONFLICT (").Identifiers(upsert.ConflictColumns).Append(')');
         if (upsert.IgnoreOnConflict || upsert.UpdateSet.Count == 0) w.Append(" DO NOTHING");
         else
         {
             // Target columns in the expressions are qualified: PostgreSQL treats a bare name as ambiguous with EXCLUDED.
-            var table = insert.Table.Name;
             w.Append(" DO UPDATE SET ");
             w.List(upsert.UpdateSet, (writer, s) => writer.Identifier(s.Column).Append(" = ").Expr(QualifyColumns(s.Value, table)));
             if (upsert.GuardColumn is { } guard)

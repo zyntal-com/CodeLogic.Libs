@@ -55,7 +55,7 @@ Each server provider measures lag on its replicas, and `DataLibrary` runs the pr
 Without the runtime, call `db.StartReplicaProbes(scheduler)`, or call `db.ProbeReplicasAsync()` yourself.
 
 **How lag is reported:**
-- `DataNode.LagMs` is 0 when the replica is caught up, the lag otherwise, and `ReplicaProbe.Broken` when replication is stopped (skipped when `maxReplicaLagMs > 0` or `requireKnownReplicaLag` is set).
+- `DataNode.LagMs` is 0 when the replica is caught up, the lag otherwise, and `ReplicaProbe.Broken` when replication is stopped. Such a replica is always skipped, also with `maxReplicaLagMs: 0` (no lag limit).
 - It's `null` when unknown: not a replica, or a missing probe privilege. An unknown lag counts as usable.
 - A probe that can't reach its replica counts as a failure for the replica's circuit breaker. A successful probe closes the circuit again, so a recovered replica returns to rotation.
 

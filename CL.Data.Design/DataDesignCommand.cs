@@ -59,7 +59,7 @@ public static class DataDesignCommand
                 version = MigrationVersion.Parse(tail[0]);
                 if (!Version.TryParse(version.Value.AppVersion, out var parsed) || parsed.ToString() != version.Value.AppVersion || version.Value.Order < 0)
                     throw new ArgumentException("Expected numeric version/order, for example 1.0.0/001.");
-                directory = Path.GetFullPath(tail[1]);
+                directory = Path.TrimEndingDirectorySeparator(Path.GetFullPath(tail[1]));   // its parent is taken later
                 tail = tail[2..];
             }
             var snapshot = Capture(dialect, modelPath, tail);

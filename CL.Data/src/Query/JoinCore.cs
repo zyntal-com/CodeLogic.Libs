@@ -94,7 +94,7 @@ internal sealed class JoinCore
             List<OrderItem> items = [];
             foreach (var (key, descending) in State.Order)
             {
-                var translated = SqlTranslator.TranslateValue(key, Scope(key, maps));
+                var translated = SqlTranslator.TranslateOrdered(key, Scope(key, maps));
                 if (translated.IsFailure) return translated.Error!;
                 items.Add(new OrderItem(translated.Value!, descending));
             }
