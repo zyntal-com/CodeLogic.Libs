@@ -399,7 +399,8 @@ public sealed class QueryBuilder<T>
         if (selector is not null)
         {
             var scope = Scope(accessor.Map, selector.Parameters[0]);
-            var value = SqlTranslator.TranslateValue(selector, scope);
+            var value = aggregate is SqlAggregate.Min or SqlAggregate.Max
+                ? SqlTranslator.TranslateOrdered(selector, scope) : SqlTranslator.TranslateValue(selector, scope);
             if (value.IsFailure) return value.Error!;
             operand = value.Value;
             // AVG over an integer column truncates on SQL Server; promote it first, as the grouped Average does.
@@ -482,7 +483,8 @@ public sealed class QueryBuilder<T>
         var (select, _, table) = plan.Value!;
         select = select with
         {
-            OrderBy = order.Select(o => new OrderItem(new ColumnExpr(names.Of(o.Column), alias), o.Descending)).ToArray(),
+            OrderBy = order.Select(o => new OrderItem(
+                SqlTranslator.Ordered(new ColumnExpr(names.Of(o.Column), alias), o.Column.ValueType, _db.Provider.Dialect), o.Descending)).ToArray(),
             Limit = LimitParam(pageSize + 1),
             Offset = null,
         };
@@ -520,7 +522,8 @@ public sealed class QueryBuilder<T>
                 SqlExpr afterValue = value is null
                     ? new IsNullExpr(current, Negated: true)
                     : new BinaryExpr(order[i].Descending ? SqlBinaryOperator.LessThan : SqlBinaryOperator.GreaterThan,
-                        current, new ParameterExpr(SqlParameterValue.ForColumn(value, order[i].Column)));
+                        SqlTranslator.Ordered(current, order[i].Column.ValueType, _db.Provider.Dialect),
+                        new ParameterExpr(SqlParameterValue.ForColumn(value, order[i].Column)));
                 if (value is not null && !nullsFirst && order[i].Column.IsNullable)
                     afterValue = new BinaryExpr(SqlBinaryOperator.Or, afterValue, new IsNullExpr(current));
                 branch = ReadPlanner.And(branch, afterValue);
@@ -586,7 +589,7 @@ public sealed class QueryBuilder<T>
         List<OrderItem> order = [];
         foreach (var sort in _state.Order)
         {
-            var key = SqlTranslator.TranslateValue(sort.Key, Scope(map, sort.Key.Parameters[0], alias: null));
+            var key = SqlTranslator.TranslateOrdered(sort.Key, Scope(map, sort.Key.Parameters[0], alias: null));
             if (key.IsFailure) return key.Error!;
             order.Add(new OrderItem(key.Value!, sort.Descending));
         }
@@ -962,7 +965,7 @@ public sealed class QueryBuilder<T>
             List<OrderItem> order = [];
             foreach (var sort in _state.Order)
             {
-                var key = SqlTranslator.TranslateValue(sort.Key, Scope(map, sort.Key.Parameters[0], alias));
+                var key = SqlTranslator.TranslateOrdered(sort.Key, Scope(map, sort.Key.Parameters[0], alias));
                 if (key.IsFailure) return key.Error!;
                 order.Add(new OrderItem(key.Value!, sort.Descending));
             }

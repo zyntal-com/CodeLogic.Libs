@@ -7,7 +7,7 @@ namespace CL.Data.PostgreSql;
 /// PostgreSQL DDL: identity columns, <c>ALTER COLUMN ... TYPE ... USING</c>, native <c>INCLUDE</c>, and the
 /// <c>[PostgresTable]</c> options (<c>UNLOGGED</c>, <c>fillfactor</c>, <c>TABLESPACE</c>) when a table is created.
 /// </summary>
-public sealed class PostgreSqlDdlGenerator(SqlDialect dialect) : DdlGenerator(dialect)
+public sealed partial class PostgreSqlDdlGenerator(SqlDialect dialect) : DdlGenerator(dialect)
 {
     /// <inheritdoc />
     protected override string CreateTableKeyword(TableSchema table) =>
@@ -32,7 +32,8 @@ public sealed class PostgreSqlDdlGenerator(SqlDialect dialect) : DdlGenerator(di
         var literal = "'" + quoted.Replace("'", "''", StringComparison.Ordinal) + "'";
         return table.Columns.Where(c => c.Identity).Select(c =>
             $"SELECT setval(pg_get_serial_sequence({literal}, '{c.Name.Replace("'", "''", StringComparison.Ordinal)}'), " +
-            $"COALESCE(MAX({Q(c.Name)}), 1), MAX({Q(c.Name)}) IS NOT NULL) FROM {quoted}").ToArray();
+            // A sequence starts at 1: values below it were given explicitly and leave it where it is (setval refuses them).
+            $"GREATEST(COALESCE(MAX({Q(c.Name)}), 1), 1), COALESCE(MAX({Q(c.Name)}), 0) >= 1) FROM {quoted}").ToArray();
     }
 
     // Types the driver reads and binds as plain values. Every other type (jsonb, xml, arrays, ranges, inet, enums, ...)
@@ -57,8 +58,36 @@ public sealed class PostgreSqlDdlGenerator(SqlDialect dialect) : DdlGenerator(di
     /// Values of other than the plain scalar types are cast to the column's type: PostgreSQL does not assign a text
     /// parameter to <c>jsonb</c>, <c>xml</c> or an array by itself.
     /// </summary>
+    /// <remarks>
+    /// A <c>timestamp</c> without time zone is bound as <c>timestamptz</c>, which the server would convert with the session's
+    /// time zone: it is converted as UTC, which gives back the wall clock the backup read.
+    /// </remarks>
     public override string RestoreValue(ColumnSchema column, string parameter) =>
-        IsPlain(column.StoreType) ? parameter : $"CAST({parameter} AS {column.StoreType})";
+        !IsPlain(column.StoreType) ? $"CAST({parameter} AS {column.StoreType})"
+        : column.StoreType.Equals("timestamp", StringComparison.OrdinalIgnoreCase) || column.StoreType.StartsWith("timestamp(", StringComparison.OrdinalIgnoreCase)
+            ? $"(CAST({parameter} AS timestamptz) AT TIME ZONE 'UTC')"
+        : parameter;
+
+    /// <inheritdoc />
+    protected override string ImplicitDefault(ColumnSchema column)
+    {
+        var type = column.StoreType;
+        if (type.EndsWith("[]", StringComparison.Ordinal) || type is "json" or "jsonb") return "'{}'";
+        if (type.StartsWith("interval", StringComparison.Ordinal)) return "'0'";
+        if (type.EndsWith("range", StringComparison.Ordinal)) return type.EndsWith("multirange", StringComparison.Ordinal) ? "'{}'" : "'empty'";
+        return base.ImplicitDefault(column);
+    }
+
+    /// <summary>
+    /// A collation declared without quotes is quoted when PostgreSQL would read it as something else: <c>en_US.utf8</c>
+    /// (schema <c>en_us</c>) or <c>C</c> (folded to <c>c</c>). Quoted, lower-case and schema-qualified lower-case names stay
+    /// as declared.
+    /// </summary>
+    protected override string CollationName(string collation) =>
+        collation.Contains('"', StringComparison.Ordinal) || PlainName().IsMatch(collation) ? collation : Q(collation);
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"^[a-z_][a-z0-9_$]*(\.[a-z_][a-z0-9_$]*)?$")]
+    private static partial System.Text.RegularExpressions.Regex PlainName();
 
     /// <inheritdoc />
     protected override IReadOnlyList<string> AlterColumn(AlterColumnChange change)

@@ -130,7 +130,7 @@ await using (tx)
     (await tx.CommitAsync()).ThrowIfFailure();        // disposing without commit rolls back
 }
 
-// Retries the whole block on deadlock (maxAttempts).
+// Retries the whole block on a deadlock or lock timeout, also when the commit reports it (maxAttempts).
 await db.InTransactionAsync(async (tx, ct) => await Transfer(tx, from, to, amount, ct));
 
 await using var lease = (await db.AcquireLockAsync("nightly-import", TimeSpan.FromSeconds(10))).ValueOrThrow();   // advisory lock

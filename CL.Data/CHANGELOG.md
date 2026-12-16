@@ -1,5 +1,35 @@
 # Changelog
 
+## 5.0 audit round 6
+
+### Behaviour changes
+
+- **`InTransactionAsync` also runs the block again when the commit is refused** with a deadlock, serialization failure or lock timeout (PostgreSQL reports serializable conflicts there). An unconfirmed commit is never retried. `RollbackAsync` after a refused commit succeeds instead of reporting an error.
+- **A replica whose replication has stopped is never used,** also with `maxReplicaLagMs: 0`, which turned that check off along with the lag limit.
+- **Schema sync on a database server needs `MaxPoolSize` 2 or more and says so.** With a pool of one it waited for its own connection until the timeout.
+- **A cancelled bulk insert returns `data.cancelled`** instead of `data.bulk_failed`.
+
+### Fixed
+
+- **`DecrementAsync` works on unsigned columns.** It added the negated value, which wraps for `uint` and the like.
+- **`DateTime` values are always UTC when read.** Drivers that return no kind (SQL Server) gave `Unspecified` for a plain `DateTime` property or projection, but `Utc` for `DateTime?`.
+- **Tables that reference each other can be created.** Schema sync and the schema script create the tables first and add the foreign key that closes the cycle afterwards.
+- **A nullable number can become a required text.** The replacement for NULL was written before the column had its new type. New required JSON columns get `{}` for existing rows.
+- **Several processes can start on an empty database at once.** The loser of the race to create a system table reported an error.
+- **`UpsertManyAsync` accepts the same key more than once** on PostgreSQL and SQL Server: the later row wins, as on the other databases. Upserts also work in a table named `excluded`.
+- **`ForUpdate()` with a join and `CountAsync`** works on PostgreSQL.
+- **A batch statement may end in a line comment.** It hid the separator and the next statement with it.
+- **`double.PositiveInfinity` and `NaN` in a filter** are sent as parameters instead of as a word in the SQL.
+- **Database cache bus:** a damaged row no longer blocks every later invalidation, and an invalidation with more tags than fit in a row reaches every connection and keeps the application's own tags. It kept only the first tag's connection.
+- **A lock timeout of `TimeSpan.MaxValue` waits** instead of giving up at once.
+- **A migration that throws an `OperationCanceledException` of its own** (an HTTP timeout) returns `data.migration_failed` instead of throwing.
+- **Missing configuration values are reported by validation** (`provider`, `defaultConnection`, a replica or connection that is null, a negative `connectionLifetimeSeconds`) instead of failing with an exception.
+- **A converted type passed as `object` to interpolated SQL** uses its converter.
+
+### Performance
+
+- The N+1 detector no longer takes every lock of its dictionary for each command.
+
 ## 5.0 audit round 5
 
 ### Behaviour changes

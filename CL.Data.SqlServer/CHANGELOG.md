@@ -1,5 +1,13 @@
 # Changelog
 
+## 5.0 audit round 6
+
+- **Restoring a backup with NULL in a binary column works.** SQL Server refused it with error 257.
+- **`uint`, `ushort`, `ulong` and `sbyte` values can be written,** also in bulk. SqlClient refuses these types. Columns keep their signed types, so `uint` values above 2,147,483,647 need `[Column(DataType = DataType.BigInt)]`. `sbyte` is stored in `tinyint`, which holds 0 to 255.
+- **New required binary and JSON columns** get a valid value for existing rows.
+- **Lock names longer than 255 characters** are shortened with a hash. SQL Server cut them off, so two long names could be the same lock.
+- `DateTime` kinds, repeated keys in `UpsertManyAsync`, foreign-key cycles and other fixes: see CodeLogic.Data.
+
 ## 5.0 dependency updates (December 2026)
 
 - **Security:** use Microsoft.Bcl.Cryptography 11.0.1. Microsoft.Data.SqlClient 8.0.0 brings in 10.0.15, which has a known high-severity vulnerability ([GHSA-jhxf-6qff-p2jg](https://github.com/advisories/GHSA-jhxf-6qff-p2jg)).

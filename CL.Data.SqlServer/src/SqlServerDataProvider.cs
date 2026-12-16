@@ -108,12 +108,15 @@ public sealed class SqlServerDataProvider : DataProvider
     /// <inheritdoc />
     public override CL.Data.Admin.DatabaseAdmin DatabaseAdmin { get; } = new SqlServerDatabaseAdmin();
 
-    /// <inheritdoc />
-    public override CL.Data.Sql.SqlText TryLockSql(string name) =>
-        $"DECLARE @r int; EXEC @r = sp_getapplock @Resource = {name}, @LockMode = 'Exclusive', @LockOwner = 'Session', @LockTimeout = 0; SELECT CASE WHEN @r >= 0 THEN 1 ELSE 0 END";
+    // SQL Server cuts a lock name off after 255 characters, which would make two long names the same lock.
+    private static string LockName(string name) => name.Length <= 255 ? name : CL.Data.Schema.SchemaBuilder.Identifier(name, 255);
 
     /// <inheritdoc />
-    public override CL.Data.Sql.SqlText UnlockSql(string name) => $"EXEC sp_releaseapplock @Resource = {name}, @LockOwner = 'Session'";
+    public override CL.Data.Sql.SqlText TryLockSql(string name) =>
+        $"DECLARE @r int; EXEC @r = sp_getapplock @Resource = {LockName(name)}, @LockMode = 'Exclusive', @LockOwner = 'Session', @LockTimeout = 0; SELECT CASE WHEN @r >= 0 THEN 1 ELSE 0 END";
+
+    /// <inheritdoc />
+    public override CL.Data.Sql.SqlText UnlockSql(string name) => $"EXEC sp_releaseapplock @Resource = {LockName(name)}, @LockOwner = 'Session'";
 
     /// <inheritdoc />
     public override string NormalizeStoreType(string storeType) => CL.Data.Schema.StoreTypeNormalizer.SqlServer(base.NormalizeStoreType(storeType));
@@ -288,6 +291,8 @@ public sealed class SqlServerTypeMapper : ITypeMapper
                 {
                     Value = m, Precision = (byte)column.Precision, Scale = (byte)Math.Max(0, column.Scale),
                 };
+            case uint or ushort or sbyte or ulong:
+                return new SqlParameter(name, GetStoreValue(value, column));
             default:
                 return new SqlParameter(name, value);
         }
@@ -299,6 +304,12 @@ public sealed class SqlServerTypeMapper : ITypeMapper
         null => DBNull.Value,
         DateTime { Kind: DateTimeKind.Local } dt => dt.ToUniversalTime(),
         DateTimeOffset dto => dto.ToUniversalTime(),
+        // SQL Server has no such types and the client refuses them: send the next wider signed one.
+        uint u => (long)u,
+        ushort u => (int)u,
+        sbyte s => (short)s,
+        ulong u and <= long.MaxValue => (long)u,
+        ulong u => (decimal)u,
         _ => value,
     };
 

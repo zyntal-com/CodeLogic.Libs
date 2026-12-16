@@ -211,7 +211,7 @@ public sealed class MigrationRunner
         {
             return DataErrors.Cancelled();
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex)   // also a cancellation of the migration's own (an HttpClient timeout, for example)
         {
             return DataErrors.MigrationFailed(id, $"{ex.GetType().Name}: {ex.Message}");
         }

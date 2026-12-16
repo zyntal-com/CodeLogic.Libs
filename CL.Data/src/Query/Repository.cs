@@ -299,9 +299,10 @@ public sealed class Repository<T>
     /// <summary>Atomically subtracts <paramref name="by"/> (default 1) from <paramref name="property"/>.</summary>
     public ValueTask<Result<bool>> DecrementAsync<TValue>(object id, Expression<Func<T, TValue>> property, TValue? by = null, CancellationToken ct = default)
         where TValue : struct, System.Numerics.INumber<TValue> =>
-        AdjustCoreAsync(EntityKey.Of(id), property, -(by ?? TValue.One), ct);
+        AdjustCoreAsync(EntityKey.Of(id), property, by ?? TValue.One, ct, subtract: true);   // negating would wrap an unsigned value
 
-    private async ValueTask<Result<bool>> AdjustCoreAsync<TValue>(EntityKey key, Expression<Func<T, TValue>> property, TValue delta, CancellationToken ct)
+    private async ValueTask<Result<bool>> AdjustCoreAsync<TValue>(EntityKey key, Expression<Func<T, TValue>> property, TValue delta, CancellationToken ct,
+        bool subtract = false)
         where TValue : struct
     {
         var accessor = Accessor();
@@ -311,7 +312,7 @@ public sealed class Repository<T>
         if (body is not MemberExpression { Expression: ParameterExpression } member || map.FindProperty(member.Member.Name) is not { } column)
             return DataErrors.Validation($"'{property}' is not a mapped property of {typeof(T).Name}.");
 
-        var plan = WritePlanner.Adjust(map, key, column, delta, _db.WriteContext);
+        var plan = WritePlanner.Adjust(map, key, column, delta, _db.WriteContext, subtract);
         if (plan.IsFailure) return plan.Error!;
         var result = await _db.ExecuteWritesAsync([plan.Value!], Array.Empty<T>(), accessor.Value!, ct).ConfigureAwait(false);
         return result.IsSuccess ? Result<bool>.Success(result.Value > 0) : result.Error!;

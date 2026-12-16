@@ -164,6 +164,11 @@ public enum SqlFunction
     /// look different from their DateTime values render anything (SQLite appends <c>+00:00</c>).
     /// </summary>
     UtcOffset,
+    /// <summary>
+    /// A <see cref="System.TimeSpan"/> column that compares and sorts by duration. Only written for dialects with
+    /// <see cref="SqlDialect.IntervalsNeedOrdering"/> (SQLite, where durations are text).
+    /// </summary>
+    IntervalOrder,
 }
 
 /// <summary>Join kinds.</summary>

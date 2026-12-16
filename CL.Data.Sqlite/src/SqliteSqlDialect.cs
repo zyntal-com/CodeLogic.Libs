@@ -24,6 +24,9 @@ public sealed class SqliteSqlDialect : SqlDialect
     }
 
     /// <inheritdoc />
+    public override bool IntervalsNeedOrdering => true;   // stored as text: '1.00:00:00' sorts before '12:00:00'
+
+    /// <inheritdoc />
     public override void RenderLock(SqlWriter w, LockClause clause) { }   // BEGIN IMMEDIATE transactions serialize writers
 
     /// <inheritdoc />
@@ -59,6 +62,7 @@ public sealed class SqliteSqlDialect : SqlDialect
                 w.Append("datetime(unixepoch(").Expr(a[0]).Append(") - ((unixepoch(").Expr(a[0]).Append(") % ").Operand(a[1])
                  .Append(" + ").Operand(a[1]).Append(") % ").Operand(a[1]).Append("), 'unixepoch')");
                 break;
+            case SqlFunction.IntervalOrder: w.Append('(').Expr(a[0]).Append(" COLLATE ").Append(SqliteFunctions.DurationCollation).Append(')'); break;
             case SqlFunction.UtcOffset: w.Append('(').Expr(a[0]).Append(" || '+00:00')"); break;
             // A decimal has no storage class of its own: REAL makes the division fractional.
             case SqlFunction.CastDouble or SqlFunction.CastDecimal: w.Append("CAST(").Expr(a[0]).Append(" AS REAL)"); break;

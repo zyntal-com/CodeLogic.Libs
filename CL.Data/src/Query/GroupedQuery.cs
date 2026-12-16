@@ -139,7 +139,7 @@ public sealed class GroupedQuery<T, TKey>
         List<OrderItem> order = [];
         foreach (var (key, descending) in _order)
         {
-            var translated = SqlTranslator.TranslateValue(key, GroupScope(key));
+            var translated = SqlTranslator.TranslateOrdered(key, GroupScope(key));
             if (translated.IsFailure) return translated.Error!;
             order.Add(new OrderItem(translated.Value!, descending));
         }

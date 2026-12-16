@@ -61,7 +61,7 @@ public sealed class MySqlDdlGenerator(SqlDialect dialect) : DdlGenerator(dialect
 
     /// <inheritdoc />
     protected override string ImplicitDefault(ColumnSchema column) =>
-        column.StoreType.Equals("json", StringComparison.OrdinalIgnoreCase)
+        column.Json || column.StoreType.Equals("json", StringComparison.OrdinalIgnoreCase)
             ? "('{}')"  // JSON requires a valid document, not an empty SQL string.
             : column.StoreType.Equals("time", StringComparison.OrdinalIgnoreCase) || column.StoreType.StartsWith("time(", StringComparison.OrdinalIgnoreCase)
             ? "'00:00:00'"
@@ -106,6 +106,8 @@ public sealed class MySqlDdlGenerator(SqlDialect dialect) : DdlGenerator(dialect
                 _ => null,
             };
             var target = Table(change.Table, change.Schema);
+            // A change that has to run in steps (new type, then NULLs replaced, then NOT NULL) cannot be a clause.
+            if (change is AlterColumnChange steps && BackfillNulls(steps).Count > 0 && BackfillsAfterTypeChange(steps)) clause = null;
             if (clause is null || (table is not null && table != target))
                 Flush();
             if (clause is null)
@@ -149,6 +151,13 @@ public sealed class MySqlDdlGenerator(SqlDialect dialect) : DdlGenerator(dialect
             || type.Contains("text", StringComparison.OrdinalIgnoreCase) || type.StartsWith("enum(", StringComparison.OrdinalIgnoreCase)
             || type.StartsWith("set(", StringComparison.OrdinalIgnoreCase);
         return character ? to with { CharacterSet = change.From.CharacterSet, Collation = change.From.Collation } : to;
+    }
+
+    /// <summary>Between types of one family the replacement value fits both, and the table is copied only once.</summary>
+    protected override bool BackfillsAfterTypeChange(AlterColumnChange change)
+    {
+        var (from, to) = (Family(change.From.StoreType), Family(change.To.StoreType));
+        return from != to && !(from == "char" && to == "text");
     }
 
     // Types whose defaults can be carried over to one another as they are; any other type only to itself.

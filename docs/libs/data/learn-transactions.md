@@ -12,7 +12,7 @@
 - **Success** commits.
 - **An error result** rolls back, and `InTransactionAsync` returns that error.
 - **An exception** rolls back and propagates.
-- A deadlock or lock timeout returned by the callback permits another attempt only after successful rollback. The default is three total attempts. Let the helper own commit and rollback. Recreate mutable inputs on each attempt. Use `maxAttempts: 1` for external side effects, procedures with independent commits or MySQL DDL.
+- A deadlock, serialization failure or lock timeout, returned by the callback or by the commit, permits another attempt only after successful rollback. An unconfirmed commit never does. The default is three total attempts. Let the helper own commit and rollback. Recreate mutable inputs on each attempt. Use `maxAttempts: 1` for external side effects, procedures with independent commits or MySQL DDL.
 
 ### Recovering after a failure
 

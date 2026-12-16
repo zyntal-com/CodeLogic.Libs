@@ -1,5 +1,9 @@
 # Changelog
 
+## 5.0 audit round 6
+
+- An output directory given with a trailing slash is used as given.
+
 ## 5.0 audit round 5
 
 - A MySQL `tinyint(1)` column is scaffolded as `bool` instead of `sbyte`. That is how CL.Data stores a `bool` and how the driver reads the column.

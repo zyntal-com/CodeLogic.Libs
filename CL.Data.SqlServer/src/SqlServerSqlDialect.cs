@@ -37,6 +37,9 @@ public sealed class SqlServerSqlDialect : SqlDialect
     public override bool UpsertRequiresTransaction => true;
 
     /// <inheritdoc />
+    public override bool UpsertRejectsDuplicateKeys => true;   // the second INSERT ... SELECT inserts both rows
+
+    /// <inheritdoc />
     public override int UpsertParameterMultiplier => 2;
 
     /// <inheritdoc />
@@ -287,14 +290,16 @@ public sealed class SqlServerSqlDialect : SqlDialect
     {
         var insert = upsert.Insert;
         var target = insert.Table with { Alias = null };
-        var name = target.Name;
+        // The incoming rows are called 'excluded'; a table of that name gets an alias.
+        var existing = target.Name.Equals(ExcludedAlias, StringComparison.OrdinalIgnoreCase) ? target with { Alias = "upsert_target" } : target;
+        var name = existing.Alias ?? target.Name;
 
         if (!upsert.IgnoreOnConflict && upsert.UpdateSet.Count > 0)
         {
             w.Append("UPDATE ").Identifier(name).Append(" SET ");
             w.List(upsert.UpdateSet, (writer, s) => writer.Identifier(name).Append('.').Identifier(s.Column).Append(" = ")
                 .Expr(QualifyColumns(s.Value, name)));
-            w.Append(" FROM ").Table(target).Append(" WITH (UPDLOCK, SERIALIZABLE) INNER JOIN ");
+            w.Append(" FROM ").Table(existing).Append(" WITH (UPDLOCK, SERIALIZABLE) INNER JOIN ");
             Source(w, insert);
             w.Append(" ON ");
             KeyMatch(w, upsert.ConflictColumns, name);
@@ -311,7 +316,7 @@ public sealed class SqlServerSqlDialect : SqlDialect
             w.List(insert.Columns, static (writer, c) => writer.Identifier(ExcludedAlias).Append('.').Identifier(c));
             w.Append(" FROM ");
             Source(w, insert);
-            w.Append(" WHERE NOT EXISTS (SELECT 1 FROM ").Table(target).Append(" WITH (UPDLOCK, SERIALIZABLE) WHERE ");
+            w.Append(" WHERE NOT EXISTS (SELECT 1 FROM ").Table(existing).Append(" WITH (UPDLOCK, SERIALIZABLE) WHERE ");
             KeyMatch(w, upsert.ConflictColumns, name);
             w.Append(')');
         });
