@@ -1,5 +1,12 @@
 # Changelog
 
+## 5.0 audit round 6
+
+- **`TimeSpan` columns sort and compare by duration.** They are stored as text, so `1.00:00:00` came before `12:00:00` in `OrderBy`, `<`, `>`, `MIN`, `MAX` and cursor paging. Stored values do not change. Queries use a collation that CL.Data registers on its connections; raw SQL can use it as `COLLATE cl_duration`.
+- **New required date, time and duration columns can be read for existing rows.** They got an empty text, which failed with a `FormatException`. Columns already added this way need their empty values replaced once.
+- **Schema sync can drop or rename a column that has a `COLLATE` clause.**
+- Other fixes (concurrent start, batches, unsigned decrements): see CodeLogic.Data.
+
 ## 5.0 dependency updates (December 2026)
 
 - Upgrade Microsoft.Data.Sqlite from 11.0.0 to 11.0.1.

@@ -91,13 +91,9 @@ public sealed class SchemaSync
         if (provider.Introspector is not { } introspector) return DataErrors.Unsupported($"{provider.Name} has no schema introspector.");
 
         // One process at a time: the lock lives on its own connection for the whole run.
-        DataLock? held = null;
-        if (provider.Capabilities.AdvisoryLocks)
-        {
-            var acquired = await _db.AcquireLockAsync(LockName, options.LockTimeout, ct).ConfigureAwait(false);
-            if (acquired.IsFailure) return acquired.Error!;
-            held = acquired.Value!;
-        }
+        var acquired = await SystemTables.LockAsync(_db, LockName, options.LockTimeout, ct).ConfigureAwait(false);
+        if (acquired.IsFailure) return acquired.Error!;
+        var held = acquired.Value!;
 
         try
         {
@@ -105,18 +101,72 @@ public sealed class SchemaSync
             if (state.IsFailure) return state.Error!;
 
             List<TableSyncResult> results = [];
-            foreach (var map in Order(maps, _db.NamingPolicy, _db.Provider.GetDefaultSchema(_db.Config)))
+            List<DeferredKeys> deferred = [];
+            var ordered = Order(maps, _db.NamingPolicy, _db.Provider.GetDefaultSchema(_db.Config));
+            var later = ordered.Select(TableKey).ToHashSet();
+            foreach (var map in ordered)
             {
-                var result = await SyncTableAsync(map, level, options.Force, state.Value!, introspector, ct).ConfigureAwait(false);
+                later.Remove(TableKey(map));
+                var result = await SyncTableAsync(map, level, options.Force, state.Value!, introspector, later, deferred, ct).ConfigureAwait(false);
                 if (result.IsFailure) return result.Error!;
                 results.Add(result.Value!);
+            }
+            // Every table exists now: add the keys that close a cycle. Until then the tables' fingerprints are not recorded,
+            // so a sync that stops before this point is completed by the next one.
+            foreach (var keys in deferred)
+            {
+                var added = await ApplyAsync(keys.Table, keys.Changes, null, ct).ConfigureAwait(false);
+                if (added.IsFailure) return added.Error!;
+                if (keys.Fingerprint is null) continue;
+                var saved = await SaveStateAsync(keys.Table, keys.Fingerprint, ct).ConfigureAwait(false);
+                if (saved.IsFailure) return saved.Error!;
             }
             return new SchemaSyncReport(results);
         }
         finally
         {
-            if (held is not null) await held.DisposeAsync().ConfigureAwait(false);
+            await held.DisposeAsync().ConfigureAwait(false);
         }
+    }
+
+    /// <summary>Foreign keys of one table that wait until the table they reference exists.</summary>
+    /// <param name="Table">State key of the table.</param>
+    /// <param name="Changes">The keys to add.</param>
+    /// <param name="Fingerprint">Recorded once they are added; null when the table has pending changes.</param>
+    private sealed record DeferredKeys(string Table, IReadOnlyList<SchemaChange> Changes, string? Fingerprint);
+
+    private (string? Schema, string Table) TableKey(EntityMap map) =>
+        (_db.Provider.Capabilities.Schemas ? map.Schema ?? _db.Provider.GetDefaultSchema(_db.Config) : null, map.GetNames(_db.NamingPolicy).Table);
+
+    /// <summary>
+    /// Splits off the foreign keys of <paramref name="changes"/> that reference one of the tables in <paramref name="later"/>,
+    /// which are created after this one (tables that reference each other have no order without such a key). Nothing is
+    /// split where a key may reference a table that does not exist yet (SQLite).
+    /// </summary>
+    internal static (IReadOnlyList<SchemaChange> Now, IReadOnlyList<SchemaChange> Deferred) SplitForwardKeys(DdlGenerator ddl,
+        IReadOnlyList<SchemaChange> changes, IReadOnlySet<(string? Schema, string Table)> later)
+    {
+        if (later.Count == 0 || ddl.DeferredRestoreForeignKeys) return (changes, []);
+        bool Forward(string? schema, ForeignKeySchema fk) => later.Contains((fk.ReferencedSchema ?? schema, fk.ReferencedTable));
+        List<SchemaChange> now = [];
+        List<SchemaChange> deferred = [];
+        foreach (var change in changes)
+        {
+            switch (change)
+            {
+                case AddForeignKeyChange add when Forward(add.Schema, add.ForeignKey):
+                    deferred.Add(add);
+                    break;
+                case CreateTableChange { Definition: var table } when table.ForeignKeys.Any(fk => Forward(table.Schema, fk)):
+                    now.Add(new CreateTableChange(table with { ForeignKeys = table.ForeignKeys.Where(fk => !Forward(table.Schema, fk)).ToArray() }));
+                    deferred.AddRange(table.ForeignKeys.Where(fk => Forward(table.Schema, fk)).Select(fk => new AddForeignKeyChange(table.Name, table.Schema, fk, table)));
+                    break;
+                default:
+                    now.Add(change);
+                    break;
+            }
+        }
+        return (now, deferred);
     }
 
     /// <summary>Plans the changes for <typeparamref name="T"/> at <paramref name="level"/> without applying anything (drift checks).</summary>
@@ -156,8 +206,12 @@ public sealed class SchemaSync
         var ddl = provider.Ddl;
 
         List<SchemaScriptTable> tables = [];
-        foreach (var map in Order(maps, _db.NamingPolicy, _db.Provider.GetDefaultSchema(_db.Config)))
+        List<SchemaScriptTable> closing = [];
+        var ordered = Order(maps, _db.NamingPolicy, _db.Provider.GetDefaultSchema(_db.Config));
+        var later = ordered.Select(TableKey).ToHashSet();
+        foreach (var map in ordered)
         {
+            later.Remove(TableKey(map));
             var desired = SchemaBuilder.FromMap(map, provider, _db.Config);
             if (desired.IsFailure) return desired.Error!;
             var actual = await introspector.ReadTableAsync(_db, desired.Value!.Name, desired.Value.Schema, ct).ConfigureAwait(false);
@@ -165,14 +219,21 @@ public sealed class SchemaSync
             var plan = SchemaDiff.Compare(desired.Value, actual.Value, level);
             if (plan.IsEmpty) continue;
             var key = desired.Value.Schema is null ? desired.Value.Name : desired.Value.Schema + "." + desired.Value.Name;
-            try { tables.Add(new SchemaScriptTable(key, plan.Apply, plan.Pending, ddl.GenerateAll(plan.Apply, actual.Value))); }
+            var (now, deferred) = SplitForwardKeys(ddl, plan.Apply, later);
+            try
+            {
+                if (now.Count > 0 || plan.Pending.Count > 0)
+                    tables.Add(new SchemaScriptTable(key, now, plan.Pending, ddl.GenerateAll(now, actual.Value)));
+                if (deferred.Count > 0) closing.Add(new SchemaScriptTable(key, deferred, [], ddl.GenerateAll(deferred)));
+            }
             catch (SqlRenderException ex) { return DataErrors.Unsupported(ex.Message); }
         }
-        return new SchemaScript(provider.Name, level, ddl.SessionSetup, ddl.SessionTeardown, tables);
+        return new SchemaScript(provider.Name, level, ddl.SessionSetup, ddl.SessionTeardown, [.. tables, .. closing]);
     }
 
     private async ValueTask<Result<TableSyncResult>> SyncTableAsync(EntityMap map, SchemaSyncLevel level, bool force,
-        Dictionary<string, string> state, SchemaIntrospector introspector, CancellationToken ct)
+        Dictionary<string, string> state, SchemaIntrospector introspector, IReadOnlySet<(string? Schema, string Table)> later,
+        List<DeferredKeys> deferred, CancellationToken ct)
     {
         var desiredResult = SchemaBuilder.FromMap(map, _db.Provider, _db.Config);
         if (desiredResult.IsFailure) return desiredResult.Error!;
@@ -195,9 +256,11 @@ public sealed class SchemaSync
             if (backup.IsFailure) return DataErrors.SchemaSyncFailed(key, $"backup to '{folder}' failed; nothing was changed", backup.Error);
         }
 
-        if (plan.Apply.Count > 0)
+        var (immediate, forward) = SplitForwardKeys(_db.Provider.Ddl, plan.Apply, later);
+        if (forward.Count > 0) deferred.Add(new DeferredKeys(key, forward, plan.Pending.Count == 0 ? fingerprint : null));
+        if (immediate.Count > 0)
         {
-            var applied = await ApplyAsync(key, plan.Apply, actual.Value, ct).ConfigureAwait(false);
+            var applied = await ApplyAsync(key, immediate, actual.Value, ct).ConfigureAwait(false);
             if (applied.IsFailure) return applied.Error!;
         }
 
@@ -219,8 +282,11 @@ public sealed class SchemaSync
             return new TableSyncResult(key, TableSyncOutcome.Drift, appliedText, pendingText);
         }
 
-        var saved = await SaveStateAsync(key, fingerprint, ct).ConfigureAwait(false);
-        if (saved.IsFailure) return saved.Error!;
+        if (forward.Count == 0)
+        {
+            var saved = await SaveStateAsync(key, fingerprint, ct).ConfigureAwait(false);
+            if (saved.IsFailure) return saved.Error!;
+        }
         state[key] = fingerprint;
         var outcome = actual.Value is null ? TableSyncOutcome.Created : plan.Apply.Count > 0 ? TableSyncOutcome.Altered : TableSyncOutcome.UpToDate;
         return new TableSyncResult(key, outcome, appliedText, []);

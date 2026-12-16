@@ -398,7 +398,11 @@ public static class WritePlanner
         List<WriteCommand> commands = [];
         var first = 0;
         var collector = new ValueCollector();
-        foreach (var chunk in entities.Chunk(perStatement))
+        // A key that appears twice goes into a later statement, so it updates the row the earlier one wrote.
+        var chunks = ctx.Dialect.UpsertRejectsDuplicateKeys && entities.Count > 1
+            ? ChunkByDistinctKey(accessor, entities, conflict, perStatement)
+            : entities.Chunk(perStatement);
+        foreach (var chunk in chunks)
         {
             var values = new IReadOnlyList<SqlExpr>[chunk.Length];
             for (var r = 0; r < chunk.Length; r++)
@@ -447,13 +451,47 @@ public static class WritePlanner
         return commands;
     }
 
+    /// <summary>
+    /// Splits <paramref name="entities"/>, in order, into chunks of at most <paramref name="size"/> rows in which no conflict
+    /// key appears twice. A key with a null part never conflicts.
+    /// </summary>
+    private static IEnumerable<T[]> ChunkByDistinctKey<T>(IEntityAccessor<T> accessor, IReadOnlyList<T> entities, ColumnMap[] conflict, int size)
+    {
+        List<T> chunk = [];
+        HashSet<EntityKey> keys = [];
+        foreach (var entity in entities)
+        {
+            var parts = new object[conflict.Length];
+            var complete = true;
+            for (var i = 0; i < parts.Length; i++)
+            {
+                if (accessor.GetValue(entity, conflict[i].Ordinal) is { } part) parts[i] = part;
+                else complete = false;
+            }
+            var key = complete ? EntityKey.Of(parts) : default;
+            if (chunk.Count == size || (complete && keys.Contains(key)))
+            {
+                yield return chunk.ToArray();
+                chunk.Clear();
+                keys.Clear();
+            }
+            chunk.Add(entity);
+            if (complete) keys.Add(key);
+        }
+        if (chunk.Count > 0) yield return chunk.ToArray();
+    }
+
     // ── Counters ────────────────────────────────────────────────────────────
 
     /// <summary>
     /// Plans an atomic <c>col = col + delta</c> on the row with <paramref name="key"/>, also writing <c>[UpdatedAt]</c>,
     /// <c>[UpdatedBy]</c> and bumping an integer concurrency token. Soft-deleted rows are left alone.
     /// </summary>
-    public static Result<WriteCommand> Adjust(EntityMap map, EntityKey key, ColumnMap column, object delta, WriteContext ctx)
+    public static Result<WriteCommand> Adjust(EntityMap map, EntityKey key, ColumnMap column, object delta, WriteContext ctx) =>
+        Adjust(map, key, column, delta, ctx, subtract: false);
+
+    /// <summary>Plans <c>col = col - delta</c> when <paramref name="subtract"/> is set (an unsigned delta cannot be negated).</summary>
+    internal static Result<WriteCommand> Adjust(EntityMap map, EntityKey key, ColumnMap column, object delta, WriteContext ctx, bool subtract)
     {
         if (map.Key.IsEmpty) return DataErrors.NoPrimaryKey(map.ClrType.Name);
         if (key.Count != map.Key.Columns.Count)
@@ -464,7 +502,7 @@ public static class WritePlanner
         var names = map.GetNames(ctx.Policy);
         var name = names.Of(column);
         var now = ctx.Time.GetUtcNow();
-        List<SetItem> set = [new SetItem(name, new BinaryExpr(SqlBinaryOperator.Add, new ColumnExpr(name),
+        List<SetItem> set = [new SetItem(name, new BinaryExpr(subtract ? SqlBinaryOperator.Subtract : SqlBinaryOperator.Add, new ColumnExpr(name),
             new ParameterExpr(SqlParameterValue.ForColumn(delta, column))))];
         if (map.UpdatedAt is { } updatedAt && updatedAt != column) set.Add(new SetItem(names.Of(updatedAt), TimeValue(updatedAt, now)));
         if (map.UpdatedBy is { } updatedBy && ctx.User is not null)

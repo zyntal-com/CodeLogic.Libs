@@ -47,6 +47,13 @@ public sealed record ColumnSchema(string Name, string StoreType, bool Nullable, 
     /// </summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public bool IsGuid { get; init; }
+
+    /// <summary>
+    /// The kind of date, time or duration a model column holds (desired schemas only). Providers that store it as text
+    /// (SQLite) need it to pick a default existing rows can be read with. Not compared by the diff.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public DataType? TimeType { get; init; }
 }
 
 /// <summary>An index.</summary>

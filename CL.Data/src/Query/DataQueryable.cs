@@ -137,7 +137,7 @@ internal sealed class DataLinqProvider<TRoot>(Database database) : IDataLinqProv
         }
         if (method is nameof(Queryable.OrderBy) or nameof(Queryable.OrderByDescending) or nameof(Queryable.ThenBy) or nameof(Queryable.ThenByDescending))
         {
-            var key = SqlTranslator.TranslateValue(lambda, scope);
+            var key = SqlTranslator.TranslateOrdered(lambda, scope);
             if (key.IsFailure) return key.Error!;
             var order = new OrderItem(key.Value!, method.EndsWith("Descending", StringComparison.Ordinal));
             select = select with { OrderBy = method.StartsWith("Then", StringComparison.Ordinal) ? [.. select.OrderBy, order] : [order] };

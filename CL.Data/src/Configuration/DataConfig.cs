@@ -27,7 +27,7 @@ public sealed class DataConfig : ConfigModelBase
 
     /// <summary>Name of the connection used by <c>Db()</c> without a name.</summary>
     [ConfigField(Label = "Default Connection", Description = "Connection used when no name is given.", Group = "General", Order = 1)]
-    public string DefaultConnection { get; set; } = "Default";
+    public string DefaultConnection { get; set => field = value ?? ""; } = "Default";
 
     /// <summary>Connections by name (case-insensitive, also after the configuration is loaded from JSON).</summary>
     [ConfigField(Label = "Connections", Group = "Connections", Order = 10)]
@@ -40,7 +40,7 @@ public sealed class DataConfig : ConfigModelBase
 
     /// <summary>Enabled connections, by name.</summary>
     public IEnumerable<KeyValuePair<string, DataConnectionConfig>> EnabledConnections =>
-        Enabled ? Connections.Where(kv => kv.Value.Enabled) : [];
+        Enabled ? Connections.Where(kv => kv.Value is { Enabled: true }) : [];
 
     /// <summary>
     /// Checks the shape of the configuration. Provider-specific rules (for example SQL Server

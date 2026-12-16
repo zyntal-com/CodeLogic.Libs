@@ -1,5 +1,15 @@
 # Changelog
 
+## 5.0 audit round 6
+
+- **Restoring a backup keeps `timestamp` values** when the session's time zone is not UTC. They were shifted by its offset. Existing backups hold the right values and restore correctly now.
+- **Restoring a table whose identity values are all below 1 works.** Setting the sequence failed.
+- **A `ListenAsync` handler may dispose its own listener.** It waited for itself forever.
+- **`uint`, `ushort`, `ulong` and `sbyte` values can be written,** also in bulk. Npgsql refuses these types. Columns keep their signed types, so `uint` values above 2,147,483,647 need `[Column(DataType = DataType.BigInt)]`.
+- **Collations such as `en_US.utf8` and `C` are quoted** when a column is created.
+- **New required `interval`, `json` and range columns** get a valid value for existing rows.
+- Serializable conflicts at commit, repeated keys in `UpsertManyAsync`, foreign-key cycles and other fixes: see CodeLogic.Data.
+
 ## 5.0 audit round 5
 
 - **Values of `timestamp` columns do not depend on the session's time zone.** For a column declared as `timestamp` (without time zone) through `NativeType` or `[PostgresColumn(Type = ...)]`, the value was sent as `timestamptz` and shifted by the server when the session is not in UTC; bulk copy failed. The UTC clock time is now stored and compared. **Rows written earlier from a session in another time zone hold shifted values and need a manual correction.**

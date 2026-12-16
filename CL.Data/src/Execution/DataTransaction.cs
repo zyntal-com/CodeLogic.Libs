@@ -20,6 +20,7 @@ public sealed class DataTransaction : IAsyncDisposable
     private readonly IReadOnlyList<string> _teardown;
     private List<string>? _deferredInvalidations;
     private bool _completed;
+    private bool _commitRejected;
     private Error? _rollbackOnly;
     private Error? _unconfirmed;
     private bool _dirty;
@@ -105,7 +106,11 @@ public sealed class DataTransaction : IAsyncDisposable
         var result = await _owner.Executor.CommitAsync(_owner.Primary, _connection, _transaction, ct).ConfigureAwait(false);
         if (result.IsFailure)
         {
-            if (result.Error!.Code != DataErrors.CommitUnconfirmedCode) return result;
+            if (result.Error!.Code != DataErrors.CommitUnconfirmedCode)
+            {
+                _commitRejected = result.Error.Code != DataErrors.CancelledCode;   // a cancelled commit was never sent
+                return result;
+            }
             _dirty = true;
             _unconfirmed = result.Error;
         }
@@ -139,6 +144,12 @@ public sealed class DataTransaction : IAsyncDisposable
         try
         {
             await _transaction.RollbackAsync(ct).ConfigureAwait(false);
+            _completed = true;
+            return Result.Success();
+        }
+        catch (InvalidOperationException) when (_commitRejected)
+        {
+            // The database rolled back when it rejected the commit; the driver has nothing left to roll back.
             _completed = true;
             return Result.Success();
         }
@@ -234,6 +245,7 @@ public sealed class DataTransaction : IAsyncDisposable
         if (!_completed)
         {
             try { await _transaction.RollbackAsync(CancellationToken.None).ConfigureAwait(false); }
+            catch (InvalidOperationException) when (_commitRejected) { /* rolled back with the rejected commit */ }
             catch { _dirty = true; Telemetry.DataTelemetry.RecoveryFailed("transaction.rollback"); }
             _completed = true;
         }

@@ -301,6 +301,8 @@ public sealed class MySqlTypeMapper : ITypeMapper
         return column.DataType switch
         {
             DataType.Boolean => "TINYINT(1)",
+            // A byte is 0 to 255; signed TINYINT stops at 127.
+            DataType.TinyInt when IsByte(column) => "TINYINT UNSIGNED",
             DataType.TinyInt => "TINYINT" + unsigned,
             DataType.SmallInt => "SMALLINT" + unsigned,
             DataType.Int => "INT" + unsigned,
@@ -328,6 +330,9 @@ public sealed class MySqlTypeMapper : ITypeMapper
             _ => string.Create(CultureInfo.InvariantCulture, $"VARCHAR({size})"),
         };
     }
+
+    private static bool IsByte(ColumnMap column) =>
+        column.Converter is null && (column.ValueType.IsEnum ? Enum.GetUnderlyingType(column.ValueType) : column.ValueType) == typeof(byte);
 
     /// <inheritdoc />
     public DbParameter CreateParameter<TValue>(string name, TValue value, ColumnMap? column) =>

@@ -1,5 +1,10 @@
 # Changelog
 
+## 5.0 audit round 6
+
+- **A `byte` is stored as `TINYINT UNSIGNED`.** It was a signed `TINYINT`, so values above 127 failed. This also applies to enums based on `byte`. Existing columns show up as a difference: schema sync changes them at the Full level and reports them as pending below it. To do it yourself: `ALTER TABLE t MODIFY COLUMN c TINYINT UNSIGNED NOT NULL`.
+- Foreign-key cycles between new tables, retyped required columns and other fixes: see CodeLogic.Data.
+
 ## 5.0 audit round 5
 
 - **Schema sync keeps a column's default and comment when it changes the column.** `MODIFY COLUMN` restates the whole definition, so widening a column dropped a `DEFAULT` or `COMMENT` that only the database declares. A default is kept when it is still valid for the new type.

@@ -68,7 +68,6 @@ public sealed class DatabaseCacheBus : ICacheInvalidationBus
 
     private const int MaxTagsLength = 4000;
     private const string EncodedSuffix = ":v2";
-    private static string ConnectionWildcard(string tag) => tag[..(tag.IndexOf('|') + 1)] + "*";
     private readonly Database _db;
     private readonly TimeSpan _retention;
     private Action<IReadOnlyList<string>>? _handler;
@@ -111,27 +110,73 @@ public sealed class DatabaseCacheBus : ICacheInvalidationBus
             Telemetry.DataTelemetry.RecoveryFailed("cache.publish");
             return;
         }
-        var node = Node;
-        string text;
+        foreach (var (encoded, text) in Rows(tags))
+        {
+            var node = encoded ? Node + EncodedSuffix : Node;
+            var published = await _db.ExecuteSqlAsync(
+                $"INSERT INTO {CL.Data.Schema.SystemTables.Name(_db, Table)} ({SqlKit.Identifier("node")}, {SqlKit.Identifier("tags")}, {SqlKit.Identifier("created_at")}) VALUES ({node}, {text}, {_db.Options.Time.GetUtcNow()})",
+                ct, invalidate: false).ConfigureAwait(false);
+            if (published.IsFailure) Telemetry.DataTelemetry.RecoveryFailed("cache.publish");
+        }
+    }
+
+    /// <summary>
+    /// The rows that carry <paramref name="tags"/>: one where they fit. Otherwise the table and row tags of each connection
+    /// become its wildcard, and what is left (the application's own tags stay exact) is spread over as many rows as needed.
+    /// </summary>
+    private static IEnumerable<(bool Encoded, string Text)> Rows(IReadOnlyList<string> tags)
+    {
+        static string Encode(string tag) => Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(tag));
+        var collapsed = tags.Select(Collapse).Distinct(StringComparer.Ordinal).ToArray();
+        var plain = collapsed.Where(tag => !tag.Contains('\n')).ToArray();
         if (tags.Any(tag => tag.Contains('\n')))
         {
             // The first line holds exact tags. Older subscribers split on newlines and invalidate
             // the affected connections using the wildcard lines that follow it.
-            var fallback = string.Join('\n', tags.Select(ConnectionWildcard).Distinct(StringComparer.Ordinal));
-            var encoded = string.Join(',', tags.Select(tag => Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(tag))));
-            text = encoded + "\n" + fallback;
-            if (text.Length <= MaxTagsLength) node += EncodedSuffix;
-            else text = fallback;
+            var text = string.Join(',', tags.Select(Encode)) + "\n" + string.Join('\n', plain);
+            if (text.Length <= MaxTagsLength)
+            {
+                yield return (true, text);
+                yield break;
+            }
         }
-        else
+        else if (string.Join('\n', tags) is { Length: <= MaxTagsLength } text)
         {
-            text = string.Join('\n', tags);
-            if (text.Length > MaxTagsLength) text = ConnectionWildcard(tags[0]);
+            yield return (false, text);
+            yield break;
         }
-        var published = await _db.ExecuteSqlAsync(
-            $"INSERT INTO {CL.Data.Schema.SystemTables.Name(_db, Table)} ({SqlKit.Identifier("node")}, {SqlKit.Identifier("tags")}, {SqlKit.Identifier("created_at")}) VALUES ({node}, {text}, {_db.Options.Time.GetUtcNow()})",
-            ct, invalidate: false).ConfigureAwait(false);
-        if (published.IsFailure) Telemetry.DataTelemetry.RecoveryFailed("cache.publish");
+
+        var row = new System.Text.StringBuilder();
+        foreach (var tag in plain)
+        {
+            if (tag.Length > MaxTagsLength)
+            {
+                Telemetry.DataTelemetry.RecoveryFailed("cache.publish");   // no row can hold it
+                continue;
+            }
+            if (row.Length > 0 && row.Length + 1 + tag.Length > MaxTagsLength)
+            {
+                yield return (false, row.ToString());
+                row.Clear();
+            }
+            if (row.Length > 0) row.Append('\n');
+            row.Append(tag);
+        }
+        if (row.Length > 0) yield return (false, row.ToString());
+        foreach (var tag in collapsed.Where(tag => tag.Contains('\n')))
+        {
+            if (Encode(tag) is { Length: < MaxTagsLength } exact) yield return (true, exact + "\n");
+            else Telemetry.DataTelemetry.RecoveryFailed("cache.publish");
+        }
+    }
+
+    /// <summary>The connection's wildcard for a tag CL.Data made (<c>main|table:orders</c>); any other tag unchanged.</summary>
+    private static string Collapse(string tag)
+    {
+        var at = tag.IndexOf('|');
+        var kind = tag.AsSpan(at + 1);
+        return at >= 0 && (kind.StartsWith("table:") || kind.StartsWith("entity:") || kind.StartsWith("entities:") || kind is "*")
+            ? tag[..(at + 1)] + "*" : tag;
     }
 
     /// <summary>Reads invalidations published by other nodes since the last poll and applies them. Returns how many rows were applied.</summary>
@@ -155,9 +200,7 @@ public sealed class DatabaseCacheBus : ICacheInvalidationBus
             if (sender.SequenceEqual(Node)) continue;
             try
             {
-                _handler?.Invoke(encoded
-                    ? row.Tags[..row.Tags.IndexOf('\n')].Split(',').Select(tag => System.Text.Encoding.UTF8.GetString(Convert.FromBase64String(tag))).ToArray()
-                    : row.Tags.Split('\n'));
+                _handler?.Invoke(encoded ? DecodeTags(row.Tags) : row.Tags.Split('\n'));
             }
             catch (Exception ex)
             {
@@ -183,6 +226,25 @@ public sealed class DatabaseCacheBus : ICacheInvalidationBus
             await _db.ExecuteSqlAsync($"DELETE FROM {CL.Data.Schema.SystemTables.Name(_db, Table)} WHERE {SqlKit.Identifier("created_at")} < {_db.Options.Time.GetUtcNow() - _retention}",
                 ct, invalidate: false).ConfigureAwait(false);
         return applied;
+    }
+
+    /// <summary>
+    /// The exact tags of an encoded row. A damaged row must not stop every later invalidation: its wildcard lines are used
+    /// instead, and a row without any is skipped.
+    /// </summary>
+    private static string[] DecodeTags(string text)
+    {
+        var lines = text.Split('\n');
+        try
+        {
+            if (lines.Length > 1)
+                return lines[0].Split(',').Select(tag => System.Text.Encoding.UTF8.GetString(Convert.FromBase64String(tag))).ToArray();
+        }
+        catch (FormatException)
+        {
+            Telemetry.DataTelemetry.RecoveryFailed("cache.decode");
+        }
+        return lines.Length > 1 ? lines[1..] : [];
     }
 
     /// <summary>Polls on <paramref name="scheduler"/> every <paramref name="interval"/> (default 500 ms).</summary>

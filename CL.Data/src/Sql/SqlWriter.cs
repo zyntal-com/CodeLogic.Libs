@@ -195,6 +195,15 @@ public sealed class SqlWriter
                 Where = null, Lock = null,
             };
         }
+        if (s.Lock is not null && !Dialect.LocksComputedRows && s.Joins.Count > 0 && !s.Distinct && s.GroupBy.Count == 0 && s.Having is null &&
+            s.Projection is [{ Expression: AggregateExpr { Operand: null } }])
+        {
+            // COUNT(*) over a join: lock the joined rows inside, count them outside.
+            s = new SelectStatement(new TableRef(s.From.Name, null, "locked_rows")
+            {
+                Subquery = s with { Projection = [new ProjectionItem(new LiteralExpr(1), "one")], OrderBy = [] },
+            }) { Projection = s.Projection };
+        }
         _sb.Append("SELECT ");
         if (s.Distinct) _sb.Append("DISTINCT ");
         Dialect.RenderSelectPrefix(this, s);

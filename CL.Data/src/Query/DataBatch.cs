@@ -170,7 +170,8 @@ public sealed class DataBatch
         }
         if (primary && replicaOnly)
             return DataErrors.Validation("The batch holds a query that must read the primary and one that must read a replica; one round trip reaches one server.");
-        var combined = string.Join(";\n", parts);
+        // The line break before the separator ends a raw statement's trailing comment, which would otherwise hide the separator.
+        var combined = string.Join(";\n", parts.Select((part, i) => _items[i].Raw is not null && EndsInLineComment(part) ? part + "\n" : part));
 
         var context = new CommandContext(_db, new CommandSpec(combined, parameters), CommandKind.Query, ct)
         {
@@ -215,6 +216,13 @@ public sealed class DataBatch
         if (result.IsSuccess)
             foreach (var publish in staged) publish();
         return result.ToResult();
+    }
+
+    /// <summary>True when the last line may be in a line comment (<c>--</c>, MySQL <c>#</c>); a false alarm only adds a line break.</summary>
+    private static bool EndsInLineComment(string sql)
+    {
+        var last = sql.AsSpan(sql.LastIndexOf('\n') + 1);
+        return last.Contains("--", StringComparison.Ordinal) || last.Contains('#');
     }
 
     private static async ValueTask ReadAllAsync(DbDataReader reader, List<Item> items, List<Action> staged, CancellationToken ct)

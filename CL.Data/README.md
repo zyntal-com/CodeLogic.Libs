@@ -44,7 +44,7 @@ var cheap = await db.Query<Product>().WithCache().Where(p => p.Price < 20m).Orde
 
 ### Handling interrupted writes
 
-Writes retry only connection opens. A transaction callback may run again after a deadlock or lock timeout and successful rollback. Use `maxAttempts: 1` for operations with external effects or implicit commits. On `data.rollback_failed`, roll back the entire transaction and discard its tracking scopes. On `data.commit_unconfirmed`, reconcile the operation ID on the primary before considering another write. Disposal cannot undo a durable commit.
+Writes retry only connection opens. A transaction callback may run again after a deadlock or lock timeout, also one reported by the commit, and successful rollback. Use `maxAttempts: 1` for operations with external effects or implicit commits. On `data.rollback_failed`, roll back the entire transaction and discard its tracking scopes. On `data.commit_unconfirmed`, reconcile the operation ID on the primary before considering another write. Disposal cannot undo a durable commit.
 
 Migration checksums cover version and description only. Keep released migrations immutable. A failed MySQL migration or restore can leave durable changes. Inspect the schema and history before resuming.
 

@@ -342,6 +342,12 @@ public sealed class PostgreSqlTypeMapper : ITypeMapper
                 DateTimeKind.Local => dt.ToUniversalTime(),
                 _ => DateTime.SpecifyKind(dt, DateTimeKind.Utc),
             }),
+            // PostgreSQL has no unsigned types and Npgsql does not accept them: send the next wider signed one.
+            uint u => new NpgsqlParameter<long>(name, u),
+            ushort u => new NpgsqlParameter<int>(name, u),
+            sbyte s => new NpgsqlParameter<short>(name, s),
+            ulong u and <= long.MaxValue => new NpgsqlParameter<long>(name, (long)u),
+            ulong u => new NpgsqlParameter<decimal>(name, u),
             _ => new NpgsqlParameter<TValue>(name, value),
         };
         if (column?.DataType == DataType.Json) parameter.NpgsqlDbType = NpgsqlDbType.Jsonb;
@@ -357,6 +363,11 @@ public sealed class PostgreSqlTypeMapper : ITypeMapper
         DateTimeOffset dto => dto.ToUniversalTime(),
         DateTime dt => DateTime.SpecifyKind(dt.Kind == DateTimeKind.Local ? dt.ToUniversalTime() : dt,
             IsPlainTimestamp(column) ? DateTimeKind.Unspecified : DateTimeKind.Utc),
+        uint u => (long)u,
+        ushort u => (int)u,
+        sbyte s => (short)s,
+        ulong u and <= long.MaxValue => (long)u,
+        ulong u => (decimal)u,
         _ => value,
     };
 

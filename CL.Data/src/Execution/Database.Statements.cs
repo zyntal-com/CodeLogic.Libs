@@ -106,7 +106,8 @@ public sealed partial class Database
 
     /// <summary>
     /// Runs <paramref name="work"/> in a transaction: commits when it succeeds, rolls back when it fails or throws, and
-    /// retries the whole unit (up to <paramref name="maxAttempts"/>) after a work deadlock or lock timeout and successful rollback. Inside an existing
+    /// retries the whole unit (up to <paramref name="maxAttempts"/>) after a deadlock, serialization failure or lock timeout of the work or
+    /// of the commit (when the database definitely rejected it) and a successful rollback. Inside an existing
     /// transaction the work joins it instead.
     /// </summary>
     public async ValueTask<Result<TResult>> InTransactionAsync<TResult>(Func<DataTransaction, CancellationToken, ValueTask<Result<TResult>>> work,
@@ -133,13 +134,20 @@ public sealed partial class Database
                 throw;
             }
 
+            Error failure;
             if (result.IsSuccess)
             {
                 var committed = await transaction.CommitAsync(ct).ConfigureAwait(false);
-                return committed.IsSuccess ? result : committed.Error!;
+                if (committed.IsSuccess) return result;
+                // Only a definite rejection can run again: an unconfirmed commit has its own code and may have taken effect.
+                failure = committed.Error!;
+                if (!IsRetryable(failure)) return failure;
             }
-            if (transaction.IsCompleted) return result;
-            var failure = result.Error!;
+            else
+            {
+                if (transaction.IsCompleted) return result;
+                failure = result.Error!;
+            }
             var rolledBack = await transaction.RollbackAsync(CancellationToken.None).ConfigureAwait(false);
             if (rolledBack.IsFailure) return DataErrors.RollbackFailed(failure, rolledBack.Error!);
 

@@ -50,10 +50,22 @@ public sealed class SqliteDdlGenerator(SqlDialect dialect) : DdlGenerator(dialec
 
     /// <summary>
     /// A Guid is a 16-byte BLOB: the general default (an empty text) cannot be read back as one, so existing rows get the
-    /// empty Guid.
+    /// empty Guid. The same goes for dates, times and durations, which are text in a fixed format.
     /// </summary>
     protected override string ImplicitDefault(ColumnSchema column) =>
-        column.IsGuid ? "X'00000000000000000000000000000000'" : base.ImplicitDefault(column);
+        column.IsGuid ? "X'00000000000000000000000000000000'"
+        : !column.StoreType.Equals("text", StringComparison.OrdinalIgnoreCase) ? base.ImplicitDefault(column)
+        : column.TimeType switch
+        {
+            DataType.Date => "'1970-01-01'",
+            DataType.Time or DataType.Interval => "'00:00:00'",
+            DataType.DateTime => "'1970-01-01 00:00:00'",
+            DataType.DateTimeOffset => "'1970-01-01 00:00:00+00:00'",
+            _ => base.ImplicitDefault(column),
+        };
+
+    /// <summary>A rebuild copies any value into the column's new type.</summary>
+    protected override bool BackfillsAfterTypeChange(AlterColumnChange change) => false;
 
     /// <inheritdoc />
     protected override bool SupportsInclude => false;
@@ -141,7 +153,7 @@ public sealed class SqliteDdlGenerator(SqlDialect dialect) : DdlGenerator(dialec
                 case RenameColumnChange rename:
                     table = Rename(table, rename);
                     if (native is not null)
-                        native = native with { ColumnOrder = native.ColumnOrder.Select(c => Same(c, rename.From) ? rename.To : c).ToArray() };
+                        native = native.Rename(rename.From, rename.To);
                     statements.AddRange(Generate(rename));
                     break;
                 case AlterColumnChange alter:

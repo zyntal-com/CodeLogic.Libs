@@ -45,7 +45,10 @@ var plan = (await db.Schema.PlanAsync<Product>()).ValueOrThrow();   // what woul
 (dropping or altering a column). If the backup fails, nothing is changed.
 
 **NOT NULL on existing data:** making a column NOT NULL first replaces its NULLs with the column's default (or an
-implicit one: `''`, `0`, the epoch), in the same plan.
+implicit one: `''`, `0`, the epoch), in the same plan. When the type changes too, the NULLs are replaced after it.
+
+**Tables that reference each other** are created first; the foreign key that closes the cycle is added once both exist,
+in the script as well.
 
 **Scripts instead of live changes:** `db.Schema.ScriptAsync(maps, level)` plans the same changes without running
 anything and returns them as a `SchemaScript` (`Statements`, `ToSql()`, pending items as comments). Generate a
