@@ -65,6 +65,8 @@ public sealed class R5TenantRow
     public int Value { get; set; }
 }
 
+// Structs are mapped by reflection on purpose: the test covers that path (CLD001 says so).
+#pragma warning disable CLD001
 /// <summary>A row struct filled through setters.</summary>
 [DataRow]
 public struct R5Row
@@ -74,6 +76,7 @@ public struct R5Row
     /// <summary>A text.</summary>
     public string? Name { get; set; }
 }
+#pragma warning restore CLD001
 
 /// <summary>Regression suite of audit round 5.</summary>
 public abstract class AuditRound5Conformance(ProviderFixture fixture) : ConformanceSuite(fixture)
