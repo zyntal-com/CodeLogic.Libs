@@ -17,6 +17,19 @@ namespace CL.Data.SqlServer;
 public sealed class SqlServerSqlDialect : SqlDialect
 {
     /// <inheritdoc />
+    public override int PackedListThreshold => 1000;   // a statement carries 2100 parameters at most
+
+    /// <inheritdoc />
+    public override (string Open, string Close)? PackedList(PackedListKind kind, bool negated)
+    {
+        var type = kind switch { PackedListKind.Integer => "bigint", PackedListKind.Guid => "uniqueidentifier", _ => "nvarchar(max)" };
+        return ((negated ? " NOT IN" : " IN") + " (SELECT v FROM OPENJSON(", $") WITH (v {type} '$'))");
+    }
+
+    /// <inheritdoc />
+    public override bool RewritesModulo(bool floating) => floating;
+
+    /// <inheritdoc />
     protected override string LongCountPrefix => "COUNT_BIG(";
 
     /// <inheritdoc />
@@ -100,6 +113,7 @@ public sealed class SqlServerSqlDialect : SqlDialect
         switch (function.Function)
         {
             // LEN ignores trailing spaces; .NET Length counts UTF-16 code units, which is what nvarchar stores.
+            case SqlFunction.IndexOf: w.Append("(CHARINDEX(").Expr(a[1]).Append(", ").Expr(a[0]).Append(") - 1)"); break;
             case SqlFunction.Length: w.Append("CAST(DATALENGTH(CAST(").Expr(a[0]).Append(" AS nvarchar(max))) / 2 AS int)"); break;
             case SqlFunction.CastDouble: w.Append("CAST(").Expr(a[0]).Append(" AS float)"); break;
             case SqlFunction.Year: Call(w, "YEAR", a); break;
@@ -218,7 +232,7 @@ public sealed class SqlServerSqlDialect : SqlDialect
     public override void RenderUpdate(SqlWriter w, UpdateStatement update)
     {
         w.Append("UPDATE ").Table(update.Table, withAlias: false).Append(" SET ");
-        w.List(update.Set, static (writer, s) => writer.Identifier(s.Column).Append(" = ").Expr(s.Value));
+        w.List(update.Set, static (writer, s) => writer.Identifier(s.Column).Append(" = ").Value(s.Value));
         if (update.ReadBackWhere is null) Output(w, update.Returning);
         if (update.Where is not null) w.Append(" WHERE ").Predicate(update.Where);
         if (update.ReadBackWhere is { } row) ReadBack(w, update.Table, update.Returning, row, updated: true);

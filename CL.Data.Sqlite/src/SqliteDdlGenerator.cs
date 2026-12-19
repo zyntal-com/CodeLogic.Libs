@@ -254,7 +254,8 @@ public sealed class SqliteDdlGenerator(SqlDialect dialect) : DdlGenerator(dialec
         }
         statements.Add($"DROP TABLE {Q(desired.Name)}");
         statements.Add($"ALTER TABLE {Q(temp)} RENAME TO {Q(desired.Name)}");
-        statements.AddRange(desired.Indexes.Select(i => CreateIndex(desired.Name, null,
+        // A partial index of the model that the table already has is recreated from its own definition below.
+        statements.AddRange(desired.Indexes.Where(i => native is null || !native.Indexes.ContainsKey(i.Name)).Select(i => CreateIndex(desired.Name, null,
             i.Name.StartsWith("sqlite_", StringComparison.OrdinalIgnoreCase) ? i with { Name = "cl_" + i.Name } : i)));
         if (native is not null)
         {

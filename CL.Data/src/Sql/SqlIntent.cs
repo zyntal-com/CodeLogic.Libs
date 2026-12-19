@@ -42,12 +42,24 @@ internal static class SqlClassifier
     private static readonly HashSet<string> WriteWords = new(StringComparer.OrdinalIgnoreCase)
     {
         "INSERT", "UPDATE", "DELETE", "MERGE", "INTO", "SHARE", "LOCK",
+        // A word that can only begin another statement ends the read as well (SELECT 1 DROP TABLE t is two statements
+        // where no semicolon is needed). None of them is a function or a clause of a query.
+        "EXEC", "EXECUTE", "CALL", "DROP", "TRUNCATE", "ALTER", "CREATE", "GRANT", "REVOKE", "SET",
+    };
+
+    // Transact-SQL only (the dialects with [bracket] identifiers): batches need no semicolons, and table hints take locks.
+    // Elsewhere some of these are ordinary words (MySQL's USE INDEX hint).
+    private static readonly HashSet<string> BatchWords = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "DECLARE", "BEGIN", "COMMIT", "ROLLBACK", "USE", "KILL", "SHUTDOWN", "BACKUP", "RESTORE", "RECONFIGURE", "DBCC", "BULK",
+        "WAITFOR", "DENY", "PRINT", "RAISERROR", "THROW", "UPDLOCK", "XLOCK", "TABLOCKX",
     };
 
     private static readonly HashSet<string> ReadStarts = new(StringComparer.OrdinalIgnoreCase) { "SELECT", "WITH", "VALUES", "SHOW" };
 
     // Span lookups: classifying a statement allocates nothing.
     private static readonly HashSet<string>.AlternateLookup<ReadOnlySpan<char>> WriteWordLookup = WriteWords.GetAlternateLookup<ReadOnlySpan<char>>();
+    private static readonly HashSet<string>.AlternateLookup<ReadOnlySpan<char>> BatchWordLookup = BatchWords.GetAlternateLookup<ReadOnlySpan<char>>();
     private static readonly HashSet<string>.AlternateLookup<ReadOnlySpan<char>> ReadStartLookup = ReadStarts.GetAlternateLookup<ReadOnlySpan<char>>();
 
     /// <summary>True when <paramref name="intent"/> sends the statement to the primary as a write (no retry once sent).</summary>
@@ -76,7 +88,9 @@ internal static class SqlClassifier
     {
         var first = true;
         var ended = false;
-        var tokens = new SqlTokenizer(sql, lexicon ?? SqlLexicon.Standard);
+        var afterNext = false;   // NEXT VALUE FOR sequence advances the sequence; FETCH NEXT n ROWS does not
+        lexicon ??= SqlLexicon.Standard;
+        var tokens = new SqlTokenizer(sql, lexicon);
         while (tokens.Next())
         {
             switch (tokens.Kind)
@@ -100,11 +114,15 @@ internal static class SqlClassifier
                     break;
                 case SqlTokenKind.Word:
                     if (WriteWordLookup.Contains(tokens.Text) && !tokens.AfterDot) return false;
-                    break;
+                    if (lexicon.BracketIdentifiers && BatchWordLookup.Contains(tokens.Text) && !tokens.AfterDot) return false;
+                    if (afterNext && tokens.Text.Equals("VALUE", StringComparison.OrdinalIgnoreCase)) return false;
+                    afterNext = !tokens.AfterDot && tokens.Text.Equals("NEXT", StringComparison.OrdinalIgnoreCase);
+                    continue;
                 default:
                     if (first && tokens.Text[0] != '(') return false;   // (SELECT ...) is fine; anything else first is not a read
                     break;
             }
+            afterNext = false;
         }
         return !first;
     }

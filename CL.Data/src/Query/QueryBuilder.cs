@@ -98,6 +98,19 @@ public sealed class QueryBuilder<T>
     /// <summary>Takes a shared lock on the selected rows until the transaction ends. Needs a transaction.</summary>
     public QueryBuilder<T> ForShare(LockWait wait = LockWait.Wait) => With(_state with { Lock = new LockClause(LockMode.Share, wait) });
 
+    /// <summary>
+    /// States that a set-based <see cref="UpdateAsync"/>, <see cref="UpdateAndGetAsync"/> or <see cref="DeleteAsync"/>
+    /// without a filter is meant to change every row (of the tenant). Without it such a write is refused with
+    /// <c>data.validation</c>: a missing <c>Where</c> is far more often a bug than an intention.
+    /// </summary>
+    public QueryBuilder<T> AllRows() => With(_state with { AllRows = true });
+
+    // A set-based write with no filter of the caller's (tenant, soft-delete and global filters do not count).
+    private Error? UnfilteredWrite(string operation, bool limited = false) =>
+        _state.AllRows || limited || _state.Filters.Count > 0 || _state.Subqueries.Count > 0
+            ? null
+            : DataErrors.Validation($"A set-based {operation} without Where would change every row. Add a filter, or call AllRows() when that is intended.");
+
     /// <summary>Also returns soft-deleted rows.</summary>
     public QueryBuilder<T> IncludeDeleted() => With(_state with { IncludeDeleted = true });
 
@@ -321,6 +334,38 @@ public sealed class QueryBuilder<T>
         return await _db.QueryFirstAsync(select, accessor, table, DataTags.TableOnly(table), ct, _state.Cache).ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// The only matching row, or null when there is none. More than one matching row is <c>data.validation</c>: use it
+    /// where a second row would mean the data or the filter is wrong (at most two rows are read to find out).
+    /// </summary>
+    public async ValueTask<Result<T?>> SingleOrDefaultAsync(CancellationToken ct = default)
+    {
+        var rows = await Take(2).ToListAsync(ct).ConfigureAwait(false);
+        if (rows.IsFailure) return rows.Error!;
+        return rows.Value!.Count switch
+        {
+            0 => Result<T?>.Success(default),
+            1 => rows.Value[0],
+            _ => DataErrors.Validation($"More than one {typeof(T).Name} row matches; exactly one was expected."),
+        };
+    }
+
+    /// <summary>The only row matching <paramref name="predicate"/>, or null; see <see cref="SingleOrDefaultAsync(CancellationToken)"/>.</summary>
+    public ValueTask<Result<T?>> SingleOrDefaultAsync(Expression<Func<T, bool>> predicate, CancellationToken ct = default) =>
+        Where(predicate).SingleOrDefaultAsync(ct);
+
+    /// <summary>The only matching row: <c>data.not_found</c> when there is none, <c>data.validation</c> when there are several.</summary>
+    public async ValueTask<Result<T>> SingleAsync(CancellationToken ct = default)
+    {
+        var row = await SingleOrDefaultAsync(ct).ConfigureAwait(false);
+        if (row.IsFailure) return row.Error!;
+        return row.Value is { } found ? found : DataErrors.NotFound($"No {typeof(T).Name} row matches; exactly one was expected.");
+    }
+
+    /// <summary>The only row matching <paramref name="predicate"/>; see <see cref="SingleAsync(CancellationToken)"/>.</summary>
+    public ValueTask<Result<T>> SingleAsync(Expression<Func<T, bool>> predicate, CancellationToken ct = default) =>
+        Where(predicate).SingleAsync(ct);
+
     /// <summary>The first row matching <paramref name="predicate"/>, or null.</summary>
     public ValueTask<Result<T?>> FirstOrDefaultAsync(Expression<Func<T, bool>> predicate, CancellationToken ct = default) =>
         Where(predicate).FirstOrDefaultAsync(ct);
@@ -403,6 +448,7 @@ public sealed class QueryBuilder<T>
                 ? SqlTranslator.TranslateOrdered(selector, scope) : SqlTranslator.TranslateValue(selector, scope);
             if (value.IsFailure) return value.Error!;
             operand = value.Value;
+            if (aggregate == SqlAggregate.Sum) operand = ExpressionTranslator.WidenInteger(selector.Body, operand!);
             // AVG over an integer column truncates on SQL Server; promote it first, as the grouped Average does.
             if (aggregate == SqlAggregate.Average && SqlTranslator.IsIntegerValued(selector.Body, scope))
                 operand = new BinaryExpr(SqlBinaryOperator.Multiply, operand!, new LiteralExpr(1.0m));
@@ -447,7 +493,21 @@ public sealed class QueryBuilder<T>
     /// page). The order (property sorts only) is completed with the primary key, so pages never skip or repeat rows
     /// while data changes, and the cost does not grow with depth.
     /// </summary>
-    public async ValueTask<Result<CursorPage<T>>> ToCursorPageAsync(int pageSize, string? after = null, CancellationToken ct = default)
+    public ValueTask<Result<CursorPage<T>>> ToCursorPageAsync(int pageSize, string? after = null, CancellationToken ct = default) =>
+        CursorPageAsync(pageSize, after, backward: false, ct);
+
+    /// <summary>
+    /// Keyset paging backwards: the <paramref name="pageSize"/> rows in front of <paramref name="before"/> (the
+    /// <see cref="CursorPage{T}.PreviousCursor"/> of a page), in the query's order. Its
+    /// <see cref="CursorPage{T}.PreviousCursor"/> is null once the first row has been reached.
+    /// </summary>
+    public ValueTask<Result<CursorPage<T>>> ToCursorPageBeforeAsync(int pageSize, string before, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(before);
+        return CursorPageAsync(pageSize, before, backward: true, ct);
+    }
+
+    private async ValueTask<Result<CursorPage<T>>> CursorPageAsync(int pageSize, string? after, bool backward, CancellationToken ct)
     {
         if (pageSize is < 1 or int.MaxValue) return DataErrors.Validation("Cursor page size must be between 1 and Int32.MaxValue - 1.");
         var accessor = EntityAccessorRegistry.Get<T>();
@@ -475,6 +535,10 @@ public sealed class QueryBuilder<T>
             if (order.All(o => o.Column != key)) order.Add((key, lastDescending));
 
         var fingerprint = typeof(T).Name + ":" + string.Join(",", order.Select(o => o.Column.PropertyName + (o.Descending ? "-" : "+")));
+        // Reading backwards is reading the reversed order forwards; the rows are turned around again below.
+        if (backward) order = order.Select(o => (o.Column, !o.Descending)).ToList();
+        var signingKey = _db.CursorSigningKey;
+        var signingScope = signingKey is null || map.TenantKey is null ? null : Convert.ToString(_db.Options.TenantAccessor?.CurrentTenant, System.Globalization.CultureInfo.InvariantCulture);
         var names = map.GetNames(_db.NamingPolicy);
         var alias = _state.Correlated ? Alias : null;
 
@@ -491,7 +555,7 @@ public sealed class QueryBuilder<T>
 
         if (after is not null)
         {
-            var values = CursorToken.Decode(after, fingerprint, order.Select(o => CursorConverter(o.Column)?.StoreType ?? o.Column.ClrType).ToArray());
+            var values = CursorToken.Decode(after, fingerprint, order.Select(o => CursorConverter(o.Column)?.StoreType ?? o.Column.ClrType).ToArray(), signingKey, signingScope);
             if (values.IsFailure) return values.Error!;
             try
             {
@@ -535,18 +599,20 @@ public sealed class QueryBuilder<T>
         var rows = await _db.QueryAsync(select, accessor.Value, table, DataTags.TableOnly(table), ct, _state.Cache).ConfigureAwait(false);
         if (rows.IsFailure) return rows.Error!;
         var items = rows.Value!;
-        string? next = null;
-        if (items.Count > pageSize)
+        var more = items.Count > pageSize;
+        if (more) items.RemoveAt(items.Count - 1);
+        if (backward) items.Reverse();
+        string Cursor(T row) => CursorToken.Encode(fingerprint, order.Select(o =>
         {
-            items.RemoveAt(items.Count - 1);
-            var last = items[^1];
-            next = CursorToken.Encode(fingerprint, order.Select(o =>
-            {
-                var value = accessor.Value.GetValue(last, o.Column.Ordinal);
-                return value is not null && CursorConverter(o.Column) is { } converter ? converter.ToStoreObject(value) : value;
-            }).ToArray());
-        }
-        return new CursorPage<T>(items, next);
+            var value = accessor.Value.GetValue(row, o.Column.Ordinal);
+            return value is not null && CursorConverter(o.Column) is { } converter ? converter.ToStoreObject(value) : value;
+        }).ToArray(), signingKey, signingScope);
+        if (items.Count == 0) return new CursorPage<T>(items, null);
+        // In the direction that was read, a further page is known to exist or not; in the other one the cursor that was
+        // passed says there was a row.
+        return backward
+            ? new CursorPage<T>(items, Cursor(items[^1])) { PreviousCursor = more ? Cursor(items[0]) : null }
+            : new CursorPage<T>(items, more ? Cursor(items[^1]) : null) { PreviousCursor = after is null ? null : Cursor(items[0]) };
     }
 
     /// <summary>
@@ -581,6 +647,7 @@ public sealed class QueryBuilder<T>
         var accessor = EntityAccessorRegistry.Get<T>();
         if (accessor.IsFailure) return accessor.Error!;
         var map = accessor.Value!.Map;
+        if (UnfilteredWrite("delete", _state.Take is not null) is { } unfiltered) return unfiltered;
         var where = BuildWhere(map, alias: null);
         if (where.IsFailure) return where.Error!;
 
@@ -640,6 +707,7 @@ public sealed class QueryBuilder<T>
 
         if (_state.Take is not null || _state.Skip is not null)
             return DataErrors.Validation("A set-based update cannot use Take or Skip; it updates every matching row (use UpdateAndGetAsync to claim a limited set).");
+        if (UnfilteredWrite("update") is { } unfiltered) return unfiltered;
         var where = BuildWhere(map, alias: null);
         if (where.IsFailure) return where.Error!;
         var set = BuildSet(map, setter);
@@ -660,6 +728,7 @@ public sealed class QueryBuilder<T>
     public async ValueTask<Result<List<T>>> UpdateAndGetAsync(Expression<Func<T, T>> setter, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(setter);
+        if (UnfilteredWrite("update", _state.Take is not null) is { } unfiltered) return unfiltered;
         if (_db.Transaction is null)
             return await _db.InTransactionAsync((tx, token) => new QueryBuilder<T>(tx.Db, _state).UpdateAndGetAsync(setter, token), ct: ct)
                 .ConfigureAwait(false);
@@ -1039,6 +1108,8 @@ public sealed class QueryBuilder<T>
             var innerSelect = ReadPlanner.Select(_db, inner.Value!, innerWhere, includeDeleted: false, "i0");
             if (innerSelect.IsFailure) return innerSelect.Error!;
             var subquery = innerSelect.Value! with { Projection = [new ProjectionItem(innerKey.Value!)] };
+            // x NOT IN (..., NULL) is never true: one NULL inner key would silently empty the whole result.
+            if (sub.Negated) subquery = subquery with { Where = ReadPlanner.And(subquery.Where, new IsNullExpr(innerKey.Value!, Negated: true)) };
             where = ReadPlanner.And(where, new InSubqueryExpr(outerKey.Value!, subquery, sub.Negated));
         }
 
@@ -1092,6 +1163,7 @@ public sealed class QueryBuilder<T>
         public CachePolicy? Cache { get; init; }
         public bool Correlated { get; init; }
         public LockClause? Lock { get; init; }
+        public bool AllRows { get; init; }
     }
 }
 

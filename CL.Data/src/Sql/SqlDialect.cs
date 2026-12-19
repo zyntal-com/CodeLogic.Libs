@@ -71,6 +71,41 @@ public abstract class SqlDialect
     public virtual string QuoteTable(string table, string? schema) =>
         schema is null ? QuoteIdentifier(table) : QuoteIdentifier(schema) + "." + QuoteIdentifier(table);
 
+    /// <summary>
+    /// A <c>Contains</c> list with more values than this is sent as one parameter, where <see cref="PackedList"/> can
+    /// (it then never meets the provider's parameter limit). Default: never.
+    /// </summary>
+    public virtual int PackedListThreshold => int.MaxValue;
+
+    /// <summary>
+    /// The SQL around a list sent as one parameter: <c>operand + Open + parameter + Close</c>
+    /// (PostgreSQL <c> = ANY(@p)</c>, SQLite <c> IN (SELECT value FROM json_each(@p))</c>). Null (the default) when the
+    /// database cannot take values of <paramref name="kind"/> that way.
+    /// </summary>
+    public virtual (string Open, string Close)? PackedList(PackedListKind kind, bool negated) => null;
+
+    /// <summary>Packs <paramref name="values"/> (long, string or Guid, by <paramref name="kind"/>) into the one parameter <see cref="PackedList"/> reads. Default: a JSON array.</summary>
+    public virtual SqlParameterValue PackList(PackedListKind kind, IReadOnlyList<object> values)
+    {
+        using var buffer = new MemoryStream();
+        using (var json = new System.Text.Json.Utf8JsonWriter(buffer))
+        {
+            json.WriteStartArray();
+            foreach (var value in values)
+                switch (value)
+                {
+                    case long number: json.WriteNumberValue(number); break;
+                    case Guid guid: json.WriteStringValue(guid); break;
+                    default: json.WriteStringValue((string)value); break;
+                }
+            json.WriteEndArray();
+        }
+        return SqlParameterValue.Of(System.Text.Encoding.UTF8.GetString(buffer.GetBuffer(), 0, (int)buffer.Length));
+    }
+
+    /// <summary>What an empty <see cref="Sql.In"/> list renders as: a list that equals nothing.</summary>
+    public virtual string EmptyListSql => "(NULL)";
+
     /// <summary>Placeholder for the parameter at <paramref name="index"/> (<c>@p0</c>).</summary>
     public virtual string ParameterName(int index)
     {
@@ -195,6 +230,12 @@ public abstract class SqlDialect
     /// </summary>
     public virtual bool IntegralDecimalsAreIntegers => false;
 
+    /// <summary>
+    /// True when <c>%</c> cannot take these operands, so the translator writes the remainder as <c>a - trunc(a / b) * b</c>:
+    /// <paramref name="floating"/> for double and float operands, otherwise decimal. Default: <c>%</c> takes both.
+    /// </summary>
+    public virtual bool RewritesModulo(bool floating) => false;
+
     /// <summary>Writes string concatenation. Default: <c>||</c>.</summary>
     public virtual void RenderConcat(SqlWriter w, SqlExpr left, SqlExpr right) =>
         w.Parenthesized(left).Append(" || ").Parenthesized(right);
@@ -243,6 +284,12 @@ public abstract class SqlDialect
             case SqlFunction.Lower: Call(w, "LOWER", a); break;
             case SqlFunction.Upper: Call(w, "UPPER", a); break;
             case SqlFunction.Trim: Call(w, "TRIM", a); break;
+            case SqlFunction.TrimStart: Call(w, "LTRIM", a); break;
+            case SqlFunction.TrimEnd: Call(w, "RTRIM", a); break;
+            case SqlFunction.IndexOf: w.Append("(POSITION(").Expr(a[1]).Append(" IN ").Expr(a[0]).Append(") - 1)"); break;
+            // In brackets: where & and | sit among the other operators differs from database to database.
+            case SqlFunction.BitAnd: w.Append('(').Operand(a[0]).Append(" & ").Operand(a[1]).Append(')'); break;
+            case SqlFunction.BitOr: w.Append('(').Operand(a[0]).Append(" | ").Operand(a[1]).Append(')'); break;
             case SqlFunction.Length: Call(w, "CHAR_LENGTH", a); break;
             case SqlFunction.Substring: Call(w, "SUBSTRING", a); break;
             case SqlFunction.Replace: Call(w, "REPLACE", a); break;
@@ -390,7 +437,7 @@ public abstract class SqlDialect
     public virtual void RenderUpdate(SqlWriter w, UpdateStatement update)
     {
         w.Append("UPDATE ").Table(update.Table, withAlias: false).Append(" SET ");
-        w.List(update.Set, static (writer, s) => writer.Identifier(s.Column).Append(" = ").Expr(s.Value));
+        w.List(update.Set, static (writer, s) => writer.Identifier(s.Column).Append(" = ").Value(s.Value));
         if (update.Where is not null) w.Append(" WHERE ").Predicate(update.Where);
         if (update.Returning.Count > 0) RenderReturning(w, update.Returning);
     }

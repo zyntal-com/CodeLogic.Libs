@@ -7,6 +7,12 @@ namespace CL.Data.Schema;
 /// <param name="Pending">Changes the sync level does not allow; reported as drift.</param>
 public sealed record SchemaPlan(IReadOnlyList<SchemaChange> Apply, IReadOnlyList<SchemaChange> Pending)
 {
+    /// <summary>
+    /// Indexes the table has that the model does not declare and table sync cannot describe (partial, expression,
+    /// full-text, ...): it never changes or drops them, at any level. Listed so a plan shows everything on the table.
+    /// </summary>
+    public IReadOnlyList<UnmanagedIndex> UnmanagedIndexes { get; init; } = [];
+
     /// <summary>True when the table already matches the model.</summary>
     public bool IsEmpty => Apply.Count == 0 && Pending.Count == 0;
 }
@@ -93,9 +99,17 @@ public static partial class SchemaDiff
             var backsForeignKey = desired.ForeignKeys
                 .Any(f => index.Columns.Count >= f.Columns.Count && index.Columns.Take(f.Columns.Count).SequenceEqual(f.Columns, StringComparer.OrdinalIgnoreCase));
             var isPrimary = index.Columns.SequenceEqual(actual.PrimaryKey, StringComparer.OrdinalIgnoreCase) && index.Unique;
-            return !backsForeignKey && !isPrimary;
+            // A UNIQUE constraint is not the model's to remove: the model declares unique indexes, and DROP INDEX is refused
+            // for the index behind a constraint (PostgreSQL, SQL Server), which would fail every later sync.
+            return !backsForeignKey && !isPrimary && !index.UniqueConstraint;
         }
-        foreach (var index in desired.Indexes.Where(i => !actual.Indexes.Any(a => a.SameShape(i))))
+        // A partial or full-text index has no shape to compare: it exists when an index carries its name.
+        bool Named(string name) => actual.Indexes.Any(a => string.Equals(a.Name, name, StringComparison.OrdinalIgnoreCase))
+            || actual.UnmanagedIndexes.Any(a => string.Equals(a.Name, name, StringComparison.OrdinalIgnoreCase));
+        foreach (var index in desired.Indexes.Where(i => i.MatchedByName && !Named(i.Name)))
+            Plan(new CreateIndexChange(table, schema, index), SchemaSyncLevel.Safe);
+        var byName = desired.Indexes.Where(i => i.MatchedByName).Select(i => i.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var index in desired.Indexes.Where(i => !i.MatchedByName && !actual.Indexes.Any(a => a.SameShape(i))))
         {
             // An index with the same name but a different shape requires its old definition to be removed first.
             var replaces = actual.Indexes.FirstOrDefault(a => string.Equals(a.Name, index.Name, StringComparison.OrdinalIgnoreCase));
@@ -105,7 +119,7 @@ public static partial class SchemaDiff
             else
                 Plan(create, replaces is not null ? SchemaSyncLevel.Additive : SchemaSyncLevel.Safe);
         }
-        foreach (var index in actual.Indexes.Where(a => !desired.Indexes.Any(i => i.SameShape(a))))
+        foreach (var index in actual.Indexes.Where(a => !byName.Contains(a.Name) && !desired.Indexes.Any(i => !i.MatchedByName && i.SameShape(a))))
             if (CanDropIndex(index)) Plan(new DropIndexChange(table, schema, index.Name), SchemaSyncLevel.Additive);
 
         foreach (var fk in desired.ForeignKeys.Where(f => !actual.ForeignKeys.Any(a => a.SameShape(f))))
@@ -117,7 +131,10 @@ public static partial class SchemaDiff
             Plan(new DropForeignKeyChange(table, schema, fk.Name, desired), SchemaSyncLevel.Additive);
 
         // Drop foreign keys before the columns and indexes they use; add them after.
-        return new SchemaPlan(Order(apply), Order(pending));
+        return new SchemaPlan(Order(apply), Order(pending))
+        {
+            UnmanagedIndexes = actual.UnmanagedIndexes.Where(u => !byName.Contains(u.Name)).ToArray(),
+        };
     }
 
     private static IReadOnlyList<SchemaChange> Order(List<SchemaChange> changes) =>

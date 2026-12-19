@@ -1,5 +1,23 @@
 # Changelog
 
+## 5.0 new features: safer writes, signed cursors, backup integrity
+
+- **A `Contains` list of more than 1,000 whole numbers, strings or GUIDs** is sent as one JSON parameter (`OPENJSON`), so the 2,100-parameter limit no longer applies to it. Needs compatibility level 130 or higher.
+- **`[Index(Filter = ...)]`** creates a filtered index; `FullText = true` is `data.unsupported`.
+- **Constraint errors name the constraint and table** (2627, 2601, 547, 515).
+- **`data.pool_exhausted`** and **`DatabaseOptions.PasswordProvider`** are supported. Write tokens are `data.unsupported`.
+
+## 5.0 integrity and correctness fixes
+
+- **Schema sync no longer fails or drops things on indexes it cannot describe:** filtered indexes (other than CL.Data's own NULL filter), columnstore, XML and spatial indexes are ignored, and the index of a `UNIQUE` constraint is never dropped (error 3723 on every start).
+- **Boolean expressions can be assigned and sorted on:** `Flag = !x.Flag`, `Flag = x.Age > 18`, `OrderBy(x => x.Name == null)`.
+- **`data.value_out_of_range`** for errors 2628, 8152, 8115, 220, 232 and 242.
+- **A CHECK constraint whose name contains "reference" is `data.constraint_violation`,** not a foreign-key violation.
+- **Raw SQL batches without semicolons are writes** (`SELECT 1 EXEC p`), as are selects with `UPDLOCK`, `XLOCK` or `TABLOCKX` and `NEXT VALUE FOR`.
+- **A deadlock ends the transaction:** later commands return `data.transaction_aborted`. Errors 258 and 10061 are transient.
+- **`[ConcurrencyToken] byte[]` without `DataType.RowVersion`** is maintained by CL.Data.
+- A captured value in a `GroupBy` key, `%` on `double`, self-referencing tables in restores and other fixes: see CodeLogic.Data.
+
 ## 5.0 audit round 6
 
 - **Restoring a backup with NULL in a binary column works.** SQL Server refused it with error 257.

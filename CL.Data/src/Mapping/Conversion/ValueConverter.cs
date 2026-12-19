@@ -51,6 +51,21 @@ public abstract class ValueConverter<TModel, TStore> : ValueConverter
 }
 
 /// <summary>
+/// Stores a <see cref="TimeSpan"/> as its ticks in a 64-bit integer column, so every duration fits on every database
+/// (SQL Server's <c>time</c> ends at 24 hours, MySQL's <c>TIME</c> at about 838) and sorts and compares as a number.
+/// Use it for one column with <c>[Column(Converter = typeof(TimeSpanTicksConverter))]</c>, or for every
+/// <see cref="TimeSpan"/> with <c>ValueConverters.Register(new TimeSpanTicksConverter())</c>.
+/// </summary>
+public sealed class TimeSpanTicksConverter : ValueConverter<TimeSpan, long>
+{
+    /// <inheritdoc />
+    public override long ToStore(TimeSpan value) => value.Ticks;
+
+    /// <inheritdoc />
+    public override TimeSpan FromStore(long value) => new(value);
+}
+
+/// <summary>
 /// A value type stored as one primitive, typically a strongly-typed id. Implementing it is enough: CL.Data
 /// binds and reads the type through <see cref="ToStore"/> and <see cref="FromStore"/> without reflection.
 /// </summary>

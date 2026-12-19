@@ -15,6 +15,16 @@ namespace CL.Data.Sqlite;
 public sealed class SqliteSqlDialect : SqlDialect
 {
     /// <inheritdoc />
+    public override int PackedListThreshold => 16383;   // half the 32766 parameters a statement can carry
+
+    /// <inheritdoc />
+    public override (string Open, string Close)? PackedList(PackedListKind kind, bool negated) =>
+        kind == PackedListKind.Guid ? null : ((negated ? " NOT IN" : " IN") + " (SELECT value FROM json_each(", "))");
+
+    /// <inheritdoc />
+    public override bool RewritesModulo(bool floating) => true;
+
+    /// <inheritdoc />
     public override void RenderPaging(SqlWriter w, SelectStatement select)
     {
         w.Append(" LIMIT ");
@@ -39,6 +49,7 @@ public sealed class SqliteSqlDialect : SqlDialect
         switch (function.Function)
         {
             case SqlFunction.Length: Call(w, "LENGTH", a); break;
+            case SqlFunction.IndexOf: w.Append("(INSTR(").Expr(a[0]).Append(", ").Expr(a[1]).Append(") - 1)"); break;
             case SqlFunction.Substring: Call(w, "SUBSTR", a); break;
             case SqlFunction.Least: Call(w, "MIN", a); break;
             case SqlFunction.Greatest: Call(w, "MAX", a); break;

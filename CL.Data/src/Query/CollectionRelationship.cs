@@ -39,6 +39,39 @@ public sealed class CollectionRelationship<TParent, TChild, TKey> : EntityRelati
     private readonly Func<TParent, TKey> _parentKey;
     private readonly string _foreignKey;
     private readonly Action<TParent, IReadOnlyList<TChild>> _assign;
+    private Func<QueryBuilder<TChild>, QueryBuilder<TChild>>? _shape;
+
+    /// <summary>
+    /// This relationship loading only the children that meet <paramref name="predicate"/> (it runs in the database):
+    /// <c>Orders.Lines.Where(l =&gt; !l.Cancelled)</c>. Parents without such children get an empty list.
+    /// </summary>
+    public CollectionRelationship<TParent, TChild, TKey> Where(Expression<Func<TChild, bool>> predicate)
+    {
+        ArgumentNullException.ThrowIfNull(predicate);
+        return Shaped(query => query.Where(predicate));
+    }
+
+    /// <summary>This relationship with each parent's children sorted by <paramref name="key"/>.</summary>
+    public CollectionRelationship<TParent, TChild, TKey> OrderBy<TValue>(Expression<Func<TChild, TValue>> key)
+    {
+        ArgumentNullException.ThrowIfNull(key);
+        return Shaped(query => query.OrderBy(key));
+    }
+
+    /// <summary>This relationship with each parent's children sorted by <paramref name="key"/>, highest first.</summary>
+    public CollectionRelationship<TParent, TChild, TKey> OrderByDescending<TValue>(Expression<Func<TChild, TValue>> key)
+    {
+        ArgumentNullException.ThrowIfNull(key);
+        return Shaped(query => query.OrderByDescending(key));
+    }
+
+    private CollectionRelationship<TParent, TChild, TKey> Shaped(Func<QueryBuilder<TChild>, QueryBuilder<TChild>> step)
+    {
+        var copy = (CollectionRelationship<TParent, TChild, TKey>)MemberwiseClone();   // the declared relationship stays as it is
+        var before = _shape;
+        copy._shape = before is null ? step : query => step(before(query));
+        return copy;
+    }
 
     /// <summary>Requires each key to identify at most one related row when loading a reference.</summary>
     internal bool ExpectSingle { get; init; }
@@ -63,7 +96,7 @@ public sealed class CollectionRelationship<TParent, TChild, TKey> : EntityRelati
     {
         var children = new List<TChild>();
         if (parents.Count == 0) return children;
-        var plan = db.Query<TChild>().PlanSelect();
+        var plan = (_shape is null ? db.Query<TChild>() : _shape(db.Query<TChild>())).PlanSelect();
         if (plan.IsFailure) return plan.Error!;
         var (select, accessor, table) = plan.Value;
         if (accessor.Map.FindProperty(_foreignKey) is not { } foreignKey)

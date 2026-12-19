@@ -99,7 +99,7 @@ public static class GeneratedMapping
             switch (attribute)
             {
                 case TableAttribute t: table = t; break;
-                case CompositeIndexAttribute c: composites.Add(new CompositeIndexDefinition(c.Name, c.Properties, c.Unique, c.Include)); break;
+                case CompositeIndexAttribute c: composites.Add(new CompositeIndexDefinition(c.Name, c.Properties, c.Unique, c.Include) { Filter = c.Filter, FullText = c.FullText }); break;
                 case MySqlTableAttribute or PostgresTableAttribute or SqlServerTableAttribute or SqliteTableAttribute: hints.Add(attribute); break;
             }
         }

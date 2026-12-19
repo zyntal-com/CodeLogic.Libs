@@ -93,6 +93,13 @@ internal sealed class ShapeHasher
         return _ok ? CL.Common.Hashing.FastHash.XxHash128(_buffer.AsSpan(0, _length)) : null;
     }
 
+    private int SlotOf(ConstantExpression constant)
+    {
+        for (var i = 0; i < _slots.Count; i++)
+            if (ReferenceEquals(_slots[i], constant)) return i;
+        return -1;
+    }
+
     private void Walk(Expression? node)
     {
         if (!_ok) return;
@@ -112,9 +119,17 @@ internal sealed class ShapeHasher
                 break;
             case ConstantExpression constant:
                 // A closure or other object: its contents are read again on every use, so only its type is part of the shape.
+                // The same node twice is one slot, and which slot is part of the shape: "a OR a" must not share a plan with
+                // "a OR b", whose two closures of the same type would otherwise both be read from one slot.
                 Write(3);
                 Write(constant.Type);
-                _slots.Add(constant);
+                var slot = SlotOf(constant);
+                if (slot < 0)
+                {
+                    slot = _slots.Count;
+                    _slots.Add(constant);
+                }
+                Write(slot);
                 break;
             case MemberExpression member:
                 Write(4);

@@ -185,6 +185,20 @@ public sealed class IndexAttribute : Attribute
 
     /// <summary>Covering columns (property names). Native INCLUDE on SQL Server and PostgreSQL; appended key columns elsewhere.</summary>
     public string[]? Include { get; set; }
+
+    /// <summary>
+    /// Makes this a partial index: only rows that meet the condition are indexed (<c>CREATE INDEX ... WHERE filter</c>).
+    /// The text is SQL of the target database, written into the DDL as it is (never build it from input). PostgreSQL,
+    /// SQL Server and SQLite; <c>data.unsupported</c> on MySQL. Table sync creates the index and from then on recognises
+    /// it by its name: to change the condition, rename the index or drop the old one yourself.
+    /// </summary>
+    public string? Filter { get; set; }
+
+    /// <summary>
+    /// A full-text index over the columns (MySQL <c>FULLTEXT</c>, which <c>SqlFn.FullText.Match</c> needs there);
+    /// <c>data.unsupported</c> on the other databases, whose full-text indexes are created with SQL. Recognised by its name, like a partial index.
+    /// </summary>
+    public bool FullText { get; set; }
 }
 
 /// <summary>A multi-column index declared on the class.</summary>
@@ -204,6 +218,20 @@ public sealed class CompositeIndexAttribute(string name, params string[] propert
 
     /// <summary>Covering columns (property names).</summary>
     public string[]? Include { get; set; }
+
+    /// <summary>
+    /// Makes this a partial index: only rows that meet the condition are indexed (<c>CREATE INDEX ... WHERE filter</c>).
+    /// The text is SQL of the target database, written into the DDL as it is (never build it from input). PostgreSQL,
+    /// SQL Server and SQLite; <c>data.unsupported</c> on MySQL. Table sync creates the index and from then on recognises
+    /// it by its name: to change the condition, rename the index or drop the old one yourself.
+    /// </summary>
+    public string? Filter { get; set; }
+
+    /// <summary>
+    /// A full-text index over the columns (MySQL <c>FULLTEXT</c>, which <c>SqlFn.FullText.Match</c> needs there);
+    /// <c>data.unsupported</c> on the other databases, whose full-text indexes are created with SQL. Recognised by its name, like a partial index.
+    /// </summary>
+    public bool FullText { get; set; }
 }
 
 /// <summary>

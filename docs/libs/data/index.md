@@ -29,7 +29,7 @@ Start with the quick tour below, then work through the pages in order. Every exa
 | **Intermediate** | [Joins, grouping & functions](learn-joins.md) · [Paging, batches & compiled queries](learn-paging.md) · [Auditing, tenancy & filters](learn-behaviours.md) · [Raw SQL & bulk copy](learn-raw-sql.md) |
 | **Advanced** | [Caching](caching.md) · [Schema & migrations](schema-migrations.md) · [Design-time tools](design-tools.md) · [Related rows & graphs](graph-persistence.md) · [Mappings & inheritance](mapping-models.md) · [IQueryable / LINQ](standard-linq.md) |
 | **Operations** | [Replicas & resilience](replicas.md) · [Failover & replica recovery](cluster-recovery.md) · [Telemetry](telemetry.md) · [Performance](performance.md) |
-| **Reference** | [Queries & writes](queries.md): every query and write API on one page |
+| **Reference** | [Queries & writes](queries.md): every query and write API on one page · [Locked-in decisions & limitations](decisions-limitations.md) |
 
 ## Quick tour
 
@@ -192,8 +192,8 @@ await using var db = Database.Create("main", MySqlDataProvider.Instance, new Dat
 | Pool & timeouts | `minPoolSize` (opened at start), `maxPoolSize`, `connectTimeoutSeconds`, `commandTimeoutSeconds` |
 | Schema | `syncMode` (`Developer`, `Production`, `Migration`), `schemaSyncLevel` override, `createDatabaseIfMissing`, `namingPolicy`, `backupDirectory` |
 | Performance | `maxBatchSize`, `bulkThreshold`, `prepareStatements` (PostgreSQL auto-prepare; on MySQL only `Prepare()` in your own `WithConnectionAsync` code), `cacheEnabled` (per-connection cache override) |
-| Diagnostics | `slowQueryThresholdMs`, `captureExplainOnSlowQuery`, `nPlusOneThreshold`, `publishQueryEvents`, `includeSensitiveErrorDetails` (off by default; trusted diagnostics only) |
-| Resilience | `retryCount`, `retryBaseDelayMs`, `circuitBreakerThreshold`, `circuitBreakSeconds` |
+| Diagnostics | `slowQueryThresholdMs`, `captureExplainOnSlowQuery` (with `includeSensitiveQueryDiagnostics`), `nPlusOneThreshold`, `cursorSigningKey`, `publishQueryEvents`, `includeSensitiveErrorDetails` (off by default; trusted diagnostics only) |
+| Resilience | `retryCount`, `retryBaseDelayMs`, `retryBudgetMs`, `circuitBreakerThreshold`, `circuitBreakSeconds` |
 | Replicas | `replicas[]`, `readPreference`, `stickyAfterWriteMs`, `maxReplicaLagMs`, `replicaProbeIntervalSeconds` |
 | Provider options | `mySql`, `postgreSql`, `sqlServer`, `sqlite` (see [Providers](providers.md)) |
 
@@ -252,7 +252,7 @@ ValueConverters.Register(new CustomerIdConverter());     // at startup
 - `CustomerId` and `CustomerId?` share one registration, both for lookup and for `Unregister`.
 - Register converters at startup. A converter changed later doesn't rebuild entity maps, schema plans or compiled queries that already exist.
 
-**Analyzers:** CLD001 (the entity falls back to reflection) is a warning; the other mapping mistakes, CLD002–CLD011 (for example no key, an unsupported type, or a composite key without `KeyOrder`), are build errors. Lambdas CL.Data can't translate are warnings CLD101–CLD103.
+**Analyzers:** CLD001 (the entity falls back to reflection) is a warning; the other mapping mistakes, CLD002–CLD011 (for example a nullable key column, a composite key without `KeyOrder`, or an index that names an unknown property), are build errors. Lambdas CL.Data can't translate are warnings CLD101–CLD103.
 
 ## Everyday use
 

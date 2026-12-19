@@ -10,6 +10,14 @@ namespace CL.Data.MySql;
 public sealed class MySqlSqlDialect : SqlDialect
 {
     /// <inheritdoc />
+    public override int PackedListThreshold => 32767;   // half the 65535 parameters a statement can carry
+
+    /// <inheritdoc />
+    public override (string Open, string Close)? PackedList(PackedListKind kind, bool negated) =>
+        kind != PackedListKind.Integer ? null   // a string from JSON_TABLE has a length and a collation of its own
+            : ((negated ? " NOT IN" : " IN") + " (SELECT v FROM JSON_TABLE(", ", '$[*]' COLUMNS (v BIGINT PATH '$')) AS cl_list)");
+
+    /// <inheritdoc />
     public override SqlLexicon Lexicon => SqlLexicon.MySql;
 
     private const string ExcludedAlias = "excluded";
@@ -119,10 +127,6 @@ public sealed class MySqlSqlDialect : SqlDialect
 
     /// <inheritdoc />
     public override bool UpsertRequiresMappedConflictKey => true;
-
-    /// <inheritdoc />
-    // RenderUpsert writes an INSERT per row, preceded by an UPDATE unless conflicts are ignored; in autocommit each commits alone.
-    public override bool UpsertIsAtomic(int rows, bool ignoreOnConflict) => ignoreOnConflict && rows == 1;
 
     /// <inheritdoc />
     public override void RenderUpsert(SqlWriter w, UpsertStatement upsert)

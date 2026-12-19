@@ -52,7 +52,7 @@ Pooled connection reset defaults to `WhenDirty` for performance. Choose `Always`
   The reset (`COM_RESET_CONNECTION`) drops user variables, session settings, temporary tables, locks, prepared statements
   and open transactions at once, so nothing lingers while the connection idles. CL.Data then sends `SET NAMES utf8mb4`
   (whatever `mySql.characterSet` says) and restores the database. When `prepareStatements` is enabled and your `WithConnectionAsync` code prepared a statement, CL.Data clears the owning
-  pool on return to retire sessions with cached prepared handles (measured: 3.2 ms per call that prepares nothing). `connectionReset: "Always"` keeps the driver's reset on every open (the behaviour of the first 5.0 previews), and
+  pool on return to retire sessions with cached prepared handles. `connectionReset: "Always"` keeps the driver's reset on every open, and
   `"Never"` turns resets off completely; only use it when nothing ever changes session state. The option overrides a
   `ConnectionReset` key in `connectionString`. The `cl.data.session.resets` metric counts CL.Data's resets.
   - **Limit:** a stored function that changes session state from inside a plain `SELECT` can't be seen. Use `Always` if
@@ -193,3 +193,36 @@ A provider derives from `CL.Data.Providers.DataProvider` and supplies:
 - **Optional:** schema introspection, DDL generation, advisory locks, bulk copy (`BulkCopier`), explain (`QueryExplainer`), a replica probe (`ReplicaProbe`) and database admin.
 
 To make it available, register it with `DataProviderRegistry.Register(...)`, or ship a small `ILibrary` that registers it during Configure and declares `Dependencies = [LibraryDependency.Required("CL.Data")]`. Then run the conformance suites (`tests/Data.Conformance`) against it.
+
+## Rotating credentials
+
+```csharp
+var options = new DatabaseOptions
+{
+    PasswordProvider = ct => vault.GetSecretAsync("db-password", ct),
+    PasswordRefreshInterval = TimeSpan.FromMinutes(5),
+};
+```
+
+The password comes from the callback instead of the configuration: a vault, a rotated secret, or a cloud access token
+used as the password (Amazon RDS IAM, Azure Database for PostgreSQL and MySQL). It is asked for before the first
+connection, again once it is older than the refresh interval, and at once when a new connection is refused. A changed
+password gets a fresh pool; sessions that are open keep running. MySQL, PostgreSQL and SQL Server; SQLite returns
+`data.unsupported`. SQL Server signs in with Entra through its own `authentication` setting.
+
+## Constraint details
+
+```csharp
+if (result.Error is { Code: DataErrors.DuplicateKeyCode } error && DataErrors.ConstraintOf(error) is { } constraint)
+    Console.WriteLine($"{constraint.Name} on {constraint.Table} ({string.Join(", ", constraint.Columns)})");
+```
+
+`data.duplicate_key`, `data.foreign_key_violation` and `data.constraint_violation` carry what the database says about
+the constraint, so `Name`, `Table` and `Columns` can each be empty:
+
+| Database | Reported |
+|---|---|
+| PostgreSQL | name and table; a column when the server sends one |
+| MySQL | duplicate key: name and table; foreign key: name and column; `CHECK`: name; `NOT NULL`: column |
+| SQL Server | duplicate key: name and table; foreign key and `CHECK`: name; `NOT NULL`: table and column |
+| SQLite | unique and `NOT NULL`: table and columns; `CHECK`: name; foreign key: nothing |

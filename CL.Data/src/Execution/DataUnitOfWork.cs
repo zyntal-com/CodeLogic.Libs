@@ -218,6 +218,12 @@ public sealed class DataUnitOfWork
             if (savepoint is null) return original;
             var name = savepoint;
             savepoint = null;
+            if (tx.EndedByServer)
+            {
+                // A deadlock ended the transaction and its savepoints: report it as it is, so the caller can run the unit again.
+                _requiresReconciliation = true;
+                return original;
+            }
             var recovered = await tx.RollbackToSavepointAsync(name, CancellationToken.None).ConfigureAwait(false);
             if (recovered.IsSuccess) return original;
             _requiresReconciliation = true;
