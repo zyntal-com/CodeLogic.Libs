@@ -313,6 +313,165 @@ public abstract class BackupConformance(ProviderFixture fixture) : ConformanceSu
         }
     }
 
+    private async Task<string> BackedUpParentsAsync(BackupOptions? options = null, int rows = 3)
+    {
+        await FreshTablesAsync();
+        (await Db.ExecuteSqlAsync($"DROP TABLE IF EXISTS {Sql.Identifier("sch_child")}")).ValueOrThrow();   // a table that references the restored one must be part of the backup
+        for (var i = 0; i < rows; i++)
+            (await Db.Repository<SchemaParent>().InsertAsync(new SchemaParent { Code = $"K{i}", Region = "eu", Note = $"secret-note-{i}", Ref = Guid.NewGuid(), Seen = DateTimeOffset.UtcNow })).ValueOrThrow();
+        var directory = TempDirectory();
+        (await Db.Backup.BackupAsync(directory, options ?? BackupOptions.None, ["sch_parent"])).ValueOrThrow();
+        return directory;
+    }
+
+    private async Task RefusedUntouchedAsync(string directory, BackupOptions options, long rows = 3, string code = DataErrors.ValidationCode)
+    {
+        var restored = await Db.Backup.RestoreAsync(directory, options);
+        Assert.True(restored.IsFailure, "the restore went through");
+        Assert.Equal(code, restored.Error!.Code);
+        Assert.Equal(rows, (await Db.Query<SchemaParent>().CountAsync()).ValueOrThrow());   // nothing was dropped
+    }
+
+    [SkippableFact]
+    public async Task Restore_compares_each_rows_file_with_the_hash_in_the_manifest()
+    {
+        RequireProvider();
+        var directory = await BackedUpParentsAsync();
+        try
+        {
+            var manifest = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(Path.Combine(directory, DataBackup.ManifestFile)))!;
+            var entry = manifest["tables"]![0]!;
+            Assert.Matches("^[0-9a-f]{64}$", entry["sha256"]!.GetValue<string>());
+
+            // Same shape, same number of rows, one value changed: only the hash notices.
+            var file = Path.Combine(directory, entry["file"]!.GetValue<string>());
+            var original = File.ReadAllText(file);
+            File.WriteAllText(file, original.Replace("secret-note-1", "secret-note-X"));
+            await RefusedUntouchedAsync(directory, BackupOptions.None);
+
+            File.WriteAllText(file, original);
+            (await Db.Backup.RestoreAsync(directory)).ValueOrThrow();
+            Assert.Equal(3L, (await Db.Query<SchemaParent>().CountAsync()).ValueOrThrow());
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [SkippableFact]
+    public async Task A_signed_backup_is_refused_when_unsigned_changed_or_signed_with_another_key()
+    {
+        RequireProvider();
+        var key = System.Security.Cryptography.RandomNumberGenerator.GetBytes(32);
+        var signed = new BackupOptions { SigningKey = key };
+        var directory = await BackedUpParentsAsync(signed);
+        try
+        {
+            var signaturePath = Path.Combine(directory, "manifest.sig");
+            Assert.True(File.Exists(signaturePath));
+            await RefusedUntouchedAsync(directory, new BackupOptions { SigningKey = System.Security.Cryptography.RandomNumberGenerator.GetBytes(32) });
+
+            // Someone who can write the directory changes a row and fixes the hash in the manifest: the signature still catches it.
+            var manifestPath = Path.Combine(directory, DataBackup.ManifestFile);
+            var manifestText = File.ReadAllText(manifestPath);
+            var manifest = System.Text.Json.Nodes.JsonNode.Parse(manifestText)!;
+            var file = Path.Combine(directory, manifest["tables"]![0]!["file"]!.GetValue<string>());
+            var rows = File.ReadAllText(file);
+            File.WriteAllText(file, rows.Replace("secret-note-1", "secret-note-X"));
+            manifest["tables"]![0]!["sha256"] = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(file)));
+            File.WriteAllText(manifestPath, manifest.ToJsonString());
+            await RefusedUntouchedAsync(directory, signed);
+            (await Db.Backup.RestoreAsync(directory)).ValueOrThrow();   // without the key nobody checks the signature (documented)
+
+            File.WriteAllText(file, rows);
+            File.WriteAllText(manifestPath, manifestText);
+            var signature = File.ReadAllText(signaturePath);
+            File.Delete(signaturePath);
+            await RefusedUntouchedAsync(directory, signed);
+
+            File.WriteAllText(signaturePath, signature);
+            (await Db.Backup.RestoreAsync(directory, signed)).ValueOrThrow();
+            Assert.Equal(["secret-note-0", "secret-note-1", "secret-note-2"],
+                (await Db.Query<SchemaParent>().OrderBy(p => p.Id).ToListAsync()).ValueOrThrow().Select(p => p.Note));
+
+            Assert.Equal(DataErrors.ValidationCode, (await Db.Backup.RestoreAsync(directory, new BackupOptions { SigningKey = new byte[4] })).Error!.Code);
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [SkippableFact]
+    public async Task An_encrypted_backup_holds_no_readable_rows_and_restores_only_with_its_key()
+    {
+        RequireProvider();
+        var key = System.Security.Cryptography.RandomNumberGenerator.GetBytes(32);
+        var options = new BackupOptions { EncryptionKey = key, SigningKey = key };
+        var directory = await BackedUpParentsAsync(options, rows: 700);   // more than one 64 KB chunk
+        try
+        {
+            var file = Directory.GetFiles(directory, "*.jsonl").Single();
+            var bytes = File.ReadAllBytes(file);
+            Assert.True(bytes.Length > 70_000, $"{bytes.Length} bytes");
+            Assert.DoesNotContain("secret-note", System.Text.Encoding.Latin1.GetString(bytes));
+
+            await RefusedUntouchedAsync(directory, new BackupOptions { SigningKey = key }, rows: 700);   // no key
+            await RefusedUntouchedAsync(directory, options with { EncryptionKey = System.Security.Cryptography.RandomNumberGenerator.GetBytes(32) }, rows: 700);
+            Assert.Equal(DataErrors.ValidationCode, (await Db.Backup.RestoreAsync(directory, new BackupOptions { EncryptionKey = new byte[16] })).Error!.Code);
+
+            // Cut off inside the file (hash check off, as for a backup someone re-hashed): the last chunk is missing.
+            var manifestPath = Path.Combine(directory, DataBackup.ManifestFile);
+            var manifestText = File.ReadAllText(manifestPath);
+            var manifest = System.Text.Json.Nodes.JsonNode.Parse(manifestText)!;
+            manifest["tables"]![0]!.AsObject().Remove("sha256");
+            File.WriteAllText(manifestPath, manifest.ToJsonString());
+            File.WriteAllBytes(file, bytes[..(bytes.Length - 40)]);
+            await RefusedUntouchedAsync(directory, new BackupOptions { EncryptionKey = key }, rows: 700);
+            File.WriteAllBytes(file, bytes);
+            File.WriteAllText(manifestPath, manifestText);
+
+            (await Db.ExecuteSqlAsync($"DELETE FROM {Sql.Identifier("sch_parent")}")).ValueOrThrow();
+            (await Db.Backup.RestoreAsync(directory, options)).ValueOrThrow();
+            var notes = (await Db.Query<SchemaParent>().OrderBy(p => p.Id).ToListAsync()).ValueOrThrow().Select(p => p.Note).ToList();
+            Assert.Equal(Enumerable.Range(0, 700).Select(i => $"secret-note-{i}"), notes);
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [SkippableFact]
+    public async Task A_restore_that_fails_while_loading_rows_leaves_the_tables_as_they_were()
+    {
+        RequireProvider();
+        var directory = await BackedUpParentsAsync();
+        try
+        {
+            // An old-style backup (no hash) whose rows cannot be loaded: the last row repeats the first one's key.
+            var manifestPath = Path.Combine(directory, DataBackup.ManifestFile);
+            var manifest = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(manifestPath))!;
+            manifest["tables"]![0]!.AsObject().Remove("sha256");
+            File.WriteAllText(manifestPath, manifest.ToJsonString());
+            var file = Directory.GetFiles(directory, "*.jsonl").Single();
+            var lines = File.ReadAllLines(file);
+            lines[^1] = lines[1];
+            File.WriteAllLines(file, lines);
+
+            var restored = await Db.Backup.RestoreAsync(directory);
+            Assert.True(restored.IsFailure);
+            Assert.Equal(DataErrors.DuplicateKeyCode, restored.Error!.Code);
+            Assert.Equal(["K0", "K1", "K2"], (await Db.Query<SchemaParent>().OrderBy(p => p.Id).ToListAsync()).ValueOrThrow().Select(p => p.Code));
+            (await Db.Repository<SchemaParent>().InsertAsync(new SchemaParent { Code = "after", Region = "eu", Ref = Guid.NewGuid(), Seen = DateTimeOffset.UtcNow })).ValueOrThrow();
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
     [SkippableFact]
     public async Task Restore_refuses_a_tampered_manifest_before_touching_any_table()
     {

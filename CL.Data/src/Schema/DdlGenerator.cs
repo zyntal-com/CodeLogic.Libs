@@ -48,6 +48,16 @@ public class DdlGenerator(SqlDialect dialect)
     /// <summary>Statements run on the session after a table's changes (also after a failure).</summary>
     public virtual IReadOnlyList<string> SessionTeardown => [];
 
+    /// <summary>
+    /// One statement that renames every table of <paramref name="renames"/> atomically (MySQL <c>RENAME TABLE a TO b, c TO d</c>),
+    /// or null (the default). Where DDL is not transactional a restore uses it to fill staging tables first and swap them
+    /// in at once, so a restore that fails while loading leaves the tables as they were.
+    /// </summary>
+    public virtual string? RenameTablesSql(IReadOnlyList<(string From, string To)> renames, string? schema) => null;
+
+    /// <summary>A query that lists the tables with a foreign key to <paramref name="table"/> (one name per row), or null (the default).</summary>
+    public virtual SqlText? ReferencingTablesSql(string table, string? schema) => null;
+
     /// <summary>Whether logical restore defers foreign-key enforcement until all tables have been loaded.</summary>
     public virtual bool DeferredRestoreForeignKeys => false;
 

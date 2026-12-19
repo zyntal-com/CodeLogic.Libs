@@ -19,6 +19,17 @@ public sealed class MySqlDdlGenerator(SqlDialect dialect) : DdlGenerator(dialect
     protected override bool SupportsInclude => false;
 
     /// <inheritdoc />
+    public override string? RenameTablesSql(IReadOnlyList<(string From, string To)> renames, string? schema) =>
+        "RENAME TABLE " + string.Join(", ", renames.Select(r => $"{Dialect.QuoteTable(r.From, schema)} TO {Dialect.QuoteTable(r.To, schema)}"));
+
+    /// <inheritdoc />
+    public override SqlText? ReferencingTablesSql(string table, string? schema)
+    {
+        SqlText sql = $"SELECT DISTINCT TABLE_NAME FROM information_schema.KEY_COLUMN_USAGE WHERE REFERENCED_TABLE_SCHEMA = COALESCE({schema}, DATABASE()) AND REFERENCED_TABLE_NAME = {table}";
+        return sql;
+    }
+
+    /// <inheritdoc />
     protected override string TableSuffix(TableSchema table)
     {
         var options = table.Options;
