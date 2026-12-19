@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased: modelling (joins, tracking, lazy loading, inheritance)
+## 5.0 modelling: joins, tracking, lazy loading, inheritance
 
 ### Added
 
