@@ -68,7 +68,7 @@ if (one.IsSuccess)
 
 Every fetched or found message carries `InReplyTo`, `References` and `Headers`, also without its body. The server is asked for those header fields only, not the whole header block.
 
-`Headers` holds `Auto-Submitted`, `Precedence`, `X-Auto-Response-Suppress`, `Authentication-Results`, `List-Id` and `Return-Path` when the message has them, under those names (lookups ignore case). A repeated header gives its first (topmost) value; values are unfolded, trimmed and cut to 2000 characters. `InReplyTo` is the first ID of the In-Reply-To header. `References` above 8000 characters keeps the thread root and the latest IDs.
+`Headers` holds `Auto-Submitted`, `Precedence`, `X-Auto-Response-Suppress`, `Authentication-Results`, `List-Id` and `Return-Path` when the message has them, under those names (lookups ignore case). A repeated header gives its first (topmost) value; values are unfolded, trimmed and cut to 2000 characters. `InReplyTo` is the first ID of the In-Reply-To header, read from the header itself when the server leaves it out of the IMAP envelope. `References` above 8000 characters keeps the thread root and the latest IDs.
 
 A sender can write any of these headers. Trust `Authentication-Results` only when your receiving server adds it: check that the value starts with that server's name.
 
@@ -160,7 +160,7 @@ await mail.Imap.AppendAsync("Drafts", draft, MessageFlags.Draft);       // may s
 await mail.Imap.AppendRawAsync("Archive", emlStream);                   // a raw one
 ```
 
-`GetSpecialFolderAsync` finds `Sent`, `Drafts`, `Trash`, `Junk` or `Archive`: the folder the server declares for it, else one with a usual name. `AppendAsync` builds a new message with its own Message-ID; to file exactly what was sent, use [`SendAndSaveAsync`](index.md#many-messages-and-a-copy-in-sent).
+`GetSpecialFolderAsync` finds `Sent`, `Drafts`, `Trash`, `Junk` or `Archive`: the folder the server declares for it, else one with a usual name. `AppendAsync` builds a new message, with `MailMessage.MessageId` or else a new Message-ID; to file exactly what was sent, use [`SendAndSaveAsync`](index.md#many-messages-and-a-copy-in-sent).
 
 ### Flags
 

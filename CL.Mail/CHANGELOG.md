@@ -3,6 +3,16 @@
 All notable changes to **CodeLogic.Mail** are documented here. Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## 5.0 Message-Id and In-Reply-To (December 2026)
+
+### Added
+
+- `MailMessage.MessageId` / `MailBuilder.MessageId(...)` set the `Message-Id` of an outgoing mail (so an application can recognise replies that quote it). Invalid values fail with `InvalidHeader`; unset keeps the generated id.
+
+### Fixed
+
+- `ReceivedMessage.InReplyTo` from IMAP was empty on servers that leave In-Reply-To out of the envelope although the message has the header (GreenMail, for one). The header is now read when the envelope has no value.
+
 ## 5.0 mail features and fixes (December 2026)
 
 ### Added

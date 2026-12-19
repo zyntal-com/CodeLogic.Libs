@@ -42,7 +42,7 @@ else
 
 ## Features
 
-- **Sending** — text/HTML bodies, CC/BCC, attachments from files, bytes or streams, inline images, custom headers, priority, calendar invitations, replies and forwards. One connection per send, or one for a batch (`SendManyAsync`). `SendAndSaveAsync` also files a copy in Sent.
+- **Sending** — text/HTML bodies, CC/BCC, attachments from files, bytes or streams, inline images, custom headers, a caller-chosen `Message-Id`, priority, calendar invitations, replies and forwards. One connection per send, or one for a batch (`SendManyAsync`). `SendAndSaveAsync` also files a copy in Sent.
 - **Fluent `MailBuilder`** — `mail.CreateMessage()` composes an immutable `MailMessage`; `Build()` throws if sender, recipients, subject, or a body are missing.
 - **Template engine** — JSON-backed templates with `{{var}}` / `${var}` / `{var}` substitution (HTML-encoded in HTML bodies; `{{{var}}}` for trusted HTML), `{{#if}}…{{#else}}…{{/if}}` conditionals, `{{#each}}…{{/each}}` loops, and `{{#section}}` / layout composition. Values are inserted once: placeholders inside a value are never expanded. `SendTemplatedAsync` renders and sends in one call.
 - **IMAP** — folders (including Sent, Drafts, Trash, Junk), fetch, page, search, sync by UID, attachments within size budgets, raw `.eml` download and upload, bulk move/copy/delete/flag.

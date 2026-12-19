@@ -52,8 +52,8 @@ public sealed partial class ImapService
 
     /// <summary>
     /// Stores a composed message in a folder, for example a copy in Sent or a draft. The message is validated and built
-    /// as for sending; a draft may lack recipients. A new Message-ID is assigned, so to file exactly what was sent use
-    /// <c>MailLibrary.SendAndSaveAsync</c>.
+    /// as for sending; a draft may lack recipients. It gets <see cref="MailMessage.MessageId"/>, or a new Message-ID when
+    /// that is unset; to file exactly what was sent use <c>MailLibrary.SendAndSaveAsync</c>.
     /// </summary>
     public async Task<Result<MailAppendResult>> AppendAsync(string folder, MailMessage message,
         ModelMsgFlags flags = ModelMsgFlags.Seen, CancellationToken cancellationToken = default)

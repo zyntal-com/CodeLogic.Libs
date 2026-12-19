@@ -53,6 +53,14 @@ public sealed record MailMessage
     /// </summary>
     public IReadOnlyDictionary<string, string> Headers { get; init => field = value ?? new Dictionary<string, string>(); } = new Dictionary<string, string>();
 
+    /// <summary>
+    /// The <c>Message-Id</c> to send, with or without angle brackets (for example <c>&lt;ticket-42.7@example.com&gt;</c>), so an
+    /// application can recognise replies that quote it. <c>null</c> lets the mail library generate one (the receipt's
+    /// <see cref="MailSendReceipt"/> then carries it). It must contain one <c>@</c>, no spaces and no line break, otherwise sending
+    /// fails with <see cref="MailErrorCodes.InvalidHeader"/>.
+    /// </summary>
+    public string? MessageId { get; init; }
+
     /// <summary>Message importance / priority.</summary>
     public MailPriority Priority { get; init; } = MailPriority.Normal;
 
@@ -95,8 +103,9 @@ public sealed record ReceivedMessage
     public string? MessageId { get; init; }
 
     /// <summary>
-    /// The Message-ID this message replies to (the In-Reply-To header as the IMAP envelope reports it), without angle
-    /// brackets, like <see cref="MessageId"/>. When the header names several, only the first. <c>null</c> when absent.
+    /// The Message-ID this message replies to (the In-Reply-To header, from the IMAP envelope or, when the server leaves
+    /// that empty, from the header itself), without angle brackets, like <see cref="MessageId"/>. When the header names
+    /// several, only the first. <c>null</c> when absent.
     /// </summary>
     public string? InReplyTo { get; init; }
 

@@ -100,6 +100,25 @@ public sealed class LiveMailFlowTests
     }
 
     [FactRequiresEnv(Env, Skip)]
+    public async Task A_chosen_message_id_arrives_and_a_reply_is_matched_by_In_Reply_To()
+    {
+        var user = Address();
+        var id = $"ticket-{Guid.NewGuid():N}@example.com";
+        using var smtp = new SmtpService(Smtp());
+
+        var sent = await Ok(smtp.SendAsync(Message(user, "question") with { MessageId = $"<{id}>" }));
+        // No References, so In-Reply-To is all there is to thread on. GreenMail leaves it out of the envelope.
+        await Ok(smtp.SendAsync(Message(user, "answer") with { Headers = new Dictionary<string, string> { ["In-Reply-To"] = $"<{id}>" } }));
+        using var imap = new ImapService(Imap(user));
+        var inbox = await Ok(imap.FetchMessagesAfterAsync("INBOX", 0, includeBody: false));
+
+        Assert.Equal(id, sent.MessageId);
+        Assert.Equal(id, inbox.Messages[0].MessageId!.Trim('<', '>'));
+        Assert.Equal(id, inbox.Messages[1].InReplyTo);
+        Assert.Null(inbox.Messages[1].References);
+    }
+
+    [FactRequiresEnv(Env, Skip)]
     public async Task Send_and_save_delivers_and_files_the_same_message()
     {
         var (me, you) = (Address(), Address());

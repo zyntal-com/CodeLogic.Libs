@@ -90,6 +90,7 @@ if (result.IsSuccess)
 | `Embed(contentId, fileName, bytes, contentType)` | Inline part for `<img src="cid:contentId">`. |
 | `ReplyingTo(original, replyAll, ownAddresses)` / `Forwarding(original, note)` | [Replies and forwards](#replies-and-forwards). |
 | `InReplyTo(id)` / `References(ids)` | Threading headers. |
+| `MessageId(id)` | Choose the `Message-Id` (`local@domain`, brackets optional), so replies can be recognised; unset generates one. |
 | `Calendar(invite)` | [Calendar invitation](#calendar-invitations). |
 | `Protect(protection)` | [S/MIME or PGP](#signing-and-encrypting). |
 | `Header(name, value)` | Add a custom MIME header (not the sender, recipient, date, id or content headers; see the model below). |
