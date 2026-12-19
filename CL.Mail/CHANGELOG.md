@@ -7,7 +7,27 @@ All notable changes to **CodeLogic.Mail** are documented here. Versions follow
 
 ### Added
 
-- `ReceivedMessage.InReplyTo`, `ReceivedMessage.References` and `ReceivedMessage.Headers`, for threading replies and for recognising automatic, bulk or failed-authentication mail. `Headers` holds only `Auto-Submitted`, `Precedence`, `X-Auto-Response-Suppress`, `Authentication-Results`, `List-Id` and `Return-Path`. `FetchMessagesAsync`, `SearchAsync` and `GetMessageAsync` fill them, asking the server for those header fields (and `References`) only.
+- **Sign-in and TLS:** OAuth2 (XOAUTH2/OAUTHBEARER) for SMTP, IMAP and POP3 with a built-in refresh-token / client-credentials provider or your own `IMailTokenProvider`. `Tls` settings: certificate pinning, client certificates, revocation check.
+- **Received mail:** `InReplyTo`, `References` and `Headers` (only `Auto-Submitted`, `Precedence`, `X-Auto-Response-Suppress`, `Authentication-Results`, `List-Id`, `Return-Path`), for threading and for recognising automatic, bulk or failed-authentication mail; `ToRecipients`, `CcRecipients` and `ReplyTo` with display names; `UidValidity`; `InlineParts` with `ContentId`.
+- **IMAP:** `FetchMessagesAfterAsync` and `GetFolderStatusAsync` for syncing by UID; `NewMailReceived` carries `NewUids` and `UidValidity`; bulk move, copy, delete and flag; raw `DownloadMessageAsync`; `AppendAsync` / `AppendRawAsync` for Sent and Drafts; `GetSpecialFolderAsync`; search by `MessageId` and header, and `Skip` for paging; `MailFolder.UidValidity`, `UidNext`, `SpecialUse`.
+- **Sending:** attachments from bytes or streams, inline images, calendar invitations (`MailCalendarInvite`), replies and forwards (`ReplyingTo`, `Forwarding`, `Quote`), `SendManyAsync` over one connection, DKIM signing, S/MIME and PGP signing and encryption, and `MailLibrary.SendAndSaveAsync`.
+- **Reading raw mail:** `MailParser` (`.eml` to `ReceivedMessage`), `MailBounceParser` (delivery status notifications) and `SecureMailReader` (decrypt and verify).
+- **POP3:** `Pop3Service` with list, read, download and delete.
+- **Several accounts:** `Accounts` in the configuration, `GetSmtp` / `GetImap` / `GetPop3(account)` and `CreateMessage(account)`.
+- New error codes: `SmtpTemporaryFailure`, `OAuth2Failed`, `OAuth2Unavailable`, `UidValidityChanged`, `MessageTooLarge`, `InvalidMessage`, `NotABounce`, `InvalidCalendar`, `ProtectionFailed` and `Pop3*`.
+
+### Changed
+
+- A temporary SMTP refusal (4xx, for example greylisting) is now an `UnavailableError` with `mail.smtp_temporary_failure`; it was a `ValidationError` with `mail.smtp_rejected`, which is now for permanent (5xx) refusals only. Retry the former.
+- A message needs a recipient in `To`, `Cc` or `Bcc`; `To` alone is no longer required.
+- `GetMessageAsync` also loads inline parts (in `InlineParts`), within the same size budgets as attachments.
+
+### Fixed
+
+- `DeleteMessageAsync` removed every message in the folder that carried `\Deleted`, including ones marked by another client. It now removes only the given message.
+- IDLE reported new mail only when the refresh interval ended (25 minutes by default). It now reports at once, and also when another message was removed at the same time.
+- A dropped connection or failed TLS handshake while sending returned `mail.smtp_error` (`InternalError`) instead of `mail.smtp_connection_failed`.
+- A message that is one attachment and nothing else returned the whole raw message, headers included, as that attachment, and `GetAttachmentAsync` refused it.
 
 ## 5.0 dependency updates (December 2026)
 
