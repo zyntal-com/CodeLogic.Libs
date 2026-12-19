@@ -5,3 +5,4 @@ namespace Data.Sqlite.Tests;
 [Collection("sqlite")] public sealed class SqliteAuditFixesTests(SqliteFixture f) : AuditFixesConformance(f);
 [Collection("sqlite")] public sealed class SqliteAuditRound5Tests(SqliteFixture f) : AuditRound5Conformance(f);
 [Collection("sqlite")] public sealed class SqliteAuditRound6Tests(SqliteFixture f) : AuditRound6Conformance(f);
+[Collection("sqlite")] public sealed class SqliteUpsertDeadlockTests(SqliteFixture f) : UpsertDeadlockConformance(f);

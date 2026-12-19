@@ -38,6 +38,12 @@ public enum RowCheck
 /// <param name="Tags">Cache tags the write invalidates.</param>
 public sealed record WriteCommand(SqlStatement Statement, WriteKind Kind, string Table, int Rows, IReadOnlyList<string> Tags)
 {
+    /// <summary>
+    /// True when running the command again after a deadlock cannot apply anything twice: it is atomic, or it writes one row
+    /// and only sets values. Ignored inside a transaction.
+    /// </summary>
+    public bool RepeatOnDeadlock { get; init; }
+
     /// <summary>Affected-row check.</summary>
     public RowCheck Check { get; init; } = RowCheck.None;
 

@@ -122,6 +122,20 @@ public sealed class ImapHeaderTests
         Assert.Equal("<a@x> <b@x> <c@x>", message.References);
     }
 
+    [Theory]
+    [InlineData(null, "In-Reply-To: <b@x>\r\n", "b@x")]
+    [InlineData("", "In-Reply-To: <b@x>\r\n", "b@x")]
+    [InlineData(null, "In-Reply-To: Your message of Monday\r\n\t<b@x> <a@x>\r\n", "b@x")]
+    [InlineData("env@x", "In-Reply-To: <b@x>\r\n", "env@x")]
+    [InlineData(null, "In-Reply-To: \r\n", null)]
+    public async Task InReplyTo_comes_from_the_header_when_the_envelope_has_none(string? envelope, string header, string? expected)
+    {
+        var message = await Read(header, envelope);
+
+        Assert.Equal(expected, message.InReplyTo);
+        Assert.Empty(message.Headers);
+    }
+
     [Fact]
     public async Task A_very_long_References_keeps_the_root_and_the_latest_whole_ids()
     {
@@ -170,7 +184,7 @@ public sealed class ImapHeaderTests
 
         // A get also fetches the content of the single part (BODY[TEXT], never the whole message).
         var fetch = Assert.Single(server.Commands, c => c.Contains("HEADER", StringComparison.Ordinal));
-        Assert.Contains("BODY.PEEK[HEADER.FIELDS (REFERENCES AUTO-SUBMITTED PRECEDENCE X-AUTO-RESPONSE-SUPPRESS "
+        Assert.Contains("BODY.PEEK[HEADER.FIELDS (REFERENCES IN-REPLY-TO AUTO-SUBMITTED PRECEDENCE X-AUTO-RESPONSE-SUPPRESS "
             + "AUTHENTICATION-RESULTS LIST-ID RETURN-PATH)]", fetch, StringComparison.Ordinal);
         Assert.DoesNotContain("[HEADER]", fetch, StringComparison.Ordinal);
     }

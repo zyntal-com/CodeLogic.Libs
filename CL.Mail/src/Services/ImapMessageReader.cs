@@ -20,7 +20,7 @@ internal static class ImapMessageReader
     {
         var items = MessageSummaryItems.UniqueId | MessageSummaryItems.Envelope | MessageSummaryItems.Flags;
         if (includeStructure) items |= MessageSummaryItems.BodyStructure;
-        return new FetchRequest(items, ["References", .. AllowedHeaders]);
+        return new FetchRequest(items, ["References", "In-Reply-To", .. AllowedHeaders]);
     }
 
     internal static async Task<ReceivedMessage> ReadAsync(IMessageSummary summary, string folder, ImapConfig config,
@@ -43,7 +43,7 @@ internal static class ImapMessageReader
             From = env.From?.Mailboxes.FirstOrDefault()?.Address, FromName = env.From?.Mailboxes.FirstOrDefault()?.Name,
             To = env.To?.Mailboxes.Select(m => m.Address).ToList() ?? [], Cc = env.Cc?.Mailboxes.Select(m => m.Address).ToList() ?? [],
             Subject = env.Subject, Date = env.Date ?? DateTimeOffset.MinValue,
-            InReplyTo = env.InReplyTo, References = ReadReferences(summary.Headers), Headers = ReadHeaders(summary.Headers),
+            InReplyTo = string.IsNullOrEmpty(env.InReplyTo) ? ReadInReplyTo(summary.Headers) : env.InReplyTo, References = ReadReferences(summary.Headers), Headers = ReadHeaders(summary.Headers),
             Flags = ImapService.ConvertFlags(summary.Flags ?? MailKit.MessageFlags.None),
             Folder = folder, TextBody = text, HtmlBody = html, Attachments = attachments, ContentTruncated = truncated,
             InlineParts = inlineParts, ToRecipients = MailParser.Contacts(env.To), CcRecipients = MailParser.Contacts(env.Cc),
@@ -99,6 +99,10 @@ internal static class ImapMessageReader
             return value[..length].TrimEnd();
         }
     }
+
+    // Some servers (GreenMail) leave In-Reply-To out of the envelope although the message has the header.
+    private static string? ReadInReplyTo(HeaderList? headers) =>
+        headers?[HeaderId.InReplyTo] is { } header ? MimeUtils.EnumerateReferences(header).FirstOrDefault() : null;
 
     internal static string? ReadReferences(HeaderList? headers)
     {

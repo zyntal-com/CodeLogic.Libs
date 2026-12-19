@@ -310,6 +310,9 @@ public sealed class SmtpService : IDisposable
         if (HasLineBreak(message.Subject))
             return MailErrors.Validation(MailErrorCodes.InvalidSubject, "Subject cannot contain a line break");
 
+        if (message.MessageId is { } messageId && !IsValidMessageId(messageId))
+            return MailErrors.Validation(MailErrorCodes.InvalidHeader, "MessageId must look like <local@domain> without spaces or line breaks");
+
         foreach (var (name, value) in message.Headers)
             if (ValidateHeader(name, value) is { } headerError)
                 return MailErrors.Validation(MailErrorCodes.InvalidHeader, headerError);
@@ -410,6 +413,16 @@ public sealed class SmtpService : IDisposable
         return null;
     }
 
+    internal static bool IsValidMessageId(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value) || value.Length > 255)
+            return false;
+        var bare = value.Trim().Trim('<', '>');
+        var at = bare.IndexOf('@', StringComparison.Ordinal);
+        return at > 0 && at < bare.Length - 1 && bare.IndexOf('@', at + 1) < 0
+            && !bare.Any(c => char.IsWhiteSpace(c) || char.IsControl(c) || c is '<' or '>');
+    }
+
     internal static bool IsValidAddress(string? address) =>
         !string.IsNullOrWhiteSpace(address)
         && MailboxAddress.TryParse(address, out var mailbox)
@@ -428,6 +441,8 @@ public sealed class SmtpService : IDisposable
         foreach (var replyTo in message.ReplyTo) mime.ReplyTo.Add(MailboxAddress.Parse(replyTo));
 
         mime.Subject = message.Subject;
+        if (message.MessageId is { } messageId)
+            mime.MessageId = messageId.Trim().Trim('<', '>');
         mime.Importance = message.Priority switch
         {
             MailPriority.Low  => MessageImportance.Low,

@@ -73,6 +73,9 @@ public sealed class CommandContext
     /// <summary>True when the command changes data (routes to the primary, invalidates cache tags).</summary>
     public bool IsWrite { get; init; }
 
+    /// <summary>A write that may run again after a deadlock (see <see cref="Writes.WriteCommand.RepeatOnDeadlock"/>).</summary>
+    internal bool RepeatOnDeadlock { get; init; }
+
     /// <summary>True when the command runs inside a user transaction (no retries, no cache, primary only).</summary>
     public bool InTransaction { get; internal set; }
 

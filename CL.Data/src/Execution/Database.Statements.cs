@@ -730,6 +730,7 @@ public sealed partial class Database
                 Table = command.Table,
                 IsWrite = true,
                 Tags = command.Tags,
+                RepeatOnDeadlock = command.RepeatOnDeadlock,
             };
 
             var transaction = command.RequiresTransaction ? _transaction : null;
