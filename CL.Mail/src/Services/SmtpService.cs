@@ -54,7 +54,12 @@ public sealed class SmtpService : IDisposable
         var composed = Compose(message);
         if (composed.IsFailure) return composed.Error!;
         using var mime = composed.Value!;
+        return await SendMimeAsync(mime, cancellationToken).ConfigureAwait(false);
+    }
 
+    /// <summary>Sends an already composed message over its own connection.</summary>
+    internal async Task<Result<MailSendReceipt>> SendMimeAsync(MimeMessage mime, CancellationToken cancellationToken)
+    {
         try
         {
             using var client = await ConnectAsync(cancellationToken).ConfigureAwait(false);

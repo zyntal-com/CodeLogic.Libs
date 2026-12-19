@@ -22,7 +22,7 @@ namespace CL.Mail;
 /// see <see cref="OnConfigChangedAsync"/>.
 /// </para>
 /// </summary>
-public sealed class MailLibrary : ILibrary, IConfigReloadable
+public sealed partial class MailLibrary : ILibrary, IConfigReloadable
 {
     /// <inheritdoc/>
     public LibraryManifest Manifest { get; } = new()
@@ -93,8 +93,18 @@ public sealed class MailLibrary : ILibrary, IConfigReloadable
         // Template system
         BuildTemplates(context, config);
 
-        // IMAP (optional)
+        // IMAP and POP3 (optional)
         _imap = BuildImap(context, config);
+        _pop3 = BuildPop3(context, config);
+
+        _accounts = (config.Accounts ?? []).ToDictionary(a => a.Key, a => BuildAccount(context, a.Value), StringComparer.OrdinalIgnoreCase);
+    }
+
+    private static Pop3Service? BuildPop3(LibraryContext context, MailConfig config)
+    {
+        if (config.Pop3 is null) return null;
+        context.Logger.Info($"POP3: {config.Pop3.Host}:{config.Pop3.Port} ({config.Pop3.SecurityMode})");
+        return new Pop3Service(config.Pop3, context.Logger);
     }
 
     private void BuildSmtp(LibraryContext context, MailConfig config)
@@ -121,7 +131,7 @@ public sealed class MailLibrary : ILibrary, IConfigReloadable
     {
         if (config.Imap is null) return null;
         context.Logger.Info($"IMAP: {config.Imap.Host}:{config.Imap.Port} ({config.Imap.SecurityMode})");
-        return new ImapService(config.Imap, context.Logger);
+        return new ImapService(config.Imap, context.Logger) { AttachmentBaseDirectory = config.Smtp.AttachmentBaseDirectory };
     }
 
     // ── Live config changes ──────────────────────────────────────────────────
@@ -173,6 +183,16 @@ public sealed class MailLibrary : ILibrary, IConfigReloadable
         if (!string.Equals(previous?.TemplateDirectory, current.TemplateDirectory, StringComparison.Ordinal))
             BuildTemplates(context, current);
 
+        if (!ConfigDiff.ValueEquals(previous?.Pop3, current.Pop3))
+        {
+            _pop3?.Dispose();
+            _pop3 = BuildPop3(context, current);
+        }
+
+        await ApplyAccountsAsync(context, current.Accounts, cancellationToken).ConfigureAwait(false);
+
+        if (_imap is not null) _imap.AttachmentBaseDirectory = current.Smtp.AttachmentBaseDirectory;
+
         if (!ConfigDiff.ValueEquals(previous?.Imap, current.Imap))
         {
             var old = _imap;
@@ -199,6 +219,9 @@ public sealed class MailLibrary : ILibrary, IConfigReloadable
 
         _smtp?.Dispose();
         _smtp = null;
+        foreach (var account in _accounts.Values)
+            if (account.Imap is not null) await account.Imap.DisconnectAsync().ConfigureAwait(false);
+        DisposeAccounts();
         _templateProvider = null;
         _templateEngine = null;
         _config = null;
@@ -240,7 +263,9 @@ public sealed class MailLibrary : ILibrary, IConfigReloadable
             return Task.FromResult(HealthStatus.Unhealthy("Mail library not initialized"));
 
         var imapInfo = config.Imap is not null ? $", IMAP: {config.Imap.Host}:{config.Imap.Port}" : "";
-        var msg = $"SMTP: {config.Smtp.Host}:{config.Smtp.Port}{imapInfo}";
+        var pop3Info = config.Pop3 is not null ? $", POP3: {config.Pop3.Host}:{config.Pop3.Port}" : "";
+        var accountInfo = _accounts.Count > 0 ? $", {_accounts.Count} further account(s)" : "";
+        var msg = $"SMTP: {config.Smtp.Host}:{config.Smtp.Port}{imapInfo}{pop3Info}{accountInfo}";
 
         return Task.FromResult(
             string.IsNullOrWhiteSpace(config.Smtp.Host)
@@ -329,6 +354,7 @@ public sealed class MailLibrary : ILibrary, IConfigReloadable
         _imap = null;
         _smtp?.Dispose();
         _smtp = null;
+        DisposeAccounts();
         _templateProvider = null;
         _templateEngine = null;
     }

@@ -27,10 +27,10 @@ public sealed partial class ImapService
             if (mailbox is null) return MailErrors.NotFound(MailErrorCodes.FolderNotFound, "Folder not found.");
             var summaries = await mailbox.FetchAsync([new UniqueId(uid)], MessageSummaryItems.UniqueId | MessageSummaryItems.BodyStructure, cancellationToken).ConfigureAwait(false);
             var summary = summaries.FirstOrDefault();
-            var part = summary?.Attachments.Concat(ImapMessageReader.InlineParts(summary)).FirstOrDefault(p => p.PartSpecifier == partSpecifier);
+            var part = summary?.Attachments.Concat(ImapMessageReader.InlineParts(summary)).FirstOrDefault(p => ImapMessageReader.Section(p) == partSpecifier);
             if (part is null) return MailErrors.NotFound(MailErrorCodes.AttachmentNotFound, "Attachment not found.");
             return await ImapMessageReader.ReadPartAsync(part, Math.Min(_config.MaxAttachmentBytes, _config.MaxMessageBytes),
-                (p, count, ct) => mailbox.GetStreamAsync(new UniqueId(uid), p.PartSpecifier, 0, count, ct, new ImapTransferLimit(count)), cancellationToken).ConfigureAwait(false);
+                (p, count, ct) => mailbox.GetStreamAsync(new UniqueId(uid), ImapMessageReader.Section(p), 0, count, ct, new ImapTransferLimit(count)), cancellationToken).ConfigureAwait(false);
         }
         catch (Exception ex) { return Fail(ex, "Could not fetch attachment"); }
     }

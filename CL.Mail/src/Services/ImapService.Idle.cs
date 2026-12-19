@@ -39,7 +39,6 @@ public sealed partial class ImapService
     {
         public uint UidValidity;
         public uint HighestUid;
-        public int Count;
         public bool Dirty;   // the folder may hold mail that has not been looked at
     }
 
@@ -84,7 +83,6 @@ public sealed partial class ImapService
                 var imapFolder = await GetImapFolderAsync(client, folder, FolderAccess.ReadOnly, cancellationToken).ConfigureAwait(false);
                 if (imapFolder is null)
                     return MailErrors.NotFound(MailErrorCodes.FolderNotFound, $"Folder '{folder}' not found");
-                watch.Count = imapFolder.Count;
                 watch.UidValidity = imapFolder.UidValidity;
                 watch.HighestUid = await HighestUidAsync(imapFolder, cancellationToken).ConfigureAwait(false);
             }
@@ -119,15 +117,11 @@ public sealed partial class ImapService
         ImapClient? boundClient = null;
         IMailFolder? imapFolder = null;
 
-        // The server reports new mail through this while IDLE (or any other command) is running; ending the IDLE is what
-        // lets the loop act on it.
+        // The server reports changes through this while IDLE (or any other command) is running; ending the IDLE is what
+        // lets the loop look. The count alone does not tell: it is unchanged when one message goes as another arrives.
         void OnCountChanged(object? sender, EventArgs e)
         {
-            if (sender is not IMailFolder changed) return;
-            var grew = changed.Count > watch.Count;
-            watch.Count = changed.Count;
             watch.Dirty = true;
-            if (!grew) return;
             try { Volatile.Read(ref _idleDone)?.Cancel(); }
             catch (ObjectDisposedException) { /* the IDLE already ended */ }
         }
@@ -220,17 +214,15 @@ public sealed partial class ImapService
     // UIDs above the highest one seen are new, however the message count moved meanwhile.
     private static async Task<NewMailEventArgs?> CheckNewMailAsync(IMailFolder folder, IdleWatch watch, CancellationToken cancellationToken)
     {
-        watch.Count = folder.Count;
+        watch.Dirty = false;   // before looking: a change reported meanwhile marks it again
         if (folder.UidValidity != watch.UidValidity)
         {
             watch.UidValidity = folder.UidValidity;
             watch.HighestUid = await HighestUidAsync(folder, cancellationToken).ConfigureAwait(false);
-            watch.Dirty = false;
             return null;
         }
 
         var found = await UidsAboveAsync(folder, watch.HighestUid, cancellationToken).ConfigureAwait(false);
-        watch.Dirty = false;
         if (found.Count == 0) return null;
         watch.HighestUid = found[^1].Id;
         return new NewMailEventArgs

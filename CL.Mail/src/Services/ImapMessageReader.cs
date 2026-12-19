@@ -126,9 +126,15 @@ internal static class ImapMessageReader
             && part.PartSpecifier != text && part.PartSpecifier != html);
     }
 
+    /// <summary>
+    /// The IMAP section holding a part's content. The only part of a message that is not multipart has no number: asking
+    /// for the empty section would return the whole message, headers and all.
+    /// </summary>
+    internal static string Section(BodyPartBasic part) => string.IsNullOrEmpty(part.PartSpecifier) ? "TEXT" : part.PartSpecifier;
+
     internal static ReceivedAttachment Stub(BodyPartBasic part) => new()
     {
-        FileName = part.FileName, PartSpecifier = part.PartSpecifier, ContentType = part.ContentType.MimeType, EncodedSize = part.Octets,
+        FileName = part.FileName, PartSpecifier = Section(part), ContentType = part.ContentType.MimeType, EncodedSize = part.Octets,
         ContentId = part.ContentId?.Trim().Trim('<', '>')
     };
 

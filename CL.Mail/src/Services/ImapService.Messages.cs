@@ -256,7 +256,7 @@ public sealed partial class ImapService
     private async Task<ReceivedMessage> ReadSummaryAsync(IMailFolder folder, IMessageSummary summary, bool includeBody, bool attachments, CancellationToken ct)
     {
         var message = await ImapMessageReader.ReadAsync(summary, folder.FullName, _config, includeBody, attachments,
-            (part, count, token) => folder.GetStreamAsync(summary.UniqueId, part.PartSpecifier, 0, count, token, new ImapTransferLimit(count)), ct)
+            (part, count, token) => folder.GetStreamAsync(summary.UniqueId, ImapMessageReader.Section(part), 0, count, token, new ImapTransferLimit(count)), ct)
             .ConfigureAwait(false);
         return message with { UidValidity = folder.UidValidity };
     }
