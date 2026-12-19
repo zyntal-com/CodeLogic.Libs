@@ -12,7 +12,8 @@ internal static class ReflectionMapBuilder
     public static PropertyInfo[] MappedProperties(Type type)
     {
         var properties = type.GetProperties(BindingFlags.Public | BindingFlags.Instance)
-            .Where(p => p.CanRead && p.GetIndexParameters().Length == 0 && p.GetCustomAttribute<IgnoreAttribute>() is null)
+            .Where(p => p.CanRead && p.GetIndexParameters().Length == 0 && p.GetCustomAttribute<IgnoreAttribute>() is null &&
+                !typeof(CL.Data.Query.LazyNavigation).IsAssignableFrom(p.PropertyType))   // navigations are never columns
             .ToArray();
         var ctorNames = BindingConstructor(type)?.GetParameters().Select(p => p.Name).ToHashSet(StringComparer.OrdinalIgnoreCase) ?? [];
         return properties.Where(p => p.SetMethod is { IsPublic: true } || ctorNames.Contains(p.Name)).ToArray();

@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased: modelling (joins, tracking, lazy loading, inheritance)
+
+### Added
+
+- **Automatic change tracking in a unit of work**: `work.Query<T>()` returns a query whose entities the scope tracks (lists, first/single rows, pages, streams, includes and joined entities), resolving each key to one instance; `SaveChangesAsync` writes the changed columns without `Attach`. `QueryBuilder.AsNoTracking()` and `IsTracking`, `DataUnitOfWork.HasChanges`.
+- **Tracked collections**: a collection loaded through a `HasMany` relationship by a tracked include is compared with the loaded children at save: new children are inserted and linked, moved ones relinked, removed ones deleted (or kept with `CollectionRelationship.OnOrphan(OrphanAction.Keep)`), and a removed parent takes its loaded children along.
+- **Lazy loading**: `LazyList<T>` and `LazyRef<T>` navigations declared with `NavigationMapping.HasMany(nav, parentKey, foreignKey)` / `HasOne(nav, foreignKey, targetKey)`. In a unit of work they load on `LoadAsync()` (or on first read with `DataUnitOfWork.LazyLoading = LazyLoadMode.Blocking`), for every tracked entity of the type at once. Both mappers skip such properties. No proxies or runtime code generation, so it works with trimming and Native AOT.
+- **Table-per-hierarchy inheritance from attributes**: `[Discriminator(nameof(Kind))]` and `[DerivedType<T>(value)]` on a `[Table]` base class. `Query<Base>()` returns each row as its listed type, `Query<Derived>()` reads that type and its listed subtypes (filtered on the discriminator everywhere a soft-delete filter applies), repositories of any type in the hierarchy write instances of the types they return and set the discriminator, and schema sync builds one table with every type's columns. The generator maps the listed types without a `[Table]` of their own; CLD001 is no longer reported for an abstract `[Discriminator]` base.
+- **Joins of up to eight tables** (was five): `JoinedQuery<T1, …, T8>` with the same `Join`, `LeftJoin`, `Where`, ordering, paging, `Select`, `ToListAsync` and `CountAsync`. The wrappers are written by `CL.Data/tools/New-JoinedQuery.ps1`.
+
 ## 5.0 new features: safer writes, signed cursors, backup integrity
 
 Each tested on MySQL, PostgreSQL, SQL Server and SQLite.

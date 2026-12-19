@@ -79,7 +79,9 @@ public sealed class EntityMappingAnalyzer : DiagnosticAnalyzer
         var shape = EntityShape.Analyze(type);
         var typeLocation = type.Locations.FirstOrDefault();
 
-        if (shape.Fallback is { } reason) context.ReportDiagnostic(Diagnostic.Create(NoGeneratedMapping, typeLocation, type.Name, reason));
+        // An abstract hierarchy base is never materialized itself: the runtime combines its listed types' accessors.
+        var hierarchyBase = type.IsAbstract && EntityShape.HasAttribute(type, DataGenerator.DiscriminatorAttribute);
+        if (shape.Fallback is { } reason && !hierarchyBase) context.ReportDiagnostic(Diagnostic.Create(NoGeneratedMapping, typeLocation, type.Name, reason));
         if (shape.ConstructorError is { } ctorError) context.ReportDiagnostic(Diagnostic.Create(ConstructorCannotBind, typeLocation, type.Name, ctorError));
         foreach (var (property, problem) in shape.ConverterErrors)
             context.ReportDiagnostic(Diagnostic.Create(BadConverter, Where(property, "ColumnAttribute"), property.Name, problem));

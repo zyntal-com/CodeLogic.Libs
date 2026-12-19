@@ -14,6 +14,9 @@ public sealed class DataUnitOfWork
     private readonly Dictionary<object, Entry> _entries = new(ReferenceEqualityComparer.Instance);
     private readonly List<Entry> _order = [];
     private readonly List<Link> _links = [];
+    private readonly Dictionary<(object Parent, object Relationship), TrackedCollection> _collections = [];
+    private readonly List<Entry> _detected = [];
+    private readonly List<Entry> _orphaned = [];
     private bool _requiresReconciliation;
 
     /// <summary>Captures the tenant for the lifetime of this tracking scope.</summary>
@@ -21,6 +24,111 @@ public sealed class DataUnitOfWork
     {
         _tenant = db.CurrentTenant;
         _db = _tenant is null ? db : db.ForTenant(_tenant);
+    }
+
+    /// <summary>
+    /// A query whose entities this scope tracks: each row comes back as the instance already tracked for its key, or is
+    /// attached as it is read, so edits to it are saved by <see cref="SaveChangesAsync"/> without calling
+    /// <see cref="Attach{T}"/>. A tracked instance keeps its in-memory values when a later query reads the row again.
+    /// Includes and joins on this query are tracked too; <see cref="QueryBuilder{T}.AsNoTracking"/> opts out.
+    /// </summary>
+    public QueryBuilder<T> Query<T>() where T : class => _db.Query<T>().TrackedBy(this);
+
+    /// <summary>How lazy navigations (<see cref="LazyList{T}"/>, <see cref="LazyRef{T}"/>) of entities tracked here behave when
+    /// read before they are loaded. The default, <see cref="LazyLoadMode.Async"/>, throws until <c>LoadAsync</c> has run.</summary>
+    public LazyLoadMode LazyLoading { get; set; } = LazyLoadMode.Async;
+
+    /// <summary>Whether the next save has work to do: a pending insert or delete, a changed column, or a changed
+    /// tracked collection.</summary>
+    public bool HasChanges
+    {
+        get
+        {
+            // Writes staged by an earlier collection detection are worked out again at save: the collections decide.
+            if (_order.Any(e => e.HasChanges && !_detected.Contains(e) && !_orphaned.Contains(e))) return true;
+            foreach (var collection in _collections.Values)
+                if (collection.Changed(this)) return true;
+            return false;
+        }
+    }
+
+    /// <summary>Fails when the scope cannot read or write any more (an unknown commit outcome, an ended transaction).</summary>
+    internal Result Ready()
+    {
+        if (_requiresReconciliation) return Reconcile();
+        if (_db.Transaction?.Inactive is { } inactive) return inactive;
+        return Result.Success();
+    }
+
+    /// <summary>The tracked instance for <paramref name="row"/>'s key, attaching <paramref name="row"/> when there is none.
+    /// Keyless mappings and value types are returned as they are.</summary>
+    internal T Resolve<T>(T row, IEntityAccessor<T> accessor)
+    {
+        if (row is null || typeof(T).IsValueType || accessor.Map.Key.IsEmpty) return row;
+        if (_entries.ContainsKey(row)) return row;
+        var key = accessor.GetKey(row);
+        if (_identities.TryGetValue((typeof(T), key), out var existing)) return (T)existing;
+        var entry = new TypedEntry<T>(row, accessor, EntryState.Attached);
+        _entries.Add(row, entry);
+        _order.Add(entry);
+        _identities.Add((typeof(T), key), row);
+        BindNavigations(row);
+        return row;
+    }
+
+    /// <summary>Binds the lazy navigations declared for the entity's type and its base types.</summary>
+    private void BindNavigations(object entity)
+    {
+        if (NavigationMapping.LazyBinders.IsEmpty) return;
+        for (var type = entity.GetType(); type is not null && type != typeof(object); type = type.BaseType)
+            if (NavigationMapping.LazyBinders.TryGetValue(type, out var binders))
+                foreach (var bind in binders) bind(this, entity);
+    }
+
+    /// <summary>Gives a lazy navigation a loader that loads it, with the same navigation of every other tracked entity
+    /// of the type that still has it unloaded.</summary>
+    internal void BindLazy<TParent, TRelated>(LazyNavigation navigation, TParent parent, EntityRelationship<TParent, TRelated> relationship,
+        Func<TParent, LazyNavigation?> get) where TParent : class =>
+        navigation.Bind(this, ct => LoadLazyAsync(parent, relationship, get, ct));
+
+    private async ValueTask<Result> LoadLazyAsync<TParent, TRelated>(TParent parent, EntityRelationship<TParent, TRelated> relationship,
+        Func<TParent, LazyNavigation?> get, CancellationToken ct) where TParent : class
+    {
+        var ready = Ready();
+        if (ready.IsFailure) return ready;
+        List<TParent> parents = [parent];
+        foreach (var entry in _order)
+            if (entry.State == EntryState.Attached && entry.Entity is TParent other && !ReferenceEquals(other, parent) &&
+                get(other) is { IsLoaded: false } navigation && navigation.IsBoundTo(this))
+                parents.Add(other);
+        var loaded = await relationship.LoadAsync(_db, parents, new GraphIdentityMap(this), ct).ConfigureAwait(false);
+        return loaded.IsSuccess ? Result.Success() : loaded.Error!;
+    }
+
+    /// <summary>Resolves one row read by a tracked query.</summary>
+    internal T ResolveOne<T>(T row)
+    {
+        if (row is null || typeof(T).IsValueType) return row;
+        var accessor = EntityAccessorRegistry.Get<T>();
+        return accessor.IsSuccess ? Resolve(row, accessor.Value!) : row;
+    }
+
+    /// <summary>Resolves every row of a tracked query in place.</summary>
+    internal Result<List<T>> ResolveAll<T>(List<T> rows)
+    {
+        if (rows.Count == 0 || typeof(T).IsValueType) return rows;
+        var accessor = EntityAccessorRegistry.Get<T>();
+        if (accessor.IsFailure) return rows;
+        for (var i = 0; i < rows.Count; i++) rows[i] = Resolve(rows[i], accessor.Value!);
+        return rows;
+    }
+
+    /// <summary>Remembers the children an include assigned to a tracked parent, so a save can find added and removed ones.</summary>
+    internal void TrackCollection<TParent, TChild, TKey>(TParent parent, CollectionRelationship<TParent, TChild, TKey> relationship,
+        IEnumerable<TChild> loaded) where TParent : class where TChild : class where TKey : notnull
+    {
+        if (relationship.Navigation is null || !_entries.ContainsKey(parent)) return;
+        _collections[(parent, relationship.Identity)] = new TrackedCollection<TParent, TChild, TKey>(parent, relationship, loaded);
     }
 
     /// <summary>Starts tracking an existing row, returning the instance already tracked for that key when present.</summary>
@@ -90,7 +198,11 @@ public sealed class DataUnitOfWork
         var entry = new TypedEntry<T>(entity, accessor, added ? EntryState.Added : EntryState.Attached);
         _entries.Add(entity, entry);
         _order.Add(entry);
-        if (remember) _identities.Add((typeof(T), key), entity);
+        if (remember)
+        {
+            _identities.Add((typeof(T), key), entity);
+            BindNavigations(entity);
+        }
         return entity;
     }
 
@@ -183,6 +295,8 @@ public sealed class DataUnitOfWork
     {
         if (_requiresReconciliation) return Reconcile();
         if (_db.Transaction?.Inactive is { } inactive) return inactive;
+        var detected = DetectCollectionChanges();
+        if (detected.IsFailure) return detected.Error!;
         var planned = PlanWrites();
         if (planned.IsFailure) return planned.Error!;
         var pending = planned.Value!;
@@ -270,6 +384,7 @@ public sealed class DataUnitOfWork
                     _identities[(entry.MappedType, entry.Key)] = entry.Entity;
                 }
             }
+            AcceptCollections();
             restore.Clear();
             _requiresReconciliation = false;
             return saved;
@@ -312,6 +427,145 @@ public sealed class DataUnitOfWork
         return ordered;
     }
 
+    /// <summary>
+    /// Turns edits to tracked collections into tracked writes: a new child is inserted (with the rows reachable from it
+    /// through registered navigations) and linked to its parent, a child moved from another tracked collection gets the
+    /// new parent's key, and a child that left every tracked collection is deleted when its relationship's
+    /// <see cref="OrphanAction"/> says so. Children of a removed parent are deleted with it under the same rule.
+    /// What an earlier detection staged and was not saved is undone first, so detection can run before every save.
+    /// </summary>
+    private Result DetectCollectionChanges()
+    {
+        if (_collections.Count == 0) return Result.Success();
+        foreach (var entry in _detected)
+            if (entry.State == EntryState.Added && _entries.ContainsKey(entry.Entity)) Forget(entry);
+        foreach (var entry in _orphaned)
+            if (entry.State == EntryState.Removed && _entries.ContainsKey(entry.Entity)) entry.State = EntryState.Attached;
+        _detected.Clear();
+        _orphaned.Clear();
+
+        // A child still held by any tracked collection is not an orphan, even when it left the one it was loaded in.
+        var held = new HashSet<object>(ReferenceEqualityComparer.Instance);
+        foreach (var collection in _collections.Values)
+        {
+            var current = collection.Current();
+            if (current.IsFailure) return current.Error!;
+            if (!collection.ParentRemoved(this)) held.UnionWith(current.Value!);
+        }
+        var before = _order.Count;
+        foreach (var collection in _collections.Values)
+        {
+            var applied = collection.Apply(this, held);
+            if (applied.IsFailure) return applied;
+        }
+        _detected.AddRange(_order.Skip(before).Where(e => e.State == EntryState.Added));
+        return Result.Success();
+    }
+
+    /// <summary>Marks a child that left its tracked collections for deletion, remembering it so detection can undo that.</summary>
+    private void Orphan(object child)
+    {
+        if (!_entries.TryGetValue(child, out var entry) || entry.State == EntryState.Removed) return;
+        if (entry.State == EntryState.Added) { Forget(entry); return; }
+        entry.State = EntryState.Removed;
+        _orphaned.Add(entry);
+    }
+
+    /// <summary>After a save, the saved collection contents become the baseline; collections of deleted parents are dropped.</summary>
+    private void AcceptCollections()
+    {
+        foreach (var (key, collection) in _collections.ToArray())
+        {
+            if (!_entries.ContainsKey(key.Parent)) _collections.Remove(key);
+            else collection.Accept();
+        }
+        _detected.Clear();
+        _orphaned.Clear();
+    }
+
+    /// <summary>The children an include assigned to one tracked parent, compared with the navigation at save time.</summary>
+    private abstract class TrackedCollection
+    {
+        /// <summary>The navigation's current children (an error for a null child).</summary>
+        public abstract Result<List<object>> Current();
+        /// <summary>True when the parent is scheduled for deletion.</summary>
+        public abstract bool ParentRemoved(DataUnitOfWork work);
+        /// <summary>Whether the navigation differs from the baseline.</summary>
+        public abstract bool Changed(DataUnitOfWork work);
+        /// <summary>Stages inserts, links and orphan deletes for the differences.</summary>
+        public abstract Result Apply(DataUnitOfWork work, HashSet<object> held);
+        /// <summary>Makes the current children the baseline.</summary>
+        public abstract void Accept();
+    }
+
+    private sealed class TrackedCollection<TParent, TChild, TKey>(TParent parent, CollectionRelationship<TParent, TChild, TKey> relationship,
+        IEnumerable<TChild> loaded) : TrackedCollection where TParent : class where TChild : class where TKey : notnull
+    {
+        private HashSet<object> _baseline = new(loaded, ReferenceEqualityComparer.Instance);
+
+        public override Result<List<object>> Current()
+        {
+            List<object> children = [];
+            foreach (var child in relationship.Navigation!(parent) ?? [])
+            {
+                if (child is null) return DataErrors.Validation($"A tracked {typeof(TParent).Name} collection contains a null {typeof(TChild).Name}.");
+                children.Add(child);
+            }
+            return children;
+        }
+
+        public override bool ParentRemoved(DataUnitOfWork work) =>
+            work._entries.TryGetValue(parent, out var entry) && entry.State == EntryState.Removed;
+
+        public override bool Changed(DataUnitOfWork work)
+        {
+            var current = Current();
+            if (current.IsFailure) return true;
+            if (ParentRemoved(work)) return current.Value!.Count > 0;
+            return current.Value!.Count != _baseline.Count || current.Value.Any(child => !_baseline.Contains(child));
+        }
+
+        public override Result Apply(DataUnitOfWork work, HashSet<object> held)
+        {
+            if (!work._entries.ContainsKey(parent)) return Result.Success();   // the parent left the scope
+            var current = Current();
+            if (current.IsFailure) return current.Error!;
+            if (ParentRemoved(work))
+            {
+                if (relationship.Orphans != OrphanAction.Delete) return Result.Success();
+                foreach (TChild child in current.Value!)
+                {
+                    if (!work._entries.ContainsKey(child)) continue;   // never saved: nothing to delete
+                    var linked = work.Relate(parent, child, relationship);   // children are deleted before their parent
+                    if (linked.IsFailure) return linked;
+                    work.Orphan(child);
+                }
+                return Result.Success();
+            }
+            foreach (TChild child in current.Value!)
+            {
+                if (!work._entries.ContainsKey(child))
+                {
+                    var added = work.VisitNewGraph(child);
+                    if (added.IsFailure) return added;
+                }
+                if (_baseline.Contains(child)) continue;
+                var related = work.Relate(parent, child, relationship);
+                if (related.IsFailure) return related;
+            }
+            if (relationship.Orphans == OrphanAction.Delete)
+                foreach (var child in _baseline)
+                    if (!held.Contains(child)) work.Orphan(child);
+            return Result.Success();
+        }
+
+        public override void Accept()
+        {
+            var current = Current();
+            if (current.IsSuccess) _baseline = new(current.Value!, ReferenceEqualityComparer.Instance);
+        }
+    }
+
     /// <summary>Removes the entry, its relationships and any identity-map slot owned by the instance.</summary>
     private void Forget(Entry entry)
     {
@@ -351,8 +605,7 @@ public sealed class DataUnitOfWork
     }
 
     /// <summary>Uses the mapped accessor to compare snapshots, write a row and restore generated values after a failed batch.</summary>
-    private sealed class TypedEntry<T>(T row, IEntityAccessor<T> accessor, EntryState state) : Entry(row, typeof(T), state)
-        where T : class
+    private sealed class TypedEntry<T>(T row, IEntityAccessor<T> accessor, EntryState state) : Entry(row!, typeof(T), state)
     {
         private EntitySnapshot<T> _snapshot = accessor.Snapshot(row);
         /// <inheritdoc />

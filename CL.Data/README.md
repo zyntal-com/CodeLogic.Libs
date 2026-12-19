@@ -31,7 +31,7 @@ var cheap = await db.Query<Product>().WithCache().Where(p => p.Price < 20m).Orde
 ```
 
 **Features:**
-- **Queries:** typed LINQ (strictly translated, never evaluated on the client), projections, joins over 2–5 tables, grouping with HAVING, cursor paging in both directions (signed when `cursorSigningKey` is set) and streaming, and compiled queries. First-row queries respect `Take(0)`. Each compiled query keeps plans for up to 256 tenant, terminal, filter and routing combinations per root database.
+- **Queries:** typed LINQ (strictly translated, never evaluated on the client), projections, joins over 2–8 tables, grouping with HAVING, cursor paging in both directions (signed when `cursorSigningKey` is set) and streaming, and compiled queries. First-row queries respect `Take(0)`. Each compiled query keeps plans for up to 256 tenant, terminal, filter and routing combinations per root database.
 - **Writes:** repositories with upserts, counters and changed-column updates; set-based updates and deletes (a write without a filter needs `AllRows()`); transactions, savepoints, row locks, advisory locks (not on SQLite) and batches; raw SQL with an explicit or conservatively detected intent (`SqlIntent`).
 - **Repeated raw SQL:** `SqlTextTemplate` renders fixed parameter placeholders once and binds fresh values for each execution. The MySQL provider can discover and register these templates at startup. [MySQL templates](../docs/libs/data/providers.md#mysql-sql-templates)
 - **Schema:** table sync with safe levels and drift detection, migrations, seeding, admin, backup and retention; backups carry file hashes and can be signed and encrypted; partial and full-text indexes. Use `tx.Db.Backup.BackupAsync(...)` to export the transaction's view.

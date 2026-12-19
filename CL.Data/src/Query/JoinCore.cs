@@ -11,7 +11,7 @@ namespace CL.Data.Query;
 
 /// <summary>
 /// The shared engine behind <c>JoinedQuery&lt;...&gt;</c> of every arity. Tables are aliased <c>t0</c> (the source query)
-/// to <c>t4</c>; each lambda's parameters bind to those tables in order. Joined entities' standing filters (soft
+/// to <c>t7</c>; each lambda's parameters bind to those tables in order. Joined entities' standing filters (soft
 /// delete, tenant) go into their ON clause, so LEFT JOINs keep the left row when the right one is filtered out.
 /// </summary>
 internal sealed class JoinCore
@@ -28,8 +28,9 @@ internal sealed class JoinCore
 
     internal JoinState State { get; }
 
-    public static JoinCore Start(Database db, Func<Result<(SelectStatement, EntityMap)>> source, CL.Data.Caching.CachePolicy? cache = null) =>
-        new(db, source, JoinState.Empty with { Cache = cache });
+    public static JoinCore Start(Database db, Func<Result<(SelectStatement, EntityMap)>> source, CL.Data.Caching.CachePolicy? cache = null,
+        DataUnitOfWork? tracker = null) =>
+        new(db, source, JoinState.Empty with { Cache = cache, Tracker = tracker });
 
     public JoinCore With(JoinState state) => new(_db, _source, state);
 
@@ -129,8 +130,11 @@ internal sealed class JoinCore
     }
 
     /// <summary>Runs the query and builds each row from the entities of every table (null for an unmatched LEFT JOIN).</summary>
-    public async ValueTask<Result<List<TRow>>> EntitiesAsync<TRow>(Func<DbDataReader, int[][], TRow> build, CancellationToken ct)
+    /// <remarks>Inside a unit of work every entity resolves to the instance tracked for its key.</remarks>
+    public async ValueTask<Result<List<TRow>>> EntitiesAsync<TRow>(Func<DbDataReader, int[][], DataUnitOfWork?, TRow> build, CancellationToken ct)
     {
+        var tracker = State.Tracker;
+        if (tracker?.Ready() is { IsFailure: true } notReady) return notReady.Error!;
         var plan = Plan();
         if (plan.IsFailure) return plan.Error!;
         List<ProjectionItem> projection = [];
@@ -148,7 +152,7 @@ internal sealed class JoinCore
         }
 
         var table = plan.Value.Maps[0].GetNames(_db.NamingPolicy).Table;
-        return await _db.QueryProjectedAsync(plan.Value.Select with { Projection = projection }, reader => build(reader, ordinals),
+        return await _db.QueryProjectedAsync(plan.Value.Select with { Projection = projection }, reader => build(reader, ordinals, tracker),
             table, Tags(plan.Value.Maps), ct, State.Cache).ConfigureAwait(false);
     }
 
@@ -163,13 +167,16 @@ internal sealed class JoinCore
         return count.IsSuccess ? Result<long>.Success(count.Value) : count.Error!;
     }
 
-    /// <summary>Materializes table <paramref name="index"/>'s entity, or default when its key is NULL (unmatched LEFT JOIN).</summary>
-    public static TEntity? Entity<TEntity>(DbDataReader reader, int[][] ordinals, int index)
+    /// <summary>Materializes table <paramref name="index"/>'s entity, or default when its key is NULL (unmatched LEFT JOIN).
+    /// With a <paramref name="tracker"/>, returns the instance it tracks for the key.</summary>
+    public static TEntity? Entity<TEntity>(DbDataReader reader, int[][] ordinals, int index, DataUnitOfWork? tracker)
     {
         var accessor = EntityAccessorRegistry.Get<TEntity>().ValueOrThrow();
         var columns = ordinals[index];
         var key = accessor.Map.Key.Columns.Count > 0 ? accessor.Map.Key.Columns[0].Ordinal : 0;
-        return reader.IsDBNull(columns[key]) ? default : accessor.Materialize(reader, columns);
+        if (reader.IsDBNull(columns[key])) return default;
+        var row = accessor.Materialize(reader, columns);
+        return tracker is null || row is null ? row : tracker.Resolve(row, accessor);
     }
 
     private TranslationScope Scope(LambdaExpression lambda, IReadOnlyList<EntityMap> maps)
@@ -190,6 +197,7 @@ internal sealed class JoinCore
     {
         public static readonly JoinState Empty = new();
         public CL.Data.Caching.CachePolicy? Cache { get; init; }
+        public DataUnitOfWork? Tracker { get; init; }
         public IReadOnlyList<JoinSpec> Joins { get; init; } = [];
         public IReadOnlyList<LambdaExpression> Filters { get; init; } = [];
         public IReadOnlyList<(LambdaExpression Key, bool Descending)> Order { get; init; } = [];

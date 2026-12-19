@@ -116,6 +116,15 @@ public sealed class EntityMap
 {
     private readonly FrozenDictionary<string, ColumnMap> _byProperty;
     internal bool CaseSensitiveColumnNames { get; init; }
+
+    /// <summary>For a type in an inheritance hierarchy: the type whose name the table is named after (the base).</summary>
+    internal Type? TableNameType { get; set; }
+
+    /// <summary>For a type in an inheritance hierarchy: the discriminator column and the values of the rows it reads.</summary>
+    internal (ColumnMap Column, object[] Values)? TypeFilter { get; set; }
+
+    /// <summary>For a derived type in an inheritance hierarchy: the base type's map, which owns the table's schema.</summary>
+    internal EntityMap? HierarchyRoot { get; set; }
     private readonly EntityNames?[] _names = new EntityNames?[3];   // one per NamingPolicy
 
     private EntityMap(Type clrType, string? tableName, string? schema, string? comment, bool isTable,
@@ -247,7 +256,7 @@ public sealed class EntityMap
 
         EntityNames Build()
         {
-            var table = ExplicitTableName ?? NameConverter.Convert(ClrType.Name, policy);
+            var table = ExplicitTableName ?? NameConverter.Convert((TableNameType ?? ClrType).Name, policy);
             var names = new string[Columns.Count];
             for (var i = 0; i < names.Length; i++)
                 names[i] = Columns[i].ExplicitName ?? NameConverter.Convert(Columns[i].PropertyName, policy);
