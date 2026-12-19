@@ -175,8 +175,8 @@ public sealed class DataBackup
     /// DDL, and each rows file and its columns. A failure there returns <c>data.validation</c> or <c>data.not_found</c>
     /// and touches nothing.
     /// <para>Where DDL is transactional (all but MySQL) the whole restore is one transaction: any later failure rolls
-    /// back to the tables as they were. On MySQL the tables are dropped in one atomic statement and each table is filled
-    /// in its own transaction; the rows are parsed before anything is dropped.</para>
+    /// back to the tables as they were. On MySQL the tables are created and filled under staging names and swapped in with
+    /// one atomic <c>RENAME TABLE</c>; a failure before the swap leaves the live tables untouched.</para>
     /// <para>A table that other tables reference through a foreign key can be restored without those tables on SQLite
     /// (their rows are kept, and the restore is rolled back if any would be left without its referenced row). The other
     /// databases refuse to drop such a table: the restore fails and nothing is changed; back up and restore the

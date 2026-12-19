@@ -17,7 +17,7 @@ products, customers and orders. Run it with `dotnet run -c Release --project sam
 - **Table name:** `[Table(Name = "...")]`. Without a name, the class name is used, adjusted by the connection's `namingPolicy`.
 - **Primary key:** `[Column(Primary = true)]`. Add `AutoIncrement = true` and the database generates the value, which
   CL.Data writes back to the entity after an insert.
-- **Strings:** `Size` sets the length (`VARCHAR(50)`). Without a size, a string is unbounded text.
+- **Strings:** `Size` sets the length (`VARCHAR(50)`). Without a size, a string gets the connection's `defaultStringSize` (255); `Size = -1` makes it unbounded text.
 - **Unique values:** `Unique = true` creates a unique index.
 
 ## Types, nulls, enums and indexes
@@ -59,7 +59,7 @@ to an existing one. Sync parents before the tables that reference them:
 [!code-csharp[Script the schema](../../../samples/Data.Tutorial/Entities.cs#script)]
 
 **How far sync goes** depends on the connection's `syncMode`. `Developer` applies every change. `Production` only adds
-tables, columns and indexes and never drops anything. `Migration` changes nothing and leaves the schema to versioned
+tables, columns, indexes and foreign keys, widens types, and never drops anything. `Migration` changes nothing and leaves the schema to versioned
 migrations. See [Schema & migrations](schema-migrations.md).
 
 ## The sample data
@@ -79,6 +79,6 @@ The next lessons query this data:
 | Read-only rows | `[DataRow]` for query results that are not tables |
 
 **Build-time checks:** CLD001 warns when an entity falls back to reflection. CLD002–CLD011 are build errors, for example
-a missing key, an unsupported property type, or a composite key without `KeyOrder`.
+a nullable key column, a composite key without `KeyOrder`, or a property named twice as a column.
 
 **Next:** [Simple queries](learn-queries.md)

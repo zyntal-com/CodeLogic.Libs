@@ -39,6 +39,7 @@ builder.Services.AddOpenTelemetry()
 | `cl.data.cache.entries` / `cl.data.cache.size` | {entry} / By | what the result caches hold now |
 | `cl.data.cache.evictions` / `cl.data.cache.refreshes` | {entry} / {refresh} | entries pushed out by a limit; background reloads of warm queries |
 | `cl.data.circuit.opened` | {event} | per node |
+| `cl.data.session.resets` / `cl.data.session.reset_failures` | {reset} / {failure} | pooled connections CL.Data reset before returning them to the pool; resets that failed |
 | `cl.data.replica.lag` | ms | observable gauge per replica |
 
 Connection-pool metrics come from the drivers' own meters: MySqlConnector, Npgsql and SqlClient each publish them.

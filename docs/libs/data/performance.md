@@ -1,30 +1,31 @@
 # Performance
 
 CL.Data aims to run at the speed of hand-written ADO.NET. Every claim on this page is measured with BenchmarkDotNet
-(`benchmarks/Data.Benchmarks`) against MySQL 8.4. The raw results are in `benchmarks/baseline/`.
+(`benchmarks/Data.Benchmarks`). The measurements are in `benchmarks/baseline/`.
 
 ## Numbers
 
-All numbers are from one Windows 11 machine, with MySQL in Docker Desktop. A round trip there costs about 1.4 ms, so it dominates single-row timings; the allocation column shows library overhead best.
+Measured on one Windows 11 machine with MySQL 8.4 in Docker Desktop. A round trip there costs most of a single-row
+timing, so the allocations show the library's own work best. Results within about 5% are ties.
 
-| Scenario | Raw ADO.NET | Dapper | CL.Data | CL.Data compiled | CL.MySQL2 4.9 |
-|---|---|---|---|---|---|
-| Get by key | 1.43 ms / 7.1 KB | 1.43 ms / 8.9 KB | 1.47 ms / 13.7 KB | 1.46 ms / 11.2 KB | 1.51 ms / 16.3 KB |
-| Filter, 100 rows | | 1.55 ms / 35.9 KB | 1.59 ms / 41.3 KB | 1.62 ms / 35.6 KB | 1.61 ms / 60.3 KB |
-| Insert 100 rows | | 311 ms / 280 KB ¹ | **5.51 ms / 226 KB** | | 5.53 ms / 256 KB |
-| Insert 5,000 rows | | | `InsertMany` 62.1 ms / 11.1 MB, **`Bulk` 29.7 ms / 5.3 MB** | | |
-| Get by key, cached | | | **1.7 µs / 4.5 KB** | | |
-| Filter, 100 rows, cached | | | **18–26 µs / 17 KB** | | |
+| Scenario | Raw ADO.NET | Dapper | CL.Data | CL.Data compiled |
+|---|---|---|---|---|
+| Get by key | 771 µs / 5.1 KB | 812 µs / 6.9 KB | 821 µs / 7.1 KB | 801 µs / 7.5 KB |
+| Filter, 100 rows | | 33.8 KB | 35.6 KB | 31.9 KB |
+| Count (filtered) | | 4.1 KB | 8.4 KB | 6.0 KB |
+| Insert one row | | 3.28 ms / 5.5 KB | 3.35 ms / 7.9 KB | |
+| Update one row (all columns / changed only) | | 4.9 KB | 7.7 KB / 6.6 KB | |
+| Insert 100 rows | | one `INSERT` per row ¹ | one multi-row statement | |
+| Insert 5,000 rows | | | `InsertMany` 62.1 ms / 11.1 MB, **`Bulk` 29.7 ms / 5.3 MB** | |
+| Get by key, entity cache | | | **0.5 µs / 0.3 KB** ² | |
+| Compiled query, cached | | | **0.5 µs / 0.4 KB** ² | |
+| Filter, 100 rows, cached | | | **16 µs / 13.5 KB** | |
 
-¹ Dapper runs one INSERT per row for a list.
-
-The table is the first baseline (2026-10-31). Later rounds removed the reset round trip and most of the remaining
-allocations; on the same machine a MySQL lookup by key now takes about 0.8 ms and 7.1 KB (raw ADO.NET 5.1 KB, Dapper 6.9 KB),
-a cached one 0.7 µs and 0.6 KB, an insert 7.9 KB and an update 7.7 KB. `benchmarks/baseline/README.md` has every round.
+¹ Dapper sends one statement per item of a list. ² Measured on SQLite, which takes the same path for a hit.
 
 **Summary:**
 - CL.Data is within a few percent of hand-written code everywhere.
-- Against the 4.x library it's 2–6% faster and uses 20–45% less memory per call.
+- Against the 4.x library it's 2–6% faster and uses 20–42% less memory per call.
 - Batch inserts beat 4.9, and bulk copy halves the time again.
 - Retries, routing and telemetry with no listener cost nothing measurable.
 
@@ -38,7 +39,7 @@ a cached one 0.7 µs and 0.6 KB, an insert 7.9 KB and an update 7.7 KB. `benchma
 - **Rows read by position:** when CL.Data wrote the SELECT list itself (key lookups, queries and compiled queries of whole entities), rows are read by column position and no column name is asked for. Drivers decode column metadata lazily, and MySqlConnector decodes six strings per column when one name is read: about 1.4 KB per query for a six-column entity. Projections, `Exclude(...)`, raw SQL and statements an interceptor rewrote are matched by name, as before.
 - **One driver call per text value:** text and byte columns are read with one call that answers "is it null", "what type is it" and "what is it"; integers that don't match the property's type and nullable properties are read without boxing. Projections (`Select(...)`) build their rows with code compiled once per result shape (by reflection under Native AOT).
 - **Lean execution:** the per-command steps (pipeline, retries, executor, reader) reuse pooled async state machines, rows are read without closures, and registered value converters are looked up once per type, not once per value.
-- **Cheap SQL building:** parameter placeholder names are cached per dialect, and the SQL writer's buffers are reused per thread. Planning and rendering a 100-row insert takes 55 KB, down from 114 KB.
+- **Cheap SQL building:** parameter placeholder names are cached per dialect, and the SQL writer's buffers are reused per thread. Planning and rendering a 100-row insert takes about half the memory it would otherwise.
 - **Fewer round trips:**
   - `db.Batch()` sends several queries at once.
   - Inserts and upserts go out as multi-row statements sized to the provider's parameter limit.
@@ -67,18 +68,16 @@ otherwise fail, or fall back to reflection, at run time.
 ## Budgets in CI
 
 `benchmarks/budgets.json` caps each benchmark:
-- **Memory:** allocated bytes per operation, about 12% above today's numbers.
+- **Memory:** allocated bytes per operation, a little above the measured numbers.
 - **Time:** relative to Dapper or raw ADO.NET in the same run, which holds on any machine.
 
 ```bash
 dotnet run -c Release --project benchmarks/Data.Benchmarks -- --check-budgets benchmarks/budgets.json
 ```
 
-While optimizing, `-- --quick [name]` runs the same benchmark methods in a plain loop and prints bytes and microseconds per
-call within seconds (set `CL_BENCH_TYPES=1` to also see which types are allocated most). Numbers for the record come from a
-full BenchmarkDotNet run.
-
-The CI job `data-perf` runs the check, and it exits 1 when a benchmark goes over budget. When an optimization lands, lower the budget. Raise one only with a reason.
+`-- --quick [name]` runs the same benchmark methods in a plain loop and prints bytes and microseconds per call within
+seconds (`CL_BENCH_TYPES=1` also lists the types allocated most). The CI job `data-perf` runs the budget check and fails
+when a benchmark goes over.
 
 ## Tips
 

@@ -11,9 +11,9 @@
 </p>
 
 <p align="center">
-  Twelve .NET 11 libraries for
+  Thirteen .NET 11 libraries for
   <a href="https://github.com/zyntal-com/CodeLogic">CodeLogic 5</a>,
-  published as sixteen packages (CL.Data has four provider packages).
+  published as nineteen packages (CL.Data adds four provider packages and two design-time packages).
   Each is a self-contained <code>ILibrary</code> with auto-generated configuration,
   lifecycle management, and health checks.
 </p>

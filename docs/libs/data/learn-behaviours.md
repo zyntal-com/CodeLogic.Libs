@@ -26,7 +26,6 @@ that mapping with `data.unsupported`. `IncrementAsync` and `DecrementAsync` refu
 `[ConcurrencyToken]` columns with `data.validation`.
 `DeleteAsync(entity)` checks the token too. A null token only matches a row whose token is NULL; `DeleteByIdAsync` deletes
 without a check.
-On SQL Server, a `rowversion` column works too.
 
 ## Soft delete
 

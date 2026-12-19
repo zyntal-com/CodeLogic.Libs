@@ -1,13 +1,13 @@
 # Changelog
 
-## 5.0 features from audit round 7
+## 5.0 new features: safer writes, signed cursors, backup integrity
 
 - **A `Contains` list of more than 16,383 whole numbers or strings** is sent as one JSON parameter (`json_each`).
 - **`[Index(Filter = ...)]`** creates a partial index; `FullText = true` is `data.unsupported`.
 - **Constraint errors name the columns** (and the CHECK constraint).
 - `DatabaseOptions.PasswordProvider` and write tokens are `data.unsupported`.
 
-## 5.0 audit round 7
+## 5.0 integrity and correctness fixes
 
 - **A `ulong` above 9,223,372,036,854,775,807 is refused with `data.value_out_of_range`.** It was stored as a negative number and the row could not be read again.
 - **`UpsertManyAsync` of more than about a thousand `[TenantKey]` rows** works ("expression tree is too large").

@@ -9,8 +9,8 @@ the audit columns, checks the concurrency token, applies the tenant and drops ca
 
 [!code-csharp[Insert](../../../samples/Data.Tutorial/Writes.cs#insert)]
 
-`InsertManyAsync` sends multi-row `INSERT` statements sized to the provider's parameter limit. Above `bulkThreshold`
-rows, when nothing has to be read back, it switches to the native bulk path (see [bulk copy](learn-raw-sql.md#bulk-copy)).
+`InsertManyAsync` sends multi-row `INSERT` statements sized to the provider's parameter limit. At `bulkThreshold`
+rows or more (default 5,000), when nothing has to be read back, it switches to the native bulk path (see [bulk copy](learn-raw-sql.md#bulk-copy)).
 
 **A duplicate key is a result, not an exception:**
 
@@ -45,7 +45,7 @@ Change many rows in one statement, without loading them:
 The `new Product { ... }` in `UpdateAsync` lists the columns to set. Its values can use the row's current values
 (`p.Price * 2`). Both `UpdateAsync` and `UpdateAndGetAsync` apply the target column converter to captured values and literals in the setter. Key and tenant columns can't be set this way (`data.validation`).
 
-A set-based write needs a filter. Without a `Where` (or, for a delete, a `Take`) it returns `data.validation` and changes
+A set-based write needs a filter. Without a `Where` (or a `Take`, on `DeleteAsync` and `UpdateAndGetAsync`) it returns `data.validation` and changes
 nothing, so a forgotten condition can't empty a table. When every row is meant, say so:
 
 ```csharp

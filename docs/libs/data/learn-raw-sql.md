@@ -19,11 +19,25 @@ When a query is easier to write in SQL, write it in SQL. Values in the interpola
 
 `SqlText.Raw` skips the parameter handling, so never pass it text that contains user input.
 
+## Lists and reusable fragments
+
+```csharp
+var ids = new long[] { 1, 2, 3 };
+var names = await db.SqlQueryAsync<string>($"SELECT Name FROM tut_products WHERE Id IN {Sql.In(ids)}");
+
+SqlText cheap = $"Price < {maxPrice}";
+var count = await db.SqlScalarAsync<long>($"SELECT COUNT(*) FROM tut_products WHERE {cheap} AND Stock > {0}");
+```
+
+`Sql.In(list)` writes one parameter per value. An empty list renders as `(NULL)`, which matches nothing, also after
+`NOT IN`. A `SqlText` inside another `SqlText` is spliced in and its parameters are renumbered: conditions can be built
+in pieces without ever concatenating strings.
+
 ## Tell CL.Data what a statement does
 
 [!code-csharp[SqlIntent](../../../samples/Data.Tutorial/RawSql.cs#intent)]
 
-CL.Data reads the start of a raw statement to decide whether it is a read (replica allowed, retried, cache kept) or a
+CL.Data scans a raw statement to decide whether it is a read (replica allowed, retried, cache kept) or a
 write (primary, dropped cache). When it can't tell, it plays safe and treats the statement as a write. Pass `SqlIntent`
 to say it yourself: `Read`, `ReadPrimary`, `Write` or `SideEffect`. The [reference](queries.md#raw-sql) lists the rules.
 
@@ -48,17 +62,3 @@ entity save hooks don't run. When you need the keys, use `InsertManyAsync`.
 **Next:** the advanced topics: [Caching](caching.md), [Schema & migrations](schema-migrations.md),
 [Related rows & graphs](graph-persistence.md), [Mappings & inheritance](mapping-models.md), or the full
 [Queries & writes reference](queries.md).
-
-## Lists and reusable fragments
-
-```csharp
-var ids = new[] { 1, 2, 3 };
-var rows = await db.SqlQueryAsync<Product>($"SELECT * FROM products WHERE id IN {Sql.In(ids)}");
-
-SqlText active = $"status = {Status.Active} AND deleted_at IS NULL";
-var count = await db.SqlScalarAsync<long>($"SELECT COUNT(*) FROM products WHERE {active} AND price > {min}");
-```
-
-`Sql.In(list)` writes one parameter per value. An empty list renders as `(NULL)`, which matches nothing, also after
-`NOT IN`. A `SqlText` inside another `SqlText` is spliced in and its parameters are renumbered: conditions can be built
-in pieces without ever concatenating strings.

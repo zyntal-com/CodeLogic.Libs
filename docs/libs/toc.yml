@@ -34,8 +34,6 @@
           href: data/learn-behaviours.md
         - name: Raw SQL & Bulk Copy
           href: data/learn-raw-sql.md
-        - name: Locked-in Decisions & Limitations
-          href: data/decisions-limitations.md
     - name: Advanced
       items:
         - name: Caching
@@ -64,6 +62,8 @@
       items:
         - name: Queries & Writes (all APIs)
           href: data/queries.md
+        - name: Locked-in Decisions & Limitations
+          href: data/decisions-limitations.md
 
 - name: Communication
 - name: CL.Mail

@@ -1,6 +1,6 @@
 # Changelog
 
-## 5.0 features from audit round 7
+## 5.0 new features: safer writes, signed cursors, backup integrity
 
 - **`DataTransaction.StatementSavepoints`**: a failed statement no longer ends the transaction.
 - **A `Contains` list of more than 32,767 whole numbers, strings or GUIDs** is sent as one array (`= ANY(@p)`).
@@ -9,7 +9,7 @@
 - **Write tokens** (`GetWriteTokenAsync` / `ReadAfter`) use the WAL position.
 - **`data.pool_exhausted`** and **`DatabaseOptions.PasswordProvider`** are supported.
 
-## 5.0 audit round 7
+## 5.0 integrity and correctness fixes
 
 - **A transaction is not reported as committed after one of its statements failed.** PostgreSQL answers `ROLLBACK` to that `COMMIT`; CL.Data returns `data.transaction_aborted` for the commit and for every command after the failure. Roll back to a savepoint to continue.
 - **Schema sync no longer fails or drops things on indexes it cannot describe:** partial, expression, GIN/GiST/BRIN/hash and invalid indexes are ignored, and the index of a `UNIQUE` or exclusion constraint is never dropped (`DROP INDEX` failed with 2BP01 on every start).

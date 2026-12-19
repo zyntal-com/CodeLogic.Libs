@@ -37,10 +37,10 @@ against all four databases.
 | `TimeSpan` | SQL Server `time` holds 0 to 24 hours, MySQL `TIME` about ±838 hours. Store ticks in a `long` (a converter) for longer durations. |
 | Text | PostgreSQL refuses U+0000 in text. SQLite does not enforce `[Column(Size = ...)]`. Unpaired surrogates are replaced by the drivers. |
 | `Guid` ordering | Each database sorts GUIDs its own way; do not page on a random GUID expecting .NET order. |
-| Parameters per statement | 2,100 on SQL Server, 32,766 on SQLite, 65,535 on MySQL and PostgreSQL. Long `Contains` lists of whole numbers, strings and GUIDs travel as one parameter instead (see [Queries](queries.md)); other lists past the limit return `data.parameter_limit`. Batch writes are split automatically. |
-| Upserts | One atomic statement on PostgreSQL, SQLite and MySQL; an update followed by an insert inside a transaction on SQL Server (no `MERGE`). An upsert writes a soft-deleted row again. |
-| DDL in transactions | MySQL commits around every DDL statement, so a failed sync, migration or restore is not rolled back there. |
+| Parameters per statement | 2,098 on SQL Server (its 2,100 less two that CL.Data keeps in reserve), 32,766 on SQLite, 65,535 on MySQL and PostgreSQL. Long `Contains` lists of whole numbers, strings and GUIDs travel as one parameter instead (see [Queries](queries.md)); other lists past the limit return `data.parameter_limit`. Batch writes are split automatically. |
+| Upserts | One atomic statement on PostgreSQL and SQLite (`ON CONFLICT`); an update followed by a conditional insert inside a transaction on MySQL and SQL Server (no `MERGE`). An upsert writes a soft-deleted row again. |
+| DDL in transactions | MySQL commits around every DDL statement, so a failed sync or migration is not rolled back there. A restore is staged under other table names and swapped in with one `RENAME TABLE`, so a failure before the swap changes nothing. |
 | Advisory locks | SQLite has none (one writer at a time is its lock). |
-| Schema sync | Manages plain indexes only and leaves the rest alone (see [Schema & migrations](schema-migrations.md)); renames are never guessed. |
+| Schema sync | Compares plain indexes; creates declared partial and full-text indexes once and then matches them by name; leaves every other index alone (see [Schema & migrations](schema-migrations.md)); renames are never guessed. |
 | Connection strings | Pool sizes, lifetimes and timeouts always come from the configuration fields, not from a connection string, because the library uses the same numbers for its own limits. |
 | Result cache | Invalidated by table name when CL.Data writes; raw writes drop everything for the connection; writes made by other programs are only seen when the entry expires. |

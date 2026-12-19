@@ -52,7 +52,7 @@ Pooled connection reset defaults to `WhenDirty` for performance. Choose `Always`
   The reset (`COM_RESET_CONNECTION`) drops user variables, session settings, temporary tables, locks, prepared statements
   and open transactions at once, so nothing lingers while the connection idles. CL.Data then sends `SET NAMES utf8mb4`
   (whatever `mySql.characterSet` says) and restores the database. When `prepareStatements` is enabled and your `WithConnectionAsync` code prepared a statement, CL.Data clears the owning
-  pool on return to retire sessions with cached prepared handles (measured: 3.2 ms per call that prepares nothing). `connectionReset: "Always"` keeps the driver's reset on every open (the behaviour of the first 5.0 previews), and
+  pool on return to retire sessions with cached prepared handles. `connectionReset: "Always"` keeps the driver's reset on every open, and
   `"Never"` turns resets off completely; only use it when nothing ever changes session state. The option overrides a
   `ConnectionReset` key in `connectionString`. The `cl.data.session.resets` metric counts CL.Data's resets.
   - **Limit:** a stored function that changes session state from inside a plain `SELECT` can't be seen. Use `Always` if
@@ -217,6 +217,12 @@ if (result.Error is { Code: DataErrors.DuplicateKeyCode } error && DataErrors.Co
     Console.WriteLine($"{constraint.Name} on {constraint.Table} ({string.Join(", ", constraint.Columns)})");
 ```
 
-`data.duplicate_key`, `data.foreign_key_violation` and `data.constraint_violation` carry the constraint's name, and
-the table and columns where the database reports them (PostgreSQL reports all three; SQLite the columns; MySQL and SQL
-Server the name and usually the table).
+`data.duplicate_key`, `data.foreign_key_violation` and `data.constraint_violation` carry what the database says about
+the constraint, so `Name`, `Table` and `Columns` can each be empty:
+
+| Database | Reported |
+|---|---|
+| PostgreSQL | name and table; a column when the server sends one |
+| MySQL | duplicate key: name and table; foreign key: name and column; `CHECK`: name; `NOT NULL`: column |
+| SQL Server | duplicate key: name and table; foreign key and `CHECK`: name; `NOT NULL`: table and column |
+| SQLite | unique and `NOT NULL`: table and columns; `CHECK`: name; foreign key: nothing |

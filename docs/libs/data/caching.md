@@ -47,7 +47,7 @@ var report = await db.Query<Order>().WithCache()
   deletes, upserts, bulk copy, inserts of more than 64 rows, raw SQL, and an `Invalidate` call with the table tag.
 - **Transactions:** every write of a transaction is judged on its own, and all of it takes effect at commit. An update by
   key next to a set-based update of the same table drops every lookup of that table.
-- **Query results** (`WithCache()` queries) are dropped on any write to a table they read, as before.
+- **Query results** (`WithCache()` queries) are dropped on any write to a table they read.
 
 **How results are stored:**
 - **Fresh objects:** results are kept as raw rows and materialized on every hit, so callers get fresh objects and can't change what's cached.

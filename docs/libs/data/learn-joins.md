@@ -25,9 +25,10 @@ A query joins up to five tables. `Join<T2, TKey>(left => left.Key, right => righ
 ## Filter and sort what an include loads
 
 ```csharp
-var lines = new CollectionRelationship<Order, OrderLine, long>(o => o.Id, l => l.OrderId, (o, list) => o.Lines = list);
-var open = lines.Where(l => !l.Cancelled).OrderByDescending(l => l.Amount);
-var orders = await db.Query<Order>().Where(o => o.CustomerId == id).Include(open).ToListAsync();
+// Order.Lines is an [Ignore] List<OrderLine> property.
+var lines = new CollectionRelationship<Order, OrderLine, long>(o => o.Id, l => l.OrderId, (o, list) => o.Lines = list.ToList());
+var bulk = lines.Where(l => l.Quantity > 1).OrderByDescending(l => l.UnitPrice);
+var orders = await db.Query<Order>().Where(o => o.CustomerId == id).Include(bulk).ToListAsync();
 ```
 
 `Where`, `OrderBy` and `OrderByDescending` return a new relationship; the declared one is unchanged. The filter runs in

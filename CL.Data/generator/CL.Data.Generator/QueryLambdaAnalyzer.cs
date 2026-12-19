@@ -163,7 +163,8 @@ public sealed class QueryLambdaAnalyzer : DiagnosticAnalyzer
                 {
                     "Contains" or "StartsWith" or "EndsWith" when instance is not null && args == 1 && stringArgs => null,
                     "IsNullOrEmpty" or "IsNullOrWhiteSpace" when args == 1 => null,
-                    "ToLower" or "ToLowerInvariant" or "ToUpper" or "ToUpperInvariant" or "Trim" when instance is not null && args == 0 => null,
+                    "ToLower" or "ToLowerInvariant" or "ToUpper" or "ToUpperInvariant" or "Trim" or "TrimStart" or "TrimEnd" when instance is not null && args == 0 => null,
+                    "IndexOf" when instance is not null && args == 1 && stringArgs => null,
                     "Replace" when instance is not null && args == 2 && stringArgs => null,
                     "Substring" when instance is not null && args is 1 or 2 => null,
                     "Concat" when instance is null && stringArgs => null,
@@ -171,6 +172,8 @@ public sealed class QueryLambdaAnalyzer : DiagnosticAnalyzer
                     _ => "this string method or overload is not supported",
                 };
             }
+
+            if (declaring == "System.Enum" && method.Name == "HasFlag" && instance is not null && args == 1) return null;
 
             static bool IsMidpointRounding(ITypeSymbol? type) => type?.ToDisplayString() == "System.MidpointRounding";
 

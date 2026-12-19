@@ -1,6 +1,6 @@
 # Changelog
 
-## 5.0 features from audit round 7
+## 5.0 new features: safer writes, signed cursors, backup integrity
 
 - **Restore loads into staging tables and swaps them in atomically** (`RENAME TABLE`): a restore that fails while loading leaves the live tables untouched.
 - **`[Index(FullText = true)]`** creates a `FULLTEXT` index; `[Index(Filter = ...)]` is `data.unsupported` (MySQL has no partial indexes).
@@ -10,7 +10,7 @@
 - **Write tokens** (`GetWriteTokenAsync` / `ReadAfter`) use the GTID set; with GTID mode off they are `data.unsupported`.
 - **`DatabaseOptions.PasswordProvider`** is supported.
 
-## 5.0 audit round 7
+## 5.0 integrity and correctness fixes
 
 - **Schema sync no longer drops FULLTEXT, SPATIAL, prefix and expression indexes.** They are not part of the model, so sync at `Additive` or `Full` removed them as undeclared indexes.
 - **`data.value_out_of_range`** for errors 1406, 1264, 1265 and 1690 (strict mode); MariaDB check constraints (4025) are `data.constraint_violation`; `max_execution_time` (3024, MariaDB 1969) is `data.timeout`; a read-only server (1836) is `data.unavailable`.
