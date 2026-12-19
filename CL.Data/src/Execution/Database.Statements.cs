@@ -116,6 +116,7 @@ public sealed partial class Database
         ArgumentNullException.ThrowIfNull(work);
         if (_transaction is not null) return await work(_transaction, ct).ConfigureAwait(false);
 
+        var unitStarted = Options.Time.GetTimestamp();
         for (var attempt = 1; ; attempt++)
         {
             var begun = await DataTransaction.BeginAsync(this, isolation, ct).ConfigureAwait(false);
@@ -157,6 +158,7 @@ public sealed partial class Database
             {
                 // Jitter: units that deadlocked with each other must not come back at the same moment.
                 var delay = (double)Math.Max(1, Config.RetryBaseDelayMs) * attempt * (0.5 + Random.Shared.NextDouble());
+                if (Config.RetryBudgetMs > 0 && Options.Time.GetElapsedTime(unitStarted).TotalMilliseconds + delay >= Config.RetryBudgetMs) return failure;
                 await Task.Delay(TimeSpan.FromMilliseconds(delay), Options.Time, ct).ConfigureAwait(false);
             }
             catch (OperationCanceledException)

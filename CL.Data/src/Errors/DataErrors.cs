@@ -175,6 +175,28 @@ public static class DataErrors
     public static Error LockTimeout(string? details = null) =>
         Error.Timeout(LockTimeoutCode, "Timed out waiting for a lock.", details);
 
+    /// <summary>
+    /// Every connection of the pool was in use and none came free within the connect timeout. The database itself may
+    /// be fine: raise <c>MaxPoolSize</c>, or look for work that holds connections (long transactions, streams left open).
+    /// </summary>
+    public const string PoolExhaustedCode = "data.pool_exhausted";
+
+    /// <summary>Creates a <see cref="PoolExhaustedCode"/> error.</summary>
+    public static Error PoolExhausted(string? details = null) => Error.Unavailable(PoolExhaustedCode,
+        "No connection came free in the pool within the connect timeout. Raise MaxPoolSize or release connections sooner (long transactions, open streams).", details);
+
+    /// <summary>True when <paramref name="exception"/> is a driver's "the pool has no free connection" failure.</summary>
+    internal static bool IsPoolExhausted(Exception exception)
+    {
+        for (var e = exception; e is not null; e = e.InnerException)
+            if (e.Message is { } message &&
+                (message.Contains("obtaining a connection from the pool", StringComparison.OrdinalIgnoreCase) ||   // SqlClient
+                 message.Contains("connection pool has been exhausted", StringComparison.OrdinalIgnoreCase) ||    // Npgsql
+                 message.Contains("All pooled connections are in use", StringComparison.OrdinalIgnoreCase)))      // MySqlConnector
+                return true;
+        return false;
+    }
+
     /// <summary>Creates an <see cref="UnavailableCode"/> error.</summary>
     public static Error Unavailable(string message, string? details = null) => Error.Unavailable(UnavailableCode, message, details);
     /// <summary>Creates a <see cref="CancelledCode"/> error.</summary>

@@ -26,6 +26,7 @@ public sealed class DataErrorsTests
         { DataErrors.Timeout("m"), typeof(TimeoutError), DataErrors.TimeoutCode },
         { DataErrors.LockTimeout(), typeof(TimeoutError), DataErrors.LockTimeoutCode },
         { DataErrors.Unavailable("m"), typeof(UnavailableError), DataErrors.UnavailableCode },
+        { DataErrors.PoolExhausted(), typeof(UnavailableError), DataErrors.PoolExhaustedCode },
         { DataErrors.Cancelled(), typeof(UnavailableError), DataErrors.CancelledCode },
         { DataErrors.LockNotAcquired("m"), typeof(UnavailableError), DataErrors.LockNotAcquiredCode },
         { DataErrors.CircuitOpen("primary"), typeof(UnavailableError), DataErrors.CircuitOpenCode },

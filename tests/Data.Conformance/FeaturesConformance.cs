@@ -273,4 +273,60 @@ public abstract partial class FeaturesConformance(ProviderFixture fixture) : Con
         else
             Assert.Equal([5, 6], byCode.ValueOrThrow());
     }
+
+    private CL.Data.Configuration.DataConnectionConfig ConfigWith(Action<CL.Data.Configuration.DataConnectionConfig> change)
+    {
+        // A copy of the suite's own connection settings, whichever of them the provider uses.
+        var config = new CL.Data.Configuration.DataConnectionConfig();
+        foreach (var property in typeof(CL.Data.Configuration.DataConnectionConfig).GetProperties().Where(p => p is { CanRead: true, CanWrite: true }))
+            property.SetValue(config, property.GetValue(Db.Config));
+        change(config);
+        return config;
+    }
+
+    [SkippableFact]
+    public async Task A_retry_budget_stops_retrying_a_unit_of_work_once_it_is_spent()
+    {
+        RequireProvider();
+        await using var unlimited = Database.Create("budget-off", Fixture.Provider, ConfigWith(c => c.RetryBaseDelayMs = 20)).ValueOrThrow();
+        var attempts = 0;
+        var failed = await unlimited.InTransactionAsync((_, _) =>
+        {
+            attempts++;
+            return ValueTask.FromResult<Result>(DataErrors.Deadlock("always"));
+        }, maxAttempts: 4);
+        Assert.Equal(DataErrors.DeadlockCode, failed.Error?.Code);
+        Assert.Equal(4, attempts);
+
+        // 20 ms base delay, 15 ms budget: the first wait alone would overrun it.
+        await using var budgeted = Database.Create("budget-on", Fixture.Provider, ConfigWith(c => { c.RetryBaseDelayMs = 20; c.RetryBudgetMs = 15; })).ValueOrThrow();
+        attempts = 0;
+        failed = await budgeted.InTransactionAsync((_, _) =>
+        {
+            attempts++;
+            return ValueTask.FromResult<Result>(DataErrors.Deadlock("always"));
+        }, maxAttempts: 4);
+        Assert.Equal(DataErrors.DeadlockCode, failed.Error?.Code);
+        Assert.Equal(1, attempts);
+    }
+
+    [SkippableFact]
+    public async Task A_full_connection_pool_has_its_own_error_code()
+    {
+        RequireProvider();
+        Skip.If(Fixture.Provider.Name.Contains("sqlite", StringComparison.OrdinalIgnoreCase), "SQLite connections are not limited by a pool size.");
+        await SeedItemsAsync();
+        await using var small = Database.Create("pool-of-one", Fixture.Provider,
+            ConfigWith(c => { c.MinPoolSize = 0; c.MaxPoolSize = 1; c.ConnectTimeoutSeconds = 1; })).ValueOrThrow();
+        var tx = (await small.BeginTransactionAsync()).ValueOrThrow();   // holds the only connection
+        await using (tx)
+        {
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            var blocked = await small.Query<R7Item>().CountAsync();
+            Assert.Equal(DataErrors.PoolExhaustedCode, blocked.Error?.Code);
+            Assert.True(watch.Elapsed < TimeSpan.FromSeconds(3.5), $"not retried: {watch.Elapsed}");   // one connect timeout, no retries
+            Assert.Equal(3L, (await tx.Db.Query<R7Item>().CountAsync()).ValueOrThrow());
+        }
+        Assert.Equal(3L, (await small.Query<R7Item>().CountAsync()).ValueOrThrow());   // free again
+    }
 }

@@ -119,7 +119,8 @@ public sealed partial class Database : IAsyncDisposable
                 MaxDelay = TimeSpan.FromSeconds(5),
             }, time)
             : null;
-        return retry is null && config.CircuitBreakerThreshold == 0 ? null : new ResilienceMiddleware(retry, time);
+        return retry is null && config.CircuitBreakerThreshold == 0 ? null
+            : new ResilienceMiddleware(retry, time, config.RetryBudgetMs > 0 ? TimeSpan.FromMilliseconds(config.RetryBudgetMs) : null);
     }
 
     /// <summary>A view of <paramref name="parent"/> whose commands all run in <paramref name="transaction"/>.</summary>

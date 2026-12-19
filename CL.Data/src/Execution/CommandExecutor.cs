@@ -119,6 +119,8 @@ internal sealed class CommandExecutor(DataProvider provider, int defaultTimeoutS
         if (exception is DataNode.UnconfirmedCommitException) return DataErrors.CommitUnconfirmed();
         if (exception is CL.Data.Routing.UnverifiedWriterException unverified) return MapUnverified(unverified, ct);
         if (exception is OperationCanceledException && ct.IsCancellationRequested) return DataErrors.Cancelled();
+        // A full pool is the application's own queue, not a sick database: it has a code of its own.
+        if (DataErrors.IsPoolExhausted(exception)) return DataErrors.PoolExhausted(includeSensitiveErrorDetails ? exception.Message : null);
         try
         {
             if (ct.IsCancellationRequested && Provider.Errors.IsCancellation(exception)) return DataErrors.Cancelled();

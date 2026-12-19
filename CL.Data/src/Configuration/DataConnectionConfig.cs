@@ -215,6 +215,14 @@ public sealed class DataConnectionConfig
     [ConfigField(Label = "Retry Base Delay (ms)", Min = 0, Max = 10000, Group = "Resilience", Order = 81, Collapsed = true)]
     public int RetryBaseDelayMs { get; set; } = 50;
 
+    /// <summary>
+    /// Most time one command, or one <c>InTransactionAsync</c> unit, may spend on its attempts and the waits between
+    /// them before retrying stops and the last error is returned (0 = no budget; the retry count alone decides). An
+    /// attempt that is already running is not cut short: that is what the command timeout is for.
+    /// </summary>
+    [ConfigField(Label = "Retry Budget (ms)", Min = 0, Max = 3600000, Group = "Resilience", Order = 81, Collapsed = true)]
+    public int RetryBudgetMs { get; set; }
+
     /// <summary>Consecutive failures that open a node's circuit breaker (0 = no breaker).</summary>
     [ConfigField(Label = "Circuit Breaker Threshold", Min = 0, Group = "Resilience", Order = 82, Collapsed = true)]
     public int CircuitBreakerThreshold { get; set; } = 5;
@@ -327,7 +335,7 @@ public sealed class DataConnectionConfig
             errors.Add(new($"{path}.maxBatchSize", "Max batch size must be at least 1."));
         if (DefaultStringSize < 1)
             errors.Add(new($"{path}.defaultStringSize", "Default string size must be at least 1."));
-        if (RetryCount < 0 || RetryBaseDelayMs < 0 || CircuitBreakerThreshold < 0 || CircuitBreakSeconds < 1)
+        if (RetryCount < 0 || RetryBaseDelayMs < 0 || RetryBudgetMs < 0 || CircuitBreakerThreshold < 0 || CircuitBreakSeconds < 1)
             errors.Add(new($"{path}.retryCount", "Retry and circuit breaker settings must not be negative."));
         // VerifyCA/VerifyFull without a CA path is allowed: the system trust store is used.
 
