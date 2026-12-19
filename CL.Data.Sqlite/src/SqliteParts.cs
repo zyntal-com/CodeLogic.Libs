@@ -191,6 +191,27 @@ public sealed class SqliteErrorClassifier : IErrorClassifier
     private const int ConstraintCheck = 275, ConstraintForeignKey = 787, ConstraintNotNull = 1299,
         ConstraintPrimaryKey = 1555, ConstraintUnique = 2067;
 
+    // "SQLite Error 19: 'UNIQUE constraint failed: users.email, users.tenant'." names columns; a CHECK names the constraint;
+    // a foreign key names nothing. The message holds no row values.
+    private static string WithConstraint(string details, string message)
+    {
+        const string marker = "constraint failed: ";
+        var at = message.IndexOf(marker, StringComparison.Ordinal);
+        if (at < 0) return details;
+        var subject = message[(at + marker.Length)..].TrimEnd('.', '\'', ' ');
+        if (message.Contains("CHECK constraint failed", StringComparison.Ordinal)) return DataErrors.WithConstraint(details, subject);
+        string? table = null;
+        List<string> columns = [];
+        foreach (var part in subject.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
+        {
+            var dot = part.IndexOf('.');
+            if (dot <= 0) return details;   // an expression index: not a column list
+            table ??= part[..dot];
+            columns.Add(part[(dot + 1)..]);
+        }
+        return DataErrors.WithConstraint(details, null, table, columns);
+    }
+
     /// <inheritdoc />
     public ErrorClassification Classify(Exception exception)
     {
@@ -198,6 +219,7 @@ public sealed class SqliteErrorClassifier : IErrorClassifier
             return new(DataErrors.FromDriverException(exception), exception is TimeoutException);
 
         var details = $"SQLite error {sqlite.SqliteExtendedErrorCode}.";
+        if (sqlite.SqliteErrorCode == Constraint) details = WithConstraint(details, sqlite.Message);
         return sqlite.SqliteErrorCode switch
         {
             Busy or Locked => new(DataErrors.LockTimeout(details), true),

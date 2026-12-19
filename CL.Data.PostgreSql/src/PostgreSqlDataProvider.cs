@@ -390,6 +390,8 @@ public sealed class PostgreSqlErrorClassifier : IErrorClassifier
         if (exception is PostgresException pg)
         {
             var details = $"PostgreSQL SQLSTATE {pg.SqlState}." + (pg.ConstraintName is null ? "" : $" Constraint: {pg.ConstraintName}.");
+            if (pg.SqlState.StartsWith("23", StringComparison.Ordinal))
+                details = DataErrors.WithConstraint(details, pg.ConstraintName, pg.TableName, pg.ColumnName is null ? null : [pg.ColumnName]);
             return pg.SqlState switch
             {
                 "23505" => new(DataErrors.DuplicateKey("A row with the same key already exists.", details), false),

@@ -341,6 +341,34 @@ public sealed class SqlServerErrorClassifier : IErrorClassifier
     /// <remarks>SqlClient reports a cancelled command as error 0, class 11 ("Operation cancelled by user").</remarks>
     public bool IsCancellation(Exception exception) => exception is SqlException { Number: 0, Class: 11 };
 
+    // The constraint, index, table or column name from the server's message: only the quoted name after a fixed phrase,
+    // never the duplicate key value that follows it.
+    private static string WithConstraint(string details, SqlException sql)
+    {
+        static string? After(string message, string phrase, char close)
+        {
+            var at = message.IndexOf(phrase, StringComparison.Ordinal);
+            if (at < 0) return null;
+            var start = at + phrase.Length;
+            var end = message.IndexOf(close, start);
+            return end > start ? message[start..end] : null;
+        }
+        static string? Table(string? qualified) => qualified is null ? null : qualified[(qualified.LastIndexOf('.') + 1)..];
+        var message = sql.Message;
+        return sql.Number switch
+        {
+            // Violation of UNIQUE KEY constraint 'uq'. Cannot insert duplicate key in object 'dbo.users'. ...
+            2627 => DataErrors.WithConstraint(details, After(message, "constraint '", '\''), Table(After(message, "in object '", '\''))),
+            // Cannot insert duplicate key row in object 'dbo.users' with unique index 'ix'. ...
+            2601 => DataErrors.WithConstraint(details, After(message, "unique index '", '\''), Table(After(message, "in object '", '\''))),
+            // The INSERT statement conflicted with the FOREIGN KEY constraint "fk". The conflict occurred in database "d", table "dbo.t", column 'c'.
+            547 => DataErrors.WithConstraint(details, After(message, "constraint \"", '"'), null),
+            // Cannot insert the value NULL into column 'c', table 'd.dbo.t'; ...
+            515 => DataErrors.WithConstraint(details, null, Table(After(message, "table '", '\'')), After(message, "column '", '\'') is { } column ? [column] : null),
+            _ => details,
+        };
+    }
+
     /// <inheritdoc />
     public ErrorClassification Classify(Exception exception)
     {
@@ -348,7 +376,7 @@ public sealed class SqlServerErrorClassifier : IErrorClassifier
             return new(DataErrors.FromDriverException(exception), exception is TimeoutException);
 
         // Driver text can include duplicate key values, truncated column data, or login details.
-        var details = $"SQL Server error {sql.Number}, state {sql.State}, class {sql.Class}";
+        var details = WithConstraint($"SQL Server error {sql.Number}, state {sql.State}, class {sql.Class}", sql);
         return sql.Number switch
         {
             2627 or 2601 => new(DataErrors.DuplicateKey("A row with the same key already exists.", details), false),

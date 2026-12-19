@@ -252,6 +252,54 @@ public static class DataErrors
         return string.Join(" -> ", types);
     }
 
+    // ── Constraint details ──────────────────────────────────────────────────
+
+    private const string ConstraintOpen = " [constraint: ";
+
+    /// <summary>
+    /// Appends what the database said about the violated constraint to <paramref name="details"/>, in the form
+    /// <see cref="ConstraintOf"/> reads back. Names of schema objects only: never row values.
+    /// </summary>
+    /// <param name="details">The error details so far.</param>
+    /// <param name="constraint">The constraint or index name.</param>
+    /// <param name="table">The table.</param>
+    /// <param name="columns">The columns, when the database names them.</param>
+    public static string WithConstraint(string details, string? constraint, string? table = null, IEnumerable<string>? columns = null)
+    {
+        static string Clean(string? value) => value is null ? "" : value.Replace(';', '_').Replace(']', '_').Replace(',', '_').Trim();
+        var list = string.Join(",", (columns ?? []).Select(Clean).Where(c => c.Length > 0));
+        if (string.IsNullOrWhiteSpace(constraint) && string.IsNullOrWhiteSpace(table) && list.Length == 0) return details;
+        return $"{details}{ConstraintOpen}{Clean(constraint)}; table: {Clean(table)}; columns: {list}]";
+    }
+
+    /// <summary>
+    /// The constraint a <c>data.duplicate_key</c>, <c>data.foreign_key_violation</c> or <c>data.constraint_violation</c>
+    /// error (or one nested in <paramref name="error"/>) is about, as far as the database named it; null otherwise. Use it
+    /// to turn a duplicate into "this e-mail is taken" without parsing driver messages. What is known differs: PostgreSQL
+    /// gives constraint, table and sometimes column; MySQL and SQL Server the constraint or index name (and the column of a
+    /// NOT NULL violation); SQLite the columns of a unique or NOT NULL violation and the name of a CHECK, but nothing for
+    /// a foreign key.
+    /// </summary>
+    public static ConstraintInfo? ConstraintOf(Error? error)
+    {
+        for (var current = error; current is not null; current = current.InnerError)
+        {
+            if (current.Details is not { } details) continue;
+            var start = details.LastIndexOf(ConstraintOpen, StringComparison.Ordinal);
+            if (start < 0) continue;
+            var end = details.IndexOf(']', start);
+            if (end < 0) continue;
+            var parts = details[(start + ConstraintOpen.Length)..end].Split(';');
+            if (parts.Length != 3) continue;
+            static string? Value(string part, string label) =>
+                part.Trim() is var p && p.StartsWith(label, StringComparison.Ordinal) && p[label.Length..].Trim() is { Length: > 0 } v ? v : null;
+            var name = parts[0].Trim() is { Length: > 0 } n ? n : null;
+            var columns = Value(parts[2], "columns:")?.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries) ?? [];
+            return new ConstraintInfo(name, Value(parts[1], "table:"), columns);
+        }
+        return null;
+    }
+
     /// <summary>Attaches raw driver text only when the connection explicitly opts into sensitive diagnostics.</summary>
     public static Error WithDriverDetails(Error error, Exception exception, bool includeSensitiveDetails)
     {
@@ -318,3 +366,9 @@ public static class DataErrors
         };
     }
 }
+
+/// <summary>What the database named about a violated constraint (see <see cref="DataErrors.ConstraintOf"/>).</summary>
+/// <param name="Name">The constraint or index name; null when the database did not name one.</param>
+/// <param name="Table">The table; null when unknown.</param>
+/// <param name="Columns">The columns; empty when unknown.</param>
+public sealed record ConstraintInfo(string? Name, string? Table, IReadOnlyList<string> Columns);

@@ -108,4 +108,47 @@ public abstract partial class FeaturesConformance(ProviderFixture fixture) : Con
         var day = TimeSpan.FromDays(1);
         Assert.Equal(1L, (await Db.Query<FSpan>().Where(x => x.Length > day).CountAsync()).ValueOrThrow());
     }
+
+    [SkippableFact]
+    public async Task Constraint_errors_name_the_constraint_or_its_columns()
+    {
+        RequireProvider();
+        await DropAsync("f_con");
+        await DropAsync("f_con_parent");
+        try
+        {
+            (await Db.ExecuteSqlAsync($"CREATE TABLE f_con_parent (id INT PRIMARY KEY)")).ValueOrThrow();
+            (await Db.ExecuteSqlAsync($"CREATE TABLE f_con (id INT PRIMARY KEY, email VARCHAR(50) NOT NULL, parent_id INT NULL, CONSTRAINT uq_f_con_email UNIQUE (email), CONSTRAINT fk_f_con_parent FOREIGN KEY (parent_id) REFERENCES f_con_parent (id))")).ValueOrThrow();
+            var secret = "secret@example.com";
+            (await Db.ExecuteSqlAsync($"INSERT INTO f_con (id, email) VALUES (1, {secret})")).ValueOrThrow();
+            var sqlite = Db.Provider.Name == "sqlite";
+
+            var duplicate = await Db.ExecuteSqlAsync($"INSERT INTO f_con (id, email) VALUES (2, {secret})");
+            Assert.Equal(DataErrors.DuplicateKeyCode, duplicate.Error?.Code);
+            var unique = DataErrors.ConstraintOf(duplicate.Error);
+            Assert.NotNull(unique);
+            if (sqlite) Assert.Equal(("f_con", "email"), (unique.Table, Assert.Single(unique.Columns)));
+            else Assert.Equal("uq_f_con_email", unique.Name);
+            // The value that collided is not part of the error.
+            Assert.DoesNotContain("secret", duplicate.Error!.Details);
+
+            var orphan = await Db.ExecuteSqlAsync($"INSERT INTO f_con (id, email, parent_id) VALUES (3, 'b', 77)");
+            Assert.Equal(DataErrors.ForeignKeyViolationCode, orphan.Error?.Code);
+            if (sqlite) Assert.Null(DataErrors.ConstraintOf(orphan.Error));   // SQLite does not say which key
+            else Assert.Equal("fk_f_con_parent", DataErrors.ConstraintOf(orphan.Error)?.Name);
+
+            var missing = await Db.ExecuteSqlAsync($"INSERT INTO f_con (id, email) VALUES (4, NULL)");
+            Assert.Equal(DataErrors.ConstraintViolationCode, missing.Error?.Code);
+            Assert.Equal("email", Assert.Single(DataErrors.ConstraintOf(missing.Error)!.Columns));
+
+            // A wrapped error still gives its constraint; an unrelated one gives none.
+            Assert.NotNull(DataErrors.ConstraintOf(DataErrors.TransactionAborted(duplicate.Error!)));
+            Assert.Null(DataErrors.ConstraintOf(DataErrors.Validation("no")));
+        }
+        finally
+        {
+            await DropAsync("f_con");
+            await DropAsync("f_con_parent");
+        }
+    }
 }

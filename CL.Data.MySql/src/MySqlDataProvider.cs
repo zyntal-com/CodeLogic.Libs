@@ -352,6 +352,41 @@ public sealed class MySqlTypeMapper : ITypeMapper
 /// <summary>Maps MySQL server error numbers to CL.Data errors.</summary>
 public sealed class MySqlErrorClassifier : IErrorClassifier
 {
+    // The name of the key, constraint or column from the server's message. Only the quoted name after a fixed phrase is
+    // taken; the duplicate value in the same message is not.
+    private static string WithConstraint(string details, MySqlException mysql)
+    {
+        static string? After(string message, string phrase, char close)
+        {
+            var at = message.LastIndexOf(phrase, StringComparison.Ordinal);
+            if (at < 0) return null;
+            var start = at + phrase.Length;
+            var end = message.IndexOf(close, start);
+            return end > start ? message[start..end] : null;
+        }
+        var message = mysql.Message;
+        switch (mysql.Number)
+        {
+            case 1062 or 1586:   // Duplicate entry '...' for key 'users.uq_email'
+                if (After(message, " for key '", '\'') is not { } key) return details;
+                var dot = key.IndexOf('.');
+                return dot > 0 ? DataErrors.WithConstraint(details, key[(dot + 1)..], key[..dot]) : DataErrors.WithConstraint(details, key);
+            case 1451 or 1452:   // ... CONSTRAINT `fk_name` FOREIGN KEY (`col`) REFERENCES ...
+                return DataErrors.WithConstraint(details, After(message, "CONSTRAINT `", '`'), null,
+                    After(message, "FOREIGN KEY (`", '`') is { } column ? [column] : null);
+            case 3819:           // Check constraint 'name' is violated.
+                return DataErrors.WithConstraint(details, After(message, "Check constraint '", '\''));
+            case 4025:           // CONSTRAINT `name` failed for `db`.`table`
+                return DataErrors.WithConstraint(details, After(message, "CONSTRAINT `", '`'));
+            case 1048:           // Column 'x' cannot be null
+                return DataErrors.WithConstraint(details, null, null, After(message, "Column '", '\'') is { } nullColumn ? [nullColumn] : null);
+            case 1364:           // Field 'x' doesn't have a default value
+                return DataErrors.WithConstraint(details, null, null, After(message, "Field '", '\'') is { } field ? [field] : null);
+            default:
+                return details;
+        }
+    }
+
     /// <inheritdoc />
     public ErrorClassification Classify(Exception exception)
     {
@@ -363,6 +398,7 @@ public sealed class MySqlErrorClassifier : IErrorClassifier
         var state = string.IsNullOrWhiteSpace(mysql.SqlState) ? "no SQLSTATE" : mysql.SqlState;
         var details = $"MySQL error {mysql.Number} ({state}; {mysql.ErrorCode}).";
         if (mysql.Number == 0) details += " Client-side failure without a server error code. Check connection settings, connectivity and TLS. " + DataErrors.DriverExceptionContext(mysql);
+        details = WithConstraint(details, mysql);
         return mysql.Number switch
         {
             1062 or 1586 => new(DataErrors.DuplicateKey("A row with the same key already exists.", details), false),
