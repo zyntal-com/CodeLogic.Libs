@@ -218,6 +218,12 @@ public abstract class DataProvider
     /// </summary>
     public abstract Result<string> BuildConnectionString(DataConnectionConfig config, NodeEndpoint node);
 
+    /// <summary>
+    /// <paramref name="connectionString"/> with <paramref name="password"/> as its password, for
+    /// <c>DatabaseOptions.PasswordProvider</c>. Null (the default) when the provider's connections take no password.
+    /// </summary>
+    public virtual string? WithPassword(string connectionString, string password) => null;
+
     /// <summary>Creates the pooled data source for <paramref name="node"/>, from the connection string <see cref="BuildConnectionString"/> produced.</summary>
     public abstract DbDataSource CreateDataSource(DataConnectionConfig config, NodeEndpoint node, string connectionString);
 

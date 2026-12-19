@@ -188,6 +188,10 @@ public sealed class MySqlDataProvider : DataProvider
     }
 
     /// <inheritdoc />
+    public override string? WithPassword(string connectionString, string password) =>
+        new MySqlConnectionStringBuilder(connectionString) { Password = password }.ConnectionString;
+
+    /// <inheritdoc />
     public override DbDataSource CreateDataSource(DataConnectionConfig config, NodeEndpoint node, string connectionString) =>
         new MySqlDataSource(connectionString);
 

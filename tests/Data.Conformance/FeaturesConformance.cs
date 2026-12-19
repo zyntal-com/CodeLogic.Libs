@@ -320,8 +320,8 @@ public abstract partial class FeaturesConformance(ProviderFixture fixture) : Con
         Assert.Equal(DataErrors.DeadlockCode, failed.Error?.Code);
         Assert.Equal(4, attempts);
 
-        // 20 ms base delay, 15 ms budget: the first wait alone would overrun it.
-        await using var budgeted = Database.Create("budget-on", Fixture.Provider, ConfigWith(c => { c.RetryBaseDelayMs = 20; c.RetryBudgetMs = 15; })).ValueOrThrow();
+        // 20 ms base delay (10 ms at least, with jitter), 5 ms budget: the first wait alone would overrun it.
+        await using var budgeted = Database.Create("budget-on", Fixture.Provider, ConfigWith(c => { c.RetryBaseDelayMs = 20; c.RetryBudgetMs = 5; })).ValueOrThrow();
         attempts = 0;
         failed = await budgeted.InTransactionAsync((_, _) =>
         {
@@ -420,5 +420,80 @@ public abstract partial class FeaturesConformance(ProviderFixture fixture) : Con
 
         (await Db.Schema.SyncAsync<R7Item>(new SchemaSyncOptions { Level = SchemaSyncLevel.Full, Force = true })).ValueOrThrow();
         Assert.Single((await Db.Schema.PlanAsync<R7Item>(SchemaSyncLevel.Full)).ValueOrThrow().UnmanagedIndexes);   // still there
+    }
+
+    [SkippableFact]
+    public async Task A_password_provider_supplies_and_rotates_the_password()
+    {
+        RequireProvider();
+        var kind = Fixture.Provider.Name.ToLowerInvariant();
+        if (kind.Contains("sqlite"))
+        {
+            var refused = Database.Create("no-password", Fixture.Provider, ConfigWith(_ => { }),
+                new DatabaseOptions { PasswordProvider = _ => ValueTask.FromResult("x") });
+            Assert.Equal(DataErrors.UnsupportedCode, refused.Error?.Code);
+            return;
+        }
+
+        var user = "cl_rot_" + Guid.NewGuid().ToString("N")[..8];
+        const string one = "Rot_one_1!x", two = "Rot_two_2!x";
+        string[] create = kind switch
+        {
+            var k when k.Contains("mysql") => [$"CREATE USER '{user}'@'%' IDENTIFIED BY '{one}'", $"GRANT ALL ON *.* TO '{user}'@'%'"],
+            var k when k.Contains("postgres") => [$"CREATE ROLE {user} LOGIN PASSWORD '{one}'"],
+            _ => [$"CREATE LOGIN {user} WITH PASSWORD = '{one}', CHECK_POLICY = OFF", $"CREATE USER {user} FOR LOGIN {user}"],
+        };
+        var rotate = kind switch
+        {
+            var k when k.Contains("mysql") => $"ALTER USER '{user}'@'%' IDENTIFIED BY '{two}'",
+            var k when k.Contains("postgres") => $"ALTER ROLE {user} PASSWORD '{two}'",
+            _ => $"ALTER LOGIN {user} WITH PASSWORD = '{two}'",
+        };
+        string[] drop = kind switch
+        {
+            var k when k.Contains("mysql") => [$"DROP USER IF EXISTS '{user}'@'%'"],
+            var k when k.Contains("postgres") => [$"DROP ROLE IF EXISTS {user}"],
+            _ => [$"DROP USER IF EXISTS {user}", $"DROP LOGIN {user}"],
+        };
+        foreach (var statement in create) (await Db.ExecuteSqlAsync(SqlText.Raw(statement))).ValueOrThrow();
+        try
+        {
+            var secret = one;
+            var asked = 0;
+            var options = new DatabaseOptions
+            {
+                PasswordProvider = _ => { asked++; return ValueTask.FromResult(secret); },
+                PasswordRefreshInterval = TimeSpan.FromHours(1),
+            };
+            // The configured password is wrong: only the provider's can sign in.
+            await using (var db = Database.Create("rotating", Fixture.Provider, ConfigWith(c => { c.Username = user; c.Password = "not-the-password"; c.MinPoolSize = 0; }), options).ValueOrThrow())
+            {
+                Assert.Equal(1, (await db.SqlScalarAsync<int>($"SELECT 1")).ValueOrThrow());
+                Assert.Equal(1, (await db.SqlScalarAsync<int>($"SELECT 1")).ValueOrThrow());
+                Assert.Equal(1, asked);   // cached for the refresh interval
+
+                // Rotated on the server long before the refresh is due. An open session keeps working; the next new
+                // session is refused with the old password, which makes the provider be asked again.
+                var tx = (await db.BeginTransactionAsync()).ValueOrThrow();
+                await using (tx)
+                {
+                    (await Db.ExecuteSqlAsync(SqlText.Raw(rotate))).ValueOrThrow();
+                    secret = two;
+                    Assert.Equal(1, (await tx.Db.SqlScalarAsync<int>($"SELECT 1")).ValueOrThrow());
+                    Assert.Equal(1, (await db.SqlScalarAsync<int>($"SELECT 1")).ValueOrThrow());
+                    Assert.Equal(2, asked);
+                }
+                Assert.Equal(1, (await db.SqlScalarAsync<int>($"SELECT 1")).ValueOrThrow());
+            }
+
+            // A provider that fails before there is any password is an ordinary failed result.
+            await using var broken = Database.Create("no-secret", Fixture.Provider, ConfigWith(c => { c.Username = user; c.RetryCount = 0; }),
+                new DatabaseOptions { PasswordProvider = _ => throw new InvalidOperationException("vault is down") }).ValueOrThrow();
+            Assert.True((await broken.SqlScalarAsync<int>($"SELECT 1")).IsFailure);
+        }
+        finally
+        {
+            foreach (var statement in drop) await Db.ExecuteSqlAsync(SqlText.Raw(statement));
+        }
     }
 }

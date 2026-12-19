@@ -181,6 +181,10 @@ public sealed class PostgreSqlDataProvider : DataProvider
     }
 
     /// <inheritdoc />
+    public override string? WithPassword(string connectionString, string password) =>
+        new NpgsqlConnectionStringBuilder(connectionString) { Password = password }.ConnectionString;
+
+    /// <inheritdoc />
     public override DbDataSource CreateDataSource(DataConnectionConfig config, NodeEndpoint node, string connectionString)
     {
         var source = NpgsqlDataSource.Create(connectionString);

@@ -199,6 +199,10 @@ public sealed class SqlServerDataProvider : DataProvider
     }
 
     /// <inheritdoc />
+    public override string? WithPassword(string connectionString, string password) =>
+        new SqlConnectionStringBuilder(connectionString) { Password = password }.ConnectionString;
+
+    /// <inheritdoc />
     public override DbDataSource CreateDataSource(DataConnectionConfig config, NodeEndpoint node, string connectionString) =>
         SqlClientFactory.Instance.CreateDataSource(connectionString);
 

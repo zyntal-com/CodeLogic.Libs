@@ -45,6 +45,19 @@ public sealed record DatabaseOptions
     /// instance that serves the same clients needs the same key. Wins over <c>DataConnectionConfig.CursorSigningKey</c>.
     /// </summary>
     public byte[]? CursorSigningKey { get; init; }
+
+    /// <summary>
+    /// Supplies the database password instead of the configuration: a vault, a rotated secret, or a cloud access token
+    /// used as the password (Amazon RDS IAM, Azure Database for PostgreSQL and MySQL with Entra). It is called before
+    /// the first connection, again once the password is older than <see cref="PasswordRefreshInterval"/>, and at once
+    /// when a new connection is refused. A changed password gets a fresh pool; open sessions keep running. The same
+    /// password is used for the primary, replicas and writer candidates. MySQL, PostgreSQL and SQL Server (which signs in
+    /// with Entra itself through its <c>Authentication</c> setting); <c>data.unsupported</c> on SQLite.
+    /// </summary>
+    public Func<CancellationToken, ValueTask<string>>? PasswordProvider { get; init; }
+
+    /// <summary>How long a password from <see cref="PasswordProvider"/> is used before it is asked for again. Default: five minutes.</summary>
+    public TimeSpan PasswordRefreshInterval { get; init; } = TimeSpan.FromMinutes(5);
 }
 
 /// <summary>
@@ -368,14 +381,17 @@ public sealed partial class Database : IAsyncDisposable
         List<DataNode> created = [];
         try
         {
-            var primary = CreateNode(name, provider, config, NodeEndpoint.Primary(config));
+            options ??= new DatabaseOptions();
+            if (options.PasswordProvider is not null && provider.WithPassword("", "x") is null)
+                return DataErrors.Unsupported($"Provider '{provider.Name}' takes no password; DatabaseOptions.PasswordProvider cannot be used with it.");
+            var primary = CreateNode(name, provider, config, NodeEndpoint.Primary(config), options);
             if (primary.IsFailure) return primary.Error!;
             created.Add(primary.Value!);
 
             List<DataNode> replicas = [];
             foreach (var replica in config.Replicas.Where(r => r.Enabled))
             {
-                var node = CreateNode(name, provider, config, NodeEndpoint.Replica(config, replica));
+                var node = CreateNode(name, provider, config, NodeEndpoint.Replica(config, replica), options);
                 if (node.IsFailure)
                 {
                     DisposeAll(created);
@@ -573,11 +589,15 @@ public sealed partial class Database : IAsyncDisposable
     }
 
     /// <summary>Builds the endpoint pool and wraps writer candidates with native session verification when configured.</summary>
-    private static Result<DataNode> CreateNode(string database, DataProvider provider, DataConnectionConfig config, NodeEndpoint endpoint)
+    private static Result<DataNode> CreateNode(string database, DataProvider provider, DataConnectionConfig config, NodeEndpoint endpoint, DatabaseOptions options)
     {
         var connectionString = provider.BuildConnectionString(config, endpoint);
         if (connectionString.IsFailure) return connectionString.Error!;
-        DbDataSource source = provider.CreateDataSource(config, endpoint, connectionString.Value!);
+        // With a password provider the driver's data source is made per password, behind one that asks for it.
+        DbDataSource Source(NodeEndpoint node, string cs) => options.PasswordProvider is { } password
+            ? new RotatingDataSource(cs, secret => provider.CreateDataSource(config, node, provider.WithPassword(cs, secret)!), password, options.PasswordRefreshInterval, options.Time)
+            : provider.CreateDataSource(config, node, cs);
+        DbDataSource source = Source(endpoint, connectionString.Value!);
         if (endpoint.IsPrimary && config.RequireSynchronousWriter && provider.ReplicaProbe is CL.Data.Routing.ISynchronousWriterProbe probe)
         {
             List<DbDataSource> candidates = [source];
@@ -589,7 +609,7 @@ public sealed partial class Database : IAsyncDisposable
                     var writer = endpoint with { ConnectionString = candidate, Host = null, Port = null, Username = null, Password = null };
                     var cs = provider.BuildConnectionString(config, writer);
                     if (cs.IsFailure) return cs.Error!;
-                    candidates.Add(provider.CreateDataSource(config, writer, cs.Value!));
+                    candidates.Add(Source(writer, cs.Value!));
                 }
                 source = new CL.Data.Routing.VerifiedWriterDataSource(candidates.ToArray(), probe, config.ExpectedClusterId!, config.CommandTimeoutSeconds);
                 candidates.Clear();
