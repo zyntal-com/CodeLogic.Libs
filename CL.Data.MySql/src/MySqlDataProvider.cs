@@ -480,8 +480,15 @@ public sealed class MySqlDataLibrary : ILibrary
 /// MariaDB reports <c>Seconds_Behind_Master</c>. Stopped or connecting threads and NULL lag count as broken;
 /// with more than one returned channel, the largest lag wins.
 /// </summary>
-public sealed class MySqlReplicaProbe : CL.Data.Routing.ReplicaProbe, CL.Data.Routing.IReplicaRecoveryProbe, CL.Data.Routing.ISynchronousWriterProbe
+public sealed class MySqlReplicaProbe : CL.Data.Routing.ReplicaProbe, CL.Data.Routing.IReplicaRecoveryProbe, CL.Data.Routing.ISynchronousWriterProbe,
+    CL.Data.Routing.IReplicaPositionProbe
 {
+    /// <inheritdoc />
+    public string PrimaryPositionSql => "SELECT @@GLOBAL.gtid_executed";   // empty while GTID mode is off
+
+    /// <inheritdoc />
+    public string ReachedSql(string parameter) => $"SELECT GTID_SUBSET({parameter}, @@GLOBAL.gtid_executed)";
+
     /// <inheritdoc />
     public string SynchronousWriterSql => """
         SELECT @@global.group_replication_group_name, @@server_uuid WHERE @@global.group_replication_single_primary_mode = 1

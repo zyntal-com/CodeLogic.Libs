@@ -61,6 +61,9 @@ public sealed class DataNode : IAsyncDisposable
     /// </summary>
     public CL.Common.Resilience.CircuitBreaker? Breaker { get; internal set; }
 
+    /// <summary>The last <see cref="CL.Data.Routing.WriteToken"/> position this node is known to have replayed (it stays replayed).</summary>
+    internal volatile string? ReachedPosition;
+
     /// <summary>
     /// Replication lag in milliseconds (replicas); null when unknown. Set by the replica probe; hosts with their own
     /// monitoring may set it too. Routing skips replicas lagging more than <c>MaxReplicaLagMs</c>.

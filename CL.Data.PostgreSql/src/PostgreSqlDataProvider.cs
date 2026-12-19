@@ -477,8 +477,16 @@ public sealed class PostgreSqlDataLibrary : ILibrary
 /// by design and is measured by the age of its last replayed transaction. The receiver's <c>status</c> is only visible to
 /// members of <c>pg_read_all_stats</c>; other users see whether a receiver process exists, which is what is used then.
 /// </remarks>
-public sealed class PostgreSqlReplicaProbe : CL.Data.Routing.ReplicaProbe, CL.Data.Routing.IReplicaRecoveryProbe, CL.Data.Routing.ISynchronousWriterProbe
+public sealed class PostgreSqlReplicaProbe : CL.Data.Routing.ReplicaProbe, CL.Data.Routing.IReplicaRecoveryProbe, CL.Data.Routing.ISynchronousWriterProbe,
+    CL.Data.Routing.IReplicaPositionProbe
 {
+    /// <inheritdoc />
+    public string PrimaryPositionSql => "SELECT CAST(CASE WHEN pg_is_in_recovery() THEN pg_last_wal_replay_lsn() ELSE pg_current_wal_lsn() END AS text)";
+
+    /// <inheritdoc />
+    public string ReachedSql(string parameter) =>
+        $"SELECT CASE WHEN NOT pg_is_in_recovery() OR pg_last_wal_replay_lsn() >= CAST({parameter} AS pg_lsn) THEN 1 ELSE 0 END";
+
     /// <inheritdoc />
     public void ObserveCommitWarnings(DbConnection connection)
     {

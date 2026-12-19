@@ -184,9 +184,47 @@ public sealed partial class Database : IAsyncDisposable
         _pipeline = parent._pipeline;
         _routing = parent._routing;
         _readFrom = parent._readFrom;
+        _readAfter = parent._readAfter;
         _diagnostics = parent._diagnostics;
         _transaction = parent._transaction;
         _isView = true;
+    }
+
+    /// <summary>A view of <paramref name="parent"/> whose replica reads wait for <paramref name="token"/>.</summary>
+    private Database(Database parent, CL.Data.Routing.WriteToken token) : this(parent, parent.Options) => _readAfter = token.Position;
+
+    private readonly string? _readAfter;
+
+    /// <summary>The position set by <see cref="ReadAfter"/>, or null.</summary>
+    internal string? ReadAfterPosition => _readAfter;
+
+    /// <summary>
+    /// This database with reads that see the write <paramref name="token"/> stands for: a replica serves a read only
+    /// once it has replayed up to the token; until then the read goes to the primary (<c>PreferReplica</c>) or fails with
+    /// <c>data.no_healthy_node</c> (<c>ReplicaOnly</c>). Unlike <c>StickyAfterWriteMs</c> this holds across instances
+    /// and requests: carry the token with the client. Checking a replica costs one small query until it has caught up.
+    /// </summary>
+    public Database ReadAfter(CL.Data.Routing.WriteToken token)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(token.Position);
+        return new Database(this, token);
+    }
+
+    /// <summary>
+    /// Where the primary's stream of changes stands now: take it after a write (outside a transaction, so the write is
+    /// committed) and read with <see cref="ReadAfter"/>. PostgreSQL (WAL location) and MySQL with GTIDs on;
+    /// <c>data.unsupported</c> elsewhere.
+    /// </summary>
+    public async ValueTask<Result<CL.Data.Routing.WriteToken>> GetWriteTokenAsync(CancellationToken ct = default)
+    {
+        if (Provider.ReplicaProbe is not CL.Data.Routing.IReplicaPositionProbe probe)
+            return DataErrors.Unsupported($"{Provider.Name} has no replication position CL.Data can read.");
+        if (_transaction is not null) return DataErrors.Validation("Take the write token after the transaction has committed.");
+        var position = await SqlScalarAsync<string?>(SqlText.Raw(probe.PrimaryPositionSql), SqlIntent.ReadPrimary, ct).ConfigureAwait(false);
+        if (position.IsFailure) return position.Error!;
+        return string.IsNullOrWhiteSpace(position.Value)
+            ? DataErrors.Unsupported("The primary reports no replication position (MySQL: GTID mode is off).")
+            : new CL.Data.Routing.WriteToken(position.Value);
     }
 
     /// <summary>A view of <paramref name="parent"/> whose reads use <paramref name="preference"/>.</summary>

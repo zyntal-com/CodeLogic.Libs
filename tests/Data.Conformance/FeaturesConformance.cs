@@ -496,4 +496,55 @@ public abstract partial class FeaturesConformance(ProviderFixture fixture) : Con
             foreach (var statement in drop) await Db.ExecuteSqlAsync(SqlText.Raw(statement));
         }
     }
+
+    private sealed class ServedBy : CL.Data.Pipeline.IDataInterceptor
+    {
+        public string? Last { get; private set; }
+
+        public ValueTask OnExecutedAsync(CL.Data.Pipeline.CommandContext context, Error? error)
+        {
+            if (!context.IsWrite && !context.InTransaction) Last = context.Node?.Name ?? "primary";
+            return ValueTask.CompletedTask;
+        }
+    }
+
+    [SkippableFact]
+    public async Task Reads_after_a_write_token_use_a_replica_only_once_it_has_caught_up()
+    {
+        RequireProvider();
+        await SeedItemsAsync();
+        var kind = Fixture.Provider.Name.ToLowerInvariant();
+        Skip.If(kind.Contains("sqlite"), "SQLite has no replicas.");
+        var served = new ServedBy();
+        // The server doubles as its own replica: the only replication a single test server has.
+        await using var db = Database.Create("positions", Fixture.Provider, ConfigWith(c =>
+        {
+            c.ReadPreference = CL.Data.Routing.ReadPreference.PreferReplica;
+            c.StickyAfterWriteMs = 0;
+            c.Replicas = [new CL.Data.Configuration.ReplicaConfig { Name = "self", ConnectionString = Db.Config.ConnectionString }];
+        }), new DatabaseOptions { Interceptors = [served] }).ValueOrThrow();
+
+        (await db.Query<R7Item>().Where(x => x.Id == 1).UpdateAsync(x => new R7Item { Age = 77 })).ValueOrThrow();
+        var token = await db.GetWriteTokenAsync();
+        if (token.IsFailure)
+        {
+            // SQL Server (no readable position) and MySQL without GTIDs say so instead of handing out a token that proves nothing.
+            Assert.Equal(DataErrors.UnsupportedCode, token.Error!.Code);
+            Assert.False(kind.Contains("postgres"));
+            return;
+        }
+
+        Assert.Equal(77, (await db.ReadAfter(token.Value).Query<R7Item>().Where(x => x.Id == 1).Select(x => x.Age).ToListAsync()).ValueOrThrow().Single());
+        Assert.Equal("self", served.Last);   // caught up: the replica serves it
+
+        // A token no replica can confirm (here: not a position at all) keeps the read on the primary.
+        var unknown = new CL.Data.Routing.WriteToken("not-a-position");
+        Assert.Equal(77, (await db.ReadAfter(unknown).Query<R7Item>().Where(x => x.Id == 1).Select(x => x.Age).ToListAsync()).ValueOrThrow().Single());
+        Assert.Equal("primary", served.Last);
+        var only = await db.ReadAfter(unknown).ReadFrom(CL.Data.Routing.ReadPreference.ReplicaOnly).Query<R7Item>().CountAsync();
+        Assert.Equal(DataErrors.NoHealthyNodeCode, only.Error?.Code);
+
+        Assert.Equal(DataErrors.ValidationCode, (await db.InTransactionAsync(async (tx, ct) =>
+            (await tx.Db.GetWriteTokenAsync(ct)).IsFailure ? DataErrors.Validation("in a transaction") : Result.Success())).Error?.Code);
+    }
 }
