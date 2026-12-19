@@ -233,7 +233,27 @@ public sealed record UnaryExpr(SqlUnaryOperator Operator, SqlExpr Operand) : Sql
 public sealed record IsNullExpr(SqlExpr Operand, bool Negated = false) : SqlExpr;
 
 /// <summary><c>IN (...)</c>. An empty list renders as always false (or always true when negated).</summary>
-public sealed record InListExpr(SqlExpr Operand, IReadOnlyList<SqlExpr> Values, bool Negated = false) : SqlExpr;
+public sealed record InListExpr(SqlExpr Operand, IReadOnlyList<SqlExpr> Values, bool Negated = false) : SqlExpr
+{
+    /// <summary>
+    /// Set when the whole list travels as one parameter (<see cref="SqlDialect.PackedList"/>): <see cref="Values"/> then
+    /// holds that single parameter, and the list no longer counts against the provider's parameter limit.
+    /// </summary>
+    public PackedListKind? Packed { get; init; }
+}
+
+/// <summary>What a list sent as one parameter holds.</summary>
+public enum PackedListKind
+{
+    /// <summary>Whole numbers that fit a 64-bit signed integer.</summary>
+    Integer,
+
+    /// <summary>Strings.</summary>
+    Text,
+
+    /// <summary>GUIDs.</summary>
+    Guid,
+}
 
 /// <summary><c>IN (SELECT ...)</c>.</summary>
 public sealed record InSubqueryExpr(SqlExpr Operand, SelectStatement Subquery, bool Negated = false) : SqlExpr;

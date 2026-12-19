@@ -293,7 +293,7 @@ internal readonly struct PlanBinder(
             BinaryExpr b => new BinaryExpr(b.Operator, Bind(b.Left), Bind(b.Right)),
             UnaryExpr u => new UnaryExpr(u.Operator, Bind(u.Operand)),
             IsNullExpr n => new IsNullExpr(Bind(n.Operand), n.Negated),
-            InListExpr l => new InListExpr(Bind(l.Operand), BindAll(l.Values), l.Negated),
+            InListExpr l => l with { Operand = Bind(l.Operand), Values = BindAll(l.Values) },
             LikeExpr l => new LikeExpr(Bind(l.Operand), Bind(l.Pattern), l.Negated),
             FunctionExpr f => new FunctionExpr(f.Function, BindAll(f.Arguments)),
             AggregateExpr a => a with { Operand = a.Operand is null ? null : Bind(a.Operand) },

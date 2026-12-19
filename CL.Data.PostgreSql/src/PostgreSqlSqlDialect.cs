@@ -9,6 +9,20 @@ namespace CL.Data.PostgreSql;
 public sealed class PostgreSqlSqlDialect : SqlDialect
 {
     /// <inheritdoc />
+    public override int PackedListThreshold => 32767;   // half the 65535 parameters a statement can carry
+
+    /// <inheritdoc />
+    public override (string Open, string Close)? PackedList(PackedListKind kind, bool negated) => negated ? (" <> ALL(", ")") : (" = ANY(", ")");
+
+    /// <inheritdoc />
+    public override SqlParameterValue PackList(PackedListKind kind, IReadOnlyList<object> values) => kind switch
+    {
+        PackedListKind.Integer => SqlParameterValue.Of(values.Select(v => (long)v).ToArray()),
+        PackedListKind.Guid => SqlParameterValue.Of(values.Select(v => (Guid)v).ToArray()),
+        _ => SqlParameterValue.Of(values.Select(v => (string)v).ToArray()),
+    };
+
+    /// <inheritdoc />
     public override bool RewritesModulo(bool floating) => floating;
 
     /// <inheritdoc />

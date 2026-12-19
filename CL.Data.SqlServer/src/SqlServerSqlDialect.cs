@@ -17,6 +17,16 @@ namespace CL.Data.SqlServer;
 public sealed class SqlServerSqlDialect : SqlDialect
 {
     /// <inheritdoc />
+    public override int PackedListThreshold => 1000;   // a statement carries 2100 parameters at most
+
+    /// <inheritdoc />
+    public override (string Open, string Close)? PackedList(PackedListKind kind, bool negated)
+    {
+        var type = kind switch { PackedListKind.Integer => "bigint", PackedListKind.Guid => "uniqueidentifier", _ => "nvarchar(max)" };
+        return ((negated ? " NOT IN" : " IN") + " (SELECT v FROM OPENJSON(", $") WITH (v {type} '$'))");
+    }
+
+    /// <inheritdoc />
     public override bool RewritesModulo(bool floating) => floating;
 
     /// <inheritdoc />

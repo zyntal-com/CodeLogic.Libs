@@ -71,6 +71,38 @@ public abstract class SqlDialect
     public virtual string QuoteTable(string table, string? schema) =>
         schema is null ? QuoteIdentifier(table) : QuoteIdentifier(schema) + "." + QuoteIdentifier(table);
 
+    /// <summary>
+    /// A <c>Contains</c> list with more values than this is sent as one parameter, where <see cref="PackedList"/> can
+    /// (it then never meets the provider's parameter limit). Default: never.
+    /// </summary>
+    public virtual int PackedListThreshold => int.MaxValue;
+
+    /// <summary>
+    /// The SQL around a list sent as one parameter: <c>operand + Open + parameter + Close</c>
+    /// (PostgreSQL <c> = ANY(@p)</c>, SQLite <c> IN (SELECT value FROM json_each(@p))</c>). Null (the default) when the
+    /// database cannot take values of <paramref name="kind"/> that way.
+    /// </summary>
+    public virtual (string Open, string Close)? PackedList(PackedListKind kind, bool negated) => null;
+
+    /// <summary>Packs <paramref name="values"/> (long, string or Guid, by <paramref name="kind"/>) into the one parameter <see cref="PackedList"/> reads. Default: a JSON array.</summary>
+    public virtual SqlParameterValue PackList(PackedListKind kind, IReadOnlyList<object> values)
+    {
+        using var buffer = new MemoryStream();
+        using (var json = new System.Text.Json.Utf8JsonWriter(buffer))
+        {
+            json.WriteStartArray();
+            foreach (var value in values)
+                switch (value)
+                {
+                    case long number: json.WriteNumberValue(number); break;
+                    case Guid guid: json.WriteStringValue(guid); break;
+                    default: json.WriteStringValue((string)value); break;
+                }
+            json.WriteEndArray();
+        }
+        return SqlParameterValue.Of(System.Text.Encoding.UTF8.GetString(buffer.GetBuffer(), 0, (int)buffer.Length));
+    }
+
     /// <summary>What an empty <see cref="Sql.In"/> list renders as: a list that equals nothing.</summary>
     public virtual string EmptyListSql => "(NULL)";
 

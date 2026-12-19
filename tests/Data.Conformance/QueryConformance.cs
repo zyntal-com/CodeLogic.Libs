@@ -81,8 +81,9 @@ public abstract class QueryConformance(ProviderFixture fixture) : ConformanceSui
     public async Task Queries_over_the_parameter_limit_fail_clearly_before_sending()
     {
         RequireProvider();
-        var ids = Enumerable.Range(1, Db.Provider.Capabilities.ParameterLimit + 1).Select(i => (long)i).ToArray();
-        var result = await Db.Query<Product>().Where(p => ids.Contains(p.Id)).ToListAsync();
+        // Decimals: a list of whole numbers or strings would travel as one parameter instead.
+        var prices = Enumerable.Range(1, Db.Provider.Capabilities.ParameterLimit + 1).Select(i => (decimal)i).ToArray();
+        var result = await Db.Query<Product>().Where(p => prices.Contains(p.Price)).ToListAsync();
         Assert.Equal(DataErrors.ParameterLimitCode, result.Error!.Code);
     }
 

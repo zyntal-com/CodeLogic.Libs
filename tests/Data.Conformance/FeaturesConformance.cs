@@ -240,4 +240,37 @@ public abstract partial class FeaturesConformance(ProviderFixture fixture) : Con
         (await tx.CommitAsync()).ThrowIfFailure();
         Assert.Equal(5L, (await Db.Query<R7Item>().CountAsync()).ValueOrThrow());
     }
+
+    [SkippableFact]
+    public async Task A_Contains_list_longer_than_the_parameter_limit_goes_as_one_parameter()
+    {
+        RequireProvider();
+        await SeedItemsAsync(6);
+        // 70 000 values: more than any provider's parameter limit (2 100 to 65 535).
+        var ids = Enumerable.Range(3, 70_000).ToList();
+        var found = (await Db.Query<R7Item>().Where(x => ids.Contains(x.Id)).OrderBy(x => x.Id).Select(x => x.Id).ToListAsync()).ValueOrThrow();
+        Assert.Equal([3, 4, 5, 6], found);
+        var others = (await Db.Query<R7Item>().Where(x => !ids.Contains(x.Id)).OrderBy(x => x.Id).Select(x => x.Id).ToListAsync()).ValueOrThrow();
+        Assert.Equal([1, 2], others);
+
+        // A null in the list still finds the rows without a value (Score is null for even ids).
+        var scores = Enumerable.Range(3, 70_000).Select(i => (int?)i).Append(null).ToList();
+        var scored = (await Db.Query<R7Item>().Where(x => scores.Contains(x.Score)).OrderBy(x => x.Id).Select(x => x.Id).ToListAsync()).ValueOrThrow();
+        Assert.Equal([2, 3, 4, 5, 6], scored);
+
+        // The same query with another list of the same length reuses the cached shape and binds the new values.
+        var shifted = Enumerable.Range(1, 70_000).Select(i => i == 1 ? 1 : i + 10).ToList();
+        Assert.Equal([1], (await Db.Query<R7Item>().Where(x => shifted.Contains(x.Id)).Select(x => x.Id).ToListAsync()).ValueOrThrow());
+
+        // It works in set-based writes as well.
+        Assert.Equal(4, (await Db.Query<R7Item>().Where(x => ids.Contains(x.Id)).UpdateAsync(x => new R7Item { Age = 0 })).ValueOrThrow());
+
+        // Strings: one parameter where the database reads them back in the column's own collation, separate parameters elsewhere.
+        var codes = Enumerable.Range(5, 40_000).Select(i => "c" + i).ToList();
+        var byCode = await Db.Query<R7Item>().Where(x => codes.Contains(x.Code)).OrderBy(x => x.Id).Select(x => x.Id).ToListAsync();
+        if (Db.Provider.Dialect.PackedList(PackedListKind.Text, false) is null && codes.Count > Db.Provider.Capabilities.ParameterLimit)
+            Assert.Equal(DataErrors.ParameterLimitCode, byCode.Error?.Code);
+        else
+            Assert.Equal([5, 6], byCode.ValueOrThrow());
+    }
 }

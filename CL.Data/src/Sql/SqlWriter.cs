@@ -365,6 +365,16 @@ public sealed class SqlWriter
                 // x IN () is not valid SQL; an empty list matches nothing (everything when negated).
                 _sb.Append(emptyIn.Negated ? "1 = 1" : "1 = 0");
                 break;
+            case InListExpr { Packed: { } kind } packed:
+            {
+                var (open, close) = Dialect.PackedList(kind, packed.Negated)
+                    ?? throw new SqlRenderException($"{Dialect.GetType().Name} cannot take a list of {kind} values as one parameter.");
+                Expression(packed.Operand, precedence, false);
+                _sb.Append(open);
+                Expr(packed.Values[0]);
+                _sb.Append(close);
+                break;
+            }
             case InListExpr inList:
                 Expression(inList.Operand, precedence, false);
                 _sb.Append(inList.Negated ? " NOT IN (" : " IN (");
