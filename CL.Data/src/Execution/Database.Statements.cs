@@ -156,7 +156,7 @@ public sealed partial class Database
             try
             {
                 // Jitter: units that deadlocked with each other must not come back at the same moment.
-                var delay = Math.Max(1, Config.RetryBaseDelayMs) * attempt * (0.5 + Random.Shared.NextDouble());
+                var delay = (double)Math.Max(1, Config.RetryBaseDelayMs) * attempt * (0.5 + Random.Shared.NextDouble());
                 await Task.Delay(TimeSpan.FromMilliseconds(delay), Options.Time, ct).ConfigureAwait(false);
             }
             catch (OperationCanceledException)
