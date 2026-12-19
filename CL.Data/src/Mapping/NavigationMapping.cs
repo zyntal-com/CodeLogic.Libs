@@ -33,10 +33,14 @@ public static class NavigationMapping
     {
         if (navigation.Body is not MemberExpression member || member.Expression != navigation.Parameters[0])
             throw new ArgumentException("Select the collection property.", nameof(navigation));
-        var relationship = new CollectionRelationship<TParent, TChild, TKey>(parentKey.Compile(preferInterpretation: true), foreignKey, assign);
+        var children = navigation.Compile(preferInterpretation: true);
+        var relationship = new CollectionRelationship<TParent, TChild, TKey>(parentKey.Compile(preferInterpretation: true), foreignKey, assign)
+        {
+            Navigation = children,
+            Track = static (work, declared, parent, loaded) => work.TrackCollection(parent, declared, loaded),
+        };
         if (!Collections.TryAdd((typeof(TParent), member.Member.Name), BuildExists))
             throw new InvalidOperationException("The navigation already has a mapping.");
-        var children = navigation.Compile(preferInterpretation: true);
         GraphNavigations.AddOrUpdate(typeof(TParent), [VisitChildren], (_, prior) => [.. prior, VisitChildren]);
         return relationship;
 

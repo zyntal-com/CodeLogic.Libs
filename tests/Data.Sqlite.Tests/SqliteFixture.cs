@@ -124,3 +124,5 @@ public sealed class SqliteServerTests(SqliteFixture fixture) : ServerConformance
 
 [Collection("sqlite")]
 public sealed class SqliteTenantWriteTests(SqliteFixture fixture) : TenantWriteConformance(fixture);
+[Collection("sqlite")]
+public sealed class SqliteTrackingTests(SqliteFixture fixture) : TrackingConformance(fixture);

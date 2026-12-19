@@ -79,3 +79,4 @@ public sealed class SqlServerCollection : ICollectionFixture<SqlServerFixture>;
 [Collection("sqlserver")] public sealed class SqlServerBulkTests(SqlServerFixture f) : BulkConformance(f);
 [Collection("sqlserver")] public sealed class SqlServerServerTests(SqlServerFixture f) : ServerConformance(f);
 [Collection("sqlserver")] public sealed class SqlServerTenantWriteTests(SqlServerFixture f) : TenantWriteConformance(f);
+[Collection("sqlserver")] public sealed class SqlServerTrackingTests(SqlServerFixture f) : TrackingConformance(f);

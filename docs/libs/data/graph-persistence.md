@@ -25,6 +25,26 @@ var products = await db.Query<Product>().OrderBy(p => p.Id)
 
 CL.Data batches key lookups within the provider's parameter limit and the connection's batch size. A link table requires two legs of reads after the root page. A tag shared by several products resolves to one instance during this query. Include executes multiple statements. For a consistent point-in-time view across those statements, run the read on a transaction view at an isolation level that provides the required database snapshot.
 
+## Track what you query
+
+Queries made through a unit of work are tracked: every row comes back as the instance the scope already tracks for its key, or is attached as it is read. Edit the objects and save; there is no `Attach` step, and only the changed columns are written.
+
+```csharp
+var work = db.CreateUnitOfWork();
+var order = (await work.Query<Order>().Include(lines).SingleAsync(o => o.Id == id)).ValueOrThrow();
+order.Status = OrderStatus.Shipped;                      // a changed column
+order.Lines = [.. order.Lines.Where(l => l.Sku != "OLD"),  // a removed child is deleted
+               new OrderLine { Sku = "NEW", Quantity = 1 }]; // a new child is inserted with the order's key
+await work.SaveChangesAsync();
+```
+
+- Lists, `FirstOrDefaultAsync`, `SingleAsync`, offset and cursor pages, streams, includes and the entities of a join are all tracked. Projections (`Select`), groups and aggregates return values, not entities, and are not tracked.
+- A tracked instance keeps its in-memory values: reading the row again returns the same object with its unsaved edits, not the stored values. `AsNoTracking()` reads a detached copy that the scope does not save.
+- A collection loaded by `Include` with a relationship declared by `NavigationMapping.HasMany` is compared with what was loaded when you save. A new child is inserted (with the rows reachable from it through registered navigations) and gets the parent's key; a child moved from another tracked collection gets the new parent's key; a child that is in no tracked collection any more is deleted. Removing the parent deletes the children loaded with it. `relationship.OnOrphan(OrphanAction.Keep)` keeps removed children in the database instead.
+- Including a collection again replaces the list on the parent and its baseline.
+- `work.HasChanges` tells whether a save has anything to write.
+- `db.Query<T>()` and repositories are never tracked: a unit of work is short-lived and belongs to one caller, so the long-lived `Database` holds no entities.
+
 ## Choose a tracking operation
 
 | Starting state | Operation | Effect |

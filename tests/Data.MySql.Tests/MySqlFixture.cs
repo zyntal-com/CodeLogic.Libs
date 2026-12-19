@@ -76,3 +76,4 @@ public sealed class MySqlCollection : ICollectionFixture<MySqlFixture>;
 [Collection("mysql")] public sealed class MySqlBulkTests(MySqlFixture f) : BulkConformance(f);
 [Collection("mysql")] public sealed class MySqlServerTests(MySqlFixture f) : ServerConformance(f);
 [Collection("mysql")] public sealed class MySqlTenantWriteTests(MySqlFixture f) : TenantWriteConformance(f);
+[Collection("mysql")] public sealed class MySqlTrackingTests(MySqlFixture f) : TrackingConformance(f);

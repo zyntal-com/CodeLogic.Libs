@@ -4,6 +4,8 @@
 
 ### Added
 
+- **Automatic change tracking in a unit of work**: `work.Query<T>()` returns a query whose entities the scope tracks (lists, first/single rows, pages, streams, includes and joined entities), resolving each key to one instance; `SaveChangesAsync` writes the changed columns without `Attach`. `QueryBuilder.AsNoTracking()` and `IsTracking`, `DataUnitOfWork.HasChanges`.
+- **Tracked collections**: a collection loaded through a `HasMany` relationship by a tracked include is compared with the loaded children at save: new children are inserted and linked, moved ones relinked, removed ones deleted (or kept with `CollectionRelationship.OnOrphan(OrphanAction.Keep)`), and a removed parent takes its loaded children along.
 - **Joins of up to eight tables** (was five): `JoinedQuery<T1, …, T8>` with the same `Join`, `LeftJoin`, `Where`, ordering, paging, `Select`, `ToListAsync` and `CountAsync`. The wrappers are written by `CL.Data/tools/New-JoinedQuery.ps1`.
 
 ## 5.0 new features: safer writes, signed cursors, backup integrity

@@ -23,7 +23,7 @@ public abstract class JoinConformance(ProviderFixture fixture) : ConformanceSuit
     public sealed class ActiveItem : Item;
     /// <summary>Concrete item produced when the stored discriminator is false.</summary>
     public sealed class InactiveItem : Item;
-    private static readonly Lazy<CollectionRelationship<Product, ProductTag, long>> ProductTags = new(() =>
+    internal static readonly Lazy<CollectionRelationship<Product, ProductTag, long>> ProductTags = new(() =>
         CL.Data.Mapping.NavigationMapping.HasMany<Product, ProductTag, long>(p => p.Tags, p => p.Id, t => t.ProductId, (p, tags) => p.Tags = tags));
     private static readonly Lazy<CL.Data.Mapping.EntityMap> ItemMap = new(() =>
         new CL.Data.Mapping.EntityModelBuilder<Item>(new CL.Data.TableAttribute { Name = ConformanceTables.Products }, () => new ActiveItem())

@@ -80,7 +80,7 @@ public sealed class JoinedQuery<T1, T2>
 
     /// <summary>Runs the query and returns the joined entities of each row.</summary>
     public ValueTask<Result<List<(T1, T2?)>>> ToListAsync(CancellationToken ct = default) =>
-        _core.EntitiesAsync(static (r, o) => (JoinCore.Entity<T1>(r, o, 0)!, JoinCore.Entity<T2>(r, o, 1)), ct);
+        _core.EntitiesAsync(static (r, o, t) => (JoinCore.Entity<T1>(r, o, 0, t)!, JoinCore.Entity<T2>(r, o, 1, t)), ct);
 
     /// <summary>Number of joined rows.</summary>
     public ValueTask<Result<long>> CountAsync(CancellationToken ct = default) => _core.CountAsync(ct);
@@ -136,7 +136,7 @@ public sealed class JoinedQuery<T1, T2, T3>
 
     /// <summary>Runs the query and returns the joined entities of each row.</summary>
     public ValueTask<Result<List<(T1, T2?, T3?)>>> ToListAsync(CancellationToken ct = default) =>
-        _core.EntitiesAsync(static (r, o) => (JoinCore.Entity<T1>(r, o, 0)!, JoinCore.Entity<T2>(r, o, 1), JoinCore.Entity<T3>(r, o, 2)), ct);
+        _core.EntitiesAsync(static (r, o, t) => (JoinCore.Entity<T1>(r, o, 0, t)!, JoinCore.Entity<T2>(r, o, 1, t), JoinCore.Entity<T3>(r, o, 2, t)), ct);
 
     /// <summary>Number of joined rows.</summary>
     public ValueTask<Result<long>> CountAsync(CancellationToken ct = default) => _core.CountAsync(ct);
@@ -192,7 +192,7 @@ public sealed class JoinedQuery<T1, T2, T3, T4>
 
     /// <summary>Runs the query and returns the joined entities of each row.</summary>
     public ValueTask<Result<List<(T1, T2?, T3?, T4?)>>> ToListAsync(CancellationToken ct = default) =>
-        _core.EntitiesAsync(static (r, o) => (JoinCore.Entity<T1>(r, o, 0)!, JoinCore.Entity<T2>(r, o, 1), JoinCore.Entity<T3>(r, o, 2), JoinCore.Entity<T4>(r, o, 3)), ct);
+        _core.EntitiesAsync(static (r, o, t) => (JoinCore.Entity<T1>(r, o, 0, t)!, JoinCore.Entity<T2>(r, o, 1, t), JoinCore.Entity<T3>(r, o, 2, t), JoinCore.Entity<T4>(r, o, 3, t)), ct);
 
     /// <summary>Number of joined rows.</summary>
     public ValueTask<Result<long>> CountAsync(CancellationToken ct = default) => _core.CountAsync(ct);
@@ -248,7 +248,7 @@ public sealed class JoinedQuery<T1, T2, T3, T4, T5>
 
     /// <summary>Runs the query and returns the joined entities of each row.</summary>
     public ValueTask<Result<List<(T1, T2?, T3?, T4?, T5?)>>> ToListAsync(CancellationToken ct = default) =>
-        _core.EntitiesAsync(static (r, o) => (JoinCore.Entity<T1>(r, o, 0)!, JoinCore.Entity<T2>(r, o, 1), JoinCore.Entity<T3>(r, o, 2), JoinCore.Entity<T4>(r, o, 3), JoinCore.Entity<T5>(r, o, 4)), ct);
+        _core.EntitiesAsync(static (r, o, t) => (JoinCore.Entity<T1>(r, o, 0, t)!, JoinCore.Entity<T2>(r, o, 1, t), JoinCore.Entity<T3>(r, o, 2, t), JoinCore.Entity<T4>(r, o, 3, t), JoinCore.Entity<T5>(r, o, 4, t)), ct);
 
     /// <summary>Number of joined rows.</summary>
     public ValueTask<Result<long>> CountAsync(CancellationToken ct = default) => _core.CountAsync(ct);
@@ -304,7 +304,7 @@ public sealed class JoinedQuery<T1, T2, T3, T4, T5, T6>
 
     /// <summary>Runs the query and returns the joined entities of each row.</summary>
     public ValueTask<Result<List<(T1, T2?, T3?, T4?, T5?, T6?)>>> ToListAsync(CancellationToken ct = default) =>
-        _core.EntitiesAsync(static (r, o) => (JoinCore.Entity<T1>(r, o, 0)!, JoinCore.Entity<T2>(r, o, 1), JoinCore.Entity<T3>(r, o, 2), JoinCore.Entity<T4>(r, o, 3), JoinCore.Entity<T5>(r, o, 4), JoinCore.Entity<T6>(r, o, 5)), ct);
+        _core.EntitiesAsync(static (r, o, t) => (JoinCore.Entity<T1>(r, o, 0, t)!, JoinCore.Entity<T2>(r, o, 1, t), JoinCore.Entity<T3>(r, o, 2, t), JoinCore.Entity<T4>(r, o, 3, t), JoinCore.Entity<T5>(r, o, 4, t), JoinCore.Entity<T6>(r, o, 5, t)), ct);
 
     /// <summary>Number of joined rows.</summary>
     public ValueTask<Result<long>> CountAsync(CancellationToken ct = default) => _core.CountAsync(ct);
@@ -360,7 +360,7 @@ public sealed class JoinedQuery<T1, T2, T3, T4, T5, T6, T7>
 
     /// <summary>Runs the query and returns the joined entities of each row.</summary>
     public ValueTask<Result<List<(T1, T2?, T3?, T4?, T5?, T6?, T7?)>>> ToListAsync(CancellationToken ct = default) =>
-        _core.EntitiesAsync(static (r, o) => (JoinCore.Entity<T1>(r, o, 0)!, JoinCore.Entity<T2>(r, o, 1), JoinCore.Entity<T3>(r, o, 2), JoinCore.Entity<T4>(r, o, 3), JoinCore.Entity<T5>(r, o, 4), JoinCore.Entity<T6>(r, o, 5), JoinCore.Entity<T7>(r, o, 6)), ct);
+        _core.EntitiesAsync(static (r, o, t) => (JoinCore.Entity<T1>(r, o, 0, t)!, JoinCore.Entity<T2>(r, o, 1, t), JoinCore.Entity<T3>(r, o, 2, t), JoinCore.Entity<T4>(r, o, 3, t), JoinCore.Entity<T5>(r, o, 4, t), JoinCore.Entity<T6>(r, o, 5, t), JoinCore.Entity<T7>(r, o, 6, t)), ct);
 
     /// <summary>Number of joined rows.</summary>
     public ValueTask<Result<long>> CountAsync(CancellationToken ct = default) => _core.CountAsync(ct);
@@ -402,7 +402,7 @@ public sealed class JoinedQuery<T1, T2, T3, T4, T5, T6, T7, T8>
 
     /// <summary>Runs the query and returns the joined entities of each row.</summary>
     public ValueTask<Result<List<(T1, T2?, T3?, T4?, T5?, T6?, T7?, T8?)>>> ToListAsync(CancellationToken ct = default) =>
-        _core.EntitiesAsync(static (r, o) => (JoinCore.Entity<T1>(r, o, 0)!, JoinCore.Entity<T2>(r, o, 1), JoinCore.Entity<T3>(r, o, 2), JoinCore.Entity<T4>(r, o, 3), JoinCore.Entity<T5>(r, o, 4), JoinCore.Entity<T6>(r, o, 5), JoinCore.Entity<T7>(r, o, 6), JoinCore.Entity<T8>(r, o, 7)), ct);
+        _core.EntitiesAsync(static (r, o, t) => (JoinCore.Entity<T1>(r, o, 0, t)!, JoinCore.Entity<T2>(r, o, 1, t), JoinCore.Entity<T3>(r, o, 2, t), JoinCore.Entity<T4>(r, o, 3, t), JoinCore.Entity<T5>(r, o, 4, t), JoinCore.Entity<T6>(r, o, 5, t), JoinCore.Entity<T7>(r, o, 6, t), JoinCore.Entity<T8>(r, o, 7, t)), ct);
 
     /// <summary>Number of joined rows.</summary>
     public ValueTask<Result<long>> CountAsync(CancellationToken ct = default) => _core.CountAsync(ct);

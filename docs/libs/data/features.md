@@ -69,7 +69,7 @@ This is an overview of built-in features, not a ranking. All three libraries are
 | **Parameters** | Always: captured values and interpolated raw SQL | LINQ values; `FromSql` interpolation | Anonymous objects |
 | **Untranslatable expression** | `data.translation_failed`, never client-side | Throws (client evaluation only in the final projection) | n/a |
 | **Expected failures** | `Result` / `Result<T>` with stable error codes | Exceptions | Driver exceptions |
-| **Change tracking** | Explicit unit of work (opt-in) | Automatic | None |
+| **Change tracking** | Automatic inside a unit of work (`work.Query<T>()`); plain queries are untracked | Automatic | None |
 | **Related data** | Explicit `Include` with relationship objects | Navigations, `Include`, lazy loading | Multi-mapping by hand |
 | **Schema from code** | Sync (additive or full) and versioned migrations | Generated code-first migrations | Add-on |
 | **Upsert / insert-ignore** | Built in, every provider | Add-on | Your SQL |
@@ -103,7 +103,7 @@ What CL.Data does not do, or does differently, so you can plan around it:
 | **Translation** | No client-side evaluation. A method CL.Data cannot translate fails with `data.translation_failed` (and a CLD101–CLD103 build warning). | Use `SqlFn`, compute the value before the query, or write raw SQL. |
 | **Paging** | `Take`/`Skip` before `Join`, `GroupBy` or an aggregate returns `data.validation`. | Page the final query, or use a sub-query (`WhereIn`). |
 | **Joins** | Up to eight tables per query. | Split larger reports, use a sub-query (`WhereIn`, `WhereExists`), or raw SQL. |
-| **Related data** | No lazy loading, and no automatic change tracking. Navigations are loaded with explicit relationships. | Use `Include` with relationship objects and a unit of work ([guide](graph-persistence.md)). |
+| **Related data** | No lazy loading. Tracking is automatic only for queries made through a unit of work (`work.Query<T>()`); `db.Query<T>()` returns detached rows. | Use `Include` with relationship objects and a unit of work ([guide](graph-persistence.md)). |
 | **IQueryable adapter** | `Join` must be the last operator; a navigation `Any` must be the whole `Where`; aggregate terminals are not supported. | Use `db.Query<T>()` for those shapes ([guide](standard-linq.md)). |
 | **Bulk copy** | Doesn't read back generated keys or run entity save hooks. MySQL's native path needs `mySql.allowLoadLocalInfile` and the server's `local_infile`; otherwise CL.Data falls back to batched inserts. | Use `InsertManyAsync` when you need the keys. |
 | **Generated migrations** | Table renames or drops, and changes to keys, identity, defaults, comments or collations, fail with `data.unsupported`. | Write those migrations by hand ([guide](design-tools.md)). |

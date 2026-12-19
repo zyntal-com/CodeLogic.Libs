@@ -90,11 +90,11 @@ for ($n = 2; $n -le $Max; $n++) {
     Add-Line '    /// <summary>Projects each joined row.</summary>'
     Add-Line "    public JoinProjection<TResult> Select<TResult>(Expression<Func<$types, TResult>> selector) => new(_core, selector);"
     $tuple = (@('T1') + (2..$n | ForEach-Object { "T$($_)?" })) -join ', '
-    $build = (1..$n | ForEach-Object { if ($_ -eq 1) { 'JoinCore.Entity<T1>(r, o, 0)!' } else { "JoinCore.Entity<T$_>(r, o, $($_ - 1))" } }) -join ', '
+    $build = (1..$n | ForEach-Object { if ($_ -eq 1) { 'JoinCore.Entity<T1>(r, o, 0, t)!' } else { "JoinCore.Entity<T$_>(r, o, $($_ - 1), t)" } }) -join ', '
     Add-Line
     Add-Line '    /// <summary>Runs the query and returns the joined entities of each row.</summary>'
     Add-Line "    public ValueTask<Result<List<($tuple)>>> ToListAsync(CancellationToken ct = default) =>"
-    Add-Line "        _core.EntitiesAsync(static (r, o) => ($build), ct);"
+    Add-Line "        _core.EntitiesAsync(static (r, o, t) => ($build), ct);"
     Add-Line
     Add-Line '    /// <summary>Number of joined rows.</summary>'
     Add-Line '    public ValueTask<Result<long>> CountAsync(CancellationToken ct = default) => _core.CountAsync(ct);'
