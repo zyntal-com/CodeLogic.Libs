@@ -30,6 +30,7 @@ public sealed partial class MailBuilder
     private string? _htmlBody;
     private readonly List<string> _attachments = [];
     private readonly Dictionary<string, string> _headers = [];
+    private string? _messageId;
     private MailPriority _priority = MailPriority.Normal;
 
     /// <summary>Creates a builder without a default sender: <see cref="From(string)"/> is required.</summary>
@@ -96,6 +97,9 @@ public sealed partial class MailBuilder
     /// <summary>Adds a custom message header.</summary>
     public MailBuilder Header(string name, string value) { if (!string.IsNullOrWhiteSpace(name)) _headers[name] = value ?? ""; return this; }
 
+    /// <summary>Sets the <c>Message-Id</c> (see <see cref="MailMessage.MessageId"/>); <c>null</c> lets the library generate one.</summary>
+    public MailBuilder MessageId(string? messageId) { _messageId = string.IsNullOrWhiteSpace(messageId) ? null : messageId; return this; }
+
     /// <summary>Sets the message priority.</summary>
     public MailBuilder Priority(MailPriority priority) { _priority = priority; return this; }
 
@@ -142,6 +146,7 @@ public sealed partial class MailBuilder
             HtmlBody = _htmlBody,
             Attachments = _attachments.AsReadOnly(),
             Headers = _headers.AsReadOnly(),
+            MessageId = _messageId,
             Priority = _priority
         };
         return message with { DataAttachments = [.. _dataAttachments], Calendar = _calendar, Protection = _protection };
