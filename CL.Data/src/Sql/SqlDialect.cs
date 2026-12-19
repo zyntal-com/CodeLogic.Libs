@@ -71,6 +71,9 @@ public abstract class SqlDialect
     public virtual string QuoteTable(string table, string? schema) =>
         schema is null ? QuoteIdentifier(table) : QuoteIdentifier(schema) + "." + QuoteIdentifier(table);
 
+    /// <summary>What an empty <see cref="Sql.In"/> list renders as: a list that equals nothing.</summary>
+    public virtual string EmptyListSql => "(NULL)";
+
     /// <summary>Placeholder for the parameter at <paramref name="index"/> (<c>@p0</c>).</summary>
     public virtual string ParameterName(int index)
     {

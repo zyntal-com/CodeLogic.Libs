@@ -7,6 +7,16 @@ using CodeLogic.Core.Results;
 
 namespace Data.Conformance;
 
+/// <summary>Durations beyond what the databases' time types hold.</summary>
+[Table(Name = "f_spans")]
+public sealed class FSpan
+{
+    /// <summary>Key.</summary>
+    [Column(Primary = true)] public int Id { get; set; }
+    /// <summary>A duration stored as ticks.</summary>
+    [Column(Converter = typeof(CL.Data.Mapping.Conversion.TimeSpanTicksConverter))] public TimeSpan Length { get; set; }
+}
+
 /// <summary>Features added after the seventh audit, on every database.</summary>
 public abstract partial class FeaturesConformance(ProviderFixture fixture) : ConformanceSuite(fixture)
 {
@@ -43,5 +53,59 @@ public abstract partial class FeaturesConformance(ProviderFixture fixture) : Con
         Assert.Equal(1, (await Db.Query<R7Item>().OrderBy(x => x.Id).Take(1).DeleteAsync()).ValueOrThrow());
         Assert.Equal(2, (await Db.Query<R7Item>().AllRows().UpdateAsync(x => new R7Item { Age = 5 })).ValueOrThrow());
         Assert.Equal(2, (await Db.Query<R7Item>().AllRows().DeleteAsync()).ValueOrThrow());
+    }
+
+    [SkippableFact]
+    public async Task Single_expects_exactly_one_row()
+    {
+        RequireProvider();
+        await SeedItemsAsync();
+        Assert.Equal(2, (await Db.Query<R7Item>().SingleAsync(x => x.Code == "c2")).ValueOrThrow().Id);
+        Assert.Null((await Db.Query<R7Item>().SingleOrDefaultAsync(x => x.Code == "none")).ValueOrThrow());
+        Assert.Equal(DataErrors.NotFoundCode, (await Db.Query<R7Item>().SingleAsync(x => x.Code == "none")).Error?.Code);
+        Assert.Equal(DataErrors.ValidationCode, (await Db.Query<R7Item>().SingleOrDefaultAsync(x => x.Age > 10)).Error?.Code);
+        Assert.Equal(DataErrors.ValidationCode, (await Db.Query<R7Item>().SingleAsync()).Error?.Code);
+    }
+
+    [SkippableFact]
+    public async Task Raw_sql_takes_lists_and_nested_fragments()
+    {
+        RequireProvider();
+        await SeedItemsAsync(5);
+        int[] ids = [1, 3, 5, 99];
+        var some = (await Db.SqlQueryAsync<int>($"SELECT {Sql.Identifier("Id")} FROM r7_items WHERE {Sql.Identifier("Id")} IN {Sql.In(ids)} ORDER BY 1")).ValueOrThrow();
+        Assert.Equal([1, 3, 5], some);
+        string[] codes = ["c1", "x'); DROP TABLE r7_items; --"];
+        Assert.Equal(1, (await Db.SqlScalarAsync<int>($"SELECT COUNT(*) FROM r7_items WHERE {Sql.Identifier("Code")} IN {Sql.In(codes)}")).ValueOrThrow());
+        // An empty list is valid SQL and matches nothing.
+        Assert.Equal(0, (await Db.SqlScalarAsync<int>($"SELECT COUNT(*) FROM r7_items WHERE {Sql.Identifier("Id")} IN {Sql.In(Array.Empty<int>())}")).ValueOrThrow());
+        Assert.Equal(0, (await Db.SqlScalarAsync<int>($"SELECT COUNT(*) FROM r7_items WHERE {Sql.Identifier("Code")} IN {Sql.In(Array.Empty<string>())}")).ValueOrThrow());
+
+        // Fragments compose; their values stay parameters and are numbered after the outer ones.
+        var minimum = 20;
+        SqlText old = $"{Sql.Identifier("Age")} >= {minimum}";
+        SqlText listed = $"{Sql.Identifier("Id")} IN {Sql.In(ids)}";
+        var code = "c3";
+        var both = (await Db.SqlQueryAsync<int>($"SELECT {Sql.Identifier("Id")} FROM r7_items WHERE {Sql.Identifier("Code")} <> {code} AND {old} AND {listed} ORDER BY 1")).ValueOrThrow();
+        Assert.Equal([5], both);
+    }
+
+    [SkippableFact]
+    public async Task A_duration_stored_as_ticks_has_no_range_limit()
+    {
+        RequireProvider();
+        await FreshAsync<FSpan>();
+        FSpan[] rows =
+        [
+            new() { Id = 1, Length = TimeSpan.FromDays(400) },
+            new() { Id = 2, Length = TimeSpan.FromHours(-30) },
+            new() { Id = 3, Length = TimeSpan.FromTicks(1) },
+        ];
+        (await Db.Repository<FSpan>().InsertManyAsync(rows)).ValueOrThrow();
+        var read = (await Db.Query<FSpan>().OrderBy(x => x.Length).ToListAsync()).ValueOrThrow();
+        Assert.Equal([2, 3, 1], read.Select(x => x.Id));
+        Assert.Equal(rows.OrderBy(x => x.Length).Select(x => x.Length), read.Select(x => x.Length));
+        var day = TimeSpan.FromDays(1);
+        Assert.Equal(1L, (await Db.Query<FSpan>().Where(x => x.Length > day).CountAsync()).ValueOrThrow());
     }
 }

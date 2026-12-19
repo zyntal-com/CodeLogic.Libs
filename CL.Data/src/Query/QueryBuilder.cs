@@ -334,6 +334,38 @@ public sealed class QueryBuilder<T>
         return await _db.QueryFirstAsync(select, accessor, table, DataTags.TableOnly(table), ct, _state.Cache).ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// The only matching row, or null when there is none. More than one matching row is <c>data.validation</c>: use it
+    /// where a second row would mean the data or the filter is wrong (at most two rows are read to find out).
+    /// </summary>
+    public async ValueTask<Result<T?>> SingleOrDefaultAsync(CancellationToken ct = default)
+    {
+        var rows = await Take(2).ToListAsync(ct).ConfigureAwait(false);
+        if (rows.IsFailure) return rows.Error!;
+        return rows.Value!.Count switch
+        {
+            0 => Result<T?>.Success(default),
+            1 => rows.Value[0],
+            _ => DataErrors.Validation($"More than one {typeof(T).Name} row matches; exactly one was expected."),
+        };
+    }
+
+    /// <summary>The only row matching <paramref name="predicate"/>, or null; see <see cref="SingleOrDefaultAsync(CancellationToken)"/>.</summary>
+    public ValueTask<Result<T?>> SingleOrDefaultAsync(Expression<Func<T, bool>> predicate, CancellationToken ct = default) =>
+        Where(predicate).SingleOrDefaultAsync(ct);
+
+    /// <summary>The only matching row: <c>data.not_found</c> when there is none, <c>data.validation</c> when there are several.</summary>
+    public async ValueTask<Result<T>> SingleAsync(CancellationToken ct = default)
+    {
+        var row = await SingleOrDefaultAsync(ct).ConfigureAwait(false);
+        if (row.IsFailure) return row.Error!;
+        return row.Value is { } found ? found : DataErrors.NotFound($"No {typeof(T).Name} row matches; exactly one was expected.");
+    }
+
+    /// <summary>The only row matching <paramref name="predicate"/>; see <see cref="SingleAsync(CancellationToken)"/>.</summary>
+    public ValueTask<Result<T>> SingleAsync(Expression<Func<T, bool>> predicate, CancellationToken ct = default) =>
+        Where(predicate).SingleAsync(ct);
+
     /// <summary>The first row matching <paramref name="predicate"/>, or null.</summary>
     public ValueTask<Result<T?>> FirstOrDefaultAsync(Expression<Func<T, bool>> predicate, CancellationToken ct = default) =>
         Where(predicate).FirstOrDefaultAsync(ct);
