@@ -18,7 +18,7 @@ your application or from other libraries after `StartAsync()`.
   <a class="lib-card" href="mail/index.md">
     <div class="lib-name">CL.Mail</div>
     <div class="lib-pkg">CodeLogic.Mail</div>
-    <p class="lib-desc">SMTP send, IMAP read + IDLE, and a template engine.</p>
+    <p class="lib-desc">SMTP send, IMAP and POP3 read with IDLE, OAuth2, signing and encryption, and a template engine.</p>
   </a>
   <a class="lib-card" href="mqtt.md">
     <div class="lib-name">CL.Mqtt</div>

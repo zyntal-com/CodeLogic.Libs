@@ -6,10 +6,10 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <PackageId>CodeLogic.Mail</PackageId>
-    <PackageTags>smtp;imap;email;template</PackageTags>
+    <PackageTags>smtp;imap;pop3;email;oauth2;smime;pgp;dkim;template</PackageTags>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <Authors>Zyntal.com</Authors>
-    <Description>SMTP/IMAP email library with template engine for CodeLogic 5 applications</Description>
+    <Description>SMTP, IMAP and POP3 email library with OAuth2, DKIM, S/MIME, PGP and a template engine for CodeLogic 5 applications</Description>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="MailKit" Version="5.1.0" />
