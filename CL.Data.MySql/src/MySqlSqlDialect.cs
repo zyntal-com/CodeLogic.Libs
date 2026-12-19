@@ -3,8 +3,8 @@ using CL.Data.Sql;
 namespace CL.Data.MySql;
 
 /// <summary>
-/// MySQL 8 dialect: backtick identifiers, <c>CONCAT</c> (<c>||</c> means OR in MySQL), row-alias upserts
-/// (an update and a conditional insert), native <c>DELETE ... LIMIT</c>, and <c>!</c> as the
+/// MySQL 8 dialect: backtick identifiers, <c>CONCAT</c> (<c>||</c> means OR in MySQL), upserts that insert first
+/// (so they lock no gap) and then update the row with the planned key, native <c>DELETE ... LIMIT</c>, and <c>!</c> as the
 /// LIKE escape so <c>NO_BACKSLASH_ESCAPES</c> cannot change its meaning.
 /// </summary>
 public sealed class MySqlSqlDialect : SqlDialect
@@ -123,45 +123,107 @@ public sealed class MySqlSqlDialect : SqlDialect
     public override bool UpsertRequiresTransaction => true;
 
     /// <inheritdoc />
-    public override int UpsertParameterMultiplier => 2;
+    public override int UpsertParameterMultiplier => 3;   // the insert, the update and the check each bind the row
 
     /// <inheritdoc />
     public override bool UpsertRequiresMappedConflictKey => true;
 
-    /// <inheritdoc />
+    /// <summary>
+    /// Writes each row as an insert that tolerates a duplicate, then an update of the row with the planned key, then a check.
+    /// The insert comes first because a search for a key that is not there (<c>UPDATE</c>, <c>SELECT ... FOR UPDATE</c>)
+    /// locks the gap it would go into: two transactions adding different keys to the same gap then hold it together and
+    /// deadlock when they insert. An insert locks no gap.
+    /// </summary>
     public override void RenderUpsert(SqlWriter w, UpsertStatement upsert)
     {
         var insert = upsert.Insert;
-        // Match only the planned key. A collision on another unique index then fails the plain INSERT.
+        // Match only the planned key. A collision on another unique index fails a plain INSERT.
         // Process rows in input order so repeated keys still apply each update or increment.
         const string targetAlias = "cl_target";
         var target = insert.Table with { Alias = targetAlias };
+        var updates = !upsert.IgnoreOnConflict && upsert.UpdateSet.Count > 0;
         foreach (var row in insert.Rows)
         {
-            if (!upsert.IgnoreOnConflict && upsert.UpdateSet.Count > 0)
+            if (HasNullKey(insert.Columns, row, upsert.ConflictColumns))
             {
-                w.Append("UPDATE ").Table(target).Append(" INNER JOIN ");
-                Source(w, insert.Columns, row);
-                w.Append(" ON ");
-                KeyMatch(w, targetAlias, upsert.ConflictColumns);
-                if (upsert.GuardColumn is { } guard)
-                {
-                    w.Append(" AND ");
-                    KeyMatch(w, targetAlias, [guard]);
-                }
-                w.Append(" SET ");
-                w.List(upsert.UpdateSet, (writer, s) => writer.Identifier(targetAlias).Append('.').Identifier(s.Column)
-                    .Append(" = ").Expr(QualifyColumns(s.Value, targetAlias)));
+                // A key with a NULL part matches no row, so this row can only be inserted.
+                InsertInto(w, target, insert.Columns);
+                Values(w, row);
                 w.Append(";\n");
+                continue;
             }
-            w.Append("INSERT INTO ").Table(target, withAlias: false).Append(" (").Identifiers(insert.Columns).Append(") SELECT ");
-            w.List(insert.Columns, static (writer, c) => writer.Identifier(ExcludedAlias).Append('.').Identifier(c));
-            w.Append(" FROM ");
-            Source(w, insert.Columns, row);
-            w.Append(" WHERE NOT EXISTS (SELECT 1 FROM ").Table(target).Append(" WHERE ");
-            KeyMatch(w, targetAlias, upsert.ConflictColumns);
-            w.Append(" FOR UPDATE);\n");
+
+            if (upsert.CheckBeforeInsert)
+            {
+                // An attempted insert uses up an identity value also when it ends as a duplicate, so look for the row first.
+                if (updates) UpdateByKey(w, target, targetAlias, upsert, row, onlyAfterDuplicate: false);
+                InsertIfMissing(w, target, targetAlias, upsert, row, onlyAfterDuplicate: false);
+                continue;
+            }
+
+            // A no-op assignment turns a duplicate on any unique index into "no rows affected" (INSERT IGNORE would also
+            // hide truncation and other errors). Affected rows count changes only, so ROW_COUNT() is 1 after an insert.
+            InsertInto(w, target, insert.Columns);
+            Values(w, row);
+            var key = upsert.ConflictColumns[0];
+            w.Append(" ON DUPLICATE KEY UPDATE ").Identifier(key).Append(" = ").Identifier(key).Append(";\n");
+            if (updates) UpdateByKey(w, target, targetAlias, upsert, row, onlyAfterDuplicate: true);
+            // The duplicate was on another unique index when no row has the planned key: this insert reports it.
+            // After the update ROW_COUNT() no longer tells whether the first insert wrote the row.
+            InsertIfMissing(w, target, targetAlias, upsert, row, onlyAfterDuplicate: !updates);
         }
+    }
+
+    private static bool HasNullKey(IReadOnlyList<string> columns, IReadOnlyList<SqlExpr> row, IReadOnlyList<string> keys)
+    {
+        for (var i = 0; i < columns.Count; i++)
+            if (row[i] is NullExpr && keys.Contains(columns[i])) return true;
+        return false;
+    }
+
+    private static void InsertInto(SqlWriter w, TableRef target, IReadOnlyList<string> columns) =>
+        w.Append("INSERT INTO ").Table(target, withAlias: false).Append(" (").Identifiers(columns).Append(')');
+
+    private static void Values(SqlWriter w, IReadOnlyList<SqlExpr> row)
+    {
+        w.Append(" VALUES (");
+        w.List(row, static (writer, e) => writer.Expr(e));
+        w.Append(')');
+    }
+
+    private void UpdateByKey(SqlWriter w, TableRef target, string targetAlias, UpsertStatement upsert, IReadOnlyList<SqlExpr> row,
+        bool onlyAfterDuplicate)
+    {
+        w.Append("UPDATE ").Table(target).Append(" INNER JOIN ");
+        Source(w, upsert.Insert.Columns, row);
+        w.Append(" ON ");
+        KeyMatch(w, targetAlias, upsert.ConflictColumns);
+        if (upsert.GuardColumn is { } guard)
+        {
+            w.Append(" AND ");
+            KeyMatch(w, targetAlias, [guard]);
+        }
+        w.Append(" SET ");
+        w.List(upsert.UpdateSet, (writer, s) => writer.Identifier(targetAlias).Append('.').Identifier(s.Column)
+            .Append(" = ").Expr(QualifyColumns(s.Value, targetAlias)));
+        if (onlyAfterDuplicate) w.Append(" WHERE ROW_COUNT() = 0");   // the insert before it wrote nothing
+        w.Append(";\n");
+    }
+
+    private static void InsertIfMissing(SqlWriter w, TableRef target, string targetAlias, UpsertStatement upsert, IReadOnlyList<SqlExpr> row,
+        bool onlyAfterDuplicate)
+    {
+        var columns = upsert.Insert.Columns;
+        InsertInto(w, target, columns);
+        w.Append(" SELECT ");
+        w.List(columns, static (writer, c) => writer.Identifier(ExcludedAlias).Append('.').Identifier(c));
+        w.Append(" FROM ");
+        Source(w, columns, row);
+        w.Append(" WHERE ");
+        if (onlyAfterDuplicate) w.Append("ROW_COUNT() = 0 AND ");
+        w.Append("NOT EXISTS (SELECT 1 FROM ").Table(target).Append(" WHERE ");
+        KeyMatch(w, targetAlias, upsert.ConflictColumns);
+        w.Append(" FOR UPDATE);\n");
     }
 
     private static void Source(SqlWriter w, IReadOnlyList<string> columns, IReadOnlyList<SqlExpr> row)

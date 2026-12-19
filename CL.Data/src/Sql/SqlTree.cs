@@ -409,4 +409,10 @@ public sealed record UpsertStatement(InsertStatement Insert, IReadOnlyList<strin
     /// (the tenant column): an upsert can never change another tenant's row.
     /// </summary>
     public string? GuardColumn { get; init; }
+
+    /// <summary>
+    /// Set when an insert that ends as a duplicate would still use up a value of a generated identity narrower than 64
+    /// bits. A dialect whose upsert attempts the insert first (MySQL) then looks for the row before it inserts.
+    /// </summary>
+    public bool CheckBeforeInsert { get; init; }
 }

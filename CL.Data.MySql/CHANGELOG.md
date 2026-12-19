@@ -1,5 +1,18 @@
 # Changelog
 
+## 5.0 upserts without gap locks
+
+### Fixed
+
+- **`InsertIgnoreAsync` and the upserts no longer deadlock on new keys.** They looked for the key first (`UPDATE`, `SELECT ... FOR UPDATE`), and InnoDB locks the gap a missing key would go into. Two transactions adding different keys to the same gap then deadlocked when they inserted, and under load all three attempts could lose (`data.deadlock`). Each row is now inserted first with a no-op `ON DUPLICATE KEY UPDATE`, which locks no gap; the row with the planned key is updated only when that insert wrote nothing. A collision on another unique index still fails with `data.duplicate_key`.
+- **Kept as before:** an upsert into a table whose generated identity is narrower than 64 bits (`int`, `short`) still looks for the row first, because an attempted insert uses up an identity value also when it ends as a duplicate. Such upserts can still deadlock on new keys and run again. Use a `long` identity, or a key without a generated identity, where many new keys arrive at once.
+
+### Behaviour changes
+
+- With a `long` identity, an upsert or insert-ignore that finds its row skips one identity value, as `ON DUPLICATE KEY UPDATE` does.
+- Insert and update triggers both run for a row that already exists (the update sets a column to itself).
+- An upsert binds each row three times (was twice), so `UpsertManyAsync` puts fewer rows into one statement.
+
 ## 5.0 new features: safer writes, signed cursors, backup integrity
 
 - **Restore loads into staging tables and swaps them in atomically** (`RENAME TABLE`): a restore that fails while loading leaves the live tables untouched.
