@@ -1,5 +1,6 @@
 using CL.Data;
 using CL.Data.Errors;
+using CL.Data.Execution;
 using CL.Data.Query;
 using CL.Data.Schema;
 using CL.Data.Sql;
@@ -150,5 +151,75 @@ public abstract partial class FeaturesConformance(ProviderFixture fixture) : Con
             await DropAsync("f_con");
             await DropAsync("f_con_parent");
         }
+    }
+
+    [SkippableFact]
+    public async Task Cursor_paging_goes_backwards()
+    {
+        RequireProvider();
+        await SeedItemsAsync(7);
+        var query = Db.Query<R7Item>().OrderByDescending(x => x.Score).ThenBy(x => x.Code);
+        var all = (await query.ToListAsync()).ValueOrThrow().Select(x => x.Id).ToList();
+
+        // Forwards, three pages.
+        List<CursorPage<R7Item>> pages = [];
+        string? after = null;
+        do
+        {
+            var page = (await query.ToCursorPageAsync(3, after)).ValueOrThrow();
+            pages.Add(page);
+            after = page.NextCursor;
+        } while (after is not null);
+        Assert.Equal(all, pages.SelectMany(p => p.Items).Select(x => x.Id));
+        Assert.Equal(3, pages.Count);
+        Assert.False(pages[0].HasPrevious);
+        Assert.True(pages[1].HasPrevious);
+
+        // And back again from the last page: the same pages, in the same order within each.
+        var back2 = (await query.ToCursorPageBeforeAsync(3, pages[2].PreviousCursor!)).ValueOrThrow();
+        Assert.Equal(pages[1].Items.Select(x => x.Id), back2.Items.Select(x => x.Id));
+        Assert.True(back2.HasMore);
+        var back1 = (await query.ToCursorPageBeforeAsync(3, back2.PreviousCursor!)).ValueOrThrow();
+        Assert.Equal(pages[0].Items.Select(x => x.Id), back1.Items.Select(x => x.Id));
+        Assert.False(back1.HasPrevious);
+        // Forward from a page reached backwards continues where it should.
+        var again = (await query.ToCursorPageAsync(3, back1.NextCursor)).ValueOrThrow();
+        Assert.Equal(pages[1].Items.Select(x => x.Id), again.Items.Select(x => x.Id));
+        // In front of the first row there is nothing.
+        var first = (await query.ToCursorPageAsync(1)).ValueOrThrow();
+        var nothing = (await query.ToCursorPageBeforeAsync(3, (await query.ToCursorPageAsync(1, first.NextCursor)).ValueOrThrow().PreviousCursor!)).ValueOrThrow();
+        Assert.Equal([all[0]], nothing.Items.Select(x => x.Id));
+        Assert.False(nothing.HasPrevious);
+    }
+
+    [SkippableFact]
+    public async Task Signed_cursors_refuse_anything_the_application_did_not_issue()
+    {
+        RequireProvider();
+        await FreshAsync<R7Tenant>();
+        var key = System.Security.Cryptography.RandomNumberGenerator.GetBytes(32);
+        var signed = Fixture.CreateDatabase(new DatabaseOptions { CursorSigningKey = key });
+        await using var lifetime = signed;
+        var one = signed.ForTenant(1);
+        var two = signed.ForTenant(2);
+        (await one.Repository<R7Tenant>().InsertManyAsync(Enumerable.Range(1, 5).Select(i => new R7Tenant { Id = i }).ToList())).ValueOrThrow();
+        (await two.Repository<R7Tenant>().InsertManyAsync(Enumerable.Range(11, 5).Select(i => new R7Tenant { Id = i }).ToList())).ValueOrThrow();
+
+        var page = (await one.Query<R7Tenant>().OrderBy(x => x.Id).ToCursorPageAsync(2)).ValueOrThrow();
+        var cursor = page.NextCursor!;
+        Assert.Contains('.', cursor);
+        Assert.Equal([3L, 4L], (await one.Query<R7Tenant>().OrderBy(x => x.Id).ToCursorPageAsync(2, cursor)).ValueOrThrow().Items.Select(x => x.Id));
+
+        // Edited, unsigned, signed with another key, or issued to another tenant: all refused.
+        var unsigned = (await Db.ForTenant(1).Query<R7Tenant>().OrderBy(x => x.Id).ToCursorPageAsync(2)).ValueOrThrow().NextCursor!;
+        var tampered = (cursor[0] == 'A' ? 'B' : 'A') + cursor[1..];
+        var otherKey = Fixture.CreateDatabase(new DatabaseOptions { CursorSigningKey = System.Security.Cryptography.RandomNumberGenerator.GetBytes(32) });
+        await using var otherLifetime = otherKey;
+        var foreign = (await otherKey.ForTenant(1).Query<R7Tenant>().OrderBy(x => x.Id).ToCursorPageAsync(2)).ValueOrThrow().NextCursor!;
+        foreach (var bad in new[] { unsigned, tampered, foreign, cursor + "x", "" })
+            Assert.Equal(DataErrors.InvalidCursorCode, (await one.Query<R7Tenant>().OrderBy(x => x.Id).ToCursorPageAsync(2, bad)).Error?.Code);
+        Assert.Equal(DataErrors.InvalidCursorCode, (await two.Query<R7Tenant>().OrderBy(x => x.Id).ToCursorPageAsync(2, cursor)).Error?.Code);
+        // A database without a key still reads a signed cursor (turning signing off does not break clients).
+        Assert.Equal([3L, 4L], (await Db.ForTenant(1).Query<R7Tenant>().OrderBy(x => x.Id).ToCursorPageAsync(2, cursor)).ValueOrThrow().Items.Select(x => x.Id));
     }
 }

@@ -14,6 +14,15 @@ public sealed record CursorPage<T>(IReadOnlyList<T> Items, string? NextCursor)
 {
     /// <summary>True when there is a next page.</summary>
     public bool HasMore => NextCursor is not null;
+
+    /// <summary>
+    /// Pass to <c>ToCursorPageBeforeAsync(size, before)</c> for the page in front of this one. Null on a first page
+    /// (one read without a cursor) and when a backward read found nothing further in front.
+    /// </summary>
+    public string? PreviousCursor { get; init; }
+
+    /// <summary>True when there may be a page in front of this one.</summary>
+    public bool HasPrevious => PreviousCursor is not null;
 }
 
 /// <summary>
@@ -24,19 +33,47 @@ internal static class CursorToken
 {
     private const char Separator = '\u001f';
 
-    public static string Encode(string fingerprint, IReadOnlyList<object?> values)
+    private const int MacLength = 16;   // HMAC-SHA256 truncated to 128 bits
+
+    /// <param name="fingerprint">The query's ordering.</param>
+    /// <param name="values">The sort values of the row.</param>
+    /// <param name="key">Signing key, or null for an unsigned cursor.</param>
+    /// <param name="scope">What the cursor is bound to besides the ordering (the tenant); part of the signature only.</param>
+    public static string Encode(string fingerprint, IReadOnlyList<object?> values, byte[]? key = null, string? scope = null)
     {
         var sb = new StringBuilder(fingerprint);
         foreach (var value in values) sb.Append(Separator).Append(EncodeValue(value));
-        return Base64Url.EncodeToString(Encoding.UTF8.GetBytes(sb.ToString()));
+        var payload = Encoding.UTF8.GetBytes(sb.ToString());
+        var token = Base64Url.EncodeToString(payload);
+        return key is null ? token : token + "." + Base64Url.EncodeToString(Mac(payload, key, scope));
     }
 
-    public static Result<object?[]> Decode(string token, string fingerprint, IReadOnlyList<Type> types)
+    private static byte[] Mac(byte[] payload, byte[] key, string? scope)
+    {
+        var scoped = Encoding.UTF8.GetBytes(scope ?? "");
+        var input = new byte[payload.Length + 1 + scoped.Length];
+        payload.CopyTo(input, 0);
+        input[payload.Length] = 0x1f;
+        scoped.CopyTo(input, payload.Length + 1);
+        return System.Security.Cryptography.HMACSHA256.HashData(key, input)[..MacLength];
+    }
+
+    public static Result<object?[]> Decode(string token, string fingerprint, IReadOnlyList<Type> types, byte[]? key = null, string? scope = null)
     {
         string text;
         try
         {
-            text = Encoding.UTF8.GetString(Base64Url.DecodeFromChars(token));
+            var dot = token.IndexOf('.');
+            // With a key every cursor must carry a valid signature; without one a signed cursor is just read.
+            if (key is not null && dot < 0) return DataErrors.InvalidCursor("The cursor is not valid.");
+            var payload = Base64Url.DecodeFromChars(dot < 0 ? token : token.AsSpan(0, dot));
+            if (key is not null)
+            {
+                var mac = Base64Url.DecodeFromChars(token.AsSpan(dot + 1));
+                if (!System.Security.Cryptography.CryptographicOperations.FixedTimeEquals(mac, Mac(payload, key, scope)))
+                    return DataErrors.InvalidCursor("The cursor is not valid.");
+            }
+            text = Encoding.UTF8.GetString(payload);
         }
         catch (FormatException)
         {

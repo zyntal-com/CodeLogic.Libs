@@ -493,7 +493,21 @@ public sealed class QueryBuilder<T>
     /// page). The order (property sorts only) is completed with the primary key, so pages never skip or repeat rows
     /// while data changes, and the cost does not grow with depth.
     /// </summary>
-    public async ValueTask<Result<CursorPage<T>>> ToCursorPageAsync(int pageSize, string? after = null, CancellationToken ct = default)
+    public ValueTask<Result<CursorPage<T>>> ToCursorPageAsync(int pageSize, string? after = null, CancellationToken ct = default) =>
+        CursorPageAsync(pageSize, after, backward: false, ct);
+
+    /// <summary>
+    /// Keyset paging backwards: the <paramref name="pageSize"/> rows in front of <paramref name="before"/> (the
+    /// <see cref="CursorPage{T}.PreviousCursor"/> of a page), in the query's order. Its
+    /// <see cref="CursorPage{T}.PreviousCursor"/> is null once the first row has been reached.
+    /// </summary>
+    public ValueTask<Result<CursorPage<T>>> ToCursorPageBeforeAsync(int pageSize, string before, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(before);
+        return CursorPageAsync(pageSize, before, backward: true, ct);
+    }
+
+    private async ValueTask<Result<CursorPage<T>>> CursorPageAsync(int pageSize, string? after, bool backward, CancellationToken ct)
     {
         if (pageSize is < 1 or int.MaxValue) return DataErrors.Validation("Cursor page size must be between 1 and Int32.MaxValue - 1.");
         var accessor = EntityAccessorRegistry.Get<T>();
@@ -521,6 +535,10 @@ public sealed class QueryBuilder<T>
             if (order.All(o => o.Column != key)) order.Add((key, lastDescending));
 
         var fingerprint = typeof(T).Name + ":" + string.Join(",", order.Select(o => o.Column.PropertyName + (o.Descending ? "-" : "+")));
+        // Reading backwards is reading the reversed order forwards; the rows are turned around again below.
+        if (backward) order = order.Select(o => (o.Column, !o.Descending)).ToList();
+        var signingKey = _db.CursorSigningKey;
+        var signingScope = signingKey is null || map.TenantKey is null ? null : Convert.ToString(_db.Options.TenantAccessor?.CurrentTenant, System.Globalization.CultureInfo.InvariantCulture);
         var names = map.GetNames(_db.NamingPolicy);
         var alias = _state.Correlated ? Alias : null;
 
@@ -537,7 +555,7 @@ public sealed class QueryBuilder<T>
 
         if (after is not null)
         {
-            var values = CursorToken.Decode(after, fingerprint, order.Select(o => CursorConverter(o.Column)?.StoreType ?? o.Column.ClrType).ToArray());
+            var values = CursorToken.Decode(after, fingerprint, order.Select(o => CursorConverter(o.Column)?.StoreType ?? o.Column.ClrType).ToArray(), signingKey, signingScope);
             if (values.IsFailure) return values.Error!;
             try
             {
@@ -581,18 +599,20 @@ public sealed class QueryBuilder<T>
         var rows = await _db.QueryAsync(select, accessor.Value, table, DataTags.TableOnly(table), ct, _state.Cache).ConfigureAwait(false);
         if (rows.IsFailure) return rows.Error!;
         var items = rows.Value!;
-        string? next = null;
-        if (items.Count > pageSize)
+        var more = items.Count > pageSize;
+        if (more) items.RemoveAt(items.Count - 1);
+        if (backward) items.Reverse();
+        string Cursor(T row) => CursorToken.Encode(fingerprint, order.Select(o =>
         {
-            items.RemoveAt(items.Count - 1);
-            var last = items[^1];
-            next = CursorToken.Encode(fingerprint, order.Select(o =>
-            {
-                var value = accessor.Value.GetValue(last, o.Column.Ordinal);
-                return value is not null && CursorConverter(o.Column) is { } converter ? converter.ToStoreObject(value) : value;
-            }).ToArray());
-        }
-        return new CursorPage<T>(items, next);
+            var value = accessor.Value.GetValue(row, o.Column.Ordinal);
+            return value is not null && CursorConverter(o.Column) is { } converter ? converter.ToStoreObject(value) : value;
+        }).ToArray(), signingKey, signingScope);
+        if (items.Count == 0) return new CursorPage<T>(items, null);
+        // In the direction that was read, a further page is known to exist or not; in the other one the cursor that was
+        // passed says there was a row.
+        return backward
+            ? new CursorPage<T>(items, Cursor(items[^1])) { PreviousCursor = more ? Cursor(items[0]) : null }
+            : new CursorPage<T>(items, more ? Cursor(items[^1]) : null) { PreviousCursor = after is null ? null : Cursor(items[0]) };
     }
 
     /// <summary>

@@ -189,6 +189,14 @@ public sealed class DataConnectionConfig
     [ConfigField(Label = "N+1 Threshold", Min = 0, Group = "Diagnostics", Order = 72)]
     public int NPlusOneThreshold { get; set; }
 
+    /// <summary>
+    /// Secret for signing paging cursors (HMAC-SHA256 over its UTF-8 bytes): cursors that this application did not issue
+    /// are refused with <c>data.invalid_cursor</c>. Use at least 32 random characters and the same value on every
+    /// instance. Empty: cursors are not signed.
+    /// </summary>
+    [ConfigField(Label = "Cursor Signing Key", InputType = ConfigInputType.Password, Secret = true, Group = "Diagnostics", Order = 73, Collapsed = true)]
+    public string? CursorSigningKey { get; set; }
+
     /// <summary>Include raw driver exception messages in error details. May expose confidential values; enable only for trusted diagnostics.</summary>
     [ConfigField(Label = "Include Sensitive Error Details", RequiresRestart = true, Group = "Diagnostics", Order = 74, Collapsed = true)]
     public bool IncludeSensitiveErrorDetails { get; set; }

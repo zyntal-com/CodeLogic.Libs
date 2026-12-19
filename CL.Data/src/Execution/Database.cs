@@ -37,6 +37,14 @@ public sealed record DatabaseOptions
 
     /// <summary>Receives CL.Data events (schema sync, drift, ...). <c>DataLibrary</c> forwards them to the CodeLogic event bus.</summary>
     public Action<CL.Data.Events.DataEvent>? Events { get; init; }
+
+    /// <summary>
+    /// Key for signing paging cursors (HMAC-SHA256). With a key, a cursor that was not issued by this application, or
+    /// was issued for another tenant, is refused with <c>data.invalid_cursor</c>; without one cursors are readable and
+    /// can be edited by the client (which only moves the position inside the query the server runs anyway). Every
+    /// instance that serves the same clients needs the same key. Wins over <c>DataConnectionConfig.CursorSigningKey</c>.
+    /// </summary>
+    public byte[]? CursorSigningKey { get; init; }
 }
 
 /// <summary>
@@ -183,6 +191,10 @@ public sealed partial class Database : IAsyncDisposable
 
     /// <summary>The read preference set by <see cref="ReadFrom"/>, or null for the connection setting.</summary>
     public CL.Data.Routing.ReadPreference? ReadPreferenceOverride => _readFrom;
+
+    /// <summary>The key paging cursors are signed with, or null.</summary>
+    internal byte[]? CursorSigningKey =>
+        Options.CursorSigningKey ?? (string.IsNullOrEmpty(Config.CursorSigningKey) ? null : System.Text.Encoding.UTF8.GetBytes(Config.CursorSigningKey));
 
     /// <summary>
     /// This database scoped to <paramref name="tenant"/>: <c>[TenantKey]</c> entities are filtered and stamped with it. A cheap
