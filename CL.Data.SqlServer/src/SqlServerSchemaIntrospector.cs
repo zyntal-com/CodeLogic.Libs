@@ -72,6 +72,12 @@ public sealed partial class SqlServerSchemaIntrospector : SchemaIntrospector
                 ParseAction(Text(r, 6)), ParseAction(Text(r, 7))), SqlIntent.ReadPrimary, ct).ConfigureAwait(false);
         if (foreignKeys.IsFailure) return foreignKeys.Error!;
 
+        var special = await db.SqlReadAsync(
+            $"SELECT name, CASE WHEN has_filter = 1 THEN 'partial' ELSE LOWER(type_desc) END, filter_definition, is_unique FROM sys.indexes " +
+            $"WHERE object_id = OBJECT_ID({qualified}, 'U') AND name IS NOT NULL AND is_hypothetical = 0 AND (type NOT IN (0, 1, 2) OR has_filter = 1)",
+            r => (Index: new UnmanagedIndex(Text(r, 0)!, Text(r, 1)!), Filter: Text(r, 2), Unique: Number(r, 3) != 0), SqlIntent.ReadPrimary, ct).ConfigureAwait(false);
+        if (special.IsFailure) return special.Error!;
+
         return new TableSchema(table, owner, columns.Value!,
             indexes.Value!.Where(i => i.Primary).OrderBy(i => i.Row.Ordinal).Select(i => i.Row.Column).ToArray())
         {
@@ -84,6 +90,8 @@ public sealed partial class SqlServerSchemaIntrospector : SchemaIntrospector
                 .Select(i => i.Unique && !filters[i.Name].Constraint && NotNullColumns(filters[i.Name].Filter) is { } notNull
                     ? i with { NullableColumns = notNull, NullFilterKnown = true }
                     : i with { UniqueConstraint = filters[i.Name].Constraint }).ToArray(),
+            // The other filtered indexes, and those that are no row-store index at all.
+            UnmanagedIndexes = special.Value!.Where(s => s.Filter is null || NotNullColumns(s.Filter) is null).Select(s => s.Index).ToArray(),
             ForeignKeys = BuildForeignKeys(foreignKeys.Value!),
         };
     }

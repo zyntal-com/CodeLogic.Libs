@@ -56,6 +56,11 @@ public sealed record ColumnSchema(string Name, string StoreType, bool Nullable, 
     public DataType? TimeType { get; init; }
 }
 
+/// <summary>An index of the database that table sync leaves alone (<see cref="TableSchema.UnmanagedIndexes"/>).</summary>
+/// <param name="Name">Index name.</param>
+/// <param name="Kind">What makes it so: <c>partial</c>, <c>expression</c>, <c>fulltext</c>, <c>spatial</c>, <c>prefix</c>, <c>collated</c>, <c>invalid</c>, or the access method (<c>gin</c>, <c>columnstore</c>, ...).</param>
+public sealed record UnmanagedIndex(string Name, string Kind);
+
 /// <summary>An index.</summary>
 /// <param name="Name">Index name.</param>
 /// <param name="Unique">Unique index.</param>
@@ -85,6 +90,21 @@ public sealed record IndexSchema(string Name, bool Unique, IReadOnlyList<string>
     /// one it should not have) is replaced. False for a model's index and on providers that need no filter.
     /// </summary>
     public bool NullFilterKnown { get; init; }
+
+    /// <summary>
+    /// The condition of a partial index (<c>CREATE INDEX ... WHERE filter</c>), as SQL of the target database. Set from the
+    /// model only; such an index is matched with the database by name. Never part of a backup.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string? Filter { get; init; }
+
+    /// <summary>A full-text index. Set from the model only; matched with the database by name. Never part of a backup.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool FullText { get; init; }
+
+    /// <summary>True for an index table sync only creates and then recognises by its name (partial, full-text).</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool MatchedByName => Filter is not null || FullText;
 
     /// <summary>
     /// Structural equality on name-insensitive content (columns, uniqueness, directions, include, and the NULL filter of a
@@ -146,6 +166,13 @@ public sealed record TableSchema(string Name, string? Schema, IReadOnlyList<Colu
 
     /// <summary>Foreign keys.</summary>
     public IReadOnlyList<ForeignKeySchema> ForeignKeys { get; init; } = [];
+
+    /// <summary>
+    /// Indexes the database has that the model cannot describe by shape (partial, expression, full-text, spatial, a key
+    /// on a column prefix, another access method). Table sync never changes or drops them. Read from the catalog only.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IReadOnlyList<UnmanagedIndex> UnmanagedIndexes { get; init; } = [];
 
     /// <summary>Provider table options (MySQL engine/charset/collation, ...).</summary>
     public IReadOnlyDictionary<string, string> Options { get; init; } = new Dictionary<string, string>();

@@ -19,6 +19,14 @@ public sealed class MySqlDdlGenerator(SqlDialect dialect) : DdlGenerator(dialect
     protected override bool SupportsInclude => false;
 
     /// <inheritdoc />
+    protected override string CreateIndex(string table, string? schema, IndexSchema index)
+    {
+        if (index.Filter is not null) throw new SqlRenderException($"Index '{index.Name}': MySQL has no partial indexes.");
+        if (!index.FullText) return base.CreateIndex(table, schema, index);
+        return $"CREATE FULLTEXT INDEX {Q(index.Name)} ON {Table(table, schema)} ({string.Join(", ", index.Columns.Select(Q))})";
+    }
+
+    /// <inheritdoc />
     public override string? RenameTablesSql(IReadOnlyList<(string From, string To)> renames, string? schema) =>
         "RENAME TABLE " + string.Join(", ", renames.Select(r => $"{Dialect.QuoteTable(r.From, schema)} TO {Dialect.QuoteTable(r.To, schema)}"));
 
@@ -113,6 +121,7 @@ public sealed class MySqlDdlGenerator(SqlDialect dialect) : DdlGenerator(dialect
                 AlterColumnChange alter => $"MODIFY COLUMN {ColumnDefinition(AlteredColumn(alter), alter.Desired)}",
                 DropColumnChange drop => $"DROP COLUMN {Q(drop.Column)}",
                 DropIndexChange dropIndex => $"DROP INDEX {Q(dropIndex.Name)}",
+                CreateIndexChange { Index.MatchedByName: true } => null,   // a statement of its own
                 CreateIndexChange create => $"ADD {(create.Index.Unique ? "UNIQUE " : "")}INDEX {Q(create.Index.Name)} ({IndexKey(create.Index)})",
                 _ => null,
             };

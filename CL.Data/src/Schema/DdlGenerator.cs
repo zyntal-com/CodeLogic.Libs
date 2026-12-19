@@ -250,10 +250,13 @@ public class DdlGenerator(SqlDialect dialect)
     /// <summary>CREATE [UNIQUE] INDEX, with covering columns where supported.</summary>
     protected virtual string CreateIndex(string table, string? schema, IndexSchema index)
     {
+        if (index.FullText)
+            throw new SqlRenderException($"Index '{index.Name}': this database's full-text indexes are not created by table sync; create it with SQL and leave FullText off.");
         var sb = new StringBuilder("CREATE ").Append(index.Unique ? "UNIQUE " : "").Append("INDEX ").Append(IfNotExists).Append(Q(index.Name))
             .Append(" ON ").Append(Table(table, schema)).Append(" (").Append(IndexKey(index)).Append(')');
         if (SupportsInclude && index.Include.Count > 0)
             sb.Append(" INCLUDE (").Append(string.Join(", ", index.Include.Select(Q))).Append(')');
+        if (index.Filter is not null) sb.Append(" WHERE (").Append(index.Filter).Append(')');
         return sb.ToString();
     }
 

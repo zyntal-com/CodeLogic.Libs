@@ -67,6 +67,14 @@ public sealed class PostgreSqlSchemaIntrospector : SchemaIntrospector
         if (indexes.IsFailure) return indexes.Error!;
         var constraints = indexes.Value!.Where(i => i.Constraint).Select(i => i.Row.Index).ToHashSet(StringComparer.Ordinal);
 
+        var unmanaged = await db.SqlReadAsync(
+            $"SELECT i.relname, CASE WHEN NOT ix.indisvalid THEN 'invalid' WHEN ix.indpred IS NOT NULL THEN 'partial' WHEN ix.indexprs IS NOT NULL THEN 'expression' ELSE am.amname::text END " +
+            $"FROM pg_index ix JOIN pg_class t ON t.oid = ix.indrelid JOIN pg_namespace n ON n.oid = t.relnamespace " +
+            $"JOIN pg_class i ON i.oid = ix.indexrelid JOIN pg_am am ON am.oid = i.relam " +
+            $"WHERE n.nspname = {ns} AND t.relname = {table} AND (ix.indpred IS NOT NULL OR ix.indexprs IS NOT NULL OR NOT ix.indisvalid OR am.amname <> 'btree') ORDER BY i.relname",
+            r => new UnmanagedIndex(Text(r, 0)!, Text(r, 1)!), SqlIntent.ReadPrimary, ct).ConfigureAwait(false);
+        if (unmanaged.IsFailure) return unmanaged.Error!;
+
         var foreignKeys = await db.SqlReadAsync(
             $"SELECT con.conname, k.ord, a.attname, rt.relname, rn.nspname, ra.attname, con.confdeltype::text, con.confupdtype::text " +
             $"FROM pg_constraint con JOIN pg_class t ON t.oid = con.conrelid JOIN pg_namespace n ON n.oid = t.relnamespace " +
@@ -84,6 +92,7 @@ public sealed class PostgreSqlSchemaIntrospector : SchemaIntrospector
         {
             Indexes = BuildIndexes(indexes.Value!.Where(i => !i.Primary).Select(i => i.Row))
                 .Select(i => constraints.Contains(i.Name) ? i with { UniqueConstraint = true } : i).ToArray(),
+            UnmanagedIndexes = unmanaged.Value!,
             ForeignKeys = BuildForeignKeys(foreignKeys.Value!),
             Comment = columns.Value![0].Comment,
             Options = options,

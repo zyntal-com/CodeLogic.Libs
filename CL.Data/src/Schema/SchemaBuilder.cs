@@ -61,6 +61,8 @@ public static class SchemaBuilder
                     Descending = descending.Any(d => d) ? descending.ToArray() : [],
                     Include = include,
                     NullableColumns = i.Columns.Where(c => c.Column.IsNullable).Select(c => names.Of(c.Column)).ToArray(),
+                    Filter = string.IsNullOrWhiteSpace(i.Filter) ? null : i.Filter,
+                    FullText = i.FullText,
                 };
             })
             .ToArray();

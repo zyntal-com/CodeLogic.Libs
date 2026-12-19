@@ -18,6 +18,28 @@ public sealed class FSpan
     [Column(Converter = typeof(CL.Data.Mapping.Conversion.TimeSpanTicksConverter))] public TimeSpan Length { get; set; }
 }
 
+/// <summary>Tasks: at most one open task per code (a unique partial index).</summary>
+[Table(Name = "f_partial")]
+public sealed class FPartial
+{
+    /// <summary>Key.</summary>
+    [Column(Primary = true)] public int Id { get; set; }
+    /// <summary>Unique among open rows.</summary>
+    [Column(Size = 20), Index(Name = "ux_f_partial_open", Unique = true, Filter = "\"State\" = 1")] public string Code { get; set; } = "";
+    /// <summary>1 = open.</summary>
+    public int State { get; set; }
+}
+
+/// <summary>Texts with a full-text index.</summary>
+[Table(Name = "f_text")]
+public sealed class FText
+{
+    /// <summary>Key.</summary>
+    [Column(Primary = true)] public int Id { get; set; }
+    /// <summary>Searched text.</summary>
+    [Column(Size = 500), Index(Name = "ft_f_text_body", FullText = true)] public string Body { get; set; } = "";
+}
+
 /// <summary>Features added after the seventh audit, on every database.</summary>
 public abstract partial class FeaturesConformance(ProviderFixture fixture) : ConformanceSuite(fixture)
 {
@@ -328,5 +350,75 @@ public abstract partial class FeaturesConformance(ProviderFixture fixture) : Con
             Assert.Equal(3L, (await tx.Db.Query<R7Item>().CountAsync()).ValueOrThrow());
         }
         Assert.Equal(3L, (await small.Query<R7Item>().CountAsync()).ValueOrThrow());   // free again
+    }
+
+    private bool IsMySql => Fixture.Provider.Name.Contains("mysql", StringComparison.OrdinalIgnoreCase);
+
+    [SkippableFact]
+    public async Task A_partial_index_is_created_once_and_enforced()
+    {
+        RequireProvider();
+        await DropAsync("f_partial");
+        var synced = await Db.Schema.SyncAsync<FPartial>(new SchemaSyncOptions { Level = SchemaSyncLevel.Safe, Force = true });
+        if (IsMySql)
+        {
+            Assert.Equal(DataErrors.UnsupportedCode, synced.Error?.Code);   // MySQL has no partial indexes
+            return;
+        }
+        synced.ValueOrThrow();
+        var rows = Db.Repository<FPartial>();
+        (await rows.InsertManyAsync([
+            new FPartial { Id = 1, Code = "a", State = 0 }, new FPartial { Id = 2, Code = "a", State = 0 }, new FPartial { Id = 3, Code = "a", State = 1 },
+        ])).ValueOrThrow();
+        Assert.Equal(DataErrors.DuplicateKeyCode, (await rows.InsertAsync(new FPartial { Id = 4, Code = "a", State = 1 })).Error?.Code);
+
+        // The index is recognised by its name from now on: nothing to create, nothing to drop, at any level.
+        var plan = (await Db.Schema.PlanAsync<FPartial>(SchemaSyncLevel.Full)).ValueOrThrow();
+        Assert.True(plan.IsEmpty, string.Join("; ", plan.Apply.Concat(plan.Pending)));
+        Assert.Empty(plan.UnmanagedIndexes);
+        (await Db.Schema.SyncAsync<FPartial>(new SchemaSyncOptions { Level = SchemaSyncLevel.Full, Force = true })).ValueOrThrow();
+        Assert.Equal(DataErrors.DuplicateKeyCode, (await rows.InsertAsync(new FPartial { Id = 4, Code = "a", State = 1 })).Error?.Code);
+    }
+
+    [SkippableFact]
+    public async Task A_full_text_index_is_created_where_table_sync_can()
+    {
+        RequireProvider();
+        await DropAsync("f_text");
+        var synced = await Db.Schema.SyncAsync<FText>(new SchemaSyncOptions { Level = SchemaSyncLevel.Safe, Force = true });
+        if (!IsMySql)
+        {
+            Assert.Equal(DataErrors.UnsupportedCode, synced.Error?.Code);
+            return;
+        }
+        synced.ValueOrThrow();
+        (await Db.Repository<FText>().InsertManyAsync([
+            new FText { Id = 1, Body = "the quick brown fox" }, new FText { Id = 2, Body = "a lazy dog sleeps" }, new FText { Id = 3, Body = "nothing here" },
+        ])).ValueOrThrow();
+        var found = (await Db.Query<FText>().Where(x => SqlFn.FullText.Match(x.Body, "fox")).Select(x => x.Id).ToListAsync()).ValueOrThrow();
+        Assert.Equal([1], found);
+        var plan = (await Db.Schema.PlanAsync<FText>(SchemaSyncLevel.Full)).ValueOrThrow();
+        Assert.True(plan.IsEmpty, string.Join("; ", plan.Apply.Concat(plan.Pending)));
+    }
+
+    [SkippableFact]
+    public async Task A_plan_lists_the_indexes_table_sync_leaves_alone()
+    {
+        RequireProvider();
+        await SeedItemsAsync();
+        var names = Map<R7Item>().GetNames(Db.NamingPolicy);
+        var age = Sql.Identifier(names.Of(Map<R7Item>().Columns.Single(c => c.PropertyName == nameof(R7Item.Age))));
+        var code = Sql.Identifier(names.Of(Map<R7Item>().Columns.Single(c => c.PropertyName == nameof(R7Item.Code))));
+        if (IsMySql) (await Db.ExecuteSqlAsync($"CREATE INDEX ix_r7_handmade ON {Sql.Identifier(names.Table)} ({code}(3))")).ValueOrThrow();
+        else (await Db.ExecuteSqlAsync($"CREATE INDEX ix_r7_handmade ON {Sql.Identifier(names.Table)} ({age}) WHERE {age} > 5")).ValueOrThrow();
+
+        var plan = (await Db.Schema.PlanAsync<R7Item>(SchemaSyncLevel.Full)).ValueOrThrow();
+        var unmanaged = Assert.Single(plan.UnmanagedIndexes);
+        Assert.Equal("ix_r7_handmade", unmanaged.Name);
+        Assert.Equal(IsMySql ? "prefix" : "partial", unmanaged.Kind);
+        Assert.DoesNotContain(plan.Apply.Concat(plan.Pending), c => c is DropIndexChange);
+
+        (await Db.Schema.SyncAsync<R7Item>(new SchemaSyncOptions { Level = SchemaSyncLevel.Full, Force = true })).ValueOrThrow();
+        Assert.Single((await Db.Schema.PlanAsync<R7Item>(SchemaSyncLevel.Full)).ValueOrThrow().UnmanagedIndexes);   // still there
     }
 }
