@@ -36,8 +36,10 @@ public sealed partial class ImapService
     /// </returns>
     public async Task<Result<MailFolderPage>> FetchMessagesAfterAsync(string folder, uint afterUid, uint? uidValidity = null,
         int maxCount = 100, bool includeBody = false, CancellationToken cancellationToken = default) =>
-        await OnFolderAsync<MailFolderPage>(folder, FolderAccess.ReadOnly, $"Error fetching new messages from '{folder}'", async (_, target) =>
+        await OnFolderAsync<MailFolderPage>(folder, FolderAccess.ReadOnly, $"Error fetching new messages from '{folder}'", async (client, target) =>
         {
+            // A folder selected by an earlier call knows about new mail only after the server is asked.
+            await client.NoOpAsync(cancellationToken).ConfigureAwait(false);
             if (uidValidity is { } expected && expected != target.UidValidity)
                 return MailErrors.Conflict(MailErrorCodes.UidValidityChanged,
                     $"The UIDs of '{folder}' are no longer valid", target.UidValidity.ToString(System.Globalization.CultureInfo.InvariantCulture));

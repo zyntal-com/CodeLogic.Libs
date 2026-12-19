@@ -70,11 +70,15 @@ public sealed record MailCalendarInvite
         var people = Attendees.Select(a => (a.Address, a.Name, a.Status))
             .Concat(Organizer is null ? [] : [(Organizer.Address, Organizer.Name, (string?)null)]);
         foreach (var (address, name, status) in people)
-            if (!Services.SmtpService.IsValidAddress(address) || HasControl(name) || HasControl(status))
+            if (!IsBareAddress(address) || HasControl(name) || HasControl(status))
                 return $"The invitation has a malformed participant: '{address}'";
         return null;
 
         static bool HasControl(string? value) => value is not null && value.Any(char.IsControl);
+
+        // Only the address itself: comments and display names would be written into the line as they are.
+        static bool IsBareAddress(string address) => Services.SmtpService.IsValidAddress(address)
+            && !address.Any(c => char.IsControl(c) || char.IsWhiteSpace(c) || c is '(' or ')' or '<' or '>' or ',' or ';' or '"');
     }
 
     /// <summary>Writes the event as an iCalendar object with times in UTC.</summary>
@@ -103,12 +107,12 @@ public sealed record MailCalendarInvite
         if (!string.IsNullOrEmpty(Description)) Line($"DESCRIPTION:{Escape(Description)}");
         if (!string.IsNullOrEmpty(Location)) Line($"LOCATION:{Escape(Location)}");
         if (Method == MailCalendarMethod.Cancel) Line("STATUS:CANCELLED");
-        if (Organizer is not null) Line($"ORGANIZER{Name(Organizer.Name)}:mailto:{Organizer.Address}");
+        if (Organizer is not null) Line($"ORGANIZER{Name(Organizer.Name)}:mailto:{Clean(Organizer.Address)}");
         foreach (var attendee in Attendees)
         {
             var status = attendee.Status ?? "NEEDS-ACTION";
             var rsvp = Method == MailCalendarMethod.Request ? ";RSVP=TRUE" : "";
-            Line($"ATTENDEE{Name(attendee.Name)};PARTSTAT={Parameter(status)}{rsvp}:mailto:{attendee.Address}");
+            Line($"ATTENDEE{Name(attendee.Name)};PARTSTAT={Parameter(Clean(status))}{rsvp}:mailto:{Clean(attendee.Address)}");
         }
         Line("END:VEVENT");
         Line("END:VCALENDAR");
@@ -117,7 +121,9 @@ public sealed record MailCalendarInvite
         static string Utc(DateTimeOffset value) => value.UtcDateTime.ToString("yyyyMMdd'T'HHmmss'Z'", CultureInfo.InvariantCulture);
         static string Escape(string value) => value.ReplaceLineEndings("\n").Replace("\\", "\\\\").Replace(";", "\\;").Replace(",", "\\,").Replace("\n", "\\n");
         static string Parameter(string value) => value.Replace("\"", "'").IndexOfAny([':', ';', ',']) >= 0 ? $"\"{value.Replace("\"", "'")}\"" : value.Replace("\"", "'");
-        static string Name(string? name) => string.IsNullOrWhiteSpace(name) ? "" : $";CN=\"{name.Replace("\"", "'")}\"";
+        static string Name(string? name) => string.IsNullOrWhiteSpace(name) ? "" : $";CN=\"{Clean(name).Replace("\"", "'")}\"";
+        // Nothing may start a new content line, also when the event was never validated.
+        static string Clean(string value) => string.Concat(value.Where(c => !char.IsControl(c) && c is not '\u2028' and not '\u2029'));
 
         // Content lines are folded at 75 octets, never inside a character.
         void Line(string line)
@@ -187,29 +193,29 @@ public sealed record MailCalendarInvite
                         break;
                 }
             }
+
+            if (!seenEvent || uid is null || start is null)
+                return MailErrors.Validation(MailErrorCodes.InvalidCalendar, "The calendar data has no complete event");
+
+            return new MailCalendarInvite
+            {
+                Uid = uid,
+                Summary = summary ?? "",
+                Start = start.Value,
+                End = end ?? start.Value + (duration ?? (allDay ? TimeSpan.FromDays(1) : TimeSpan.Zero)),
+                IsAllDay = allDay,
+                Description = description,
+                Location = location,
+                Organizer = organizer,
+                Attendees = attendees.AsReadOnly(),
+                Sequence = sequence,
+                Method = method
+            };
         }
         catch (Exception ex) when (ex is FormatException or OverflowException or ArgumentException)
         {
             return MailErrors.Validation(MailErrorCodes.InvalidCalendar, "The calendar data is malformed");
         }
-
-        if (!seenEvent || uid is null || start is null)
-            return MailErrors.Validation(MailErrorCodes.InvalidCalendar, "The calendar data has no complete event");
-
-        return new MailCalendarInvite
-        {
-            Uid = uid,
-            Summary = summary ?? "",
-            Start = start.Value,
-            End = end ?? start.Value + (duration ?? (allDay ? TimeSpan.FromDays(1) : TimeSpan.Zero)),
-            IsAllDay = allDay,
-            Description = description,
-            Location = location,
-            Organizer = organizer,
-            Attendees = attendees.AsReadOnly(),
-            Sequence = sequence,
-            Method = method
-        };
 
         static (string Name, Dictionary<string, string> Parameters, string Value) Split(string line)
         {

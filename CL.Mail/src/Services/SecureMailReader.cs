@@ -78,7 +78,10 @@ public static class SecureMailReader
             {
                 if (entity is MultipartEncrypted pgpEncrypted)
                 {
-                    entity = pgpEncrypted.Decrypt(pgp, out var signatures, cancellationToken);
+                    var (content, signatures, tooLarge) = await DecryptPgpAsync(pgpEncrypted, pgp, options.Limits, cancellationToken).ConfigureAwait(false);
+                    if (tooLarge)
+                        return MailErrors.Validation(MailErrorCodes.MessageTooLarge, "The decrypted content is larger than the limit allows");
+                    entity = content;
                     encrypted = true;
                     if (signatures is { Count: > 0 }) Check(signatures, isPgp: true);
                 }
@@ -89,6 +92,8 @@ public static class SecureMailReader
                     CryptographyContext context = isPgp ? pgp : smime;
                     var content = multipart[0];
                     DigitalSignatureCollection? signatures = null;
+                    if (isPgp && IsCompressed(multipart[1]))
+                        return MailErrors.Validation(MailErrorCodes.ProtectionFailed, "The signature is compressed, which a signature never needs to be");
                     try { signatures = multipart.Verify(context, cancellationToken); }
                     catch (Exception ex) when (ex is not OperationCanceledException) { signed = true; valid = false; }
                     if (signatures is not null) Check(signatures, isPgp);
@@ -139,6 +144,68 @@ public static class SecureMailReader
         catch (Exception ex)
         {
             return MailErrors.Validation(MailErrorCodes.ProtectionFailed, "The message could not be decrypted or verified", ex.GetType().Name);
+        }
+    }
+
+    /// <summary>
+    /// Decrypts a PGP/MIME body into at most as many bytes as a raw message may have: compressed content can otherwise
+    /// expand thousands of times.
+    /// </summary>
+    private static async Task<(MimeEntity? Content, DigitalSignatureCollection? Signatures, bool TooLarge)> DecryptPgpAsync(
+        MultipartEncrypted encrypted, OpenPgpContext pgp, MailReadLimits limits, CancellationToken cancellationToken)
+    {
+        if (encrypted.Count < 2 || encrypted[1] is not MimePart { Content: { } data })
+            throw new FormatException("The encrypted message has no encrypted part");
+
+        using var cipher = new MemoryStream();
+        data.DecodeTo(cipher, cancellationToken);
+        cipher.Position = 0;
+        using var plain = new BoundedWriteStream(Math.Clamp(limits.MaxMessageBytes, 1, 134_217_728) * 2 + 65_536);
+        DigitalSignatureCollection? signatures;
+        try { signatures = pgp.DecryptTo(cipher, plain, cancellationToken); }
+        catch (Exception) when (plain.Exceeded) { return (null, null, true); }
+
+        plain.Position = 0;
+        return (await MimeEntity.LoadAsync(plain, cancellationToken).ConfigureAwait(false), signatures, false);
+    }
+
+    private static bool IsCompressed(MimeEntity signaturePart)
+    {
+        if (signaturePart is not MimePart { Content: { } data }) return false;
+        using var bytes = new MemoryStream();
+        data.DecodeTo(bytes);
+        bytes.Position = 0;
+        using var decoded = Org.BouncyCastle.Bcpg.OpenPgp.PgpUtilities.GetDecoderStream(bytes);
+        return new Org.BouncyCastle.Bcpg.OpenPgp.PgpObjectFactory(decoded).NextPgpObject() is Org.BouncyCastle.Bcpg.OpenPgp.PgpCompressedData;
+    }
+
+    private sealed class BoundedWriteStream(long most) : MemoryStream
+    {
+        public bool Exceeded { get; private set; }
+
+        public override void Write(byte[] buffer, int offset, int count)
+        {
+            Ensure(count);
+            base.Write(buffer, offset, count);
+        }
+
+        public override void Write(ReadOnlySpan<byte> buffer)
+        {
+            Ensure(buffer.Length);
+            base.Write(buffer);
+        }
+
+        public override void WriteByte(byte value)
+        {
+            Ensure(1);
+            base.WriteByte(value);
+        }
+
+        private void Ensure(int count)
+        {
+            if (Position + count <= most) return;
+            Exceeded = true;
+            throw new IOException("The content is larger than the limit allows");
         }
     }
 }

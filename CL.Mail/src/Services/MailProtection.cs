@@ -105,19 +105,43 @@ internal sealed class MemoryPgpContext : OpenPgpContext
         if (_secret.Count == 0) throw new InvalidOperationException("The PGP secret key block holds no key");
     }
 
+    private const int SignFlag = 0x02;
+    private const int EncryptFlags = 0x04 | 0x08;
+
+    /// <summary>The usage a key's own signatures declare, or 0 when they declare none.</summary>
+    private static int Usage(PgpPublicKey key, long masterKeyId)
+    {
+        var flags = 0;
+        foreach (PgpSignature signature in key.GetSignatures())
+            if (signature.KeyId == masterKeyId && signature.GetHashedSubPackets() is { } packets)
+                flags |= packets.GetKeyFlags();
+        return flags;
+    }
+
+    private static bool Usable(PgpPublicKey key) => !key.HasRevocation()
+        && (key.GetValidSeconds() == 0 || key.CreationTime.AddSeconds(key.GetValidSeconds()) > DateTime.UtcNow);
+
+    // A key that declares the usage beats one that declares nothing; a subkey beats the primary key.
+    private static int Rank(int usage, int wanted, bool isMaster) => ((usage & wanted) != 0 ? 0 : 2) + (isMaster ? 1 : 0);
+
     public PgpSecretKey SigningKey() =>
-        _secret.SelectMany(entry => entry.Ring.GetSecretKeys()).FirstOrDefault(key => key.IsSigningKey && !key.IsPrivateKeyEmpty)
-        ?? throw new InvalidOperationException("The PGP secret key cannot sign");
+        _secret.SelectMany(entry => entry.Ring.GetSecretKeys()
+                .Select(key => (Key: key, Usage: Usage(key.PublicKey, entry.Ring.GetPublicKey().KeyId))))
+            .Where(c => c.Key.IsSigningKey && !c.Key.IsPrivateKeyEmpty && Usable(c.Key.PublicKey) && (c.Usage == 0 || (c.Usage & SignFlag) != 0))
+            .OrderBy(c => Rank(c.Usage, SignFlag, c.Key.IsMasterKey))
+            .Select(c => c.Key)
+            .FirstOrDefault()
+        ?? throw new InvalidOperationException("The PGP secret key cannot sign, is expired or is revoked");
 
     public static PgpPublicKey EncryptionKey(string armored)
     {
         using var stream = Decode(armored);
-        var keys = new PgpPublicKeyRingBundle(stream).GetKeyRings().SelectMany(ring => ring.GetPublicKeys())
-            .Where(key => key.IsEncryptionKey && !key.HasRevocation()
-                && (key.GetValidSeconds() == 0 || key.CreationTime.AddSeconds(key.GetValidSeconds()) > DateTime.UtcNow))
-            .ToList();
-        // A ring's subkey is preferred over its primary key.
-        return keys.FirstOrDefault(key => !key.IsMasterKey) ?? keys.FirstOrDefault()
+        return new PgpPublicKeyRingBundle(stream).GetKeyRings()
+                .SelectMany(ring => ring.GetPublicKeys().Select(key => (Key: key, Usage: Usage(key, ring.GetPublicKey().KeyId))))
+                .Where(c => c.Key.IsEncryptionKey && Usable(c.Key) && (c.Usage == 0 || (c.Usage & EncryptFlags) != 0))
+                .OrderBy(c => Rank(c.Usage, EncryptFlags, c.Key.IsMasterKey))
+                .Select(c => c.Key)
+                .FirstOrDefault()
             ?? throw new InvalidOperationException("A PGP public key cannot encrypt, is expired or is revoked");
     }
 
@@ -131,7 +155,9 @@ internal sealed class MemoryPgpContext : OpenPgpContext
         Task.FromResult(GetPublicKeyRing(keyId, cancellationToken));
 
     protected override PgpSecretKey GetSecretKey(long keyId, CancellationToken cancellationToken) =>
-        _secret.Select(entry => entry.Ring.GetSecretKey(keyId)).FirstOrDefault(key => key is not null)!;
+        _secret.Select(entry => entry.Ring.GetSecretKey(keyId)).FirstOrDefault(key => key is not null)
+        // Thrown, not null: MimeKit then goes on to the next recipient of the message.
+        ?? throw new PrivateKeyNotFoundException(keyId, "No secret key for this recipient");
 
     public override IList<PgpPublicKey> GetPublicKeys(IEnumerable<MailboxAddress> mailboxes, CancellationToken cancellationToken = default) =>
         throw new NotSupportedException("Recipient keys are passed explicitly");

@@ -104,13 +104,13 @@ public sealed class Pop3Service : IDisposable
     {
         ArgumentNullException.ThrowIfNull(uniqueIds);
         var wanted = uniqueIds.ToHashSet(StringComparer.Ordinal);
-        return SessionAsync<int>("Error deleting POP3 messages", async client =>
+        return SessionAsync<int>("Error deleting POP3 messages", commits: true, work: async client =>
         {
             var ids = await client.GetMessageUidsAsync(cancellationToken).ConfigureAwait(false);
             var indexes = Enumerable.Range(0, ids.Count).Where(i => wanted.Contains(ids[i])).ToList();
             if (indexes.Count > 0) await client.DeleteMessagesAsync(indexes, cancellationToken).ConfigureAwait(false);
             return indexes.Count;
-        }, cancellationToken);
+        }, cancellationToken: cancellationToken);
     }
 
     private static async Task<int> IndexOfAsync(Pop3Client client, string uniqueId, CancellationToken cancellationToken)
@@ -119,12 +119,14 @@ public sealed class Pop3Service : IDisposable
         return ids.IndexOf(uniqueId);
     }
 
-    private async Task<Result<T>> SessionAsync<T>(string what, Func<Pop3Client, Task<Result<T>>> work, CancellationToken cancellationToken)
+    private async Task<Result<T>> SessionAsync<T>(string what, Func<Pop3Client, Task<Result<T>>> work,
+        CancellationToken cancellationToken, bool commits = false)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         try
         {
-            using var client = new Pop3Client { Timeout = _config.TimeoutSeconds * 1000 };
+            var quit = new QuitReply();
+            using var client = new Pop3Client(quit) { Timeout = _config.TimeoutSeconds * 1000 };
             MailConnection.ApplyTls(client, _config.Tls);
             var security = _config.SecurityMode switch
             {
@@ -140,12 +142,45 @@ public sealed class Pop3Service : IDisposable
             var result = await work(client).ConfigureAwait(false);
             // QUIT commits deletions. A failed operation leaves without it, so the server discards them.
             await client.DisconnectAsync(result.IsSuccess, cancellationToken).ConfigureAwait(false);
+            if (commits && result.IsSuccess && !quit.Accepted)
+            {
+                _logger?.Warning($"{what}: the server did not confirm the deletions");
+                return quit.Text.Length > 0
+                    ? MailErrors.Validation(MailErrorCodes.Pop3Rejected, $"The server did not delete the messages: {quit.Text}")
+                    : MailErrors.Unavailable(MailErrorCodes.Pop3ConnectionFailed, "The connection was lost before the server confirmed the deletions");
+            }
             return result;
         }
         catch (Exception ex)
         {
             return Fail(ex, what);
         }
+    }
+
+    /// <summary>Keeps what the server answered to QUIT. Nothing sent earlier, credentials included, is recorded.</summary>
+    private sealed class QuitReply : IProtocolLogger
+    {
+        private readonly System.Text.StringBuilder _reply = new();
+        private bool _quitting;
+
+        public IAuthenticationSecretDetector? AuthenticationSecretDetector { get; set; }
+        public bool Accepted => Text.StartsWith("+OK", StringComparison.Ordinal);
+        public string Text => _reply.ToString().Trim();
+
+        public void LogConnect(Uri uri) { }
+
+        public void LogClient(byte[] buffer, int offset, int count)
+        {
+            if (buffer.AsSpan(offset, count).StartsWith("QUIT"u8)) _quitting = true;
+        }
+
+        public void LogServer(byte[] buffer, int offset, int count)
+        {
+            if (_quitting && _reply.Length < 500)
+                _reply.Append(System.Text.Encoding.ASCII.GetString(buffer, offset, Math.Min(count, 500)));
+        }
+
+        public void Dispose() { }
     }
 
     private Error Fail(Exception exception, string what)

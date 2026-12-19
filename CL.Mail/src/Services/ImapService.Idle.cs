@@ -83,6 +83,7 @@ public sealed partial class ImapService
                 var imapFolder = await GetImapFolderAsync(client, folder, FolderAccess.ReadOnly, cancellationToken).ConfigureAwait(false);
                 if (imapFolder is null)
                     return MailErrors.NotFound(MailErrorCodes.FolderNotFound, $"Folder '{folder}' not found");
+                await client.NoOpAsync(cancellationToken).ConfigureAwait(false);
                 watch.UidValidity = imapFolder.UidValidity;
                 watch.HighestUid = await HighestUidAsync(imapFolder, cancellationToken).ConfigureAwait(false);
             }

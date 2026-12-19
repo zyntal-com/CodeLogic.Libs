@@ -199,8 +199,7 @@ public sealed partial class MailLibrary : ILibrary, IConfigReloadable
             _imap = BuildImap(context, current);
             if (old is not null)
             {
-                await old.DisconnectAsync(cancellationToken).ConfigureAwait(false);
-                old.Dispose();
+                await old.RetireAsync(cancellationToken).ConfigureAwait(false);
                 context.Logger.Warning(
                     "IMAP settings changed: the previous IMAP connection was closed. " +
                     "Re-read MailLibrary.Imap and restart IDLE if it was running.");

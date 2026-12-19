@@ -101,6 +101,8 @@ public sealed partial class MailBuilder
     public MailBuilder Forwarding(ReceivedMessage original, string? note = null)
     {
         ArgumentNullException.ThrowIfNull(original);
+        if (original.ContentTruncated)
+            throw new InvalidOperationException("The original was not read in full: raise the size limits before forwarding it.");
         var parts = original.Attachments.Concat(original.InlineParts.Where(part => part.ContentId is not null)).ToList();
         if (parts.Any(part => part.Content is null))
             throw new InvalidOperationException("An attachment has no content: fetch the message with GetMessageAsync, or raise the size limits.");
@@ -110,8 +112,8 @@ public sealed partial class MailBuilder
             "---------- Forwarded message ----------",
             $"From: {(original.From is null ? "" : Format(new MailContact(original.From, original.FromName)))}",
             $"Date: {Day(original.Date)}",
-            $"Subject: {original.Subject}",
-            $"To: {string.Join(", ", original.To)}"
+            $"Subject: {OneLine(original.Subject)}",
+            $"To: {OneLine(string.Join(", ", original.To))}"
         };
         var intro = string.IsNullOrEmpty(note) ? "" : note + "\n\n";
 
@@ -136,7 +138,7 @@ public sealed partial class MailBuilder
     public static string Quote(ReceivedMessage original)
     {
         ArgumentNullException.ThrowIfNull(original);
-        var text = new StringBuilder($"On {Day(original.Date)}, {original.FromName ?? original.From ?? "someone"} wrote:");
+        var text = new StringBuilder($"On {Day(original.Date)}, {OneLine(original.FromName ?? original.From ?? "someone")} wrote:");
         foreach (var line in (original.TextBody ?? "").ReplaceLineEndings("\n").TrimEnd('\n').Split('\n'))
             text.Append('\n').Append(line.StartsWith('>') ? ">" : "> ").Append(line);
         return text.ToString();
@@ -147,7 +149,11 @@ public sealed partial class MailBuilder
     private static string Bracket(string id) => $"<{id.Trim().Trim('<', '>')}>";
 
     private static string Format(MailContact contact) =>
-        string.IsNullOrWhiteSpace(contact.Name) ? contact.Address : new MailboxAddress(contact.Name, contact.Address).ToString();
+        string.IsNullOrWhiteSpace(contact.Name) ? contact.Address : new MailboxAddress(OneLine(contact.Name), contact.Address).ToString();
+
+    // Received names and subjects can decode to line breaks, which would read as lines of your own.
+    private static string OneLine(string? value) =>
+        string.Concat((value ?? "").Select(c => char.IsControl(c) || c is '\u2028' or '\u2029' ? ' ' : c));
 
     private static string Prefixed(string prefix, string? subject)
     {

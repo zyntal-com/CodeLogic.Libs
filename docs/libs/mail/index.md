@@ -130,7 +130,7 @@ var forward = mail.CreateMessage()
     .Build();
 ```
 
-`ReplyingTo` uses the original's `Reply-To`, else its sender, sets a `Re:` subject, `In-Reply-To` and `References`. `Forwarding` throws when an attachment has no content, so none is dropped silently.
+`ReplyingTo` uses the original's `Reply-To`, else its sender, sets a `Re:` subject, `In-Reply-To` and `References`. `Forwarding` throws when an attachment has no content or the original was cut off by a size limit, so nothing is dropped silently.
 
 ### Calendar invitations
 

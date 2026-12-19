@@ -219,6 +219,23 @@ public sealed class LiveImapTests
     }
 
     [FactRequiresEnv(Env, Skip)]
+    public async Task A_folder_already_selected_and_empty_still_shows_new_mail()
+    {
+        using var reader = Service();
+        using var sender = Service();
+        var empty = await Ok(reader.FetchMessagesAfterAsync("INBOX", 0));
+
+        var first = await Add(sender, Simple("first"));
+        var polled = await Ok(reader.FetchMessagesAfterAsync("INBOX", 0));
+        await Add(sender, Simple("second"));
+        var page = await Ok(reader.FetchMessagesAsync("INBOX", 0, 10));
+
+        Assert.Empty(empty.Messages);
+        Assert.Equal(first, Assert.Single(polled.Messages).Uid);
+        Assert.Equal(["second", "first"], page.Select(m => m.Subject));
+    }
+
+    [FactRequiresEnv(Env, Skip)]
     public async Task Search_finds_by_message_id_and_header_and_pages()
     {
         using var imap = Service();

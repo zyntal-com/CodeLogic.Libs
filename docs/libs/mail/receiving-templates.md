@@ -326,7 +326,7 @@ await mail.Pop3.DownloadMessageAsync(id, stream);          // raw .eml
 await mail.Pop3.DeleteMessagesAsync([id]);
 ```
 
-Each call is its own session. `Pop3.MaxMessageBytes` (32 MiB) limits what is read.
+Each call is its own session. `Pop3.MaxMessageBytes` (32 MiB) limits what is read. `DeleteMessagesAsync` succeeds only when the server confirms the deletions.
 
 ## Raw messages
 
@@ -357,7 +357,7 @@ var opened = await SecureMailReader.OpenAsync(raw, new MailOpenOptions
 });
 ```
 
-The result holds the readable `Message` and `WasEncrypted`, `WasSigned`, `SignatureValid`, `SignerTrusted` and `SignerAddresses`. A valid signature says who signed, not that the signer is the sender: compare `SignerAddresses` with `message.From`. Certificate revocation is not checked, and only a signature around the whole content is verified (PGP/MIME and S/MIME, not inline PGP in the text).
+The result holds the readable `Message` and `WasEncrypted`, `WasSigned`, `SignatureValid`, `SignerTrusted` and `SignerAddresses`. A valid signature says who signed, not that the signer is the sender: compare `SignerAddresses` with `message.From`. Decrypted PGP content over twice `Limits.MaxMessageBytes` gives `mail.message_too_large`, so a compressed message cannot exhaust memory. Certificate revocation is not checked, and only a signature around the whole content is verified (PGP/MIME and S/MIME, not inline PGP in the text).
 
 ## Templates
 

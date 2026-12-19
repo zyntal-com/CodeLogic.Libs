@@ -100,6 +100,44 @@ public sealed partial class ImapService : IDisposable
         }
     }
 
+    /// <summary>
+    /// Closes a service that a config change replaced. Calls still waiting for the connection fail instead of opening a
+    /// new one with the old settings.
+    /// </summary>
+    internal async Task RetireAsync(CancellationToken cancellationToken)
+    {
+        if (_disposed) return;
+        _disposed = true;   // from here on no call takes the connection
+        try
+        {
+            StopIdle();
+            var done = Volatile.Read(ref _idleDone);
+            try { done?.Cancel(); }
+            catch (ObjectDisposedException) { /* the IDLE already ended */ }
+
+            await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+            try
+            {
+                if (_client is { IsConnected: true })
+                    await _client.DisconnectAsync(true, cancellationToken).ConfigureAwait(false);
+            }
+            finally
+            {
+                _client?.Dispose();
+                _client = null;
+                _gate.Release();
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger?.Debug($"Closing a replaced IMAP connection failed: {ex.Message}");
+        }
+        finally
+        {
+            (_ownedTokenProvider as IDisposable)?.Dispose();
+        }
+    }
+
     // ── Connection helpers ────────────────────────────────────────────────────
 
     /// <summary>
@@ -123,6 +161,11 @@ public sealed partial class ImapService : IDisposable
         finally
         {
             Interlocked.Decrement(ref _pendingCalls);
+        }
+        if (_disposed)
+        {
+            _gate.Release();
+            ObjectDisposedException.ThrowIf(true, this);
         }
         return new Releaser(_gate);
     }
@@ -239,6 +282,10 @@ public sealed partial class ImapService : IDisposable
     {
         switch (ex)
         {
+            case ObjectDisposedException when _disposed:
+                _logger?.Warning($"{what}: the service was closed");
+                return MailErrors.Unavailable(MailErrorCodes.ImapConnectionFailed,
+                    "This IMAP service was closed, for example by a config change: read MailLibrary.Imap again");
             case OperationCanceledException:
                 _logger?.Warning($"{what}: cancelled");
                 return MailErrors.Cancelled();

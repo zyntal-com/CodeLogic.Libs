@@ -99,8 +99,7 @@ public sealed partial class MailLibrary
         {
             if (account.Imap is not null)
             {
-                await account.Imap.DisconnectAsync(cancellationToken).ConfigureAwait(false);
-                account.Imap.Dispose();
+                await account.Imap.RetireAsync(cancellationToken).ConfigureAwait(false);
             }
             account.Pop3?.Dispose();
         }

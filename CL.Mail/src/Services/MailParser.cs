@@ -40,11 +40,19 @@ public static class MailParser
         using var raw = new MemoryStream();
         var buffer = new byte[81_920];
         int read;
-        while ((read = await eml.ReadAsync(buffer, cancellationToken).ConfigureAwait(false)) > 0)
+        try
         {
-            if (raw.Length + read > most)
-                return MailErrors.Validation(MailErrorCodes.MessageTooLarge, "The message is larger than the limit allows");
-            raw.Write(buffer, 0, read);
+            while ((read = await eml.ReadAsync(buffer, cancellationToken).ConfigureAwait(false)) > 0)
+            {
+                if (raw.Length + read > most)
+                    return MailErrors.Validation(MailErrorCodes.MessageTooLarge, "The message is larger than the limit allows");
+                raw.Write(buffer, 0, read);
+            }
+        }
+        catch (OperationCanceledException) { return MailErrors.Cancelled(); }
+        catch (IOException ex)
+        {
+            return MailErrors.Validation(MailErrorCodes.InvalidMessage, "The message could not be read", ex.GetType().Name);
         }
         if (raw.Length == 0) return MailErrors.Validation(MailErrorCodes.InvalidMessage, "The message is empty");
         raw.Position = 0;
@@ -58,6 +66,7 @@ public static class MailParser
             }
             return mime;
         }
+        catch (OperationCanceledException) { return MailErrors.Cancelled(); }
         catch (FormatException ex)
         {
             return MailErrors.Validation(MailErrorCodes.InvalidMessage, "The message could not be parsed", ex.GetType().Name);

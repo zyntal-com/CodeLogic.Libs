@@ -30,6 +30,8 @@ public sealed partial class ImapService
             if (imapFolder is null)
                 return MailErrors.NotFound(MailErrorCodes.FolderNotFound, $"Folder '{folder}' not found");
 
+            // A folder selected by an earlier call knows about new mail only after the server is asked.
+            await client.NoOpAsync(cancellationToken).ConfigureAwait(false);
             var total = imapFolder.Count;
             if (total == 0 || offset >= total)
                 return Result<IReadOnlyList<ReceivedMessage>>.Success(Array.Empty<ReceivedMessage>());
