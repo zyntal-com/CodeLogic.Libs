@@ -15,6 +15,12 @@ public sealed class NewMailEventArgs : EventArgs
 
     /// <summary>Total message count in the folder after the new messages.</summary>
     public int MessageCount { get; init; }
+
+    /// <summary>The folder's UIDVALIDITY, which the <see cref="NewUids"/> belong to.</summary>
+    public uint UidValidity { get; init; }
+
+    /// <summary>UIDs of the messages that arrived since the last event, ascending.</summary>
+    public IReadOnlyList<uint> NewUids { get; init; } = [];
 }
 
 // RFC 2177 IDLE: the background loop, its start/stop and the NewMailReceived event.
@@ -28,9 +34,18 @@ public sealed partial class ImapService
     /// <summary>Fired when new mail is detected during IDLE monitoring.</summary>
     public event EventHandler<NewMailEventArgs>? NewMailReceived;
 
+    // What the loop knows about the watched folder. Only touched while the gate is held.
+    private sealed class IdleWatch
+    {
+        public uint UidValidity;
+        public uint HighestUid;
+        public bool Dirty;   // the folder may hold mail that has not been looked at
+    }
+
     /// <summary>
     /// Starts RFC 2177 IDLE monitoring on the given folder.
-    /// Fires <see cref="NewMailReceived"/> when new messages arrive.
+    /// Fires <see cref="NewMailReceived"/> as soon as new messages arrive, with their UIDs, including those that
+    /// arrived while the connection was down or busy with other calls.
     /// <para>
     /// Requires <see cref="ImapConfig.EnableIdle"/>; when it is <c>false</c> the call fails with
     /// <see cref="MailErrorCodes.ImapConfigInvalid"/>. The loop reconnects after a dropped connection and
@@ -54,7 +69,7 @@ public sealed partial class ImapService
         var started = false;
         try
         {
-            int initialCount;
+            var watch = new IdleWatch();
             using (await LockAsync(cancellationToken).ConfigureAwait(false))
             {
                 var client = await EnsureConnectedAsync(cancellationToken).ConfigureAwait(false);
@@ -68,7 +83,9 @@ public sealed partial class ImapService
                 var imapFolder = await GetImapFolderAsync(client, folder, FolderAccess.ReadOnly, cancellationToken).ConfigureAwait(false);
                 if (imapFolder is null)
                     return MailErrors.NotFound(MailErrorCodes.FolderNotFound, $"Folder '{folder}' not found");
-                initialCount = imapFolder.Count;
+                await client.NoOpAsync(cancellationToken).ConfigureAwait(false);
+                watch.UidValidity = imapFolder.UidValidity;
+                watch.HighestUid = await HighestUidAsync(imapFolder, cancellationToken).ConfigureAwait(false);
             }
 
             var stop = new CancellationTokenSource();
@@ -77,7 +94,7 @@ public sealed partial class ImapService
             {
                 _idleCts = stop;
                 _idleAbort = abort;
-                _idleTask = Task.Run(() => IdleLoopAsync(folder, initialCount, stop.Token, abort.Token), CancellationToken.None);
+                _idleTask = Task.Run(() => IdleLoopAsync(folder, watch, stop.Token, abort.Token), CancellationToken.None);
             }
             started = true;
 
@@ -95,15 +112,24 @@ public sealed partial class ImapService
         }
     }
 
-    private async Task IdleLoopAsync(string folder, int lastCount, CancellationToken stopToken, CancellationToken abortToken)
+    private async Task IdleLoopAsync(string folder, IdleWatch watch, CancellationToken stopToken, CancellationToken abortToken)
     {
         var refresh = TimeSpan.FromMinutes(_config.IdleRefreshMinutes);
         ImapClient? boundClient = null;
         IMailFolder? imapFolder = null;
 
+        // The server reports changes through this while IDLE (or any other command) is running; ending the IDLE is what
+        // lets the loop look. The count alone does not tell: it is unchanged when one message goes as another arrives.
+        void OnCountChanged(object? sender, EventArgs e)
+        {
+            watch.Dirty = true;
+            try { Volatile.Read(ref _idleDone)?.Cancel(); }
+            catch (ObjectDisposedException) { /* the IDLE already ended */ }
+        }
+
         while (!stopToken.IsCancellationRequested)
         {
-            int? newCount = null;
+            NewMailEventArgs? arrived = null;
             try
             {
                 await _gate.WaitAsync(stopToken).ConfigureAwait(false);
@@ -114,17 +140,25 @@ public sealed partial class ImapService
                     // A reconnect replaces the client: the folder object of the old one is dead, so resolve it again.
                     if (imapFolder is null || !ReferenceEquals(boundClient, client))
                     {
+                        if (imapFolder is not null) imapFolder.CountChanged -= OnCountChanged;
                         imapFolder = await GetImapFolderAsync(client, folder, FolderAccess.None, stopToken).ConfigureAwait(false)
                             ?? throw new FolderNotFoundException(folder);
+                        imapFolder.CountChanged += OnCountChanged;
                         boundClient = client;
+                        watch.Dirty = true;
                     }
 
                     // A call on another folder closes this one (IMAP selects one folder at a time).
                     if (!imapFolder.IsOpen)
+                    {
                         await imapFolder.OpenAsync(FolderAccess.ReadOnly, stopToken).ConfigureAwait(false);
-                    newCount = CheckNewMail(imapFolder, ref lastCount);
+                        watch.Dirty = true;
+                    }
 
-                    if (newCount is null)
+                    if (watch.Dirty)
+                        arrived = await CheckNewMailAsync(imapFolder, watch, stopToken).ConfigureAwait(false);
+
+                    if (arrived is null)
                     {
                         var done = new CancellationTokenSource();
                         Interlocked.Exchange(ref _idleDone, done);
@@ -145,7 +179,8 @@ public sealed partial class ImapService
                             done.Dispose();
                         }
 
-                        newCount = CheckNewMail(imapFolder, ref lastCount);
+                        if (watch.Dirty && !stopToken.IsCancellationRequested)
+                            arrived = await CheckNewMailAsync(imapFolder, watch, stopToken).ConfigureAwait(false);
                     }
                 }
                 finally
@@ -157,6 +192,7 @@ public sealed partial class ImapService
             catch (Exception ex)
             {
                 _logger?.Error($"IDLE error, retrying: {ex.Message}");
+                if (imapFolder is not null) imapFolder.CountChanged -= OnCountChanged;
                 imapFolder = null;
                 try { await Task.Delay(5_000, stopToken).ConfigureAwait(false); }
                 catch (OperationCanceledException) { break; }
@@ -164,23 +200,49 @@ public sealed partial class ImapService
             }
 
             // Raised outside the lock, so a handler may call this service.
-            if (newCount is { } count)
+            if (arrived is not null)
             {
-                _logger?.Info($"New mail in '{folder}': {count} messages");
-                try { NewMailReceived?.Invoke(this, new NewMailEventArgs { FolderName = folder, MessageCount = count }); }
+                _logger?.Info($"New mail in '{folder}': {arrived.NewUids.Count} new, {arrived.MessageCount} in total");
+                try { NewMailReceived?.Invoke(this, arrived); }
                 catch (Exception ex) { _logger?.Error("NewMailReceived handler threw", ex); }
             }
         }
 
+        if (imapFolder is not null) imapFolder.CountChanged -= OnCountChanged;
         _logger?.Info("IDLE monitoring stopped");
     }
 
-    private static int? CheckNewMail(IMailFolder folder, ref int lastCount)
+    // UIDs above the highest one seen are new, however the message count moved meanwhile.
+    private static async Task<NewMailEventArgs?> CheckNewMailAsync(IMailFolder folder, IdleWatch watch, CancellationToken cancellationToken)
     {
-        var count = folder.Count;
-        var grew = count > lastCount;
-        lastCount = count;
-        return grew ? count : null;
+        watch.Dirty = false;   // before looking: a change reported meanwhile marks it again
+        if (folder.UidValidity != watch.UidValidity)
+        {
+            watch.UidValidity = folder.UidValidity;
+            watch.HighestUid = await HighestUidAsync(folder, cancellationToken).ConfigureAwait(false);
+            return null;
+        }
+
+        var found = await UidsAboveAsync(folder, watch.HighestUid, cancellationToken).ConfigureAwait(false);
+        if (found.Count == 0) return null;
+        watch.HighestUid = found[^1].Id;
+        return new NewMailEventArgs
+        {
+            FolderName = folder.FullName,
+            MessageCount = folder.Count,
+            UidValidity = folder.UidValidity,
+            NewUids = found.Select(uid => uid.Id).ToList()
+        };
+    }
+
+    private static async Task<uint> HighestUidAsync(IMailFolder folder, CancellationToken cancellationToken)
+    {
+        if (folder.Count > 0)
+        {
+            var last = await folder.FetchAsync(folder.Count - 1, folder.Count - 1, MessageSummaryItems.UniqueId, cancellationToken).ConfigureAwait(false);
+            if (last.Count > 0) return last[0].UniqueId.Id;
+        }
+        return folder.UidNext is { } next && next.IsValid ? next.Id - 1 : 0;
     }
 
     /// <summary>

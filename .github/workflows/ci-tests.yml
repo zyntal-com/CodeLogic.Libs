@@ -383,6 +383,48 @@ jobs:
           dotnet test tests/Storage.Integration.Tests/Storage.Integration.Tests.csproj --configuration Release \
             -p:CodeLogicFromNuGet=true --filter "FullyQualifiedName~MutualTlsLiveTests" --logger "console;verbosity=normal"
 
+  # Live Dovecot (IMAP) and GreenMail (SMTP, POP3) for CL.Mail, from the compose file used for local runs.
+  mail-integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      CL_MAIL_TEST_IMAP_HOST: 127.0.0.1
+      CL_MAIL_TEST_IMAP_PORT: '14993'
+      CL_MAIL_TEST_IMAP_PASS: pass
+      CL_MAIL_TEST_GREENMAIL_HOST: 127.0.0.1
+      CL_MAIL_TEST_GREENMAIL_SMTP_PORT: '14025'
+      CL_MAIL_TEST_GREENMAIL_POP3_PORT: '14111'
+      CL_MAIL_TEST_GREENMAIL_IMAP_PORT: '14144'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Setup .NET 11
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
+        with:
+          global-json-file: global.json
+
+      - name: Start mail servers
+        shell: bash
+        run: |
+          docker compose -f tests/Mail.Tests/docker-compose.yml up -d
+          # A published port accepts connections before the server behind it is ready, so wait for the greetings.
+          for i in {1..60}; do
+            if echo "a logout" | timeout 3 openssl s_client -quiet -connect 127.0.0.1:14993 2>/dev/null | grep -q "OK" \
+              && timeout 3 bash -c 'exec 3<>/dev/tcp/127.0.0.1/14025 && head -c 3 <&3' 2>/dev/null | grep -q 220 \
+              && timeout 3 bash -c 'exec 3<>/dev/tcp/127.0.0.1/14111 && head -c 3 <&3' 2>/dev/null | grep -q OK; then exit 0; fi
+            sleep 1
+          done
+          docker compose -f tests/Mail.Tests/docker-compose.yml logs
+          exit 1
+
+      - name: Run CL.Mail tests
+        run: dotnet test tests/Mail.Tests/Mail.Tests.csproj --configuration Release -p:CodeLogicFromNuGet=true --logger "console;verbosity=normal"
+
+      - name: Server logs on failure
+        if: failure()
+        run: docker compose -f tests/Mail.Tests/docker-compose.yml logs
+
   # Live FTP, SFTP and WebDAV servers plus MinIO, Azurite, fake-gcs-server and Swift SAIO for
   # CL.Storage, so every provider runs against a real protocol without a cloud account. The same compose file is used for local
   # runs, so CI and a developer machine exercise identical servers. Without the CL_STORAGE_TEST_*
