@@ -416,6 +416,8 @@ public static class WritePlanner
                 ExplicitIdentity = map.Identity is { } identityColumn && columns.Contains(identityColumn),
             };
             var ignore = options.IgnoreOnConflict || updateSet.Count == 0;
+            // An added value (a counter, a concurrency token) must not be replayed unless nothing was committed.
+            var adds = !ignore && updateSet.Exists(item => item.Value is BinaryExpr);
             var statement = new UpsertStatement(insert, conflict.Select(names.Of).ToArray())
             {
                 UpdateSet = updateSet,
@@ -445,6 +447,7 @@ public static class WritePlanner
             {
                 FirstRow = first,
                 RequiresTransaction = ctx.Dialect.UpsertRequiresTransaction,
+                RepeatOnDeadlock = ctx.Dialect.UpsertIsAtomic(chunk.Length, ignore) || (chunk.Length == 1 && !adds),
             });
             first += chunk.Length;
         }

@@ -307,6 +307,12 @@ public abstract class SqlDialect
     /// </summary>
     public virtual bool UpsertRequiresTransaction => false;
 
+    /// <summary>
+    /// True when an upsert of <paramref name="rows"/> rows commits or fails as a whole (one statement, or one the executor
+    /// wraps in a transaction), so it can run again after a deadlock.
+    /// </summary>
+    public virtual bool UpsertIsAtomic(int rows, bool ignoreOnConflict) => true;
+
     /// <summary>How many times an upsert binds each row's parameters (SQL Server's two-statement upsert binds them twice).</summary>
     public virtual int UpsertParameterMultiplier => 1;
 
