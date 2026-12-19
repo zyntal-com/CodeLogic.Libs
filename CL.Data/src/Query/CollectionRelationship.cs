@@ -58,7 +58,7 @@ public sealed class CollectionRelationship<TParent, TChild, TKey> : EntityRelati
     private readonly Action<TParent, IReadOnlyList<TChild>> _assign;
     private Func<QueryBuilder<TChild>, QueryBuilder<TChild>>? _shape;
 
-    /// <summary>The collection property, for relationships declared with <see cref="NavigationMapping.HasMany{TParent, TChild, TKey}"/>.
+    /// <summary>The collection property, for relationships declared with <c>NavigationMapping.HasMany</c>.
     /// A unit of work compares it with what an include loaded.</summary>
     internal Func<TParent, IEnumerable<TChild>?>? Navigation { get; init; }
 

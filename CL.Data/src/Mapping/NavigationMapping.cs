@@ -20,6 +20,71 @@ public static class NavigationMapping
     internal delegate Result Visit(DataUnitOfWork work, object parent);
     internal static readonly ConcurrentDictionary<Type, Visit[]> GraphNavigations = new();
 
+    /// <summary>Binds a tracked entity's lazy navigations to the unit of work that tracks it.</summary>
+    internal delegate void Binder(DataUnitOfWork work, object entity);
+    internal static readonly ConcurrentDictionary<Type, Binder[]> LazyBinders = new();
+
+    /// <summary>
+    /// Declares a lazily loaded collection once during startup. An entity read through a unit of work
+    /// (<c>work.Query&lt;T&gt;()</c>) gets the list bound: await <c>LoadAsync()</c> on it, or read it in
+    /// <see cref="LazyLoadMode.Blocking"/> mode. Include it to load it up front. Changes to a loaded list are saved like any
+    /// tracked collection.
+    /// </summary>
+    /// <param name="navigation">The <see cref="LazyList{T}"/> property on the principal.</param>
+    /// <param name="parentKey">Principal value matched to the child foreign key.</param>
+    /// <param name="foreignKey">Mapped child property used for matching and key propagation.</param>
+    /// <returns>A reusable descriptor accepted by Include and Relate.</returns>
+    public static CollectionRelationship<TParent, TChild, TKey> HasMany<TParent, TChild, TKey>(
+        Expression<Func<TParent, LazyList<TChild>>> navigation, Expression<Func<TParent, TKey>> parentKey,
+        Expression<Func<TChild, TKey>> foreignKey) where TParent : class where TChild : class where TKey : notnull
+    {
+        ArgumentNullException.ThrowIfNull(navigation);
+        var get = navigation.Compile(preferInterpretation: true);
+        var relationship = HasMany(Expression.Lambda<Func<TParent, IEnumerable<TChild>>>(navigation.Body, navigation.Parameters),
+            parentKey, foreignKey, (parent, children) => List(parent).SetLoaded(children));
+        AddBinder<TParent>((work, parent) =>
+        {
+            if (get(parent) is { } list) work.BindLazy(list, parent, relationship, row => get(row));
+        });
+        return relationship;
+
+        LazyList<TChild> List(TParent parent) => get(parent) ??
+            throw new InvalidOperationException($"{typeof(TParent).Name}.{((MemberExpression)navigation.Body).Member.Name} is null; initialize it with new().");
+    }
+
+    /// <summary>
+    /// Declares a lazily loaded reference (the row <paramref name="foreignKey"/> points at) once during startup; it loads
+    /// like <see cref="HasMany{TParent, TChild, TKey}(Expression{Func{TParent, LazyList{TChild}}}, Expression{Func{TParent, TKey}}, Expression{Func{TChild, TKey}})"/>.
+    /// </summary>
+    /// <param name="navigation">The <see cref="LazyRef{T}"/> property on the dependent.</param>
+    /// <param name="foreignKey">The dependent's foreign key.</param>
+    /// <param name="targetKey">The unique key of the related row that the foreign key matches.</param>
+    /// <returns>A descriptor accepted by Include.</returns>
+    public static ReferenceRelationship<TParent, TRelated, TKey> HasOne<TParent, TRelated, TKey>(
+        Expression<Func<TParent, LazyRef<TRelated>>> navigation, Expression<Func<TParent, TKey>> foreignKey,
+        Expression<Func<TRelated, TKey>> targetKey) where TParent : class where TRelated : class where TKey : notnull
+    {
+        ArgumentNullException.ThrowIfNull(navigation);
+        ArgumentNullException.ThrowIfNull(foreignKey);
+        if (navigation.Body is not MemberExpression member || member.Expression != navigation.Parameters[0])
+            throw new ArgumentException("Select the reference property.", nameof(navigation));
+        var get = navigation.Compile(preferInterpretation: true);
+        var relationship = new ReferenceRelationship<TParent, TRelated, TKey>(foreignKey.Compile(preferInterpretation: true), targetKey,
+            (parent, related) => (get(parent) ?? throw new InvalidOperationException(
+                $"{typeof(TParent).Name}.{member.Member.Name} is null; initialize it with new().")).SetLoaded(related));
+        AddBinder<TParent>((work, parent) =>
+        {
+            if (get(parent) is { } reference) work.BindLazy(reference, parent, relationship, row => get(row));
+        });
+        return relationship;
+    }
+
+    private static void AddBinder<TParent>(Action<DataUnitOfWork, TParent> bind) where TParent : class
+    {
+        Binder binder = (work, entity) => bind(work, (TParent)entity);
+        LazyBinders.AddOrUpdate(typeof(TParent), [binder], (_, prior) => [.. prior, binder]);
+    }
+
     /// <summary>Declares a navigation once during startup. Mark the navigation property with Ignore on attribute-mapped entities.</summary>
     /// <param name="navigation">Collection property on the principal.</param>
     /// <param name="parentKey">Principal value matched to the child foreign key.</param>

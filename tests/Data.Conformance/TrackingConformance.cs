@@ -1,12 +1,58 @@
+using CL.Data;
+using CL.Data.Mapping;
 using CL.Data.Query;
 using CodeLogic.Core.Results;
 
 namespace Data.Conformance;
 
+/// <summary>The product table seen with a lazily loaded tag list.</summary>
+[Table(Name = ConformanceTables.Products)]
+public sealed class LazyProduct
+{
+    /// <summary>Identity.</summary>
+    [Column(Primary = true, AutoIncrement = true)] public long Id { get; set; }
+    /// <summary>Unique SKU.</summary>
+    [Column(Size = 64)] public string Sku { get; set; } = "";
+    /// <summary>Name.</summary>
+    [Column(Size = 200)] public string Name { get; set; } = "";
+    /// <summary>Tags, loaded on first use (settable on purpose: mappers must still skip it).</summary>
+    public LazyList<LazyTag> Tags { get; set; } = new();
+}
+
+/// <summary>The tag table seen with a lazily loaded product reference.</summary>
+[Table(Name = ConformanceTables.Tags)]
+public sealed class LazyTag
+{
+    /// <summary>Product.</summary>
+    [Column(Primary = true, KeyOrder = 1)] public long ProductId { get; set; }
+    /// <summary>Tag.</summary>
+    [Column(Primary = true, KeyOrder = 2, Size = 32)] public string Tag { get; set; } = "";
+    /// <summary>Weight.</summary>
+    public int Weight { get; set; }
+    /// <summary>The product, loaded on first use.</summary>
+    public LazyRef<LazyProduct> Product { get; } = new();
+}
+
 /// <summary>Automatic change tracking: queries from a unit of work return tracked instances that a save writes back.</summary>
 public abstract class TrackingConformance(ProviderFixture fixture) : ConformanceSuite(fixture)
 {
     private static CollectionRelationship<Product, ProductTag, long> Tags => JoinConformance.ProductTags.Value;
+
+    private static readonly Lazy<(CollectionRelationship<LazyProduct, LazyTag, long> Tags, ReferenceRelationship<LazyTag, LazyProduct, long> Product)> LazyNavigations =
+        new(() => (NavigationMapping.HasMany<LazyProduct, LazyTag, long>(p => p.Tags, p => p.Id, t => t.ProductId),
+            NavigationMapping.HasOne<LazyTag, LazyProduct, long>(t => t.Product, t => t.ProductId, p => p.Id)));
+
+    private sealed class Recorder : CL.Data.Pipeline.IDataInterceptor
+    {
+        private int _count;
+        public int Count => Volatile.Read(ref _count);
+
+        public ValueTask<Error?> OnExecutingAsync(CL.Data.Pipeline.CommandContext context)
+        {
+            Interlocked.Increment(ref _count);
+            return ValueTask.FromResult<Error?>(null);
+        }
+    }
 
     private async Task<(Product A, Product B)> SeedAsync()
     {
@@ -114,6 +160,59 @@ public abstract class TrackingConformance(ProviderFixture fixture) : Conformance
         Assert.Equal(2, (await work.SaveChangesAsync()).ValueOrThrow());
         Assert.Empty(await TagsOfAsync(b.Id));
         Assert.Null((await Db.Repository<Product>().GetByIdAsync(b.Id)).ValueOrThrow());
+    }
+
+    [SkippableFact]
+    public async Task Lazy_collections_load_once_for_every_tracked_parent_and_save_their_changes()
+    {
+        RequireProvider();
+        _ = LazyNavigations.Value;
+        var (a, b) = await SeedAsync();
+        var recorder = new Recorder();
+        await using var db = Fixture.CreateDatabase(new CL.Data.Execution.DatabaseOptions { Interceptors = [recorder] });
+        var work = db.CreateUnitOfWork();
+        var products = (await work.Query<LazyProduct>().OrderBy(p => p.Sku).ToListAsync()).ValueOrThrow();
+        Assert.All(products, p => Assert.False(p.Tags.IsLoaded));
+        Assert.Throws<InvalidOperationException>(() => products[0].Tags.Count);   // Async mode: load first
+
+        var before = recorder.Count;
+        (await products[0].Tags.LoadAsync()).ThrowIfFailure();
+        Assert.Equal(1, recorder.Count - before);   // both products' tags came in one query
+        Assert.True(products[1].Tags.IsLoaded);
+        Assert.Equal(["big", "red"], products[0].Tags.Select(t => t.Tag).Order());
+        Assert.Equal(["red"], products[1].Tags.Select(t => t.Tag));
+
+        // The children are tracked: their reference resolves to the tracked parent without a query.
+        var tag = products[0].Tags[0];
+        Assert.Same(products[0], (await tag.Product.GetAsync()).ValueOrThrow());
+
+        products[0].Tags.RemoveAll(t => t.Tag == "big");
+        products[0].Tags.Add(new LazyTag { Tag = "lazy", Weight = 7 });
+        Assert.Equal(2, (await work.SaveChangesAsync()).ValueOrThrow());
+        Assert.Equal(["lazy", "red"], await TagsOfAsync(a.Id));
+        Assert.Equal(["red"], await TagsOfAsync(b.Id));
+    }
+
+    [SkippableFact]
+    public async Task Blocking_mode_loads_on_read_and_untracked_reads_stay_plain()
+    {
+        RequireProvider();
+        _ = LazyNavigations.Value;
+        var (a, _) = await SeedAsync();
+        var work = Db.CreateUnitOfWork();
+        work.LazyLoading = LazyLoadMode.Blocking;
+        var tag = (await work.Query<LazyTag>().FirstOrDefaultAsync(t => t.ProductId == a.Id && t.Tag == "red")).ValueOrThrow()!;
+        Assert.Equal("alpha", tag.Product.Value!.Name);
+        Assert.Equal(2, tag.Product.Value.Tags.Count);
+        Assert.Contains(tag, tag.Product.Value.Tags);   // one instance per key across both directions
+
+        var plain = (await Db.Query<LazyProduct>().FirstOrDefaultAsync(p => p.Id == a.Id)).ValueOrThrow()!;
+        Assert.True(plain.Tags.IsLoaded);
+        Assert.Empty(plain.Tags);
+        Assert.True((await plain.Tags.LoadAsync()).IsSuccess);   // nothing to load: it is not bound
+
+        var included = Assert.Single((await Db.Query<LazyProduct>().Where(p => p.Id == a.Id).Include(LazyNavigations.Value.Tags).ToListAsync()).ValueOrThrow());
+        Assert.Equal(2, included.Tags.Count);
     }
 
     [SkippableFact]

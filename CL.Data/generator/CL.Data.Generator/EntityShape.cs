@@ -94,6 +94,7 @@ internal sealed class EntityShape
                 if (!seen.Add(p.Name)) continue;
                 var attributes = InheritedAttributes(p);
                 if (attributes.Any(a => a.AttributeClass?.ToDisplayString() == "CL.Data.IgnoreAttribute")) continue;
+                if (p.Type is INamedTypeSymbol navigation && DerivesFrom(navigation, "CL.Data.Query.LazyNavigation")) continue;   // never a column
                 if (p.GetMethod is not { DeclaredAccessibility: Accessibility.Public })
                 {
                     shape.Fallback ??= $"property '{p.Name}' has no public getter (mark it [Ignore] or make the getter public)";

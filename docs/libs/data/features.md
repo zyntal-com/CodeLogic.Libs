@@ -70,7 +70,7 @@ This is an overview of built-in features, not a ranking. All three libraries are
 | **Untranslatable expression** | `data.translation_failed`, never client-side | Throws (client evaluation only in the final projection) | n/a |
 | **Expected failures** | `Result` / `Result<T>` with stable error codes | Exceptions | Driver exceptions |
 | **Change tracking** | Automatic inside a unit of work (`work.Query<T>()`); plain queries are untracked | Automatic | None |
-| **Related data** | Explicit `Include` with relationship objects | Navigations, `Include`, lazy loading | Multi-mapping by hand |
+| **Related data** | `Include` with relationship objects; lazy `LazyList`/`LazyRef` navigations in a unit of work | Navigations, `Include`, lazy loading | Multi-mapping by hand |
 | **Schema from code** | Sync (additive or full) and versioned migrations | Generated code-first migrations | Add-on |
 | **Upsert / insert-ignore** | Built in, every provider | Add-on | Your SQL |
 | **Set-based update/delete** | Built in | `ExecuteUpdate`/`ExecuteDelete` | Your SQL |
@@ -89,7 +89,7 @@ This is an overview of built-in features, not a ranking. All three libraries are
 **When to pick which:**
 - **CL.Data:** you want typed queries on one or more of the four databases, near-ADO.NET speed and errors as values. It suits
   you best when you also need the operational parts (replicas, caching, retries, telemetry, schema sync).
-- **EF Core:** you want a rich domain model with automatic change tracking, lazy loading, or a database provider CL.Data lacks.
+- **EF Core:** you want a rich domain model with navigations discovered by convention, proxies that load on any property read, or a database provider CL.Data lacks.
 - **Dapper:** you want to write all the SQL yourself, with the thinnest possible layer.
 
 ## Limitations
@@ -103,7 +103,7 @@ What CL.Data does not do, or does differently, so you can plan around it:
 | **Translation** | No client-side evaluation. A method CL.Data cannot translate fails with `data.translation_failed` (and a CLD101–CLD103 build warning). | Use `SqlFn`, compute the value before the query, or write raw SQL. |
 | **Paging** | `Take`/`Skip` before `Join`, `GroupBy` or an aggregate returns `data.validation`. | Page the final query, or use a sub-query (`WhereIn`). |
 | **Joins** | Up to eight tables per query. | Split larger reports, use a sub-query (`WhereIn`, `WhereExists`), or raw SQL. |
-| **Related data** | No lazy loading. Tracking is automatic only for queries made through a unit of work (`work.Query<T>()`); `db.Query<T>()` returns detached rows. | Use `Include` with relationship objects and a unit of work ([guide](graph-persistence.md)). |
+| **Related data** | Navigations are declared (`NavigationMapping`), not discovered. Tracking and lazy loading work inside a unit of work (`work.Query<T>()`); `db.Query<T>()` returns detached rows. Lazy navigations load with `await LoadAsync()` unless the unit of work blocks (`LazyLoadMode.Blocking`). | Use `Include` with relationship objects and a unit of work ([guide](graph-persistence.md)). |
 | **IQueryable adapter** | `Join` must be the last operator; a navigation `Any` must be the whole `Where`; aggregate terminals are not supported. | Use `db.Query<T>()` for those shapes ([guide](standard-linq.md)). |
 | **Bulk copy** | Doesn't read back generated keys or run entity save hooks. MySQL's native path needs `mySql.allowLoadLocalInfile` and the server's `local_infile`; otherwise CL.Data falls back to batched inserts. | Use `InsertManyAsync` when you need the keys. |
 | **Generated migrations** | Table renames or drops, and changes to keys, identity, defaults, comments or collations, fail with `data.unsupported`. | Write those migrations by hand ([guide](design-tools.md)). |

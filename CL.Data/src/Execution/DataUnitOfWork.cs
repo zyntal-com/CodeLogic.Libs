@@ -34,6 +34,10 @@ public sealed class DataUnitOfWork
     /// </summary>
     public QueryBuilder<T> Query<T>() where T : class => _db.Query<T>().TrackedBy(this);
 
+    /// <summary>How lazy navigations (<see cref="LazyList{T}"/>, <see cref="LazyRef{T}"/>) of entities tracked here behave when
+    /// read before they are loaded. The default, <see cref="LazyLoadMode.Async"/>, throws until <c>LoadAsync</c> has run.</summary>
+    public LazyLoadMode LazyLoading { get; set; } = LazyLoadMode.Async;
+
     /// <summary>Whether the next save has work to do: a pending insert or delete, a changed column, or a changed
     /// tracked collection.</summary>
     public bool HasChanges
@@ -68,7 +72,37 @@ public sealed class DataUnitOfWork
         _entries.Add(row, entry);
         _order.Add(entry);
         _identities.Add((typeof(T), key), row);
+        BindNavigations(row);
         return row;
+    }
+
+    /// <summary>Binds the lazy navigations declared for the entity's type and its base types.</summary>
+    private void BindNavigations(object entity)
+    {
+        if (NavigationMapping.LazyBinders.IsEmpty) return;
+        for (var type = entity.GetType(); type is not null && type != typeof(object); type = type.BaseType)
+            if (NavigationMapping.LazyBinders.TryGetValue(type, out var binders))
+                foreach (var bind in binders) bind(this, entity);
+    }
+
+    /// <summary>Gives a lazy navigation a loader that loads it, with the same navigation of every other tracked entity
+    /// of the type that still has it unloaded.</summary>
+    internal void BindLazy<TParent, TRelated>(LazyNavigation navigation, TParent parent, EntityRelationship<TParent, TRelated> relationship,
+        Func<TParent, LazyNavigation?> get) where TParent : class =>
+        navigation.Bind(this, ct => LoadLazyAsync(parent, relationship, get, ct));
+
+    private async ValueTask<Result> LoadLazyAsync<TParent, TRelated>(TParent parent, EntityRelationship<TParent, TRelated> relationship,
+        Func<TParent, LazyNavigation?> get, CancellationToken ct) where TParent : class
+    {
+        var ready = Ready();
+        if (ready.IsFailure) return ready;
+        List<TParent> parents = [parent];
+        foreach (var entry in _order)
+            if (entry.State == EntryState.Attached && entry.Entity is TParent other && !ReferenceEquals(other, parent) &&
+                get(other) is { IsLoaded: false } navigation && navigation.IsBoundTo(this))
+                parents.Add(other);
+        var loaded = await relationship.LoadAsync(_db, parents, new GraphIdentityMap(this), ct).ConfigureAwait(false);
+        return loaded.IsSuccess ? Result.Success() : loaded.Error!;
     }
 
     /// <summary>Resolves one row read by a tracked query.</summary>
@@ -164,7 +198,11 @@ public sealed class DataUnitOfWork
         var entry = new TypedEntry<T>(entity, accessor, added ? EntryState.Added : EntryState.Attached);
         _entries.Add(entity, entry);
         _order.Add(entry);
-        if (remember) _identities.Add((typeof(T), key), entity);
+        if (remember)
+        {
+            _identities.Add((typeof(T), key), entity);
+            BindNavigations(entity);
+        }
         return entity;
     }
 

@@ -45,6 +45,39 @@ await work.SaveChangesAsync();
 - `work.HasChanges` tells whether a save has anything to write.
 - `db.Query<T>()` and repositories are never tracked: a unit of work is short-lived and belongs to one caller, so the long-lived `Database` holds no entities.
 
+## Load navigations lazily
+
+A `LazyList<T>` or `LazyRef<T>` property is a navigation that a unit of work loads when it is first needed. Declare it once at startup; mappers never treat it as a column.
+
+```csharp
+public sealed class Order
+{
+    [Column(Primary = true, AutoIncrement = true)] public long Id { get; set; }
+    public LazyList<OrderLine> Lines { get; } = new();
+}
+public sealed class OrderLine
+{
+    [Column(Primary = true, AutoIncrement = true)] public long Id { get; set; }
+    public long OrderId { get; set; }
+    public LazyRef<Order> Order { get; } = new();
+}
+
+var lines = NavigationMapping.HasMany<Order, OrderLine, long>(o => o.Lines, o => o.Id, l => l.OrderId);
+var order = NavigationMapping.HasOne<OrderLine, Order, long>(l => l.Order, l => l.OrderId, o => o.Id);
+
+var work = db.CreateUnitOfWork();
+var orders = (await work.Query<Order>().Where(o => o.Placed > since).ToListAsync()).ValueOrThrow();
+await orders[0].Lines.LoadAsync();         // one query loads the lines of every order the scope tracks
+orders[0].Lines.Add(new OrderLine { Sku = "PEN" });
+await work.SaveChangesAsync();             // inserted with the order's key, like any tracked collection
+```
+
+- **Batched:** the first load of a navigation loads it for every entity of the type that the unit of work tracks and has not loaded it yet, in one query per batch of keys. A loop over a page of orders runs one query, not one per order.
+- **Async by default:** reading or changing a navigation before it is loaded throws `InvalidOperationException`: await `LoadAsync()` (or `LazyRef.GetAsync()`) first. Set `work.LazyLoading = LazyLoadMode.Blocking` to load on first read instead; that blocks the thread on database I/O, so keep it for scripts, tools and tests.
+- **Include still works:** `Include(lines)` loads up front and marks the navigation loaded.
+- **Outside a unit of work** a lazy navigation is a plain holder: it contains what was included or assigned, and `LoadAsync()` does nothing.
+- Loaded rows are tracked, so a `LazyRef` to a row the scope already holds is the same instance. Assigning `LazyRef.Value` does not change the foreign key: set the key property instead.
+
 ## Choose a tracking operation
 
 | Starting state | Operation | Effect |
