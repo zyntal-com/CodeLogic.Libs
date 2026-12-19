@@ -35,10 +35,7 @@ public sealed partial class ImapService
             if (limited.Count == 0)
                 return Result<IReadOnlyList<ReceivedMessage>>.Success(Array.Empty<ReceivedMessage>());
 
-            var items = MessageSummaryItems.UniqueId | MessageSummaryItems.Envelope | MessageSummaryItems.Flags;
-            if (includeBody) items |= MessageSummaryItems.BodyStructure;
-
-            var summaries = await imapFolder.FetchAsync(limited, items, cancellationToken).ConfigureAwait(false);
+            var summaries = await imapFolder.FetchAsync(limited, ImapMessageReader.SummaryRequest(includeBody), cancellationToken).ConfigureAwait(false);
             var messages = new List<ReceivedMessage>();
 
             foreach (var summary in summaries.Reverse())

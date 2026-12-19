@@ -1,3 +1,5 @@
+using System.Collections.ObjectModel;
+
 namespace CL.Mail.Models;
 
 // ── Outgoing message ──────────────────────────────────────────────────────────
@@ -78,6 +80,29 @@ public sealed record ReceivedMessage
 {
     /// <summary>Value of the Message-ID header.</summary>
     public string? MessageId { get; init; }
+
+    /// <summary>
+    /// The Message-ID this message replies to (the In-Reply-To header as the IMAP envelope reports it), without angle
+    /// brackets, like <see cref="MessageId"/>. When the header names several, only the first. <c>null</c> when absent.
+    /// </summary>
+    public string? InReplyTo { get; init; }
+
+    /// <summary>
+    /// The Message-IDs of the References header, oldest first, each in angle brackets and separated by one space
+    /// (<c>&lt;a@example.com&gt; &lt;b@example.com&gt;</c>). <c>null</c> when absent. A list longer than 8000 characters
+    /// keeps the first ID (the thread root) and as many of the latest as fit; no ID is cut.
+    /// </summary>
+    public string? References { get; init; }
+
+    /// <summary>
+    /// Selected headers, keyed by canonical name; lookups ignore case. Only <c>Auto-Submitted</c>, <c>Precedence</c>,
+    /// <c>X-Auto-Response-Suppress</c>, <c>Authentication-Results</c>, <c>List-Id</c> and <c>Return-Path</c> appear,
+    /// and only when the message has them. A repeated header gives its first value (the topmost). Values are
+    /// unfolded, trimmed and cut to 2000 characters. They are what the message says: a sender can write any of them,
+    /// so check the authentication server name in <c>Authentication-Results</c> before trusting it. Never <c>null</c>.
+    /// </summary>
+    public IReadOnlyDictionary<string, string> Headers { get; init => field = value ?? ReadOnlyDictionary<string, string>.Empty; }
+        = ReadOnlyDictionary<string, string>.Empty;
 
     /// <summary>IMAP UID within the folder.</summary>
     public uint Uid { get; init; }

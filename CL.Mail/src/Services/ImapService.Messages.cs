@@ -37,10 +37,7 @@ public sealed partial class ImapService
             var startIdx = Math.Max(0, total - offset - count);
             var endIdx   = Math.Max(0, total - offset - 1);
 
-            var items = MessageSummaryItems.UniqueId | MessageSummaryItems.Envelope | MessageSummaryItems.Flags;
-            if (includeBody) items |= MessageSummaryItems.BodyStructure;
-
-            var summaries = await imapFolder.FetchAsync(startIdx, endIdx, items, cancellationToken).ConfigureAwait(false);
+            var summaries = await imapFolder.FetchAsync(startIdx, endIdx, ImapMessageReader.SummaryRequest(includeBody), cancellationToken).ConfigureAwait(false);
             var messages = new List<ReceivedMessage>();
 
             foreach (var summary in summaries.Reverse())
@@ -70,8 +67,7 @@ public sealed partial class ImapService
             if (imapFolder is null)
                 return MailErrors.NotFound(MailErrorCodes.FolderNotFound, $"Folder '{folder}' not found");
 
-            var summaries = await imapFolder.FetchAsync([new UniqueId(uid)],
-                MessageSummaryItems.UniqueId | MessageSummaryItems.Envelope | MessageSummaryItems.Flags | MessageSummaryItems.BodyStructure,
+            var summaries = await imapFolder.FetchAsync([new UniqueId(uid)], ImapMessageReader.SummaryRequest(true),
                 cancellationToken).ConfigureAwait(false);
             var summary = summaries.FirstOrDefault();
             if (summary is null) return MailErrors.NotFound(MailErrorCodes.MessageNotFound, $"Message UID {uid} not found");

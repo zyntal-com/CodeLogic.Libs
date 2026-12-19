@@ -62,6 +62,14 @@ if (one.IsSuccess)
 
 `GetMessageAsync` fetches individual MIME sections, never the complete message. `Imap.MaxAttachmentBytes` limits each decoded attachment (25 MiB by default), `MaxBodyBytes` limits each text/HTML body (1 MiB), `MaxMessageBytes` limits their combined decoded bytes (32 MiB), and `MaxAttachments` limits returned descriptors (100). Wire reads are limited independently, even if BODYSTRUCTURE lies about the size. Oversized content is omitted with `TooLarge = true`; `ContentTruncated` on the message also reports omitted bodies/descriptors. `Size` is zero when decoding was skipped and otherwise the decoded size observed; `EncodedSize` is the server's untrusted encoded length. `FetchMessagesAsync` / `SearchAsync` fetch bodies only when requested and return attachment descriptors without fetching their content.
 
+### Threading and automatic mail
+
+Every fetched or found message carries `InReplyTo`, `References` and `Headers`, also without its body. The server is asked for those header fields only, not the whole header block.
+
+`Headers` holds `Auto-Submitted`, `Precedence`, `X-Auto-Response-Suppress`, `Authentication-Results`, `List-Id` and `Return-Path` when the message has them, under those names (lookups ignore case). A repeated header gives its first (topmost) value; values are unfolded, trimmed and cut to 2000 characters. `InReplyTo` is the first ID of the In-Reply-To header. `References` above 8000 characters keeps the thread root and the latest IDs.
+
+A sender can write any of these headers. Trust `Authentication-Results` only when your receiving server adds it: check that the value starts with that server's name.
+
 ### Fetch one attachment on demand
 
 Use the descriptor's `PartSpecifier` to request just one attachment after listing the message:
@@ -139,6 +147,9 @@ Set `Imap.EnableIdle` to `true` in configuration to allow IDLE: while it is `fal
 public sealed record ReceivedMessage
 {
     public string? MessageId { get; init; }
+    public string? InReplyTo { get; init; }       // without angle brackets, like MessageId
+    public string? References { get; init; }      // "<a@x> <b@x>", oldest first
+    public IReadOnlyDictionary<string, string> Headers { get; init; }   // allow-list only, never null
     public uint Uid { get; init; }
     public string? From { get; init; }
     public string? FromName { get; init; }

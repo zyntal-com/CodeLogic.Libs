@@ -3,6 +3,12 @@
 All notable changes to **CodeLogic.Mail** are documented here. Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+### Added
+
+- `ReceivedMessage.InReplyTo`, `ReceivedMessage.References` and `ReceivedMessage.Headers`, for threading replies and for recognising automatic, bulk or failed-authentication mail. `Headers` holds only `Auto-Submitted`, `Precedence`, `X-Auto-Response-Suppress`, `Authentication-Results`, `List-Id` and `Return-Path`. `FetchMessagesAsync`, `SearchAsync` and `GetMessageAsync` fill them, asking the server for those header fields (and `References`) only.
+
 ## 5.0 dependency updates (December 2026)
 
 - Upgrade MailKit and MimeKit from 5.0.0 to 5.1.0. If you use them directly: MimeKit now rejects addresses without a domain, and client-side arrival sorting needs `MessageSummaryItems.InternalDate`. CL.Mail itself behaves as before.

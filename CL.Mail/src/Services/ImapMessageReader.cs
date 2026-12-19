@@ -1,12 +1,28 @@
 using CL.Mail.Models;
 using MailKit;
 using MimeKit;
+using MimeKit.Utils;
 
 namespace CL.Mail.Services;
 
 /// <summary>Fetches individual bounded MIME sections; never downloads the complete message.</summary>
 internal static class ImapMessageReader
 {
+    private const int MaxHeaderValueLength = 2000;
+    private const int MaxReferencesLength = 8000;
+
+    // The only headers ReceivedMessage.Headers exposes, in their canonical spelling.
+    private static readonly string[] AllowedHeaders =
+        ["Auto-Submitted", "Precedence", "X-Auto-Response-Suppress", "Authentication-Results", "List-Id", "Return-Path"];
+
+    /// <summary>What to fetch for a <see cref="ReceivedMessage"/>: only the named header fields, never the header block.</summary>
+    internal static FetchRequest SummaryRequest(bool includeStructure)
+    {
+        var items = MessageSummaryItems.UniqueId | MessageSummaryItems.Envelope | MessageSummaryItems.Flags;
+        if (includeStructure) items |= MessageSummaryItems.BodyStructure;
+        return new FetchRequest(items, ["References", .. AllowedHeaders]);
+    }
+
     internal static async Task<ReceivedMessage> ReadAsync(IMessageSummary summary, string folder, ImapConfig config,
         bool includeBody, bool includeAttachments, Func<BodyPartBasic, int, CancellationToken, Task<Stream>> open, CancellationToken ct)
     {
@@ -38,6 +54,7 @@ internal static class ImapMessageReader
             From = env.From?.Mailboxes.FirstOrDefault()?.Address, FromName = env.From?.Mailboxes.FirstOrDefault()?.Name,
             To = env.To?.Mailboxes.Select(m => m.Address).ToList() ?? [], Cc = env.Cc?.Mailboxes.Select(m => m.Address).ToList() ?? [],
             Subject = env.Subject, Date = env.Date ?? DateTimeOffset.MinValue,
+            InReplyTo = env.InReplyTo, References = ReadReferences(summary.Headers), Headers = ReadHeaders(summary.Headers),
             Flags = ImapService.ConvertFlags(summary.Flags ?? MailKit.MessageFlags.None),
             Folder = folder, TextBody = text, HtmlBody = html, Attachments = attachments, ContentTruncated = truncated
         };
@@ -53,6 +70,41 @@ internal static class ImapMessageReader
             catch (ArgumentException) { encoding = System.Text.Encoding.UTF8; }
             return encoding.GetString(bytes);
         }
+    }
+
+    private static IReadOnlyDictionary<string, string> ReadHeaders(HeaderList? headers)
+    {
+        var values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var header in headers ?? [])
+        {
+            var name = AllowedHeaders.FirstOrDefault(a => a.Equals(header.Field, StringComparison.OrdinalIgnoreCase));
+            if (name is not null && !values.ContainsKey(name)) values.Add(name, Clean(header.Value));
+        }
+        return values.AsReadOnly();
+
+        static string Clean(string raw)
+        {
+            var value = raw.Trim();   // Header.Value is already decoded and unfolded
+            if (value.Length <= MaxHeaderValueLength) return value;
+            var length = char.IsHighSurrogate(value[MaxHeaderValueLength - 1]) ? MaxHeaderValueLength - 1 : MaxHeaderValueLength;
+            return value[..length].TrimEnd();
+        }
+    }
+
+    private static string? ReadReferences(HeaderList? headers)
+    {
+        if (headers?[HeaderId.References] is not { } header) return null;
+        var ids = MimeUtils.EnumerateReferences(header).Select(id => $"<{id}>").ToList();
+        if (ids.Count == 0) return null;
+        var all = string.Join(' ', ids);
+        if (all.Length <= MaxReferencesLength) return all;
+
+        // Keep the thread root and the newest IDs, which are what a reply is matched on.
+        var room = MaxReferencesLength - ids[0].Length;
+        if (room < 0) return null;
+        var first = ids.Count;
+        while (first > 1 && ids[first - 1].Length + 1 <= room) room -= ids[--first].Length + 1;
+        return string.Join(' ', ids.Skip(first).Prepend(ids[0]));
     }
 
     internal static ReceivedAttachment Stub(BodyPartBasic part) => new()

@@ -50,6 +50,26 @@ else
 - **IMAP IDLE** — RFC 2177 push notifications via `StartIdleAsync` and the `NewMailReceived` event.
 - **Result-based errors** — operations return CodeLogic `Result` / `Result<T>`; sends return `Result<MailSendReceipt>` (Message-ID + send time). Failures are `Error` kinds (`ValidationError`, `NotFoundError`, `UnauthorizedError`, `TimeoutError`, `UnavailableError`, `InternalError`) with a `MailErrorCodes` code. An unexpected exception gives a generic message (`Details` = exception type); the exception goes to the log. Upgrading from 4.x: see the [changelog](CHANGELOG.md).
 
+## Received messages
+
+`FetchMessagesAsync`, `SearchAsync` and `GetMessageAsync` return `ReceivedMessage` records. Besides sender, recipients, subject, date, flags, bodies and attachments, each carries what is needed to thread replies and to filter automatic mail, also when the body is not fetched:
+
+| Property | Content |
+|----------|---------|
+| `MessageId` | The message's own ID, without angle brackets. |
+| `InReplyTo` | `string?`: the ID it replies to, without angle brackets (the first, if there are several). |
+| `References` | `string?`: the thread's IDs, oldest first, as `<a@x> <b@x>`. Above 8000 characters the first and the latest are kept. |
+| `Headers` | `IReadOnlyDictionary<string, string>`, never `null`: the headers listed below that the message has. Name lookups ignore case. |
+
+`Headers` is limited to `Auto-Submitted`, `Precedence`, `X-Auto-Response-Suppress`, `Authentication-Results`, `List-Id` and `Return-Path`. A repeated header gives its first (topmost) value; values are unfolded, trimmed and cut to 2000 characters.
+
+A sender can write any of these headers. Trust `Authentication-Results` only when your receiving server adds it: check that the value starts with that server's name.
+
+```csharp
+var automatic = message.Headers.TryGetValue("Auto-Submitted", out var submitted)
+    && !submitted.Equals("no", StringComparison.OrdinalIgnoreCase);
+```
+
 ## Configuration
 
 Auto-generated on first run as `config.mail.json`. The `Imap` section is optional — omit it to disable IMAP entirely.
