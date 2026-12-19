@@ -121,6 +121,7 @@ public abstract class AuditFixesConformance(ProviderFixture fixture) : Conforman
         await SeedAsync(Three());
         var directory = TempDirectory();
         var manifest = (await Db.Backup.BackupAsync(directory, ["audit_items"])).ValueOrThrow();
+        BackupTestFiles.RemoveHashes(directory);   // these tests edit the files to reach the checks behind the hash
         return (directory, Path.Combine(directory, manifest.Tables[0].File));
     }
 

@@ -451,10 +451,7 @@ public abstract class BackupConformance(ProviderFixture fixture) : ConformanceSu
         try
         {
             // An old-style backup (no hash) whose rows cannot be loaded: the last row repeats the first one's key.
-            var manifestPath = Path.Combine(directory, DataBackup.ManifestFile);
-            var manifest = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(manifestPath))!;
-            manifest["tables"]![0]!.AsObject().Remove("sha256");
-            File.WriteAllText(manifestPath, manifest.ToJsonString());
+            BackupTestFiles.RemoveHashes(directory);
             var file = Directory.GetFiles(directory, "*.jsonl").Single();
             var lines = File.ReadAllLines(file);
             lines[^1] = lines[1];

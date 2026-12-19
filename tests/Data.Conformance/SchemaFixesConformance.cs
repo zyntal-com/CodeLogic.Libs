@@ -216,6 +216,7 @@ public abstract class SchemaFixesConformance(ProviderFixture fixture) : Conforma
         try
         {
             var manifest = (await Db.Backup.BackupAsync(directory, ["fix_users", "fix_orders", "fix_plain"])).ValueOrThrow();
+            BackupTestFiles.RemoveHashes(directory);   // the rows files are edited below, to reach the checks behind the hash
             (await Db.ExecuteSqlAsync($"UPDATE {Sql.Identifier("fix_plain")} SET {Sql.Identifier("Text")} = {"changed"}")).ValueOrThrow();
             var last = manifest.Tables[^1];
             var lastFile = Path.Combine(directory, last.File);
