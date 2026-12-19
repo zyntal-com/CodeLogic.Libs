@@ -6,7 +6,7 @@ _layout: landing
   <img src="images/logo.svg" alt="CodeLogic Libraries logo" />
   <h1>CodeLogic Libraries</h1>
   <p class="lead">
-    Twelve .NET 11 libraries for the
+    Thirteen .NET 11 libraries for the
     <a href="https://github.com/zyntal-com/CodeLogic">CodeLogic 5</a> framework,
     with four database providers and a separate CL.Data design-time tool.
     Databases, email, storage, security, monitoring, and more — each a self-contained

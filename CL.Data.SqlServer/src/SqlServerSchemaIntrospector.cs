@@ -54,7 +54,7 @@ public sealed partial class SqlServerSchemaIntrospector : SchemaIntrospector
             $"col.name, ic.is_descending_key, ic.is_included_column, i.filter_definition, i.is_unique_constraint FROM sys.indexes i " +
             $"JOIN sys.index_columns ic ON ic.object_id = i.object_id AND ic.index_id = i.index_id " +
             $"JOIN sys.columns col ON col.object_id = ic.object_id AND col.column_id = ic.column_id " +
-            $"WHERE i.object_id = OBJECT_ID({qualified}, 'U') AND i.type > 0 AND i.is_hypothetical = 0",
+            $"WHERE i.object_id = OBJECT_ID({qualified}, 'U') AND i.type IN (1, 2) AND i.is_hypothetical = 0",
             r => (Primary: Number(r, 2) != 0, Filter: Text(r, 7), Constraint: Number(r, 8) != 0,
                 Row: new IndexColumnRow(Text(r, 0)!, Number(r, 1) != 0, (int)Number(r, 3), Text(r, 4)!, Number(r, 5) != 0, Number(r, 6) != 0)), SqlIntent.ReadPrimary, ct).ConfigureAwait(false);
         if (indexes.IsFailure) return indexes.Error!;
@@ -72,6 +72,12 @@ public sealed partial class SqlServerSchemaIntrospector : SchemaIntrospector
                 ParseAction(Text(r, 6)), ParseAction(Text(r, 7))), SqlIntent.ReadPrimary, ct).ConfigureAwait(false);
         if (foreignKeys.IsFailure) return foreignKeys.Error!;
 
+        var special = await db.SqlReadAsync(
+            $"SELECT name, CASE WHEN has_filter = 1 THEN 'partial' ELSE LOWER(type_desc) END, filter_definition, is_unique FROM sys.indexes " +
+            $"WHERE object_id = OBJECT_ID({qualified}, 'U') AND name IS NOT NULL AND is_hypothetical = 0 AND (type NOT IN (0, 1, 2) OR has_filter = 1)",
+            r => (Index: new UnmanagedIndex(Text(r, 0)!, Text(r, 1)!), Filter: Text(r, 2), Unique: Number(r, 3) != 0), SqlIntent.ReadPrimary, ct).ConfigureAwait(false);
+        if (special.IsFailure) return special.Error!;
+
         return new TableSchema(table, owner, columns.Value!,
             indexes.Value!.Where(i => i.Primary).OrderBy(i => i.Row.Ordinal).Select(i => i.Row.Column).ToArray())
         {
@@ -79,10 +85,13 @@ public sealed partial class SqlServerSchemaIntrospector : SchemaIntrospector
             // the filter the index really has, so a backup recreates it and the diff sees an index that lacks it. A filter
             // of another form cannot be modeled and stays uncompared; so does a UNIQUE constraint, which DROP INDEX
             // cannot replace.
-            Indexes = BuildIndexes(indexes.Value!.Where(i => !i.Primary).Select(i => i.Row))
+            // An index filtered by anything else is left out: table sync could only drop it.
+            Indexes = BuildIndexes(indexes.Value!.Where(i => !i.Primary && (i.Filter is null || NotNullColumns(i.Filter) is not null)).Select(i => i.Row))
                 .Select(i => i.Unique && !filters[i.Name].Constraint && NotNullColumns(filters[i.Name].Filter) is { } notNull
                     ? i with { NullableColumns = notNull, NullFilterKnown = true }
                     : i with { UniqueConstraint = filters[i.Name].Constraint }).ToArray(),
+            // The other filtered indexes, and those that are no row-store index at all.
+            UnmanagedIndexes = special.Value!.Where(s => s.Filter is null || NotNullColumns(s.Filter) is null).Select(s => s.Index).ToArray(),
             ForeignKeys = BuildForeignKeys(foreignKeys.Value!),
         };
     }

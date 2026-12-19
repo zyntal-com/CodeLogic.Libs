@@ -192,10 +192,21 @@ public static class WritePlanner
         if (map.ConcurrencyToken is { } token)
         {
             var current = accessor.GetValue(entity, token.Ordinal);
-            if (token.DataType == DataType.RowVersion || token.ValueType == typeof(byte[]))
+            if (token.DataType == DataType.RowVersion)
             {
+                // The server writes a new value itself. Without a native row version nothing would ever change the token.
+                if (!ctx.Capabilities.RowVersion)
+                    return DataErrors.Unsupported($"'{map.ClrType.Name}.{token.PropertyName}' is a row version, which this database does not generate. Use an int, long or plain byte[] [ConcurrencyToken].");
                 where = And(where, Equal(names.Of(token), current, token));
-                if (map.Columns.Any(c => c.DataType == DataType.RowVersion) && ctx.Capabilities.Returning) returned = [token];
+                if (ctx.Capabilities.Returning) returned = [token];
+            }
+            else if (token.ValueType == typeof(byte[]))
+            {
+                // A binary token the database does not generate: every update writes a new random one.
+                var next = NewBinaryToken();
+                set.Add(new SetItem(names.Of(token), new ParameterExpr(SqlParameterValue.ForColumn(next, token))));
+                where = And(where, Equal(names.Of(token), current, token));
+                onSuccess = () => accessor.SetValue(entity, token.Ordinal, next);
             }
             else
             {
@@ -383,8 +394,8 @@ public static class WritePlanner
                     || column.Has(ColumnRoles.CreatedBy) || column.Has(ColumnRoles.TenantKey) || column.Has(ColumnRoles.Identity))
                     continue;
                 var name = names.Of(column);
-                if (column.Has(ColumnRoles.ConcurrencyToken) && column.ValueType != typeof(byte[]))
-                    updateSet.Add(new SetItem(name, new BinaryExpr(SqlBinaryOperator.Add, new ColumnExpr(name), new LiteralExpr(1))));
+                if (column.Has(ColumnRoles.ConcurrencyToken) && TokenBump(column, name) is { } bump)
+                    updateSet.Add(bump);
                 else if (options.IncrementProperties.Contains(column.PropertyName))
                     updateSet.Add(new SetItem(name, new BinaryExpr(SqlBinaryOperator.Add, new ColumnExpr(name), new ExcludedExpr(name))));
                 else if (options.UpdateProperties is null || options.UpdateProperties.Contains(column.PropertyName)
@@ -429,7 +440,7 @@ public static class WritePlanner
             {
                 // Fail before writing when a conflicting row belongs to another tenant, so the caller gets an error rather
                 // than a silent no-op. The SQL guard above still protects against a row inserted in between.
-                SqlExpr? foreign = null;
+                List<SqlExpr> matches = new(chunk.Length);
                 foreach (var entity in chunk)
                 {
                     SqlExpr? match = null;
@@ -438,8 +449,17 @@ public static class WritePlanner
                     var owner = accessor.GetValue(entity, tenantColumn.Ordinal);
                     match = And(match, new BinaryExpr(SqlBinaryOperator.NotEqual, new ColumnExpr(names.Of(tenantColumn)),
                         new ParameterExpr(SqlParameterValue.ForColumn(owner, tenantColumn))));
-                    foreign = foreign is null ? match : new BinaryExpr(SqlBinaryOperator.Or, foreign, match!);
+                    matches.Add(match!);
                 }
+                // Joined as a balanced tree: a chain of a thousand ORs is deeper than SQLite's expression limit.
+                while (matches.Count > 1)
+                {
+                    List<SqlExpr> pairs = new((matches.Count + 1) / 2);
+                    for (var m = 0; m < matches.Count; m += 2)
+                        pairs.Add(m + 1 < matches.Count ? new BinaryExpr(SqlBinaryOperator.Or, matches[m], matches[m + 1]) : matches[m]);
+                    matches = pairs;
+                }
+                var foreign = matches[0];
                 var check = new SelectStatement(table) { Projection = [new ProjectionItem(new LiteralExpr(1))], Where = foreign, Limit = new LiteralExpr(1) };
                 commands.Add(new WriteCommand(check, WriteKind.Upsert, names.Table, 0, []) { Check = RowCheck.Empty });
             }
@@ -501,6 +521,11 @@ public static class WritePlanner
             return DataErrors.Validation($"'{map.ClrType.Name}' has a key of {map.Key.Columns.Count} column(s); {key.Count} value(s) were given.");
         if (!IsNumeric(column.ValueType))
             return DataErrors.Validation($"'{map.ClrType.Name}.{column.PropertyName}' is not numeric.");
+        // The same columns a set-based update refuses: a counter call must not move a row to another key or tenant,
+        // or step over the concurrency check.
+        const ColumnRoles guarded = ColumnRoles.Key | ColumnRoles.Identity | ColumnRoles.TenantKey | ColumnRoles.ConcurrencyToken;
+        if ((column.Roles & guarded) != 0)
+            return DataErrors.Validation($"'{map.ClrType.Name}.{column.PropertyName}' is a key, tenant or concurrency column and cannot be adjusted.");
 
         var names = map.GetNames(ctx.Policy);
         var name = names.Of(column);
@@ -510,8 +535,8 @@ public static class WritePlanner
         if (map.UpdatedAt is { } updatedAt && updatedAt != column) set.Add(new SetItem(names.Of(updatedAt), TimeValue(updatedAt, now)));
         if (map.UpdatedBy is { } updatedBy && ctx.User is not null)
             set.Add(new SetItem(names.Of(updatedBy), new ParameterExpr(SqlParameterValue.ForColumn(ctx.User, updatedBy))));
-        if (map.ConcurrencyToken is { } token && token.ValueType != typeof(byte[]) && token != column)
-            set.Add(new SetItem(names.Of(token), new BinaryExpr(SqlBinaryOperator.Add, new ColumnExpr(names.Of(token)), new LiteralExpr(1))));
+        if (map.ConcurrencyToken is { } token && TokenBump(token, names.Of(token)) is { } bump)
+            set.Add(bump);
 
         var tenantScope = TenantPredicate(map, names, ctx);
         if (tenantScope.IsFailure) return tenantScope.Error!;
@@ -577,8 +602,8 @@ public static class WritePlanner
                 return DataErrors.Validation($"'{map.ClrType.Name}' belongs to another tenant.");
         }
 
-        if (insert && map.ConcurrencyToken is { } token && token.ValueType != typeof(byte[]) && IsDefault(accessor.GetValue(entity, token.Ordinal)))
-            accessor.SetValue(entity, token.Ordinal, token.ValueType == typeof(long) ? 1L : 1);
+        if (insert && map.ConcurrencyToken is { } token && IsWritable(token) && IsDefault(accessor.GetValue(entity, token.Ordinal)))
+            accessor.SetValue<object>(entity, token.Ordinal, token.ValueType == typeof(byte[]) ? NewBinaryToken() : token.ValueType == typeof(long) ? 1L : 1);
         return null;
     }
 
@@ -590,9 +615,17 @@ public static class WritePlanner
 
     internal static void AddVersionIncrement(EntityMap map, EntityNames names, List<SetItem> set)
     {
-        if (map.ConcurrencyToken is { } token && token.ValueType != typeof(byte[]) && set.All(s => s.Column != names.Of(token)))
-            set.Add(new SetItem(names.Of(token), new BinaryExpr(SqlBinaryOperator.Add, new ColumnExpr(names.Of(token)), new LiteralExpr(1))));
+        if (map.ConcurrencyToken is { } token && set.All(s => s.Column != names.Of(token)) && TokenBump(token, names.Of(token)) is { } bump)
+            set.Add(bump);
     }
+
+    /// <summary>What a write does to the concurrency token: integers go up by one, a binary token gets a new random value, a row version is the server's.</summary>
+    private static SetItem? TokenBump(ColumnMap token, string name) =>
+        !IsWritable(token) ? null
+        : token.ValueType == typeof(byte[]) ? new SetItem(name, new ParameterExpr(SqlParameterValue.ForColumn(NewBinaryToken(), token)))
+        : new SetItem(name, new BinaryExpr(SqlBinaryOperator.Add, new ColumnExpr(name), new LiteralExpr(1)));
+
+    private static byte[] NewBinaryToken() => System.Security.Cryptography.RandomNumberGenerator.GetBytes(8);
 
     private static bool IsWritable(ColumnMap column) => column.DataType != DataType.RowVersion;
 
@@ -675,6 +708,8 @@ public static class WritePlanner
         int i => i == 0,
         long l => l == 0,
         short s => s == 0,
+        ushort us => us == 0,
+        sbyte sb => sb == 0,
         byte b => b == 0,
         uint ui => ui == 0,
         ulong ul => ul == 0,

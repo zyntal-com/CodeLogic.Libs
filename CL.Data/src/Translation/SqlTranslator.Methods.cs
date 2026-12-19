@@ -39,6 +39,15 @@ internal sealed partial class ExpressionTranslator
         if (declaring == typeof(string)) return StringMethod(call);
         if (declaring == typeof(Math) || declaring == typeof(MathF)) return MathMethod(call);
 
+        // x.Flags.HasFlag(Flag.A): every bit of the flag is set.
+        if (method.Name == nameof(Enum.HasFlag) && declaring == typeof(Enum) && call.Object is not null && args.Count == 1)
+        {
+            var flag = args[0] is UnaryExpression { NodeType: ExpressionType.Convert } boxed ? boxed.Operand : args[0];
+            var context = ContextColumn(call.Object);
+            var (value, mask) = (Value(call.Object, context), Value(flag, context));
+            return new BinaryExpr(SqlBinaryOperator.Equal, new FunctionExpr(SqlFunction.BitAnd, [value, mask]), mask);
+        }
+
         // a.Equals(b) / object.Equals(a, b)
         if (method.Name == nameof(Equals) && method.ReturnType == typeof(bool))
         {
@@ -88,6 +97,12 @@ internal sealed partial class ExpressionTranslator
                 return Function(SqlFunction.Upper, target);
             case nameof(string.Trim) when target is not null && args.Count == 0:
                 return Function(SqlFunction.Trim, target);
+            case nameof(string.TrimStart) when target is not null && args.Count == 0:
+                return Function(SqlFunction.TrimStart, target);
+            case nameof(string.TrimEnd) when target is not null && args.Count == 0:
+                return Function(SqlFunction.TrimEnd, target);
+            case nameof(string.IndexOf) when target is not null && args.Count == 1 && args[0].Type == typeof(string):
+                return Function(SqlFunction.IndexOf, target, args[0]);
             case nameof(string.Replace) when target is not null && args.Count == 2 && args[0].Type == typeof(string):
                 return Function(SqlFunction.Replace, target, args[0], args[1]);
             case nameof(string.Substring) when target is not null && args.Count is 1 or 2:
@@ -220,6 +235,14 @@ internal sealed partial class ExpressionTranslator
         // NULL never matches IN; test it separately so ids.Contains(x.ParentId) with a null entry still finds NULL rows.
         SqlExpr? result = null;
         var chunkSize = Math.Max(1, MaxInListValues);
+        var dialect = scope.Dialect;
+        // A very long list goes as one parameter (an array or a JSON document) where the database can read it back.
+        if (values.Count > dialect.PackedListThreshold && PackedKind(values, context) is { } kind && dialect.PackedList(kind, false) is not null)
+        {
+            var list = Slot(root, shaped, v => dialect.PackList(kind, PackedValues(((InValues)v!).Values, context, kind)));
+            result = new InListExpr(operand, [list]) { Packed = kind };
+            return hasNull ? new BinaryExpr(SqlBinaryOperator.Or, result, new IsNullExpr(operand)) : result;
+        }
         for (var start = 0; start < values.Count; start += chunkSize)
         {
             var items = new SqlExpr[Math.Min(chunkSize, values.Count - start)];
@@ -233,6 +256,39 @@ internal sealed partial class ExpressionTranslator
         }
         result ??= new InListExpr(operand, []);
         return hasNull ? new BinaryExpr(SqlBinaryOperator.Or, result, new IsNullExpr(operand)) : result;
+    }
+
+    private static PackedListKind? KindOf(object? stored) => stored switch
+    {
+        sbyte or byte or short or ushort or int or uint or long => PackedListKind.Integer,
+        string => PackedListKind.Text,
+        Guid => PackedListKind.Guid,
+        _ => null,
+    };
+
+    /// <summary>The kind every value of the list has once it is in its stored form; null for other types and mixed lists.</summary>
+    private static PackedListKind? PackedKind(List<object?> values, CL.Data.Mapping.ColumnMap? context)
+    {
+        PackedListKind? kind = null;
+        foreach (var value in values)
+        {
+            var one = KindOf(SqlParameterValue.ForColumn(value, context).BoxedValue);
+            if (one is null || (kind is not null && kind != one)) return null;
+            kind = one;
+        }
+        return kind;
+    }
+
+    private static object[] PackedValues(List<object?> values, CL.Data.Mapping.ColumnMap? context, PackedListKind kind)
+    {
+        var packed = new object[values.Count];
+        for (var i = 0; i < packed.Length; i++)
+        {
+            var stored = SqlParameterValue.ForColumn(values[i], context).BoxedValue;
+            if (KindOf(stored) != kind) throw new InvalidOperationException($"A value of the Contains list is not {kind}; the list must hold values of one type.");
+            packed[i] = kind == PackedListKind.Integer ? Convert.ToInt64(stored, System.Globalization.CultureInfo.InvariantCulture) : stored!;
+        }
+        return packed;
     }
 
     /// <summary>

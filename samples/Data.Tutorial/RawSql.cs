@@ -20,7 +20,7 @@ static class RawSqlLesson
     {
         #region raw-query
         var min = 5m;
-        // Interpolated values become parameters (@p0, $1, ...), never SQL text.
+        // Interpolated values become parameters (@p0, @p1, ...), never SQL text.
         var names = (await db.SqlQueryAsync<string>($"SELECT Name FROM tut_products WHERE Price > {min} ORDER BY Name")).ValueOrThrow();
 
         var top = (await db.SqlQueryAsync<SkuCount>($"""

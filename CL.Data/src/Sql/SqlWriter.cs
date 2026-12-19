@@ -19,6 +19,7 @@ public sealed class SqlWriter
 {
     private readonly StringBuilder _sb = new(256);
     private readonly List<SqlParameterValue> _parameters = [];
+    private int _shareFrom = -1;
 
     private int _offset;
 
@@ -142,6 +143,17 @@ public sealed class SqlWriter
     /// <summary>Binds <paramref name="value"/> and appends its placeholder.</summary>
     public SqlWriter Parameter(SqlParameterValue value)
     {
+        // In a grouped or DISTINCT select the same value written again must be the same placeholder: the database
+        // compares the expressions of SELECT, GROUP BY and ORDER BY, and "@p0" is not "@p1" to it.
+        if (_shareFrom >= 0)
+        {
+            for (var i = _shareFrom; i < _parameters.Count; i++)
+            {
+                if (!ReferenceEquals(_parameters[i], value)) continue;
+                _sb.Append(Dialect.ParameterName(_offset + i));
+                return this;
+            }
+        }
         _sb.Append(Dialect.ParameterName(_offset + _parameters.Count));
         _parameters.Add(value);
         return this;
@@ -184,6 +196,24 @@ public sealed class SqlWriter
 
     /// <summary>Appends a full SELECT (used for statements and subqueries).</summary>
     public void Select(SelectStatement s)
+    {
+        if (_shareFrom < 0 && (s.Distinct || s.GroupBy.Count > 0))
+        {
+            _shareFrom = _parameters.Count;
+            try { SelectCore(s); }
+            finally { _shareFrom = -1; }
+        }
+        else SelectCore(s);
+    }
+
+    /// <summary>Appends <paramref name="expression"/> where the database wants a value: a condition is written as the dialect stores a boolean.</summary>
+    public SqlWriter Value(SqlExpr expression)
+    {
+        Dialect.RenderProjection(this, expression);
+        return this;
+    }
+
+    private void SelectCore(SelectStatement s)
     {
         if (s.Lock is not null && !Dialect.LocksComputedRows && s.Joins.Count == 0 &&
             (s.Distinct || s.GroupBy.Count > 0 || s.Projection.Any(static p => p.Expression is AggregateExpr)))
@@ -255,7 +285,7 @@ public sealed class SqlWriter
             _sb.Append(" ORDER BY ");
             List(s.OrderBy, static (w, o) =>
             {
-                w.Expr(o.Expression);
+                w.Value(o.Expression);
                 if (o.Descending) w.Append(" DESC");
             });
         }
@@ -335,6 +365,16 @@ public sealed class SqlWriter
                 // x IN () is not valid SQL; an empty list matches nothing (everything when negated).
                 _sb.Append(emptyIn.Negated ? "1 = 1" : "1 = 0");
                 break;
+            case InListExpr { Packed: { } kind } packed:
+            {
+                var (open, close) = Dialect.PackedList(kind, packed.Negated)
+                    ?? throw new SqlRenderException($"{Dialect.GetType().Name} cannot take a list of {kind} values as one parameter.");
+                Expression(packed.Operand, precedence, false);
+                _sb.Append(open);
+                Expr(packed.Values[0]);
+                _sb.Append(close);
+                break;
+            }
             case InListExpr inList:
                 Expression(inList.Operand, precedence, false);
                 _sb.Append(inList.Negated ? " NOT IN (" : " IN (");

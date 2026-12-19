@@ -42,6 +42,28 @@ public abstract class ReplicaProbe
     }
 }
 
+/// <summary>
+/// A position in the primary's stream of changes (<see cref="Database.GetWriteTokenAsync"/>): hand it to the client after
+/// a write and read with <see cref="Database.ReadAfter"/>, on any instance, to see that write from a replica. The text is
+/// the database's own position (PostgreSQL: a WAL location; MySQL: a GTID set) and may be stored or sent anywhere; a
+/// token that was changed only makes the read go to the primary.
+/// </summary>
+/// <param name="Position">The position, in the database's notation.</param>
+public readonly record struct WriteToken(string Position);
+
+/// <summary>A replica probe that can also say where the primary's change stream stands and whether a node has replayed up to there.</summary>
+public interface IReplicaPositionProbe
+{
+    /// <summary>A query for the primary: its current position as one text value (NULL or empty when the server keeps none).</summary>
+    string PrimaryPositionSql { get; }
+
+    /// <summary>
+    /// A query for a replica that returns true (or 1) when it has replayed everything up to the position bound as
+    /// <paramref name="parameter"/>. A server that is no replica answers true.
+    /// </summary>
+    string ReachedSql(string parameter);
+}
+
 /// <summary>Probes the replicas of a database, updating <see cref="DataNode.LagMs"/> and feeding their circuit breakers.</summary>
 public static class ReplicaProbes
 {

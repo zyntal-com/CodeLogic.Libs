@@ -122,6 +122,21 @@ public enum SqlFunction
     JsonContains,
     /// <summary>Full-text match (column, search terms).</summary>
     FullTextMatch,
+
+    /// <summary>Bitwise AND of two whole numbers.</summary>
+    BitAnd,
+
+    /// <summary>Bitwise OR of two whole numbers.</summary>
+    BitOr,
+
+    /// <summary>A string without its leading spaces.</summary>
+    TrimStart,
+
+    /// <summary>A string without its trailing spaces.</summary>
+    TrimEnd,
+
+    /// <summary>Zero-based position of the second string in the first; -1 when it is not there.</summary>
+    IndexOf,
     /// <summary>Native array contains an element (array, value).</summary>
     ArrayContains,
     /// <summary>Native array contains all elements (array, array).</summary>
@@ -233,7 +248,27 @@ public sealed record UnaryExpr(SqlUnaryOperator Operator, SqlExpr Operand) : Sql
 public sealed record IsNullExpr(SqlExpr Operand, bool Negated = false) : SqlExpr;
 
 /// <summary><c>IN (...)</c>. An empty list renders as always false (or always true when negated).</summary>
-public sealed record InListExpr(SqlExpr Operand, IReadOnlyList<SqlExpr> Values, bool Negated = false) : SqlExpr;
+public sealed record InListExpr(SqlExpr Operand, IReadOnlyList<SqlExpr> Values, bool Negated = false) : SqlExpr
+{
+    /// <summary>
+    /// Set when the whole list travels as one parameter (<see cref="SqlDialect.PackedList"/>): <see cref="Values"/> then
+    /// holds that single parameter, and the list no longer counts against the provider's parameter limit.
+    /// </summary>
+    public PackedListKind? Packed { get; init; }
+}
+
+/// <summary>What a list sent as one parameter holds.</summary>
+public enum PackedListKind
+{
+    /// <summary>Whole numbers that fit a 64-bit signed integer.</summary>
+    Integer,
+
+    /// <summary>Strings.</summary>
+    Text,
+
+    /// <summary>GUIDs.</summary>
+    Guid,
+}
 
 /// <summary><c>IN (SELECT ...)</c>.</summary>
 public sealed record InSubqueryExpr(SqlExpr Operand, SelectStatement Subquery, bool Negated = false) : SqlExpr;

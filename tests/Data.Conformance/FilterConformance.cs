@@ -66,7 +66,7 @@ public abstract class FilterConformance(ProviderFixture fixture) : ConformanceSu
         var rows = await SeedAsync();
         await using var db = Filtered();
 
-        Assert.Equal(1, (await db.Query<Product>().DeleteAsync(hard: true)).ValueOrThrow());
+        Assert.Equal(1, (await db.Query<Product>().AllRows().DeleteAsync(hard: true)).ValueOrThrow());
         Assert.Equal(2L, (await Db.Query<Product>().CountAsync()).ValueOrThrow());
 
         // UpdateAndGet returns the updated rows even when they no longer match the filters.

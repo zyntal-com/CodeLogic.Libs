@@ -188,9 +188,9 @@ public sealed class SqlServerDdlGenerator(SqlDialect dialect) : DdlGenerator(dia
     {
         if (index.UniqueConstraint) return $"ALTER TABLE {Table(table, schema)} ADD CONSTRAINT {Q(index.Name)} UNIQUE ({IndexKey(index)})";
         var sql = base.CreateIndex(table, schema, index);
-        return index.Unique && index.NullableColumns.Count > 0
-            ? sql + " WHERE " + string.Join(" AND ", index.NullableColumns.Select(c => Q(c) + " IS NOT NULL"))
-            : sql;
+        if (!index.Unique || index.NullableColumns.Count == 0) return sql;
+        // A declared filter comes first (the base wrote it); the NULL filter is added to it.
+        return sql + (index.Filter is null ? " WHERE " : " AND ") + string.Join(" AND ", index.NullableColumns.Select(c => Q(c) + " IS NOT NULL"));
     }
 
     /// <inheritdoc/>

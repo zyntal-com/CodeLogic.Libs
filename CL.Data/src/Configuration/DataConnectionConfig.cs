@@ -43,8 +43,10 @@ public sealed class DataConnectionConfig
     // ── Connection ──────────────────────────────────────────────────────────
 
     /// <summary>
-    /// Full driver connection string. When set, it is the base, and the discrete fields below only
-    /// override what they set explicitly.
+    /// Full driver connection string. When set, it is the base: host, port, database, user name and password replace its
+    /// values only when they are set (an empty user name or password counts as not set). Pooling, pool sizes, connection
+    /// lifetime and the connect and command timeouts always come from the fields below, whatever the string says, because
+    /// the library uses the same values for its own limits; set them there.
     /// </summary>
     [ConfigField(Label = "Connection String", InputType = ConfigInputType.Password, Secret = true,
         RequiresRestart = true, Group = "Connection", Order = 10)]
@@ -187,6 +189,14 @@ public sealed class DataConnectionConfig
     [ConfigField(Label = "N+1 Threshold", Min = 0, Group = "Diagnostics", Order = 72)]
     public int NPlusOneThreshold { get; set; }
 
+    /// <summary>
+    /// Secret for signing paging cursors (HMAC-SHA256 over its UTF-8 bytes): cursors that this application did not issue
+    /// are refused with <c>data.invalid_cursor</c>. Use at least 32 random characters and the same value on every
+    /// instance. Empty: cursors are not signed.
+    /// </summary>
+    [ConfigField(Label = "Cursor Signing Key", InputType = ConfigInputType.Password, Secret = true, Group = "Diagnostics", Order = 73, Collapsed = true)]
+    public string? CursorSigningKey { get; set; }
+
     /// <summary>Include raw driver exception messages in error details. May expose confidential values; enable only for trusted diagnostics.</summary>
     [ConfigField(Label = "Include Sensitive Error Details", RequiresRestart = true, Group = "Diagnostics", Order = 74, Collapsed = true)]
     public bool IncludeSensitiveErrorDetails { get; set; }
@@ -204,6 +214,14 @@ public sealed class DataConnectionConfig
     /// <summary>Base delay before the first retry; later retries back off exponentially with jitter.</summary>
     [ConfigField(Label = "Retry Base Delay (ms)", Min = 0, Max = 10000, Group = "Resilience", Order = 81, Collapsed = true)]
     public int RetryBaseDelayMs { get; set; } = 50;
+
+    /// <summary>
+    /// Most time one command, or one <c>InTransactionAsync</c> unit, may spend on its attempts and the waits between
+    /// them before retrying stops and the last error is returned (0 = no budget; the retry count alone decides). An
+    /// attempt that is already running is not cut short: that is what the command timeout is for.
+    /// </summary>
+    [ConfigField(Label = "Retry Budget (ms)", Min = 0, Max = 3600000, Group = "Resilience", Order = 81, Collapsed = true)]
+    public int RetryBudgetMs { get; set; }
 
     /// <summary>Consecutive failures that open a node's circuit breaker (0 = no breaker).</summary>
     [ConfigField(Label = "Circuit Breaker Threshold", Min = 0, Group = "Resilience", Order = 82, Collapsed = true)]
@@ -317,7 +335,7 @@ public sealed class DataConnectionConfig
             errors.Add(new($"{path}.maxBatchSize", "Max batch size must be at least 1."));
         if (DefaultStringSize < 1)
             errors.Add(new($"{path}.defaultStringSize", "Default string size must be at least 1."));
-        if (RetryCount < 0 || RetryBaseDelayMs < 0 || CircuitBreakerThreshold < 0 || CircuitBreakSeconds < 1)
+        if (RetryCount < 0 || RetryBaseDelayMs < 0 || RetryBudgetMs < 0 || CircuitBreakerThreshold < 0 || CircuitBreakSeconds < 1)
             errors.Add(new($"{path}.retryCount", "Retry and circuit breaker settings must not be negative."));
         // VerifyCA/VerifyFull without a CA path is allowed: the system trust store is used.
 

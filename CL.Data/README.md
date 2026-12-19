@@ -31,12 +31,12 @@ var cheap = await db.Query<Product>().WithCache().Where(p => p.Price < 20m).Orde
 ```
 
 **Features:**
-- **Queries:** typed LINQ (strictly translated, never evaluated on the client), projections, joins over 2–5 tables, grouping with HAVING, cursor paging and streaming, and compiled queries. First-row queries respect `Take(0)`. Each compiled query keeps plans for up to 256 tenant, terminal, filter and routing combinations per root database.
-- **Writes:** repositories with upserts, counters and changed-column updates; set-based updates and deletes; transactions, savepoints, row locks, advisory locks (not on SQLite) and batches; raw SQL with an explicit or conservatively detected intent (`SqlIntent`).
+- **Queries:** typed LINQ (strictly translated, never evaluated on the client), projections, joins over 2–5 tables, grouping with HAVING, cursor paging in both directions (signed when `cursorSigningKey` is set) and streaming, and compiled queries. First-row queries respect `Take(0)`. Each compiled query keeps plans for up to 256 tenant, terminal, filter and routing combinations per root database.
+- **Writes:** repositories with upserts, counters and changed-column updates; set-based updates and deletes (a write without a filter needs `AllRows()`); transactions, savepoints, row locks, advisory locks (not on SQLite) and batches; raw SQL with an explicit or conservatively detected intent (`SqlIntent`).
 - **Repeated raw SQL:** `SqlTextTemplate` renders fixed parameter placeholders once and binds fresh values for each execution. The MySQL provider can discover and register these templates at startup. [MySQL templates](../docs/libs/data/providers.md#mysql-sql-templates)
-- **Schema:** table sync with safe levels and drift detection, migrations, seeding, admin, backup and retention. Use `tx.Db.Backup.BackupAsync(...)` to export the transaction's view.
-- **Caching:** query and entity caching with related-table invalidation, separate cache entries for primary and replica reads, warm queries and cross-node invalidation.
-- **Replicas and resilience:** read replicas with lag probes, sticky reads and failover; retries and per-node circuit breakers.
+- **Schema:** table sync with safe levels and drift detection, migrations, seeding, admin, backup and retention; backups carry file hashes and can be signed and encrypted; partial and full-text indexes. Use `tx.Db.Backup.BackupAsync(...)` to export the transaction's view.
+- **Caching:** query and entity caching with related-table invalidation, separate cache entries for primary and replica reads, warm queries, cross-node invalidation, and per-entry and warm-set limits.
+- **Replicas and resilience:** read replicas with lag probes, sticky reads and failover; retries with a time budget and per-node circuit breakers; read-your-writes tokens; rotating passwords.
 - **Entity behaviour:** auditing, optimistic concurrency, multi-tenancy, global filters and interceptors.
 - **Telemetry:** OpenTelemetry spans and metrics, slow-query plans and N+1 detection.
 - **Bulk copy:** native on every provider.
@@ -48,16 +48,16 @@ Writes retry only connection opens, with one exception: an upsert or `InsertIgno
 
 Migration checksums cover version and description only. Keep released migrations immutable. A failed MySQL migration or restore can leave durable changes. Inspect the schema and history before resuming.
 
-**Measured:** within a few percent of raw ADO.NET and Dapper. Against CL.MySQL2 4.9 it uses 20–45% less memory, and cached reads take microseconds.
+**Measured:** within a few percent of raw ADO.NET and Dapper. Against CL.MySQL2 4.9 it uses 20–42% less memory, and cached reads take microseconds.
 
 **Documentation:** [docs/libs/data](../docs/libs/data/index.md).
 - [Changelog](CHANGELOG.md)
 
 Multi-row writes respect both the provider parameter limit and its maximum INSERT row count. Entities with only a generated identity can be inserted normally, including in batches. Bulk copy of such rows uses the regular INSERT fallback without reading identities back.
 
-**Important:** MySQL column charset and SQL Server sparse-storage hints now apply. Changes to existing column storage require Full schema sync.
+**Important:** Schema sync applies `[MySqlColumn(Charset/Collation)]` and `[SqlServerColumn(Sparse)]`. Changes to existing column storage require Full schema sync.
 
-**Important:** MySQL and PostgreSQL retain the optimized `WhenDirty` reset default; `Always` is available for stricter isolation. MySQL and SQLite unique covering indexes retain the declared unique key. Existing same-name index definitions require an Additive or Full sync to replace.
+**Important:** Connection reset defaults to `WhenDirty` on MySQL and PostgreSQL; `Always` is available for stricter isolation. MySQL and SQLite unique covering indexes retain the declared unique key. Existing same-name index definitions require an Additive or Full sync to replace.
 
 For trusted troubleshooting, set `IncludeSensitiveErrorDetails = true` (JSON `includeSensitiveErrorDetails`). The default preserves structured diagnostics without raw driver text; enabling it may expose confidential values in error details.
 

@@ -45,6 +45,9 @@ internal sealed class RoutingMiddleware(RoutingState state, TimeProvider time) :
             return await next.InvokeAsync(context).ConfigureAwait(false);
 
         var replica = Pick(db);
+        // Read-your-writes by position: the replica must have replayed the caller's write.
+        if (replica is not null && db.ReadAfterPosition is { } position && !await ReachedAsync(db, replica, position, context.CancellationToken).ConfigureAwait(false))
+            replica = null;
         if (replica is null)
             return preference == ReadPreference.ReplicaOnly
                 ? DataErrors.NoHealthyNode(db.Name, "No replica is healthy and within the lag limit.")
@@ -58,6 +61,22 @@ internal sealed class RoutingMiddleware(RoutingState state, TimeProvider time) :
 
         context.Node = null;   // the replica is down: read from the primary instead
         return await next.InvokeAsync(context).ConfigureAwait(false);
+    }
+
+    /// <summary>Whether <paramref name="node"/> has replayed up to <paramref name="position"/>; a node that cannot say has not.</summary>
+    private static async ValueTask<bool> ReachedAsync(Database db, DataNode node, string position, CancellationToken ct)
+    {
+        if (string.Equals(node.ReachedPosition, position, StringComparison.Ordinal)) return true;
+        if (db.Provider.ReplicaProbe is not IReplicaPositionProbe probe) return false;
+        var dialect = db.Provider.Dialect;
+        var spec = new CommandSpec(probe.ReachedSql(dialect.ParameterName(0)), [CL.Data.Sql.SqlParameterValue.Of(position)]);
+        var reached = await db.Executor.ExecuteAsync(node, spec, 0,
+            static async (cmd, _, token) => await cmd.ExecuteScalarAsync(token).ConfigureAwait(false) is { } value and not DBNull
+                && Convert.ToInt64(value, System.Globalization.CultureInfo.InvariantCulture) != 0,
+            null, null, ct).ConfigureAwait(false);
+        if (reached.IsFailure || !reached.Value) return false;   // also a token that is no position at all
+        node.ReachedPosition = position;
+        return true;
     }
 
     private bool Sticky(Database db)

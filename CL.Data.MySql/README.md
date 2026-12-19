@@ -11,7 +11,7 @@ dotnet add package CodeLogic.Data.MySql
 
 For frequently reused raw SQL, call `"SELECT Name FROM products WHERE Id = {0}".Compile().Bind(id)` and pass the result to `db.SqlQueryAsync<string>(...)`. To precompile a set at startup, mark the constant fields with `[CompileSQL]` and enable `scanOnStartup` in the provider's `data.mysql.templates` config section. The catalog retains up to 1,024 first-use formats alongside explicitly scanned declarations. [MySQL SQL templates](../docs/libs/data/providers.md#mysql-sql-templates)
 
-**Important:** `[MySqlColumn(Charset = "ascii", Collation = "ascii_bin")]` now creates the requested column character set and collation. Existing encoding changes are pending drift until Full schema sync is enabled; verify existing data is representable in the new character set.
+**Important:** `[MySqlColumn(Charset = "ascii", Collation = "ascii_bin")]` creates the requested column character set and collation. Existing encoding changes are pending drift until Full schema sync is enabled; verify existing data is representable in the new character set.
 
 Table metadata includes the actual row format, and table discovery uses the current database unless explicitly specified. Character set, collation, engine and row-format options are names (ASCII letters, digits and underscores).
 

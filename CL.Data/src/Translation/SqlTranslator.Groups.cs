@@ -49,7 +49,7 @@ internal sealed partial class ExpressionTranslator
 
             case "Sum" when args.Count == 1:
                 return new FunctionExpr(SqlFunction.Coalesce,
-                    [new AggregateExpr(SqlAggregate.Sum, Value(Selector(args[0], group))), new LiteralExpr(0)]);
+                    [new AggregateExpr(SqlAggregate.Sum, WidenInteger(Selector(args[0], group), Value(Selector(args[0], group)))), new LiteralExpr(0)]);
 
             case "Average" when args.Count == 1:
             {

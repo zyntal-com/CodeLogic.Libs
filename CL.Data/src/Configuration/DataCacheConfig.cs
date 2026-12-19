@@ -32,6 +32,20 @@ public sealed class DataCacheConfig : ConfigModelBase
     [ConfigField(Label = "Max Memory (MB)", Min = 0, Order = 2)]
     public int MaxMemoryMb { get; set; } = 256;
 
+    /// <summary>
+    /// Largest single result that is cached, in kilobytes (0 = no limit of its own; the memory budget still applies). A
+    /// larger result is returned as usual and simply not kept, so one huge read cannot push everything else out.
+    /// </summary>
+    [ConfigField(Label = "Max Entry (KB)", Min = 0, Order = 3)]
+    public int MaxEntryKb { get; set; }
+
+    /// <summary>
+    /// Most queries kept warm at a time (a <c>Refresh</c> period, or <c>InvalidateOnWrite = false</c>); 0 = no limit.
+    /// Past it, a further such query is cached as an ordinary one: stored for its TTL and dropped by writes.
+    /// </summary>
+    [ConfigField(Label = "Max Warm Queries", Min = 0, Order = 4)]
+    public int MaxWarmQueries { get; set; } = 1000;
+
     /// <summary>TTL for <c>WithCache()</c> without an explicit policy.</summary>
     [ConfigField(Label = "Default TTL (s)", Min = 1, Order = 3)]
     public int DefaultTtlSeconds { get; set; } = 60;
@@ -73,6 +87,8 @@ public sealed class DataCacheConfig : ConfigModelBase
     {
         List<ConfigFieldError> errors = [];
         if (MaxEntries < 0) errors.Add(new("maxEntries", "Max entries cannot be negative."));
+        if (MaxEntryKb < 0) errors.Add(new("maxEntryKb", "Max entry size cannot be negative."));
+        if (MaxWarmQueries < 0) errors.Add(new("maxWarmQueries", "Max warm queries cannot be negative."));
         if (MaxMemoryMb < 0) errors.Add(new("maxMemoryMb", "Max memory cannot be negative."));
         if (DefaultTtlSeconds < 1) errors.Add(new("defaultTtlSeconds", "Default TTL must be at least 1 second."));
         if (EntityCacheTtlSeconds < 1) errors.Add(new("entityCacheTtlSeconds", "Entity cache TTL must be at least 1 second."));

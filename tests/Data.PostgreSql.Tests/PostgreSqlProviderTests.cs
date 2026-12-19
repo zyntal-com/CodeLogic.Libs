@@ -19,7 +19,8 @@ public sealed class PostgreSqlProviderTests
     {
         var classified = Provider.Errors.Classify(new PostgresException("driver detail", "ERROR", "ERROR", "23505", constraintName: "ux_example"));
         Assert.Equal(CL.Data.Errors.DataErrors.DuplicateKeyCode, classified.Error.Code);
-        Assert.Equal("PostgreSQL SQLSTATE 23505. Constraint: ux_example.", classified.Error.Details);
+        Assert.StartsWith("PostgreSQL SQLSTATE 23505. Constraint: ux_example.", classified.Error.Details);
+        Assert.Equal("ux_example", CL.Data.Errors.DataErrors.ConstraintOf(classified.Error)?.Name);
         Assert.False(classified.IsTransient);
     }
 

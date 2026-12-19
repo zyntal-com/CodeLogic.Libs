@@ -50,14 +50,19 @@ internal readonly record struct ResultCacheKey(UInt128 Digest, UInt128 Upper = d
 
     public override int GetHashCode() => Digest.GetHashCode();
 
+    // A seed of this process's own: the fast hashes are not collision resistant, and a key is built from values a
+    // caller controls. Without knowing the seed nobody can craft two reads that share a digest. Keys never leave the
+    // process (invalidation travels as tags), so every process may have its own.
+    private static readonly long Seed = BinaryPrimitives.ReadInt64LittleEndian(RandomNumberGenerator.GetBytes(8));
+
     internal static ResultCacheKey Create(CacheHashAlgorithm algorithm, ReadOnlySpan<byte> bytes)
     {
         switch (algorithm)
         {
             case CacheHashAlgorithm.XxHash128:
-                return new(FastHash.XxHash128(bytes));
+                return new(FastHash.XxHash128(bytes, Seed));
             case CacheHashAlgorithm.XxHash3_64:
-                return new(FastHash.XxHash3(bytes), Algorithm: algorithm, Verification: bytes.ToArray());
+                return new(FastHash.XxHash3(bytes, Seed), Algorithm: algorithm, Verification: bytes.ToArray());
             case CacheHashAlgorithm.Sha256:
                 Span<byte> digest = stackalloc byte[32];
                 SHA256.HashData(bytes, digest);
