@@ -83,6 +83,7 @@ internal sealed class ResilienceMiddleware(RetryPolicy? retry, TimeProvider time
         if (!context.FailedTransient && !context.FailedOpening) return false;
         if (error.Code == DataErrors.AccessDeniedCode) return false;
         if (!context.IsWrite) return true;
-        return context.FailedOpening;
+        // Other writes may have committed something; a deadlocked upsert marked as repeatable is safe to send again.
+        return context.FailedOpening || (context.RepeatOnDeadlock && error.Code == DataErrors.DeadlockCode);
     }
 }

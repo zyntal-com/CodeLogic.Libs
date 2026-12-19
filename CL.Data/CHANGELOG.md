@@ -1,5 +1,15 @@
 # Changelog
 
+## 5.0 upsert deadlocks
+
+### Fixed
+
+- **`InsertIgnoreAsync` and `UpsertAsync` no longer fail with `data.deadlock` under concurrency on MySQL.** Since audit
+  round 5 writes are not repeated, and MySQL locks the gap a new key falls into, so concurrent new rows (even with
+  different keys) could deadlock. An upsert runs again after a deadlock when that cannot apply anything twice: it is
+  atomic, or it writes one row and only sets values. Increments, concurrency tokens and multi-row batches that are not
+  atomic still return `data.deadlock`.
+
 ## 5.0 audit round 6
 
 ### Behaviour changes
