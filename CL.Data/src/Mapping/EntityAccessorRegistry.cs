@@ -78,6 +78,15 @@ public static class EntityAccessorRegistry
     public static Result<IEntityAccessor<T>> Get<T>()
     {
         if (Cache<T>.Instance is { } cached) return Result<IEntityAccessor<T>>.Success(cached);
+        if (Hierarchy.TryFind(typeof(T), out var hierarchy))
+        {
+            if (hierarchy.IsFailure) return hierarchy.Error!;
+            var view = hierarchy.Value!.ViewOf(typeof(T));
+            if (view.IsFailure) return view.Error!;
+            var combined = new HierarchyAccessor<T>(view.Value!);
+            Maps[typeof(T)] = combined.Map;
+            return Result<IEntityAccessor<T>>.Success(Cache<T>.Instance = combined);
+        }
         if (!ForceReflection && Accessors.TryGetValue(typeof(T), out var registered))
         {
             var typed = (IEntityAccessor<T>)registered;
@@ -89,6 +98,31 @@ public static class EntityAccessorRegistry
             return CreateReflection<T>();
 
         return DataErrors.EntityNotMapped(typeof(T).Name);
+    }
+
+    /// <summary>
+    /// The accessor of <typeparamref name="T"/> as a type of its own (generated, or reflection), ignoring an inheritance
+    /// hierarchy it belongs to and not cached: a hierarchy combines these.
+    /// </summary>
+    internal static Result<IEntityAccessor<T>> Plain<T>()
+    {
+        if (!ForceReflection && Accessors.TryGetValue(typeof(T), out var registered) && registered is IEntityAccessor<T> typed)
+            return Result<IEntityAccessor<T>>.Success(typed);
+        if (IsReflectionSupported && AllowReflection) return PlainReflection<T>();
+        return DataErrors.EntityNotMapped(typeof(T).Name);
+    }
+
+    [RequiresUnreferencedCode("Reflection mapping reads the type's properties and attributes at runtime.")]
+    private static Result<IEntityAccessor<T>> PlainReflection<T>()
+    {
+        try
+        {
+            return new ReflectionEntityAccessor<T>();
+        }
+        catch (InvalidOperationException ex)
+        {
+            return DataErrors.Validation($"Type '{typeof(T).Name}' cannot be mapped.", ex.Message);
+        }
     }
 
     /// <summary>Removes cached reflection accessors (tests use this after toggling <see cref="AllowReflection"/>).</summary>

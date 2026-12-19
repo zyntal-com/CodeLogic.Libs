@@ -51,7 +51,7 @@ provider options.
 | **Schema** | Table sync from entities (`Developer`, `Production`, `Migration` modes), DDL scripts, versioned migrations, seeding, backups with file hashes and optional signing and encryption, partial and full-text indexes, retention | [Schema & migrations](schema-migrations.md) |
 | **Design-time tools** | Scaffold entities from a database, generate migrations from model snapshots (`dotnet cl-data`) | [Design-time tools](design-tools.md) |
 | **Object graphs (opt-in)** | Explicit `Include`/`ThenInclude` (filtered and ordered), many-to-many, units of work that save a graph in one transaction and propagate generated keys | [Related rows & graphs](graph-persistence.md) |
-| **Mapping (opt-in)** | Fluent mappings, flattened value objects, discriminators, joined and concrete-table inheritance | [Mappings & inheritance](mapping-models.md) |
+| **Mapping (opt-in)** | Fluent mappings, flattened value objects, table-per-hierarchy inheritance from attributes or fluent discriminators, joined and concrete-table inheritance | [Mappings & inheritance](mapping-models.md) |
 | **IQueryable (opt-in)** | `db.AsQueryable<T>()` for code that expects standard LINQ operators and set operations | [IQueryable / LINQ](standard-linq.md) |
 | **Replicas & resilience** | Read routing (`Primary`, `PreferReplica`, `ReplicaOnly`), lag probes, reads-your-writes (sticky or by write token), retries with a time budget, circuit breakers, failover hosts, rotating passwords | [Replicas & resilience](replicas.md) |
 | **High availability** | Verified synchronous writers and replica recovery gates for InnoDB Cluster, Patroni and Availability Groups | [Failover & replica recovery](cluster-recovery.md) |

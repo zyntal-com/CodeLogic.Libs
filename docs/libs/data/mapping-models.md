@@ -51,7 +51,8 @@ Use the typed `Property<TValue,TStore>` overload with a constructed `ValueConver
 
 | Existing database layout | API | How rows become objects |
 | --- | --- | --- |
-| One table with a discriminator column | `Discriminate` on the base map | One base query chooses a concrete factory per row |
+| One table with a discriminator column, declared with attributes | `[Discriminator]` and `[DerivedType<T>]` on the base class | Each row becomes the type its discriminator names, through generated mapping ([below](#one-table-per-hierarchy-with-attributes)) |
+| One table with a discriminator column, fluent | `Discriminate` on the base map | One base query chooses a concrete factory per row |
 | A table per concrete type | `EntityHierarchy<TBase>.Concrete<TDerived>()` | Each registered type reads through its mapped repository/query pipeline |
 | A base table and a detail table | `EntityHierarchy<TBase>.Joined(...)` | A join on the supplied keys projects the two rows into one concrete object |
 
@@ -76,6 +77,38 @@ var stored = (await devices.InsertAsync(db, new Sensor { Name = "Boiler", Unit =
 ```
 
 Include every persisted field required by each table in the reconstruction functions. Return generated keys and concurrency tokens in the projection and carry that returned object into the next update. Joined writes use one transaction. Inside a caller-owned transaction they create a savepoint, so a failed detail insert rolls back its parent insert and you can still commit earlier work. Inserts write the principal before assigning its key to the detail. Deletes remove the detail first.
+
+## One table per hierarchy with attributes
+
+Put `[Discriminator]` on the base class, with its `[Table]`, and list every concrete type with its discriminator value. The derived classes need no attributes of their own; the source generator maps each of them.
+
+```csharp
+[Table(Name = "pets")]
+[Discriminator(nameof(Kind))]
+[DerivedType<Dog>("dog")]
+[DerivedType<Puppy>("puppy")]
+[DerivedType<Cat>("cat")]
+public abstract class Pet
+{
+    [Column(Primary = true, AutoIncrement = true)] public long Id { get; set; }
+    [Column(Size = 16)] public string Kind { get; set; } = "";
+    [Column(Size = 50)] public string Name { get; set; } = "";
+}
+public class Dog : Pet { public bool Barks { get; set; } }
+public sealed class Puppy : Dog { public int AgeWeeks { get; set; } }
+public sealed class Cat : Pet { public int Lives { get; set; } }
+
+await db.Schema.SyncAsync<Pet>();                                    // one table with every type's columns
+await db.Repository<Pet>().InsertAsync(new Cat { Name = "Tom" });    // Kind = "cat" is written for you
+var pets = await db.Query<Pet>().ToListAsync();                      // Dog, Puppy and Cat instances
+var dogs = await db.Query<Dog>().Where(d => d.Barks).ToListAsync();  // dogs and puppies only
+```
+
+- `Query<Base>()` returns every listed type; `Query<Derived>()` returns that type and the listed types derived from it. The filter on the discriminator applies to reads, counts, joins, set-based updates and deletes, like a soft-delete filter.
+- Repositories of any type in the hierarchy insert, update and delete instances of the types they can return; an insert sets the discriminator property to the type's value.
+- The table has the columns of every listed type. A column that some listed types do not have allows NULL, whatever its CLR type. Syncing, planning or scripting any type of the hierarchy works on the base type's table.
+- The discriminator can be a string, a whole number or an enum (`[DerivedType<Dog>(PetKind.Dog)]`). A concrete base class that has rows of its own lists itself too.
+- Within a unit of work, `Query<Pet>()` and `Query<Dog>()` track separately: read a row through one type per scope.
 
 ## Composite keys across tables
 

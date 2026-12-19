@@ -76,3 +76,4 @@ public sealed class PostgreSqlCollection : ICollectionFixture<PostgreSqlFixture>
 [Collection("postgresql")] public sealed class PostgreSqlServerTests(PostgreSqlFixture f) : ServerConformance(f);
 [Collection("postgresql")] public sealed class PostgreSqlTenantWriteTests(PostgreSqlFixture f) : TenantWriteConformance(f);
 [Collection("postgresql")] public sealed class PostgreSqlTrackingTests(PostgreSqlFixture f) : TrackingConformance(f);
+[Collection("postgresql")] public sealed class PostgreSqlHierarchyTests(PostgreSqlFixture f) : HierarchyConformance(f);

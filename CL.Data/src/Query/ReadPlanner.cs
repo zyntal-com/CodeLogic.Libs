@@ -59,6 +59,16 @@ internal static class ReadPlanner
             filter = And(filter, new BinaryExpr(SqlBinaryOperator.Equal, new ColumnExpr(names.Of(tenant), alias), new ParameterExpr(value)));
         }
 
+        if (map.TypeFilter is { } types)
+        {
+            // Rows of the types this map reads in an inheritance hierarchy (one table, a discriminator column).
+            var column = new ColumnExpr(names.Of(types.Column), alias);
+            SqlExpr condition = types.Values.Length == 1
+                ? new BinaryExpr(SqlBinaryOperator.Equal, column, new ParameterExpr(SqlParameterValue.ForColumn(types.Values[0], types.Column)))
+                : new InListExpr(column, types.Values.Select(v => (SqlExpr)new ParameterExpr(SqlParameterValue.ForColumn(v, types.Column))).ToArray());
+            filter = And(filter, condition);
+        }
+
         foreach (var user in db.Options.Filters)
         {
             if (!user.AppliesTo(map.ClrType) || ignore.Ignores(user.Name)) continue;

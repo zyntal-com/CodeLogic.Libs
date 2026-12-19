@@ -134,6 +134,16 @@ public sealed class ColumnMap
     /// <summary>True when the column has <paramref name="role"/>.</summary>
     public bool Has(ColumnRoles role) => (Roles & role) == role;
 
+    /// <summary>A copy for another map (ordinals belong to one map); <paramref name="nullable"/> forces NULL to be allowed.</summary>
+    internal ColumnMap Copy(bool nullable = false) => new()
+    {
+        PropertyName = PropertyName, ClrType = ClrType, ExplicitName = ExplicitName, PreviousName = PreviousName,
+        IsNullable = IsNullable || nullable, DataType = DataType, Size = Size, Precision = Precision, Scale = Scale, KeyOrder = KeyOrder,
+        Unique = Unique, Indexed = Indexed, DefaultSql = DefaultSql, Comment = Comment, NativeType = NativeType, Roles = Roles,
+        RetainDays = RetainDays, RetentionBatchSize = RetentionBatchSize, ForeignKey = ForeignKey, IndexAttributes = IndexAttributes,
+        ExplicitConverter = ExplicitConverter, Hints = Hints,
+    };
+
     /// <summary>Returns the provider hint of type <typeparamref name="THint"/>, if any.</summary>
     public THint? Hint<THint>() where THint : Attribute
     {
