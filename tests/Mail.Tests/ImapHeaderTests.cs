@@ -162,7 +162,8 @@ public sealed class ImapHeaderTests
         Assert.Equal("<a@x> <b@x>", message.References);
         Assert.Equal("bulk", Assert.Single(message.Headers).Value);
 
-        var fetch = Assert.Single(server.Commands, c => c.Contains("FETCH", StringComparison.Ordinal));
+        // A get also fetches the content of the single part; only the summary fetch names header fields.
+        var fetch = Assert.Single(server.Commands, c => c.Contains("HEADER", StringComparison.Ordinal));
         Assert.Contains("BODY.PEEK[HEADER.FIELDS (REFERENCES AUTO-SUBMITTED PRECEDENCE X-AUTO-RESPONSE-SUPPRESS "
             + "AUTHENTICATION-RESULTS LIST-ID RETURN-PATH)]", fetch, StringComparison.Ordinal);
         Assert.DoesNotContain("[HEADER]", fetch, StringComparison.Ordinal);
@@ -218,7 +219,9 @@ public sealed class ImapHeaderTests
                         done = "[READ-ONLY] done";
                     }
                     if (command == "SEARCH") await Write("* SEARCH 7\r\n");
-                    if (command == "FETCH")
+                    if (command == "FETCH" && !line.Contains("HEADER.FIELDS", StringComparison.Ordinal))
+                        await Write("* 1 FETCH (UID 7 BODY[1]<0> {0}\r\n)\r\n");
+                    else if (command == "FETCH")
                     {
                         var start = line.IndexOf("HEADER.FIELDS", StringComparison.Ordinal);
                         var section = start < 0 ? "" : $" BODY[{line[start..line.IndexOf(']', start)]}] {{{_headers.Length}}}\r\n{_headers}";

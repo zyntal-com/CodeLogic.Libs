@@ -22,8 +22,8 @@ public sealed partial class ImapService
 
             // INBOX
             var inbox = client.Inbox ?? throw new InvalidOperationException("IMAP client Inbox is null");
-            await inbox.StatusAsync(StatusItems.Count | StatusItems.Unread, cancellationToken).ConfigureAwait(false);
-            folders.Add(new ModelMailFolder { Name = inbox.Name, FullName = inbox.FullName, MessageCount = inbox.Count, UnreadCount = inbox.Unread, CanSelect = true });
+            await inbox.StatusAsync(CounterItems, cancellationToken).ConfigureAwait(false);
+            folders.Add(ToModel(inbox, inbox.Count, inbox.Unread, canSelect: true));
 
             foreach (var f in subfolders)
             {
@@ -33,10 +33,10 @@ public sealed partial class ImapService
                     var msgCount = 0; var unread = 0;
                     if (canSelect)
                     {
-                        await f.StatusAsync(StatusItems.Count | StatusItems.Unread, cancellationToken).ConfigureAwait(false);
+                        await f.StatusAsync(CounterItems, cancellationToken).ConfigureAwait(false);
                         msgCount = f.Count; unread = f.Unread;
                     }
-                    folders.Add(new ModelMailFolder { Name = f.Name, FullName = f.FullName, MessageCount = msgCount, UnreadCount = unread, CanSelect = canSelect });
+                    folders.Add(ToModel(f, msgCount, unread, canSelect));
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
@@ -51,6 +51,20 @@ public sealed partial class ImapService
             return Fail(ex, "Error listing folders");
         }
     }
+
+    private const StatusItems CounterItems = StatusItems.Count | StatusItems.Unread | StatusItems.UidValidity | StatusItems.UidNext;
+
+    private static ModelMailFolder ToModel(IMailFolder folder, int count, int unread, bool canSelect) => new()
+    {
+        Name = folder.Name,
+        FullName = folder.FullName,
+        MessageCount = count,
+        UnreadCount = unread,
+        CanSelect = canSelect,
+        UidValidity = canSelect ? folder.UidValidity : 0,
+        UidNext = canSelect && folder.UidNext is { } next && next.IsValid ? next.Id : 0,
+        SpecialUse = SpecialUseOf(folder.Attributes)
+    };
 
     /// <summary>Creates a new mail folder by name.</summary>
     public async Task<Result> CreateFolderAsync(string name, CancellationToken cancellationToken = default)

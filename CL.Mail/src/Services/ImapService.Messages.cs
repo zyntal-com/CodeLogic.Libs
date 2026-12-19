@@ -123,7 +123,9 @@ public sealed partial class ImapService
         }
     }
 
-    /// <summary>Permanently deletes a message by marking it \Deleted and expunging.</summary>
+    /// <summary>
+    /// Permanently deletes one message. Other messages marked \Deleted in the folder are left alone.
+    /// </summary>
     public async Task<Result> DeleteMessageAsync(string folder, uint uid, CancellationToken cancellationToken = default)
     {
         try
@@ -134,7 +136,9 @@ public sealed partial class ImapService
             if (imapFolder is null) return MailErrors.NotFound(MailErrorCodes.FolderNotFound, $"Folder '{folder}' not found");
 
             await imapFolder.AddFlagsAsync(new UniqueId(uid), MkFlags.Deleted, true, cancellationToken).ConfigureAwait(false);
-            await imapFolder.ExpungeAsync(cancellationToken).ConfigureAwait(false);
+            // Only this UID (UID EXPUNGE, which MailKit emulates on servers without UIDPLUS): a plain EXPUNGE would also
+            // remove whatever other clients have marked.
+            await imapFolder.ExpungeAsync([new UniqueId(uid)], cancellationToken).ConfigureAwait(false);
             _logger?.Info($"Deleted UID {uid} from '{folder}'");
             return Result.Success();
         }
@@ -249,9 +253,13 @@ public sealed partial class ImapService
     private Task<ReceivedMessage> ConvertSummaryAsync(IMailFolder folder, IMessageSummary summary, bool includeBody, CancellationToken ct) =>
         ReadSummaryAsync(folder, summary, includeBody, false, ct);
 
-    private Task<ReceivedMessage> ReadSummaryAsync(IMailFolder folder, IMessageSummary summary, bool includeBody, bool attachments, CancellationToken ct) =>
-        ImapMessageReader.ReadAsync(summary, folder.FullName, _config, includeBody, attachments,
-            (part, count, token) => folder.GetStreamAsync(summary.UniqueId, part.PartSpecifier, 0, count, token, new ImapTransferLimit(count)), ct);
+    private async Task<ReceivedMessage> ReadSummaryAsync(IMailFolder folder, IMessageSummary summary, bool includeBody, bool attachments, CancellationToken ct)
+    {
+        var message = await ImapMessageReader.ReadAsync(summary, folder.FullName, _config, includeBody, attachments,
+            (part, count, token) => folder.GetStreamAsync(summary.UniqueId, part.PartSpecifier, 0, count, token, new ImapTransferLimit(count)), ct)
+            .ConfigureAwait(false);
+        return message with { UidValidity = folder.UidValidity };
+    }
 
     internal static ModelMsgFlags ConvertFlags(MkFlags mk)
     {

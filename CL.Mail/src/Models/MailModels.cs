@@ -58,6 +58,19 @@ public sealed record MailMessage
 
     /// <summary>UTC time when this object was created.</summary>
     public DateTime CreatedAt { get; init; } = DateTime.UtcNow;
+
+    /// <summary>
+    /// Attachments and inline parts held in memory, added next to the file paths in <see cref="Attachments"/>. An inline
+    /// part (with a <see cref="MailAttachment.ContentId"/>) requires <see cref="HtmlBody"/>. Setting <c>null</c> gives an
+    /// empty list.
+    /// </summary>
+    public IReadOnlyList<MailAttachment> DataAttachments { get; init => field = value ?? []; } = [];
+
+    /// <summary>A calendar invitation sent as an alternative body part, so mail clients offer to accept it.</summary>
+    public MailCalendarInvite? Calendar { get; init; }
+
+    /// <summary>Signs and/or encrypts the body and attachments (<c>SmimeProtection</c> or <c>PgpProtection</c>).</summary>
+    public Services.MailProtection? Protection { get; init; }
 }
 
 /// <summary>Message importance level.</summary>
@@ -119,6 +132,27 @@ public sealed record ReceivedMessage
     /// <summary>Carbon-copy recipient addresses.</summary>
     public IReadOnlyList<string> Cc { get; init; } = [];
 
+    /// <summary>The <see cref="To"/> recipients with their display names.</summary>
+    public IReadOnlyList<MailContact> ToRecipients { get; init; } = [];
+
+    /// <summary>The <see cref="Cc"/> recipients with their display names.</summary>
+    public IReadOnlyList<MailContact> CcRecipients { get; init; } = [];
+
+    /// <summary>
+    /// Where replies go. IMAP servers report the sender here when the message has no Reply-To header, so reply to the
+    /// first entry and fall back to <see cref="From"/>.
+    /// </summary>
+    public IReadOnlyList<MailContact> ReplyTo { get; init; } = [];
+
+    /// <summary>The folder's UIDVALIDITY; <see cref="Uid"/> identifies this message only together with it.</summary>
+    public uint UidValidity { get; init; }
+
+    /// <summary>
+    /// Content parts that are neither the chosen body nor attachments: images the HTML body shows through
+    /// <c>cid:</c>, calendar data, signatures. Content is filled like <see cref="Attachments"/>.
+    /// </summary>
+    public IReadOnlyList<ReceivedAttachment> InlineParts { get; init; } = [];
+
     /// <summary>Message subject.</summary>
     public string? Subject { get; init; }
 
@@ -152,6 +186,12 @@ public sealed record ReceivedAttachment
 
     /// <summary>Encoded size reported by the IMAP server; not trusted as a decoded-byte limit.</summary>
     public long EncodedSize { get; init; }
+
+    /// <summary>Content-ID without angle brackets, as used in <c>cid:</c> links; <c>null</c> when the part has none.</summary>
+    public string? ContentId { get; init; }
+
+    /// <summary>True for a part listed in <see cref="ReceivedMessage.InlineParts"/>.</summary>
+    public bool IsInline { get; init; }
 
     /// <summary>Attachment file name as declared in the MIME part.</summary>
     public string? FileName { get; init; }
@@ -216,6 +256,15 @@ public sealed record MailFolder
 
     /// <summary>Whether this folder can be opened for message access.</summary>
     public bool CanSelect { get; init; }
+
+    /// <summary>The folder's UIDVALIDITY, or 0 when not reported.</summary>
+    public uint UidValidity { get; init; }
+
+    /// <summary>The next UID the server expects to assign, or 0 when not reported.</summary>
+    public uint UidNext { get; init; }
+
+    /// <summary>The purpose the server declares for this folder (Sent, Trash, ...), or <c>null</c>.</summary>
+    public MailSpecialFolder? SpecialUse { get; init; }
 }
 
 // ── Templates ─────────────────────────────────────────────────────────────────
@@ -335,6 +384,15 @@ public sealed class ImapSearchCriteria
 
     /// <summary>When true, deleted messages are included in results.</summary>
     public bool IncludeDeleted { get; set; } = false;
+
+    /// <summary>Message-ID to find, with or without angle brackets.</summary>
+    public string? MessageId { get; set; }
+
+    /// <summary>Headers that must contain the given text (name, value). An empty value matches any value.</summary>
+    public Dictionary<string, string> Headers { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Number of newest matches to skip, for paging.</summary>
+    public int Skip { get; set; }
 
     /// <summary>Returns criteria that matches every message.</summary>
     public static ImapSearchCriteria All() => new();

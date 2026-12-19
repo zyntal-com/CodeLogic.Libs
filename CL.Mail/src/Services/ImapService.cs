@@ -18,7 +18,9 @@ namespace CL.Mail.Services;
 /// <para>
 /// The class is split by concern: this file holds the connection, the lock and the error mapping;
 /// <c>ImapService.Folders.cs</c> the folder operations, <c>ImapService.Messages.cs</c> fetching and
-/// manipulating messages, <c>ImapService.Search.cs</c> search, and <c>ImapService.Idle.cs</c> IDLE push.
+/// manipulating messages, <c>ImapService.Bulk.cs</c> the same for many messages, <c>ImapService.Sync.cs</c>
+/// incremental reading, <c>ImapService.Store.cs</c> raw messages, saving and special folders,
+/// <c>ImapService.Search.cs</c> search, and <c>ImapService.Idle.cs</c> IDLE push.
 /// </para>
 /// </summary>
 public sealed partial class ImapService : IDisposable
@@ -42,7 +44,22 @@ public sealed partial class ImapService : IDisposable
     {
         _config = config ?? throw new ArgumentNullException(nameof(config));
         _logger = logger;
+        _ownedTokenProvider = TokenProvider = MailConnection.CreateTokenProvider(config.Authentication, config.OAuth2);
     }
+
+    private readonly IMailTokenProvider? _ownedTokenProvider;
+
+    /// <summary>
+    /// Supplies access tokens when <see cref="ImapConfig.Authentication"/> is OAuth2. Built from
+    /// <see cref="ImapConfig.OAuth2"/> when that is set; assign your own to get tokens another way.
+    /// </summary>
+    public IMailTokenProvider? TokenProvider { get; set; }
+
+    /// <summary>
+    /// When set, the file attachments of a message saved with <c>AppendAsync</c> must lie inside this directory, as
+    /// <see cref="SmtpConfig.AttachmentBaseDirectory"/> requires for sending. <c>MailLibrary</c> sets it from that setting.
+    /// </summary>
+    public string? AttachmentBaseDirectory { get; set; }
 
     // ── Connection ────────────────────────────────────────────────────────────
 
@@ -142,8 +159,10 @@ public sealed partial class ImapService : IDisposable
         var client = new ImapClient { Timeout = _config.TimeoutSeconds * 1000 };
         try
         {
+            MailConnection.ApplyTls(client, _config.Tls);
             await client.ConnectAsync(_config.Host, _config.Port, security, cancellationToken).ConfigureAwait(false);
-            await client.AuthenticateAsync(_config.Username, _config.Password, cancellationToken).ConfigureAwait(false);
+            await MailConnection.AuthenticateAsync(client, _config.Authentication, _config.Username, _config.Password,
+                TokenProvider, cancellationToken).ConfigureAwait(false);
         }
         catch
         {
@@ -191,6 +210,24 @@ public sealed partial class ImapService : IDisposable
         return folder;
     }
 
+    /// <summary>Runs one operation on an open folder, holding the connection.</summary>
+    private async Task<Result<T>> OnFolderAsync<T>(string folder, FolderAccess access, string what,
+        Func<ImapClient, IMailFolder, Task<Result<T>>> work, CancellationToken cancellationToken)
+    {
+        try
+        {
+            using var _ = await LockAsync(cancellationToken).ConfigureAwait(false);
+            var client = await EnsureConnectedAsync(cancellationToken).ConfigureAwait(false);
+            var target = await GetImapFolderAsync(client, folder, access, cancellationToken).ConfigureAwait(false);
+            if (target is null) return MailErrors.NotFound(MailErrorCodes.FolderNotFound, $"Folder '{folder}' not found");
+            return await work(client, target).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            return Fail(ex, what);
+        }
+    }
+
     // ── Error mapping ─────────────────────────────────────────────────────────
 
     /// <summary>
@@ -205,6 +242,9 @@ public sealed partial class ImapService : IDisposable
             case OperationCanceledException:
                 _logger?.Warning($"{what}: cancelled");
                 return MailErrors.Cancelled();
+            case MailTokenException token:
+                _logger?.Error($"{what}: {token.Message}", token.InnerException ?? token);
+                return MailConnection.TokenError(token);
             case ImapConfigException:
                 _logger?.Error($"{what}: {ex.Message}");
                 return MailErrors.Validation(MailErrorCodes.ImapConfigInvalid, ex.Message);
@@ -255,6 +295,7 @@ public sealed partial class ImapService : IDisposable
         if (_disposed) return;
         _disposed = true;
         StopIdle();
+        (_ownedTokenProvider as IDisposable)?.Dispose();
         _client?.Dispose();
         _client = null;
     }

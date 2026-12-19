@@ -34,19 +34,8 @@ internal static class ImapMessageReader
             text = await BodyAsync(summary.TextBody).ConfigureAwait(false);
             html = await BodyAsync(summary.HtmlBody).ConfigureAwait(false);
         }
-        var attachments = new List<ReceivedAttachment>();
-        foreach (var part in summary.Attachments)
-        {
-            if (attachments.Count >= Math.Clamp(config.MaxAttachments, 1, 1000)) { truncated = true; break; }
-            var item = Stub(part);
-            if (includeAttachments)
-            {
-                item = await ReadPartAsync(part, Math.Min(Math.Max(1, config.MaxAttachmentBytes), remaining), open, ct).ConfigureAwait(false);
-                if (item.Content is { } bytes) remaining -= bytes.Length;
-                truncated |= item.TooLarge;
-            }
-            attachments.Add(item);
-        }
+        var attachments = await PartsAsync(summary.Attachments, inline: false).ConfigureAwait(false);
+        var inlineParts = await PartsAsync(InlineParts(summary), inline: true).ConfigureAwait(false);
         var env = summary.Envelope ?? throw new InvalidDataException("The message has no envelope.");
         return new ReceivedMessage
         {
@@ -56,8 +45,28 @@ internal static class ImapMessageReader
             Subject = env.Subject, Date = env.Date ?? DateTimeOffset.MinValue,
             InReplyTo = env.InReplyTo, References = ReadReferences(summary.Headers), Headers = ReadHeaders(summary.Headers),
             Flags = ImapService.ConvertFlags(summary.Flags ?? MailKit.MessageFlags.None),
-            Folder = folder, TextBody = text, HtmlBody = html, Attachments = attachments, ContentTruncated = truncated
+            Folder = folder, TextBody = text, HtmlBody = html, Attachments = attachments, ContentTruncated = truncated,
+            InlineParts = inlineParts, ToRecipients = MailParser.Contacts(env.To), CcRecipients = MailParser.Contacts(env.Cc),
+            ReplyTo = MailParser.Contacts(env.ReplyTo)
         };
+
+        async Task<List<ReceivedAttachment>> PartsAsync(IEnumerable<BodyPartBasic> parts, bool inline)
+        {
+            var items = new List<ReceivedAttachment>();
+            foreach (var part in parts)
+            {
+                if (items.Count >= Math.Clamp(config.MaxAttachments, 1, 1000)) { truncated = true; break; }
+                var item = Stub(part);
+                if (includeAttachments)
+                {
+                    item = await ReadPartAsync(part, Math.Min(Math.Max(1, config.MaxAttachmentBytes), remaining), open, ct).ConfigureAwait(false);
+                    if (item.Content is { } bytes) remaining -= bytes.Length;
+                    truncated |= item.TooLarge;
+                }
+                items.Add(item with { IsInline = inline });
+            }
+            return items;
+        }
 
         async Task<string?> BodyAsync(BodyPartText? body)
         {
@@ -72,7 +81,7 @@ internal static class ImapMessageReader
         }
     }
 
-    private static IReadOnlyDictionary<string, string> ReadHeaders(HeaderList? headers)
+    internal static IReadOnlyDictionary<string, string> ReadHeaders(HeaderList? headers)
     {
         var values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (var header in headers ?? [])
@@ -91,7 +100,7 @@ internal static class ImapMessageReader
         }
     }
 
-    private static string? ReadReferences(HeaderList? headers)
+    internal static string? ReadReferences(HeaderList? headers)
     {
         if (headers?[HeaderId.References] is not { } header) return null;
         var ids = MimeUtils.EnumerateReferences(header).Select(id => $"<{id}>").ToList();
@@ -107,9 +116,20 @@ internal static class ImapMessageReader
         return string.Join(' ', ids.Skip(first).Prepend(ids[0]));
     }
 
+    /// <summary>The leaf parts that are neither attachments nor one of the two bodies.</summary>
+    internal static IEnumerable<BodyPartBasic> InlineParts(IMessageSummary summary)
+    {
+        if (summary.Body is null) return [];
+        var text = summary.TextBody?.PartSpecifier;
+        var html = summary.HtmlBody?.PartSpecifier;
+        return summary.BodyParts.Where(part => !part.IsAttachment
+            && part.PartSpecifier != text && part.PartSpecifier != html);
+    }
+
     internal static ReceivedAttachment Stub(BodyPartBasic part) => new()
     {
-        FileName = part.FileName, PartSpecifier = part.PartSpecifier, ContentType = part.ContentType.MimeType, EncodedSize = part.Octets
+        FileName = part.FileName, PartSpecifier = part.PartSpecifier, ContentType = part.ContentType.MimeType, EncodedSize = part.Octets,
+        ContentId = part.ContentId?.Trim().Trim('<', '>')
     };
 
     internal static async Task<ReceivedAttachment> ReadPartAsync(BodyPartBasic part, long budget,

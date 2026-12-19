@@ -15,7 +15,7 @@ namespace CL.Mail.Services;
 /// </code>
 /// </example>
 /// </summary>
-public sealed class MailBuilder
+public sealed partial class MailBuilder
 {
     private readonly string? _defaultFrom;
     private readonly string? _defaultFromName;
@@ -120,8 +120,8 @@ public sealed class MailBuilder
         if (string.IsNullOrWhiteSpace(from))
             throw new InvalidOperationException("Sender e-mail must be specified (call From() or set MailConfig.DefaultFromEmail).");
 
-        if (_to.Count == 0)
-            throw new InvalidOperationException("At least one recipient must be specified (call To()).");
+        if (_to.Count + _cc.Count + _bcc.Count == 0)
+            throw new InvalidOperationException("At least one recipient must be specified (call To(), Cc() or Bcc()).");
 
         if (string.IsNullOrWhiteSpace(_subject))
             throw new InvalidOperationException("Subject must be specified (call Subject()).");
@@ -129,7 +129,7 @@ public sealed class MailBuilder
         if (string.IsNullOrWhiteSpace(_textBody) && string.IsNullOrWhiteSpace(_htmlBody))
             throw new InvalidOperationException("At least one body (TextBody or HtmlBody) must be specified.");
 
-        return new MailMessage
+        var message = new MailMessage
         {
             From = from,
             FromName = fromName,
@@ -144,5 +144,6 @@ public sealed class MailBuilder
             Headers = _headers.AsReadOnly(),
             Priority = _priority
         };
+        return message with { DataAttachments = [.. _dataAttachments], Calendar = _calendar, Protection = _protection };
     }
 }

@@ -1,0 +1,168 @@
+using System.Security.Cryptography.X509Certificates;
+using MimeKit;
+using MimeKit.Cryptography;
+using Org.BouncyCastle.Bcpg.OpenPgp;
+
+namespace CL.Mail.Services;
+
+/// <summary>
+/// Signs and/or encrypts the content of an outgoing message (set <c>MailMessage.Protection</c>). Headers, including the
+/// subject, stay readable. Use <see cref="SmimeProtection"/> or <see cref="PgpProtection"/>.
+/// </summary>
+public abstract class MailProtection
+{
+    private protected MailProtection() { }
+
+    internal abstract MimeEntity Apply(MimeEntity body);
+}
+
+/// <summary>S/MIME with X.509 certificates. Signing happens before encrypting.</summary>
+public sealed class SmimeProtection : MailProtection
+{
+    /// <summary>
+    /// Certificate with an exportable RSA private key that signs the message, or <c>null</c> not to sign. Load it with
+    /// <c>X509KeyStorageFlags.Exportable</c>.
+    /// </summary>
+    public X509Certificate2? SigningCertificate { get; init; }
+
+    /// <summary>
+    /// Certificates to encrypt for; empty not to encrypt. Include the sender's own to be able to read the sent copy.
+    /// </summary>
+    public IReadOnlyList<X509Certificate2> RecipientCertificates { get; init; } = [];
+
+    internal override MimeEntity Apply(MimeEntity body)
+    {
+        if (SigningCertificate is null && RecipientCertificates.Count == 0)
+            throw new InvalidOperationException("SmimeProtection needs a signing or a recipient certificate");
+
+        using var context = new TemporarySecureMimeContext();
+        if (SigningCertificate is not null)
+            body = MultipartSigned.Create(context, new CmsSigner(SigningCertificate) { DigestAlgorithm = DigestAlgorithm.Sha256 }, body);
+        if (RecipientCertificates.Count > 0)
+        {
+            var recipients = new CmsRecipientCollection();
+            foreach (var certificate in RecipientCertificates)
+                recipients.Add(new CmsRecipient(certificate) { EncryptionAlgorithms = [EncryptionAlgorithm.Aes256, EncryptionAlgorithm.Aes128] });
+            body = ApplicationPkcs7Mime.Encrypt(context, recipients, body);
+        }
+        return body;
+    }
+}
+
+/// <summary>PGP/MIME with ASCII-armored keys held in memory. Signing happens before encrypting.</summary>
+public sealed class PgpProtection : MailProtection
+{
+    /// <summary>ASCII-armored secret key that signs the message, or <c>null</c> not to sign.</summary>
+    public string? SigningKey { get; init; }
+
+    /// <summary>Passphrase of <see cref="SigningKey"/>.</summary>
+    public string SigningKeyPassword { get; init; } = "";
+
+    /// <summary>ASCII-armored public keys to encrypt for; empty not to encrypt.</summary>
+    public IReadOnlyList<string> RecipientKeys { get; init; } = [];
+
+    internal override MimeEntity Apply(MimeEntity body)
+    {
+        if (SigningKey is null && RecipientKeys.Count == 0)
+            throw new InvalidOperationException("PgpProtection needs a signing key or a recipient key");
+
+        using var context = new MemoryPgpContext();
+        if (SigningKey is not null)
+        {
+            context.AddSecretKey(SigningKey, SigningKeyPassword);
+            body = MultipartSigned.Create(context, context.SigningKey(), DigestAlgorithm.Sha256, body);
+        }
+        if (RecipientKeys.Count > 0)
+        {
+            var keys = RecipientKeys.Select(MemoryPgpContext.EncryptionKey).ToList();
+            body = MultipartEncrypted.Encrypt(context, EncryptionAlgorithm.Aes256, keys, body);
+        }
+        return body;
+    }
+}
+
+/// <summary>An OpenPGP context whose key rings live only in memory: nothing is written to disk.</summary>
+internal sealed class MemoryPgpContext : OpenPgpContext
+{
+    private readonly List<PgpPublicKeyRing> _public = [];
+    private readonly List<(PgpSecretKeyRing Ring, string Password)> _secret = [];
+
+    private static Stream Decode(string armored) =>
+        PgpUtilities.GetDecoderStream(new MemoryStream(System.Text.Encoding.ASCII.GetBytes(armored)));
+
+    public void AddPublicKey(string armored)
+    {
+        using var stream = Decode(armored);
+        var bundle = new PgpPublicKeyRingBundle(stream);
+        _public.AddRange(bundle.GetKeyRings());
+    }
+
+    public void AddSecretKey(string armored, string password)
+    {
+        using var stream = Decode(armored);
+        var bundle = new PgpSecretKeyRingBundle(stream);
+        foreach (var ring in bundle.GetKeyRings()) _secret.Add((ring, password));
+        if (_secret.Count == 0) throw new InvalidOperationException("The PGP secret key block holds no key");
+    }
+
+    public PgpSecretKey SigningKey() =>
+        _secret.SelectMany(entry => entry.Ring.GetSecretKeys()).FirstOrDefault(key => key.IsSigningKey && !key.IsPrivateKeyEmpty)
+        ?? throw new InvalidOperationException("The PGP secret key cannot sign");
+
+    public static PgpPublicKey EncryptionKey(string armored)
+    {
+        using var stream = Decode(armored);
+        var keys = new PgpPublicKeyRingBundle(stream).GetKeyRings().SelectMany(ring => ring.GetPublicKeys())
+            .Where(key => key.IsEncryptionKey && !key.HasRevocation()
+                && (key.GetValidSeconds() == 0 || key.CreationTime.AddSeconds(key.GetValidSeconds()) > DateTime.UtcNow))
+            .ToList();
+        // A ring's subkey is preferred over its primary key.
+        return keys.FirstOrDefault(key => !key.IsMasterKey) ?? keys.FirstOrDefault()
+            ?? throw new InvalidOperationException("A PGP public key cannot encrypt, is expired or is revoked");
+    }
+
+    protected override string GetPasswordForKey(PgpSecretKey key) =>
+        _secret.First(entry => entry.Ring.GetSecretKey(key.KeyId) is not null).Password;
+
+    protected override PgpPublicKeyRing? GetPublicKeyRing(long keyId, CancellationToken cancellationToken) =>
+        _public.FirstOrDefault(ring => ring.GetPublicKey(keyId) is not null);
+
+    protected override Task<PgpPublicKeyRing?> GetPublicKeyRingAsync(long keyId, CancellationToken cancellationToken) =>
+        Task.FromResult(GetPublicKeyRing(keyId, cancellationToken));
+
+    protected override PgpSecretKey GetSecretKey(long keyId, CancellationToken cancellationToken) =>
+        _secret.Select(entry => entry.Ring.GetSecretKey(keyId)).FirstOrDefault(key => key is not null)!;
+
+    public override IList<PgpPublicKey> GetPublicKeys(IEnumerable<MailboxAddress> mailboxes, CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException("Recipient keys are passed explicitly");
+
+    public override PgpSecretKey GetSigningKey(MailboxAddress mailbox, CancellationToken cancellationToken = default) => SigningKey();
+
+    public override void Import(PgpPublicKeyRing keyring, CancellationToken cancellationToken = default) => _public.Add(keyring);
+
+    public override void Import(PgpPublicKeyRingBundle bundle, CancellationToken cancellationToken = default) =>
+        _public.AddRange(bundle.GetKeyRings());
+
+    public override void Import(PgpSecretKeyRing keyring, CancellationToken cancellationToken = default) => _secret.Add((keyring, ""));
+
+    public override void Import(PgpSecretKeyRingBundle bundle, CancellationToken cancellationToken = default)
+    {
+        foreach (var ring in bundle.GetKeyRings()) _secret.Add((ring, ""));
+    }
+
+    public override bool CanSign(MailboxAddress signer, CancellationToken cancellationToken = default) => _secret.Count > 0;
+
+    public override bool CanEncrypt(MailboxAddress mailbox, CancellationToken cancellationToken = default) => false;
+
+    public override MimePart Export(IEnumerable<MailboxAddress> mailboxes, CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException();
+
+    public override Task<MimePart> ExportAsync(IEnumerable<MailboxAddress> mailboxes, CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException();
+
+    public override void Export(IEnumerable<MailboxAddress> mailboxes, Stream stream, bool armor, CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException();
+
+    public override Task ExportAsync(IEnumerable<MailboxAddress> mailboxes, Stream stream, bool armor, CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException();
+}
