@@ -254,8 +254,10 @@ public abstract class StatementPlanConformance(ProviderFixture fixture) : Confor
         await using var db = Fixture.CreateDatabase(new DatabaseOptions());
         for (var round = 0; round < 3; round++)
         {
-            // An untranslatable predicate fails the same way every time.
+            // An untranslatable predicate fails the same way every time (the analyzer warning is the point of the test).
+#pragma warning disable CLD101
             var bad = await db.Query<Product>().Where(p => p.Sku.GetHashCode() == round).ToListAsync();
+#pragma warning restore CLD101
             Assert.True(bad.IsFailure);
             Assert.Equal(CL.Data.Errors.DataErrors.TranslationFailedCode, bad.Error!.Code);
 

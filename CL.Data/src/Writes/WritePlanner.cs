@@ -435,6 +435,8 @@ public static class WritePlanner
                 IgnoreOnConflict = ignore,
                 // The conflict update only touches a row of the same tenant (enforced in SQL by every dialect).
                 GuardColumn = !ignore && map.TenantKey is { } guardTenant ? names.Of(guardTenant) : null,
+                // Duplicates must not eat into the range of an int identity; a 64-bit one has values to spare.
+                CheckBeforeInsert = identityGenerated && map.Identity!.ValueType != typeof(long) && map.Identity.ValueType != typeof(ulong),
             };
             if (!ignore && map.TenantKey is { } tenantColumn)
             {

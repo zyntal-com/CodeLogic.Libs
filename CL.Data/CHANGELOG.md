@@ -1,5 +1,15 @@
 # Changelog
 
+## 5.0 MySQL upserts without gap locks
+
+### Fixed
+
+- **`InsertIgnoreAsync`, `UpsertAsync`, `UpsertManyAsync` and `UpsertWithIncrementsAsync` no longer deadlock on new keys on MySQL.** The statements looked for the key before inserting, which locks the gap a missing key falls into; concurrent calls with different new keys then deadlocked, and under load every retry could lose. MySQL upserts now insert first. See CodeLogic.Data.MySql for what stays as before (identities narrower than 64 bits).
+
+### Added
+
+- **`UpsertStatement.CheckBeforeInsert`** (for dialect authors): set by the planner when a duplicate would use up a value of a generated identity narrower than 64 bits.
+
 ## 5.0 modelling: joins, tracking, lazy loading, inheritance
 
 ### Added
