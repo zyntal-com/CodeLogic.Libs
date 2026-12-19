@@ -222,4 +222,22 @@ public abstract partial class FeaturesConformance(ProviderFixture fixture) : Con
         // A database without a key still reads a signed cursor (turning signing off does not break clients).
         Assert.Equal([3L, 4L], (await Db.ForTenant(1).Query<R7Tenant>().OrderBy(x => x.Id).ToCursorPageAsync(2, cursor)).ValueOrThrow().Items.Select(x => x.Id));
     }
+
+    [SkippableFact]
+    public async Task With_statement_savepoints_a_failed_statement_leaves_the_transaction_usable_everywhere()
+    {
+        RequireProvider();
+        await SeedItemsAsync();
+        var tx = (await Db.BeginTransactionAsync()).ValueOrThrow();
+        await using var lifetime = tx;
+        tx.StatementSavepoints = true;
+        (await tx.Db.Repository<R7Item>().InsertAsync(new R7Item { Id = 10, Code = "x" })).ValueOrThrow();
+        Assert.Equal(DataErrors.DuplicateKeyCode, (await tx.Db.Repository<R7Item>().InsertAsync(new R7Item { Id = 1, Code = "dup" })).Error?.Code);
+        Assert.False(tx.IsAborted);
+        Assert.Equal(4L, (await tx.Db.Query<R7Item>().CountAsync()).ValueOrThrow());
+        Assert.True((await tx.Db.ExecuteSqlAsync($"SELECT * FROM no_such_table_f")).IsFailure);
+        (await tx.Db.Repository<R7Item>().InsertAsync(new R7Item { Id = 11, Code = "y" })).ValueOrThrow();
+        (await tx.CommitAsync()).ThrowIfFailure();
+        Assert.Equal(5L, (await Db.Query<R7Item>().CountAsync()).ValueOrThrow());
+    }
 }

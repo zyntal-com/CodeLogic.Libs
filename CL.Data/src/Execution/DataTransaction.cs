@@ -56,6 +56,14 @@ public sealed class DataTransaction : IAsyncDisposable
     internal bool EndedByServer => _serverEnded;
     private bool _serverEnded;
 
+    /// <summary>
+    /// Runs every statement under a savepoint of its own where a failed statement would otherwise abort the whole
+    /// transaction (PostgreSQL): the failed statement is undone, <see cref="IsAborted"/> stays false and the transaction
+    /// carries on, as it does on MySQL, SQL Server and SQLite. Costs two extra round trips per statement on PostgreSQL
+    /// and nothing elsewhere. Streaming reads and native bulk copy are not covered. Off by default.
+    /// </summary>
+    public bool StatementSavepoints { get; set; }
+
     /// <summary>A repository inside the transaction.</summary>
     public Repository<T> Repository<T>() => Db.Repository<T>();
 
@@ -241,11 +249,34 @@ public sealed class DataTransaction : IAsyncDisposable
     {
         if (Inactive is { } inactive) return ValueTask.FromResult<Result<TResult>>(inactive);
         if (context is null or { IsWrite: true }) _wrote = true;
+        if (StatementSavepoints && _owner.Provider.Capabilities.ErrorAbortsTransaction)
+            return GuardedAsync(spec, state, body, ct, context);
         var pending = _owner.Executor.ExecuteAsync(_owner.Primary, spec, state, body, _connection, _transaction, ct, context);
         if (!pending.IsCompletedSuccessfully) return Observed(pending);
         var result = pending.Result;
         if (result.IsFailure) NoteFailure(result.Error!);
         return ValueTask.FromResult(result);
+    }
+
+    private const string StatementSavepoint = "cl_stmt";
+
+    // One statement under a savepoint: when it fails, only the statement is undone and the transaction stays usable.
+    private async ValueTask<Result<TResult>> GuardedAsync<TState, TResult>(CommandSpec spec, TState state,
+        Func<DbCommand, TState, CancellationToken, ValueTask<TResult>> body, CancellationToken ct, CL.Data.Pipeline.CommandContext? context)
+    {
+        var saved = await SavepointAsync(StatementSavepoint, ct).ConfigureAwait(false);
+        if (saved.IsFailure) return saved.Error!;
+        var result = await _owner.Executor.ExecuteAsync(_owner.Primary, spec, state, body, _connection, _transaction, ct, context).ConfigureAwait(false);
+        if (result.IsFailure)
+        {
+            NoteFailure(result.Error!);
+            // A failed rollback leaves the transaction rollback-only (RollbackToSavepointAsync records that); the
+            // statement's own error is what the caller needs either way.
+            if (!_serverEnded) await RollbackToSavepointAsync(StatementSavepoint, CancellationToken.None).ConfigureAwait(false);
+            return result;
+        }
+        var released = await ReleaseSavepointAsync(StatementSavepoint, ct).ConfigureAwait(false);
+        return released.IsFailure ? released.Error! : result;
     }
 
     private async ValueTask<Result<TResult>> Observed<TResult>(ValueTask<Result<TResult>> pending)
