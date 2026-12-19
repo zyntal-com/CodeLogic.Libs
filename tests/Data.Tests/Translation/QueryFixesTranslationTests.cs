@@ -72,10 +72,12 @@ public sealed class QueryFixesTranslationTests
     [Fact]
     public void A_double_literal_keeps_its_fraction_so_the_division_is_not_an_integer_one()
     {
-        Assert.Equal("`Done` / 2.0", Value(j => j.Done / 2.0, MySql));
-        Assert.Equal("\"Done\" / 2.0", Value(j => j.Done / 2.0, Pg));
-        Assert.Equal("[Done] / 2.0", Value(j => j.Done / 2.0, Mssql));
-        Assert.Equal("\"Done\" / 2.0", Value(j => j.Done / 2.0, Lite));
+        // An integer divided by 2.0 would be a decimal division in SQL, with a few digits of scale (MySQL four, SQL Server
+        // six); .NET divides doubles.
+        Assert.Equal("CAST(`Done` AS DOUBLE) / 2.0", Value(j => j.Done / 2.0, MySql));
+        Assert.Equal("CAST(\"Done\" AS DOUBLE PRECISION) / 2.0", Value(j => j.Done / 2.0, Pg));
+        Assert.Equal("CAST([Done] AS float) / 2.0", Value(j => j.Done / 2.0, Mssql));
+        Assert.Equal("CAST(\"Done\" AS REAL) / 2.0", Value(j => j.Done / 2.0, Lite));
         Assert.Equal("(\"Done\" + 1.0) / 2.0", Value(j => (j.Done + 1.0) / 2, Pg));
         Assert.Equal("\"Done\" / 2.0", Value(j => j.Done / 2m, Pg));                    // 2m is written "2"; the division needs 2.0
         Assert.Equal("\"Rating\" > 2.0", Where(j => j.Rating > 2, Pg));

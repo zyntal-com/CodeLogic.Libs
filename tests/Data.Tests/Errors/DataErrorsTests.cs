@@ -17,6 +17,8 @@ public sealed class DataErrorsTests
         { DataErrors.ConstraintViolation("m"), typeof(ConflictError), DataErrors.ConstraintViolationCode },
         { DataErrors.Conflict("m"), typeof(ConflictError), DataErrors.ConflictCode },
         { DataErrors.RollbackFailed(DataErrors.Deadlock(), DataErrors.Cancelled()), typeof(InternalError), DataErrors.RollbackFailedCode },
+        { DataErrors.TransactionAborted(DataErrors.Deadlock()), typeof(ConflictError), DataErrors.TransactionAbortedCode },
+        { DataErrors.ValueOutOfRange(), typeof(ValidationError), DataErrors.ValueOutOfRangeCode },
         { DataErrors.ReturningRefused("m"), typeof(ValidationError), DataErrors.ReturningRefusedCode },
         { DataErrors.CommitUnconfirmed(), typeof(ConflictError), DataErrors.CommitUnconfirmedCode },
         { DataErrors.Concurrency("t"), typeof(ConflictError), DataErrors.ConcurrencyCode },

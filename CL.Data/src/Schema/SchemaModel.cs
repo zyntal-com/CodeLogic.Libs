@@ -62,7 +62,7 @@ public sealed record ColumnSchema(string Name, string StoreType, bool Nullable, 
 /// <param name="Columns">Key columns in order.</param>
 public sealed record IndexSchema(string Name, bool Unique, IReadOnlyList<string> Columns)
 {
-    /// <summary>SQL Server UNIQUE constraint with a backing index.</summary>
+    /// <summary>The index backs a UNIQUE constraint (PostgreSQL, SQL Server). Table sync matches it but never drops it.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public bool UniqueConstraint { get; init; }
 

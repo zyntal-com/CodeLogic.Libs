@@ -137,6 +137,7 @@ public sealed partial class Database
             Error failure;
             if (result.IsSuccess)
             {
+                if (transaction.Committed) return result;   // the work committed itself
                 var committed = await transaction.CommitAsync(ct).ConfigureAwait(false);
                 if (committed.IsSuccess) return result;
                 // Only a definite rejection can run again: an unconfirmed commit has its own code and may have taken effect.
@@ -154,7 +155,9 @@ public sealed partial class Database
             if (attempt >= maxAttempts || !IsRetryable(failure)) return failure;
             try
             {
-                await Task.Delay(TimeSpan.FromMilliseconds(Math.Max(1, Config.RetryBaseDelayMs) * attempt), Options.Time, ct).ConfigureAwait(false);
+                // Jitter: units that deadlocked with each other must not come back at the same moment.
+                var delay = Math.Max(1, Config.RetryBaseDelayMs) * attempt * (0.5 + Random.Shared.NextDouble());
+                await Task.Delay(TimeSpan.FromMilliseconds(delay), Options.Time, ct).ConfigureAwait(false);
             }
             catch (OperationCanceledException)
             {
@@ -176,8 +179,10 @@ public sealed partial class Database
         return result.ToResult();
     }
 
+    // An aborted transaction is as retryable as the statement that aborted it: everything was rolled back.
     private static bool IsRetryable(Error error) =>
-        error.Code is DataErrors.DeadlockCode or DataErrors.LockTimeoutCode;
+        error.Code is DataErrors.DeadlockCode or DataErrors.LockTimeoutCode
+        || (error.Code == DataErrors.TransactionAbortedCode && error.InnerError is { } cause && IsRetryable(cause));
 
     // ── Statements ──────────────────────────────────────────────────────────
 
@@ -801,6 +806,8 @@ public sealed partial class Database
             {
                 if (result.IsFailure)
                 {
+                    // The server ended the transaction (a deadlock): the savepoint went with it and there is nothing to recover.
+                    if (transaction.EndedByServer) return result.Error!;
                     var recovered = await transaction.RollbackToSavepointAsync(savepoint, CancellationToken.None).ConfigureAwait(false);
                     if (recovered.IsFailure) return DataErrors.RollbackFailed(result.Error!, recovered.Error!);
                 }

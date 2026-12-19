@@ -161,7 +161,37 @@ public abstract class BackupConformance(ProviderFixture fixture) : ConformanceSu
     }
 
     [SkippableFact]
-    public async Task Foreign_key_cycle_is_checked_before_target_replacement()
+    public async Task Self_referencing_table_round_trips_whatever_the_row_order()
+    {
+        RequireProvider();
+        var directory = TempDirectory();
+        try
+        {
+            (await Db.ExecuteSqlAsync($"CREATE TABLE audit_tree (id INT PRIMARY KEY, parent_id INT NULL, CONSTRAINT fk_audit_tree FOREIGN KEY (parent_id) REFERENCES audit_tree (id))")).ValueOrThrow();
+            // The child has the lower key, so a backup ordered by key writes it before its parent.
+            (await Db.ExecuteSqlAsync($"INSERT INTO audit_tree VALUES (2, NULL)")).ValueOrThrow();
+            (await Db.ExecuteSqlAsync($"INSERT INTO audit_tree VALUES (1, 2)")).ValueOrThrow();
+            (await Db.Backup.BackupAsync(directory, ["audit_tree"])).ValueOrThrow();
+            // A backup holds every row in plain text: its files are for the account that wrote them.
+            if (!OperatingSystem.IsWindows())
+                Assert.All(Directory.GetFiles(directory), file => Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(file)));
+            (await Db.ExecuteSqlAsync($"DELETE FROM audit_tree WHERE id = 1")).ValueOrThrow();
+
+            (await Db.Backup.RestoreAsync(directory)).ValueOrThrow();
+
+            Assert.Equal(2, (await Db.SqlScalarAsync<int>($"SELECT parent_id FROM audit_tree WHERE id = 1")).ValueOrThrow());
+            // The key is back: a row that points nowhere is refused.
+            Assert.True((await Db.ExecuteSqlAsync($"INSERT INTO audit_tree VALUES (3, 99)")).IsFailure);
+        }
+        finally
+        {
+            (await Db.ExecuteSqlAsync($"DROP TABLE IF EXISTS audit_tree")).ValueOrThrow();
+            if (Directory.Exists(directory)) Directory.Delete(directory, true);
+        }
+    }
+
+    [SkippableFact]
+    public async Task Foreign_key_cycles_are_restored()
     {
         RequireProvider();
         var directory = TempDirectory();
@@ -182,16 +212,17 @@ public abstract class BackupConformance(ProviderFixture fixture) : ConformanceSu
                     ["referencedColumns"] = new System.Text.Json.Nodes.JsonArray("id"),
                 });
             File.WriteAllText(path, manifest.ToJsonString());
-            var restore = await Db.Backup.RestoreAsync(directory);
-            if (Db.Provider.Ddl.DeferredRestoreForeignKeys) restore.ValueOrThrow();
-            else
-            {
-                Assert.Equal(DataErrors.UnsupportedCode, restore.Error?.Code);
-                Assert.Equal(11, (await Db.SqlScalarAsync<int>($"SELECT id FROM audit_cycle_a")).ValueOrThrow());
-            }
+            // Foreign keys are added once the rows are in, so tables that reference each other restore on every provider.
+            (await Db.Backup.RestoreAsync(directory)).ValueOrThrow();
+            Assert.Equal(0, (await Db.SqlScalarAsync<int>($"SELECT COUNT(*) FROM audit_cycle_a")).ValueOrThrow());
         }
         finally
         {
+            // The restored tables reference each other: the keys go first.
+            var dropKey = Db.Provider.Name == "mysql" ? "DROP FOREIGN KEY" : "DROP CONSTRAINT";
+            if (Db.Provider.Name != "sqlite")
+                for (var i = 0; i < 2; i++)
+                    await Db.ExecuteSqlAsync(SqlText.Raw($"ALTER TABLE audit_cycle_{(i == 0 ? "a" : "b")} {dropKey} fk_cycle_{i}"));
             (await Db.ExecuteSqlAsync($"DROP TABLE IF EXISTS audit_cycle_a")).ValueOrThrow();
             (await Db.ExecuteSqlAsync($"DROP TABLE IF EXISTS audit_cycle_b")).ValueOrThrow();
             if (Directory.Exists(directory)) Directory.Delete(directory, true);

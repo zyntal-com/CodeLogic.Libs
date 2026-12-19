@@ -16,6 +16,16 @@
 
 ### Recovering after a failure
 
+**A failed statement and the rest of the transaction.** Databases disagree about what a failed statement leaves behind, and CL.Data reports the difference instead of hiding it:
+
+| Database | After a statement fails inside a transaction |
+|---|---|
+| PostgreSQL | The whole transaction is discarded by the server. Every later command and the commit return `data.transaction_aborted` (its `InnerError` is the original failure); `tx.IsAborted` is true. Roll back, or roll back to a savepoint taken before the failure, which makes the transaction usable again. |
+| MySQL, SQL Server | Only the statement is undone and the transaction continues, except for a deadlock: the server has already rolled the transaction back, so it reports `data.transaction_aborted` from then on. |
+| SQLite | Only the statement is undone. |
+
+Without this, a PostgreSQL `COMMIT` after an ignored error answers `ROLLBACK` and looks like success. `InTransactionAsync` treats `data.transaction_aborted` like its cause: a deadlock inside it still gives another attempt. Check `Capabilities.ErrorAbortsTransaction` when code must behave the same on every database, or take a savepoint before a statement that is allowed to fail.
+
 A failed savepoint rollback blocks further commands and commit. Roll back the entire transaction and discard its scopes. On `data.rollback_failed`, follow `InnerError` to see the original failure followed by the recovery failure.
 
 Cancellation before commit dispatch returns `data.cancelled`. Known rejections such as a deferred foreign-key violation keep their specific codes. Lost acknowledgement, cancellation during commit or unconfirmed synchronous replication can return `data.commit_unconfirmed`. Commit attempts never retry. Disposal cannot prove whether the server committed. Check nested errors from migration and schema operations too.
@@ -55,8 +65,8 @@ Every CL.Data call returns `Result` or `Result<T>`. Switch on it to handle the c
 
 | Kind | Codes | Typical cause |
 |---|---|---|
-| `ConflictError` | `data.duplicate_key`, `data.concurrency`, `data.deadlock`, `data.conflict`, `data.commit_unconfirmed`, `data.foreign_key_violation`, `data.constraint_violation` | A unique index, a stale `[ConcurrencyToken]`, a foreign key |
-| `ValidationError` | `data.validation`, `data.translation_failed`, `data.parameter_limit`, `data.tenant_missing` | A query or value CL.Data refuses before sending anything |
+| `ConflictError` | `data.duplicate_key`, `data.concurrency`, `data.deadlock`, `data.conflict`, `data.commit_unconfirmed`, `data.transaction_aborted`, `data.foreign_key_violation`, `data.constraint_violation` | A unique index, a stale `[ConcurrencyToken]`, a foreign key |
+| `ValidationError` | `data.validation`, `data.translation_failed`, `data.parameter_limit`, `data.tenant_missing`, `data.value_out_of_range`, `data.invalid_cursor` | A query or value CL.Data refuses before sending anything, or a value the database refuses because it does not fit its column (too long, or outside the column's range) |
 | `TimeoutError` | `data.timeout`, `data.lock_timeout` | `commandTimeoutSeconds` passed, or a row lock wasn't granted in time |
 | `UnavailableError` | `data.unavailable`, `data.cancelled`, `data.circuit_open`, `data.no_healthy_node`, `data.lock_not_acquired` | Server down, circuit open, `CancellationToken` cancelled, lock held elsewhere |
 | `InternalError` | `data.rollback_failed` | Recovery failed and the transaction must be discarded |

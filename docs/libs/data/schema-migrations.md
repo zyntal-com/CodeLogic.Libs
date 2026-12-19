@@ -32,6 +32,13 @@ var plan = (await db.Schema.PlanAsync<Product>()).ValueOrThrow();   // what woul
 | (override) | `Additive` | `Safe`, plus dropping indexes and foreign keys that are no longer declared |
 | `Migration` | `None` | nothing; only migrations change the schema |
 
+Sync only manages indexes the model can describe: plain (B-tree) indexes over columns, unique or not. Full-text and
+spatial indexes, indexes on a column prefix or an expression, partial indexes (other than the NULL filter CL.Data itself
+creates on SQL Server), GIN/GiST/BRIN/hash and columnstore indexes are invisible to it and are never dropped; `UNIQUE`
+constraints on PostgreSQL and SQL Server are matched against unique indexes of the model but never dropped either. A
+plain index that is not declared **is** dropped from `Additive` upwards, so declare the indexes a DBA adds, or stay on
+`Safe`.
+
 **Renames:** `[Column(PreviousName = "old_name")]` renames a column instead of dropping and adding it.
 
 **Provider details:**
@@ -141,8 +148,7 @@ PostgreSQL restores UNLOGGED tables, fillfactor and the original tablespace. Cre
 
 A logical backup reads all its tables from one snapshot in a transaction of its own and does not block writers, so related
 rows agree. **SQL Server** needs `ALTER DATABASE ... SET ALLOW_SNAPSHOT_ISOLATION ON` for that; without it, tables are read
-one after the other. `tx.Db.Backup.BackupAsync(...)` uses your transaction instead, at its isolation level. SQLite also supports file snapshots. SQLite restores foreign-key cycles by
-checking integrity before commit. The server providers reject cyclic logical backups and cyclic manifests during preflight. Restore checks that every rows file holds exactly the rows the
+one after the other. `tx.Db.Backup.BackupAsync(...)` uses your transaction instead, at its isolation level. SQLite also supports file snapshots. Restore adds foreign keys after every table is filled, so a table that references itself and tables that reference each other restore on every provider (SQLite checks integrity before the commit instead). Backup files are created for their owner only (mode 0600 in a 0700 directory on Unix); they hold every row in plain text, so keep the directory private on Windows too. Restore checks that every rows file holds exactly the rows the
 manifest lists, each with one value per column, so a file that was cut short is refused instead of restored with rows
 missing. Rows files must be plain files directly in the backup directory, and each must list every column of its table.
 

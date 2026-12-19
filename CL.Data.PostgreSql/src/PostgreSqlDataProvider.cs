@@ -33,6 +33,7 @@ public sealed class PostgreSqlDataProvider : DataProvider
     /// <inheritdoc />
     public override ProviderCapabilities Capabilities { get; } = new()
     {
+        ErrorAbortsTransaction = true,
         ParameterLimit = 65535,
         MaxIdentifierLength = 63,
         Returning = true,
@@ -151,8 +152,8 @@ public sealed class PostgreSqlDataProvider : DataProvider
         }
         if (node.Port is { } port) builder.Port = port;
         if (!string.IsNullOrWhiteSpace(config.Database)) builder.Database = config.Database;
-        if (node.Username is not null) builder.Username = node.Username;
-        if (node.Password is not null) builder.Password = node.Password;
+        if (!string.IsNullOrEmpty(node.Username)) builder.Username = node.Username;
+        if (!string.IsNullOrEmpty(node.Password)) builder.Password = node.Password;
 
         builder.Pooling = config.Pooling;
         builder.MinPoolSize = config.MinPoolSize;
@@ -392,8 +393,9 @@ public sealed class PostgreSqlErrorClassifier : IErrorClassifier
             return pg.SqlState switch
             {
                 "23505" => new(DataErrors.DuplicateKey("A row with the same key already exists.", details), false),
-                "23503" => new(DataErrors.ForeignKeyViolation("A foreign key constraint rejected the change.", details), false),
+                "23503" or "23001" => new(DataErrors.ForeignKeyViolation("A foreign key constraint rejected the change.", details), false),
                 "23502" or "23514" or "23P01" => new(DataErrors.ConstraintViolation("A constraint rejected the change.", details), false),
+                "22001" or "22003" or "22008" => new(DataErrors.ValueOutOfRange(details), false),
                 // A serialization failure is retried like a deadlock: the transaction can succeed on a new attempt.
                 "40P01" or "40001" => new(DataErrors.Deadlock(details), true),
                 "55P03" => new(DataErrors.LockNotAcquired("A requested row is locked by another transaction.", details), false),
@@ -401,6 +403,7 @@ public sealed class PostgreSqlErrorClassifier : IErrorClassifier
                 "28000" or "28P01" or "42501" => new(DataErrors.AccessDenied("The database refused the credentials or permission.", details), false),
                 "25006" => new(DataErrors.Unavailable("The PostgreSQL server is read-only (a standby or failover in progress).", details), true),
                 "57P01" or "57P02" or "57P03" or "53300" => new(DataErrors.Unavailable("The PostgreSQL server is not accepting connections.", details), true),
+                _ when pg.SqlState.StartsWith("23", StringComparison.Ordinal) => new(DataErrors.ConstraintViolation("A constraint rejected the change.", details), false),
                 _ when pg.SqlState.StartsWith("08", StringComparison.Ordinal) =>
                     new(DataErrors.Unavailable("The PostgreSQL server could not be reached.", details), true),
                 _ => new(DataErrors.ProviderError("The PostgreSQL operation failed.", details), pg.IsTransient),

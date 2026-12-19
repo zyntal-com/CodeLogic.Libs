@@ -15,6 +15,9 @@ namespace CL.Data.Sqlite;
 public sealed class SqliteSqlDialect : SqlDialect
 {
     /// <inheritdoc />
+    public override bool RewritesModulo(bool floating) => true;
+
+    /// <inheritdoc />
     public override void RenderPaging(SqlWriter w, SelectStatement select)
     {
         w.Append(" LIMIT ");

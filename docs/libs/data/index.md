@@ -26,7 +26,7 @@ Start with the quick tour below, then work through the pages in order. Every exa
 |---|---|
 | **Getting started** | [Quick tour](#quick-tour) · [Your first application](order-walkthrough.md) · [Providers & configuration](providers.md) |
 | **Basics** | [Entities & tables](learn-entities.md) · [Simple queries](learn-queries.md) · [Insert, update & delete](learn-writes.md) · [Transactions & errors](learn-transactions.md) |
-| **Intermediate** | [Joins, grouping & functions](learn-joins.md) · [Paging, batches & compiled queries](learn-paging.md) · [Auditing, tenancy & filters](learn-behaviours.md) · [Raw SQL & bulk copy](learn-raw-sql.md) |
+| **Intermediate** | [Joins, grouping & functions](learn-joins.md) · [Paging, batches & compiled queries](learn-paging.md) · [Auditing, tenancy & filters](learn-behaviours.md) · [Raw SQL & bulk copy](learn-raw-sql.md) · [Locked-in decisions & limitations](decisions-limitations.md) |
 | **Advanced** | [Caching](caching.md) · [Schema & migrations](schema-migrations.md) · [Design-time tools](design-tools.md) · [Related rows & graphs](graph-persistence.md) · [Mappings & inheritance](mapping-models.md) · [IQueryable / LINQ](standard-linq.md) |
 | **Operations** | [Replicas & resilience](replicas.md) · [Failover & replica recovery](cluster-recovery.md) · [Telemetry](telemetry.md) · [Performance](performance.md) |
 | **Reference** | [Queries & writes](queries.md): every query and write API on one page |

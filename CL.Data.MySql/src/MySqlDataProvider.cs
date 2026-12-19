@@ -32,6 +32,7 @@ public sealed class MySqlDataProvider : DataProvider
     /// <inheritdoc />
     public override ProviderCapabilities Capabilities { get; } = new()
     {
+        DeadlockEndsTransaction = true,
         ParameterLimit = 65535,
         AffectedRowsCountChangesOnly = true,   // UseAffectedRows: insert-ignore needs it to tell duplicates apart
         MaxIdentifierLength = 64,
@@ -151,8 +152,8 @@ public sealed class MySqlDataProvider : DataProvider
         }
         if (node.Port is { } port) builder.Port = (uint)port;
         if (!string.IsNullOrWhiteSpace(config.Database)) builder.Database = config.Database;
-        if (node.Username is not null) builder.UserID = node.Username;
-        if (node.Password is not null) builder.Password = node.Password;
+        if (!string.IsNullOrEmpty(node.Username)) builder.UserID = node.Username;
+        if (!string.IsNullOrEmpty(node.Password)) builder.Password = node.Password;
 
         builder.Pooling = config.Pooling;
         builder.MinimumPoolSize = (uint)config.MinPoolSize;
@@ -366,8 +367,12 @@ public sealed class MySqlErrorClassifier : IErrorClassifier
         {
             1062 or 1586 => new(DataErrors.DuplicateKey("A row with the same key already exists.", details), false),
             1451 or 1452 or 1216 or 1217 => new(DataErrors.ForeignKeyViolation("A foreign key constraint rejected the change.", details), false),
-            1048 or 3819 or 1364 => new(DataErrors.ConstraintViolation("A constraint rejected the change.", details), false),
+            1048 or 3819 or 1364 or 4025 => new(DataErrors.ConstraintViolation("A constraint rejected the change.", details), false),
+            // Strict mode: data too long, out of range, truncated.
+            1406 or 1264 or 1690 or 1265 => new(DataErrors.ValueOutOfRange(details), false),
             1213 => new(DataErrors.Deadlock(details), true),
+            3024 or 1969 => new(DataErrors.Timeout("The MySQL statement exceeded its execution time limit.", details), true),
+            1836 => new(DataErrors.Unavailable("The MySQL server is read-only (a replica or failover in progress).", details), true),
             1205 => new(DataErrors.LockTimeout(details), true),
             3572 => new(DataErrors.LockNotAcquired("A requested row is locked by another transaction.", details), false),
             1044 or 1045 or 1142 or 1143 or 1227 => new(DataErrors.AccessDenied("The database refused the credentials or permission.", details), false),

@@ -19,6 +19,9 @@ public sealed class SqlClassifierTests
     [InlineData("SHOW TABLES")]
     [InlineData("SELECT $$insert$$")]
     [InlineData("SELECT updated_at, created FROM t")]
+    [InlineData("SELECT * FROM t ORDER BY id OFFSET 5 ROWS FETCH NEXT 10 ROWS ONLY")]   // NEXT without VALUE
+    [InlineData("SELECT t1.into, [t].[set], x.exec FROM t1")]
+    [InlineData("SELECT settings, executed, dropped FROM t")]
     public void Plain_reads(string sql) => Assert.True(SqlClassifier.IsPlainRead(sql));
 
     [Theory]
@@ -36,6 +39,14 @@ public sealed class SqlClassifierTests
     [InlineData("SELECT 1; DELETE FROM t")]
     [InlineData("SELECT 1; SELECT 2")]
     [InlineData("EXEC sp_who")]
+    [InlineData("SELECT 1 EXEC sp_who")]                         // Transact-SQL batches need no semicolon
+    [InlineData("SELECT 1 DROP TABLE t")]
+    [InlineData("SELECT 1 TRUNCATE TABLE t")]
+    [InlineData("SELECT 1 SET NOCOUNT ON")]
+    [InlineData("SELECT 1 WAITFOR DELAY '00:00:10'")]
+    [InlineData("SELECT 1.INTO x")]                              // the dot ends a number, it qualifies nothing
+    [InlineData("SELECT * FROM t WITH (UPDLOCK)")]
+    [InlineData("SELECT NEXT VALUE FOR s")]
     [InlineData("CALL p()")]
     [InlineData("VACUUM")]
     [InlineData("OPTIMIZE TABLE t")]

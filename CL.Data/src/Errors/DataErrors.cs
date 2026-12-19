@@ -53,6 +53,16 @@ public static class DataErrors
             $"Original failure {original.Code}, rollback failure {rollback.Code}.", Append(original, rollback));
     }
 
+    /// <summary>
+    /// An earlier statement failed and the database no longer accepts work in the transaction: roll it back, or roll back to
+    /// a savepoint where the database keeps the transaction open. The failed statement's error is the inner error. Kind: Conflict.
+    /// </summary>
+    public const string TransactionAbortedCode = "data.transaction_aborted";
+
+    internal static Error TransactionAborted(Error cause) =>
+        Error.Conflict(TransactionAbortedCode, "An earlier statement failed and the database ended the transaction. Roll it back.",
+            $"Failed statement: {cause.Code}.") with { InnerError = cause };
+
     /// <summary>An optimistic-concurrency check failed (the row changed or was deleted). Kind: Conflict.</summary>
     public const string ConcurrencyCode = "data.concurrency";
     /// <summary>The server chose this transaction as a deadlock victim. Kind: Conflict.</summary>
@@ -87,6 +97,8 @@ public static class DataErrors
 
     /// <summary>Invalid input or configuration. Kind: Validation.</summary>
     public const string ValidationCode = "data.validation";
+    /// <summary>A value does not fit its column: text or binary data longer than the column, or a number or date outside its range. Kind: Validation.</summary>
+    public const string ValueOutOfRangeCode = "data.value_out_of_range";
     /// <summary>A LINQ expression cannot be translated to SQL. Kind: Validation.</summary>
     public const string TranslationFailedCode = "data.translation_failed";
     /// <summary>The provider does not support the requested feature. Kind: Validation.</summary>
@@ -182,6 +194,10 @@ public static class DataErrors
 
     /// <summary>Creates a <see cref="ValidationCode"/> error.</summary>
     public static Error Validation(string message, string? details = null) => Error.Validation(ValidationCode, message, details);
+    /// <summary>The database refused a value that does not fit its column.</summary>
+    public static Error ValueOutOfRange(string? details = null) =>
+        Error.Validation(ValueOutOfRangeCode, "A value does not fit its column (too long, or outside the column's range).", details);
+
     /// <summary>Creates a <see cref="TranslationFailedCode"/> error.</summary>
     /// <param name="message">What could not be translated, e.g. the method name.</param>
     /// <param name="details">The expression text, when helpful.</param>
@@ -252,6 +268,7 @@ public static class DataErrors
     {
         OperationCanceledException => Cancelled(),
         TimeoutException => Timeout("The database operation timed out.", DriverExceptionContext(exception)),
+        OverflowException => ValueOutOfRange(DriverExceptionContext(exception)),
         _ => ProviderError("The database operation failed.", DriverExceptionContext(exception)),
     };
 

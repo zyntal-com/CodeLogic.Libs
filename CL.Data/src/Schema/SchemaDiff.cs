@@ -93,7 +93,9 @@ public static partial class SchemaDiff
             var backsForeignKey = desired.ForeignKeys
                 .Any(f => index.Columns.Count >= f.Columns.Count && index.Columns.Take(f.Columns.Count).SequenceEqual(f.Columns, StringComparer.OrdinalIgnoreCase));
             var isPrimary = index.Columns.SequenceEqual(actual.PrimaryKey, StringComparer.OrdinalIgnoreCase) && index.Unique;
-            return !backsForeignKey && !isPrimary;
+            // A UNIQUE constraint is not the model's to remove: the model declares unique indexes, and DROP INDEX is refused
+            // for the index behind a constraint (PostgreSQL, SQL Server), which would fail every later sync.
+            return !backsForeignKey && !isPrimary && !index.UniqueConstraint;
         }
         foreach (var index in desired.Indexes.Where(i => !actual.Indexes.Any(a => a.SameShape(i))))
         {

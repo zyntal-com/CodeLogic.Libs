@@ -1,5 +1,16 @@
 # Changelog
 
+## 5.0 audit round 7
+
+- **Schema sync no longer fails or drops things on indexes it cannot describe:** filtered indexes (other than CL.Data's own NULL filter), columnstore, XML and spatial indexes are ignored, and the index of a `UNIQUE` constraint is never dropped (error 3723 on every start).
+- **Boolean expressions can be assigned and sorted on:** `Flag = !x.Flag`, `Flag = x.Age > 18`, `OrderBy(x => x.Name == null)`.
+- **`data.value_out_of_range`** for errors 2628, 8152, 8115, 220, 232 and 242.
+- **A CHECK constraint whose name contains "reference" is `data.constraint_violation`,** not a foreign-key violation.
+- **Raw SQL batches without semicolons are writes** (`SELECT 1 EXEC p`), as are selects with `UPDLOCK`, `XLOCK` or `TABLOCKX` and `NEXT VALUE FOR`.
+- **A deadlock ends the transaction:** later commands return `data.transaction_aborted`. Errors 258 and 10061 are transient.
+- **`[ConcurrencyToken] byte[]` without `DataType.RowVersion`** is maintained by CL.Data.
+- A captured value in a `GroupBy` key, `%` on `double`, self-referencing tables in restores and other fixes: see CodeLogic.Data.
+
 ## 5.0 audit round 6
 
 - **Restoring a backup with NULL in a binary column works.** SQL Server refused it with error 257.

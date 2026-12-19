@@ -195,6 +195,12 @@ public abstract class SqlDialect
     /// </summary>
     public virtual bool IntegralDecimalsAreIntegers => false;
 
+    /// <summary>
+    /// True when <c>%</c> cannot take these operands, so the translator writes the remainder as <c>a - trunc(a / b) * b</c>:
+    /// <paramref name="floating"/> for double and float operands, otherwise decimal. Default: <c>%</c> takes both.
+    /// </summary>
+    public virtual bool RewritesModulo(bool floating) => false;
+
     /// <summary>Writes string concatenation. Default: <c>||</c>.</summary>
     public virtual void RenderConcat(SqlWriter w, SqlExpr left, SqlExpr right) =>
         w.Parenthesized(left).Append(" || ").Parenthesized(right);
@@ -390,7 +396,7 @@ public abstract class SqlDialect
     public virtual void RenderUpdate(SqlWriter w, UpdateStatement update)
     {
         w.Append("UPDATE ").Table(update.Table, withAlias: false).Append(" SET ");
-        w.List(update.Set, static (writer, s) => writer.Identifier(s.Column).Append(" = ").Expr(s.Value));
+        w.List(update.Set, static (writer, s) => writer.Identifier(s.Column).Append(" = ").Value(s.Value));
         if (update.Where is not null) w.Append(" WHERE ").Predicate(update.Where);
         if (update.Returning.Count > 0) RenderReturning(w, update.Returning);
     }

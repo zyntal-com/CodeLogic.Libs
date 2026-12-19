@@ -272,6 +272,15 @@ public sealed class EntityMap
         foreach (var group in cols.Where(c => c.ExplicitName is not null)
                      .GroupBy(c => c.ExplicitName!, table?.CaseSensitiveColumnNames == true ? StringComparer.Ordinal : StringComparer.OrdinalIgnoreCase).Where(g => g.Count() > 1))
             problems.Add($"Column name '{group.Key}' is used by {string.Join(", ", group.Select(c => c.PropertyName))}.");
+        // A named column can also meet a column that takes its name from its property, under any naming policy.
+        if (problems.Count == 0)
+            foreach (var policy in Enum.GetValues<NamingPolicy>())
+                foreach (var group in cols.GroupBy(c => c.ExplicitName ?? NameConverter.Convert(c.PropertyName, policy),
+                             table?.CaseSensitiveColumnNames == true ? StringComparer.Ordinal : StringComparer.OrdinalIgnoreCase).Where(g => g.Count() > 1))
+                {
+                    var problem = $"Column name '{group.Key}' is used by {string.Join(", ", group.Select(c => c.PropertyName))}.";
+                    if (!problems.Contains(problem)) problems.Add(problem);
+                }
         foreach (var name in cols.Select(c => c.ExplicitName).Append(table?.Name).OfType<string>())
             if (!IsSafeIdentifier(name))
                 problems.Add($"Name '{name}' is empty or contains a quote, NUL or line break.");

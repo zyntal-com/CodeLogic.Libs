@@ -33,6 +33,8 @@ public sealed class SqlServerDataProvider : DataProvider
     /// <inheritdoc />
     public override ProviderCapabilities Capabilities { get; } = new()
     {
+        DeadlockEndsTransaction = true,
+        RowVersion = true,
         ParameterLimit = 2098,          // 2100 minus headroom for parameters added by the provider
         MaxInsertRows = 1000,           // INSERT ... VALUES has a 1000-row limit
         MaxIdentifierLength = 128,
@@ -145,8 +147,8 @@ public sealed class SqlServerDataProvider : DataProvider
         switch (options.Authentication)
         {
             case SqlServerAuthentication.SqlPassword:
-                if (node.Username is not null) builder.UserID = node.Username;
-                if (node.Password is not null) builder.Password = node.Password;
+                if (!string.IsNullOrEmpty(node.Username)) builder.UserID = node.Username;
+                if (!string.IsNullOrEmpty(node.Password)) builder.Password = node.Password;
                 break;
             case SqlServerAuthentication.Integrated:
                 builder.IntegratedSecurity = true;
@@ -156,12 +158,12 @@ public sealed class SqlServerDataProvider : DataProvider
                 break;
             case SqlServerAuthentication.EntraManagedIdentity:
                 builder.Authentication = SqlAuthenticationMethod.ActiveDirectoryManagedIdentity;
-                if (node.Username is not null) builder.UserID = node.Username;   // client id of a user-assigned identity
+                if (!string.IsNullOrEmpty(node.Username)) builder.UserID = node.Username;   // client id of a user-assigned identity
                 break;
             case SqlServerAuthentication.EntraServicePrincipal:
                 builder.Authentication = SqlAuthenticationMethod.ActiveDirectoryServicePrincipal;
-                if (node.Username is not null) builder.UserID = node.Username;
-                if (node.Password is not null) builder.Password = node.Password;
+                if (!string.IsNullOrEmpty(node.Username)) builder.UserID = node.Username;
+                if (!string.IsNullOrEmpty(node.Password)) builder.Password = node.Password;
                 break;
         }
 
@@ -331,7 +333,7 @@ public sealed class SqlServerErrorClassifier : IErrorClassifier
     // Connection and Azure SQL errors that a retry can fix.
     private static readonly HashSet<int> Transient =
     [
-        -2, 20, 64, 121, 233, 1205, 4060, 4221, 10053, 10054, 10060, 10928, 10929, 40143, 40197, 40501, 40540, 40613,
+        -2, 20, 64, 121, 233, 258, 1205, 4060, 4221, 10053, 10054, 10060, 10061, 10928, 10929, 40143, 40197, 40501, 40540, 40613,
         42108, 42109, 49918, 49919, 49920,
     ];
 
@@ -350,9 +352,14 @@ public sealed class SqlServerErrorClassifier : IErrorClassifier
         return sql.Number switch
         {
             2627 or 2601 => new(DataErrors.DuplicateKey("A row with the same key already exists.", details), false),
+            // The message names the constraint kind before the (user-chosen) constraint name: a CHECK constraint called
+            // "ck_reference" is not a foreign key.
+            547 when sql.Message.Contains("the CHECK constraint", StringComparison.OrdinalIgnoreCase)
+                => new(DataErrors.ConstraintViolation("A constraint rejected the change.", details), false),
             547 when sql.Message.Contains("FOREIGN KEY", StringComparison.OrdinalIgnoreCase) || sql.Message.Contains("REFERENCE", StringComparison.OrdinalIgnoreCase)
                 => new(DataErrors.ForeignKeyViolation("A foreign key constraint rejected the change.", details), false),
             547 or 515 => new(DataErrors.ConstraintViolation("A constraint rejected the change.", details), false),
+            2628 or 8152 or 8115 or 220 or 232 or 242 => new(DataErrors.ValueOutOfRange(details), false),
             334 => new(DataErrors.ReturningRefused("The table has triggers, so OUTPUT needs an INTO clause.", details), false),
             1205 or 3960 => new(DataErrors.Deadlock(details), true),
             1222 => new(DataErrors.LockNotAcquired("A requested row is locked by another transaction.", details), false),

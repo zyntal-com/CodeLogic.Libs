@@ -17,6 +17,9 @@ namespace CL.Data.SqlServer;
 public sealed class SqlServerSqlDialect : SqlDialect
 {
     /// <inheritdoc />
+    public override bool RewritesModulo(bool floating) => floating;
+
+    /// <inheritdoc />
     protected override string LongCountPrefix => "COUNT_BIG(";
 
     /// <inheritdoc />
@@ -218,7 +221,7 @@ public sealed class SqlServerSqlDialect : SqlDialect
     public override void RenderUpdate(SqlWriter w, UpdateStatement update)
     {
         w.Append("UPDATE ").Table(update.Table, withAlias: false).Append(" SET ");
-        w.List(update.Set, static (writer, s) => writer.Identifier(s.Column).Append(" = ").Expr(s.Value));
+        w.List(update.Set, static (writer, s) => writer.Identifier(s.Column).Append(" = ").Value(s.Value));
         if (update.ReadBackWhere is null) Output(w, update.Returning);
         if (update.Where is not null) w.Append(" WHERE ").Predicate(update.Where);
         if (update.ReadBackWhere is { } row) ReadBack(w, update.Table, update.Returning, row, updated: true);

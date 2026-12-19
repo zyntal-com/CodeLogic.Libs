@@ -173,6 +173,9 @@ public sealed class SqliteTypeMapper : ITypeMapper
         Guid g => g.ToByteArray(),
         bool b => b ? 1L : 0L,
         Enum e => Convert.ToInt64(e, CultureInfo.InvariantCulture),
+        // INTEGER is a signed 64-bit value. The driver would store the bit pattern (a negative number) and the row could
+        // not be read back; the other providers refuse the value too.
+        ulong u when u > long.MaxValue => throw new OverflowException($"{u} does not fit a SQLite INTEGER (signed 64-bit)."),
         decimal m => m,          // bound as TEXT; the column's affinity decides how it is stored (see ComparesAsNumber)
         _ => value,
     };

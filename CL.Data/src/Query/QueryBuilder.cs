@@ -403,6 +403,7 @@ public sealed class QueryBuilder<T>
                 ? SqlTranslator.TranslateOrdered(selector, scope) : SqlTranslator.TranslateValue(selector, scope);
             if (value.IsFailure) return value.Error!;
             operand = value.Value;
+            if (aggregate == SqlAggregate.Sum) operand = ExpressionTranslator.WidenInteger(selector.Body, operand!);
             // AVG over an integer column truncates on SQL Server; promote it first, as the grouped Average does.
             if (aggregate == SqlAggregate.Average && SqlTranslator.IsIntegerValued(selector.Body, scope))
                 operand = new BinaryExpr(SqlBinaryOperator.Multiply, operand!, new LiteralExpr(1.0m));
@@ -1039,6 +1040,8 @@ public sealed class QueryBuilder<T>
             var innerSelect = ReadPlanner.Select(_db, inner.Value!, innerWhere, includeDeleted: false, "i0");
             if (innerSelect.IsFailure) return innerSelect.Error!;
             var subquery = innerSelect.Value! with { Projection = [new ProjectionItem(innerKey.Value!)] };
+            // x NOT IN (..., NULL) is never true: one NULL inner key would silently empty the whole result.
+            if (sub.Negated) subquery = subquery with { Where = ReadPlanner.And(subquery.Where, new IsNullExpr(innerKey.Value!, Negated: true)) };
             where = ReadPlanner.And(where, new InSubqueryExpr(outerKey.Value!, subquery, sub.Negated));
         }
 

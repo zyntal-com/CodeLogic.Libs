@@ -9,6 +9,9 @@ namespace CL.Data.PostgreSql;
 public sealed class PostgreSqlSqlDialect : SqlDialect
 {
     /// <inheritdoc />
+    public override bool RewritesModulo(bool floating) => floating;
+
+    /// <inheritdoc />
     public override bool NullsFirstAscending => false;
 
     /// <inheritdoc />

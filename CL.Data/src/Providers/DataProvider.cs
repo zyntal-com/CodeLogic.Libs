@@ -43,6 +43,15 @@ public sealed record ProviderCapabilities
     public bool MultipleResultSets { get; init; } = true;
     /// <summary>Savepoints inside transactions.</summary>
     public bool Savepoints { get; init; } = true;
+    /// <summary>
+    /// Any failed statement leaves the transaction aborted: the server refuses every later statement and answers
+    /// <c>COMMIT</c> with a rollback, until a rollback to a savepoint (PostgreSQL).
+    /// </summary>
+    public bool ErrorAbortsTransaction { get; init; }
+    /// <summary>A deadlock ends the whole transaction on the server, not only the statement (MySQL, SQL Server).</summary>
+    public bool DeadlockEndsTransaction { get; init; }
+    /// <summary>A row-version column the server changes on every write (SQL Server <c>rowversion</c>).</summary>
+    public bool RowVersion { get; init; }
     /// <summary>DDL can run inside a transaction and roll back.</summary>
     public bool TransactionalDdl { get; init; }
     /// <summary>Read replicas.</summary>

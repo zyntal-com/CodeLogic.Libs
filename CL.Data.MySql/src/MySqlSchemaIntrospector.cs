@@ -105,6 +105,16 @@ public sealed partial class MySqlSchemaIntrospector : SchemaIntrospector
             r => new IndexColumnRow(Text(r, 0)!, Number(r, 1) == 0, (int)Number(r, 2), Text(r, 3)!, Text(r, 4) == "D", false), SqlIntent.ReadPrimary, ct).ConfigureAwait(false);
         if (statistics.IsFailure) return statistics.Error!;
 
+        // Indexes the model cannot describe (FULLTEXT, SPATIAL, a key on a column prefix or on an expression) are not
+        // reported: table sync would otherwise see a plain index it does not know and drop it, and a restore would
+        // recreate it as something else.
+        var unmanaged = await db.SqlReadAsync(
+            $"SELECT DISTINCT INDEX_NAME FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = {name} AND TABLE_NAME = {table} " +
+            $"AND (INDEX_TYPE IN ('FULLTEXT', 'SPATIAL') OR SUB_PART IS NOT NULL OR COLUMN_NAME IS NULL)",
+            r => Text(r, 0)!, SqlIntent.ReadPrimary, ct).ConfigureAwait(false);
+        if (unmanaged.IsFailure) return unmanaged.Error!;
+        var skipped = unmanaged.Value!.ToHashSet(StringComparer.Ordinal);
+
         var foreignKeys = await db.SqlReadAsync(
             $"SELECT k.CONSTRAINT_NAME, k.ORDINAL_POSITION, k.COLUMN_NAME, k.REFERENCED_TABLE_NAME, k.REFERENCED_TABLE_SCHEMA, k.REFERENCED_COLUMN_NAME, " +
             $"r.DELETE_RULE, r.UPDATE_RULE FROM information_schema.KEY_COLUMN_USAGE k " +
@@ -128,7 +138,7 @@ public sealed partial class MySqlSchemaIntrospector : SchemaIntrospector
         return new TableSchema(table, schema, columns.Value!,
             statistics.Value!.Where(s => s.Index == "PRIMARY").OrderBy(s => s.Ordinal).Select(s => s.Column).ToArray())
         {
-            Indexes = BuildIndexes(statistics.Value!.Where(s => s.Index != "PRIMARY")),
+            Indexes = BuildIndexes(statistics.Value!.Where(s => s.Index != "PRIMARY" && !skipped.Contains(s.Index))),
             ForeignKeys = BuildForeignKeys(foreignKeys.Value!),
             Options = options,
             Comment = tableComment is { Length: > 0 } ? tableComment : null,

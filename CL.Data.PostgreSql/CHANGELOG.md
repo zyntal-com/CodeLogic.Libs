@@ -1,5 +1,14 @@
 # Changelog
 
+## 5.0 audit round 7
+
+- **A transaction is not reported as committed after one of its statements failed.** PostgreSQL answers `ROLLBACK` to that `COMMIT`; CL.Data returns `data.transaction_aborted` for the commit and for every command after the failure. Roll back to a savepoint to continue.
+- **Schema sync no longer fails or drops things on indexes it cannot describe:** partial, expression, GIN/GiST/BRIN/hash and invalid indexes are ignored, and the index of a `UNIQUE` or exclusion constraint is never dropped (`DROP INDEX` failed with 2BP01 on every start).
+- **`data.value_out_of_range`** for SQLSTATE 22001, 22003 and 22008. 23001 is `data.foreign_key_violation`; any other class 23 state is `data.constraint_violation`.
+- **A captured value in a `GroupBy` key** and **`%` on `double`** work.
+- **An empty user name or password field no longer erases the connection string's.**
+- Self-referencing tables in restores and other fixes: see CodeLogic.Data.
+
 ## 5.0 audit round 6
 
 - **Restoring a backup keeps `timestamp` values** when the session's time zone is not UTC. They were shifted by its offset. Existing backups hold the right values and restore correctly now.

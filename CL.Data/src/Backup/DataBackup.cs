@@ -106,7 +106,7 @@ public sealed class DataBackup
         var manifest = new BackupManifest(FormatVersion, _db.Provider.Name, _db.Options.Time.GetUtcNow(), entries);
         if (BackupValidator.Check(manifest, directory) is { } problem) return problem;
 
-        Directory.CreateDirectory(directory);
+        CreatePrivateDirectory(directory);
         for (var index = 0; index < entries.Length; index++)
         {
             var entry = entries[index];
@@ -124,7 +124,7 @@ public sealed class DataBackup
             entries[index] = entry with { Rows = written.Value, IdentityHighWater = highWater };
         }
 
-        var stream = File.Create(Path.Combine(directory, ManifestFile));
+        var stream = CreatePrivate(Path.Combine(directory, ManifestFile));
         await using (stream.ConfigureAwait(false))
         {
             await JsonSerializer.SerializeAsync(stream, manifest, BackupJsonContext.Default.BackupManifest, ct).ConfigureAwait(false);
@@ -167,7 +167,7 @@ public sealed class DataBackup
                 return DataErrors.Validation($"'{manifestPath}' is not valid JSON (line {ex.LineNumber + 1}, position {ex.BytePositionInLine + 1}).", ex.Message);
             }
         }
-        if (manifest is null || manifest.FormatVersion != FormatVersion)
+        if (manifest is null || manifest.FormatVersion != FormatVersion || manifest.Provider is null || manifest.Tables is null)
             return DataErrors.Validation($"'{manifestPath}' is not a CL.Data backup (format {FormatVersion}).");
         if (!string.Equals(manifest.Provider, _db.Provider.Name, StringComparison.OrdinalIgnoreCase))
             return DataErrors.Unsupported($"The backup was written by {manifest.Provider}; restore it to the same provider.");
@@ -266,6 +266,13 @@ public sealed class DataBackup
             var committed = await tx.CommitAsync(ct).ConfigureAwait(false);
             if (committed.IsFailure) return committed.Error!;
         }
+
+        foreach (var table in tables)
+            foreach (var statement in table.ForeignKeys)
+            {
+                var added = await db.ExecuteSqlAsync(SqlText.Raw(statement), ct).ConfigureAwait(false);
+                if (added.IsFailure) return DataErrors.SchemaSyncFailed(table.Entry.Table, statement, added.Error);
+            }
         return Result.Success();
     }
 
@@ -276,7 +283,10 @@ public sealed class DataBackup
         if (_db.Provider.SnapshotSql(file) is not { } sql) return DataErrors.Unsupported($"{_db.Provider.Name} has no file snapshots; use BackupAsync.");
         if (File.Exists(file)) return DataErrors.Validation($"'{file}' already exists.");
         var done = await _db.ExecuteSqlAsync(SqlText.Raw(sql), ct).ConfigureAwait(false);
-        return done.IsFailure ? done.Error! : Result.Success();
+        if (done.IsFailure) return done.Error!;
+        // The engine creates the copy with the process umask; like a logical backup it is for its owner only.
+        if (!OperatingSystem.IsWindows() && File.Exists(file)) File.SetUnixFileMode(file, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        return Result.Success();
     }
 
     // ── Writing rows ────────────────────────────────────────────────────────
@@ -299,7 +309,7 @@ public sealed class DataBackup
     {
         var reader = await cmd.ExecuteReaderAsync(CommandBehavior.SequentialAccess, token).ConfigureAwait(false);
         await using var readerLifetime = reader.ConfigureAwait(false);
-        var stream = File.Create(file);
+        var stream = CreatePrivate(file);
         await using var streamLifetime = stream.ConfigureAwait(false);
         var json = new Utf8JsonWriter(stream, new JsonWriterOptions { SkipValidation = true });
         await using var jsonLifetime = json.ConfigureAwait(false);
@@ -406,7 +416,9 @@ public sealed class DataBackup
     /// <param name="Path">The rows file.</param>
     /// <param name="Columns">The table column of each value in a row; null for a value that is not inserted.</param>
     /// <param name="Types">The type code of each value in a row.</param>
-    private sealed record RestoreTable(BackupTable Entry, TableSchema Definition, IReadOnlyList<string> Create, string Path, ColumnSchema?[] Columns, string[] Types);
+    /// <param name="ForeignKeys">The statements that add its foreign keys once every table is filled.</param>
+    private sealed record RestoreTable(BackupTable Entry, TableSchema Definition, IReadOnlyList<string> Create, string Path, ColumnSchema?[] Columns, string[] Types,
+        IReadOnlyList<string> ForeignKeys);
 
     /// <summary>
     /// Plans one table: generates its DDL and reads the header of its rows file. With <paramref name="verifyRows"/> every
@@ -423,8 +435,19 @@ public sealed class DataBackup
                 ? i with { NullableColumns = i.Columns.Where(c => entry.Definition.Column(c) is { Nullable: true }).ToArray() }
                 : i).ToArray(),
         };
+        // Foreign keys are added after every table is filled: rows of a table that references itself, or of tables that
+        // reference each other, cannot be loaded in an order that satisfies the keys. SQLite declares them inside CREATE
+        // TABLE and checks them before the commit instead.
+        var deferKeys = !ddl.DeferredRestoreForeignKeys && definition.ForeignKeys.Count > 0;
         IReadOnlyList<string> create;
-        try { create = ddl.Generate(new CreateTableChange(definition)); }
+        List<string> foreignKeys = [];
+        try
+        {
+            create = ddl.Generate(new CreateTableChange(deferKeys ? definition with { ForeignKeys = [] } : definition));
+            if (deferKeys)
+                foreach (var fk in definition.ForeignKeys)
+                    foreignKeys.AddRange(ddl.Generate(new AddForeignKeyChange(definition.Name, definition.Schema, fk, definition)));
+        }
         catch (SqlRenderException ex) { return DataErrors.Validation($"Table '{entry.Table}' of the backup cannot be created: {ex.Message}"); }
 
         if (!File.Exists(path)) return DataErrors.NotFound($"Backup rows file '{path}' is missing.");
@@ -477,7 +500,7 @@ public sealed class DataBackup
             }
             if (rows != entry.Rows) return WrongRowCount(entry, path, rows);
         }
-        return new RestoreTable(entry, definition, create, path, columns, types);
+        return new RestoreTable(entry, definition, create, path, columns, types, foreignKeys);
     }
 
     /// <summary>A rows file that ends early (or was appended to) must not pass for the table that was backed up.</summary>
@@ -646,7 +669,7 @@ public sealed class DataBackup
         bool Visit(TableSchema table)
         {
             if (done.Contains(table)) return true;
-            if (!visiting.Add(table)) return _db.Provider.Ddl.DeferredRestoreForeignKeys;
+            if (!visiting.Add(table)) return true;   // a cycle (or a self-reference): the keys are added after the rows
             foreach (var fk in table.ForeignKeys)
                 if (Referenced(table, fk) is { } referenced && !Visit(referenced)) return false;
             visiting.Remove(table);
@@ -658,6 +681,21 @@ public sealed class DataBackup
             if (!Visit(table))
                 return DataErrors.Unsupported($"Logical restore cannot load foreign-key cycles on {_db.Provider.Name} (table '{table.Name}'). Use a native backup.");
         return ordered;
+    }
+
+    // A backup holds every row of its tables in plain text: only the account that wrote it may read it. Windows files
+    // inherit the directory's access list instead.
+    private static FileStream CreatePrivate(string path)
+    {
+        var options = new FileStreamOptions { Mode = FileMode.Create, Access = FileAccess.Write };
+        if (!OperatingSystem.IsWindows()) options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+        return new FileStream(path, options);
+    }
+
+    private static void CreatePrivateDirectory(string directory)
+    {
+        if (OperatingSystem.IsWindows() || Directory.Exists(directory)) Directory.CreateDirectory(directory);
+        else Directory.CreateDirectory(directory, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
     }
 
     private static string SafeFileName(string name)

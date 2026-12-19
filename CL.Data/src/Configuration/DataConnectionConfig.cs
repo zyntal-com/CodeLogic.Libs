@@ -43,8 +43,10 @@ public sealed class DataConnectionConfig
     // ── Connection ──────────────────────────────────────────────────────────
 
     /// <summary>
-    /// Full driver connection string. When set, it is the base, and the discrete fields below only
-    /// override what they set explicitly.
+    /// Full driver connection string. When set, it is the base: host, port, database, user name and password replace its
+    /// values only when they are set (an empty user name or password counts as not set). Pooling, pool sizes, connection
+    /// lifetime and the connect and command timeouts always come from the fields below, whatever the string says, because
+    /// the library uses the same values for its own limits; set them there.
     /// </summary>
     [ConfigField(Label = "Connection String", InputType = ConfigInputType.Password, Secret = true,
         RequiresRestart = true, Group = "Connection", Order = 10)]

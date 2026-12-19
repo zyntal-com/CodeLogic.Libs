@@ -167,8 +167,25 @@ internal ref struct SqlTokenizer(ReadOnlySpan<char> sql, SqlLexicon lexicon)
         Kind = kind;
         Start = start;
         Text = _sql[start..end];
-        AfterDot = start > 0 && _sql[start - 1] == '.';
+        AfterDot = start > 0 && _sql[start - 1] == '.' && QualifierEndsAt(start - 1);
         _pos = kind == SqlTokenKind.Invalid ? _sql.Length : end;
         return true;
+    }
+
+    // True when the dot at <paramref name="dot"/> follows a name (t.col, [t].col, "t".col): the word after it is then a
+    // member, not a keyword. A dot that ends a number (SELECT 1.INTO x) or follows nothing qualifies nothing.
+    private bool QualifierEndsAt(int dot)
+    {
+        if (dot == 0) return false;
+        var c = _sql[dot - 1];
+        if (c is ']' or '"' or '`') return true;
+        var i = dot - 1;
+        var digitsOnly = true;
+        while (i >= 0 && (char.IsLetterOrDigit(_sql[i]) || _sql[i] is '_' or '$' or '@' or '#'))
+        {
+            if (!char.IsAsciiDigit(_sql[i])) digitsOnly = false;
+            i--;
+        }
+        return i < dot - 1 && !digitsOnly;
     }
 }

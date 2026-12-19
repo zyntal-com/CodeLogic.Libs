@@ -22,6 +22,8 @@ public sealed class DataTransaction : IAsyncDisposable
     private bool _completed;
     private bool _commitRejected;
     private Error? _rollbackOnly;
+    private Error? _aborted;
+    private bool _committed;
     private Error? _unconfirmed;
     private bool _dirty;
     private bool _wrote;
@@ -40,6 +42,19 @@ public sealed class DataTransaction : IAsyncDisposable
 
     /// <summary>True after a commit (including an unconfirmed outcome), rollback or disposal.</summary>
     public bool IsCompleted => _completed;
+
+    /// <summary>
+    /// True when a statement failed and the database ended or aborted the transaction: nothing more runs in it and it cannot
+    /// commit. Roll it back; where the database only aborted it (PostgreSQL), a rollback to a savepoint makes it usable again.
+    /// </summary>
+    public bool IsAborted => !_completed && (_aborted ?? _rollbackOnly) is not null;
+
+    /// <summary>True when <see cref="CommitAsync"/> ended the transaction (also with an unconfirmed outcome).</summary>
+    internal bool Committed => _committed;
+
+    /// <summary>True when the server ended the transaction itself: its savepoints are gone and only a full rollback is left.</summary>
+    internal bool EndedByServer => _serverEnded;
+    private bool _serverEnded;
 
     /// <summary>A repository inside the transaction.</summary>
     public Repository<T> Repository<T>() => Db.Repository<T>();
@@ -115,6 +130,7 @@ public sealed class DataTransaction : IAsyncDisposable
             _unconfirmed = result.Error;
         }
         _completed = true;
+        _committed = true;
 
         // The database may have committed. Keep the outcome even if cache invalidation fails.
         // The rows become visible now, not when their statements ran: the read-your-writes window starts here.
@@ -169,8 +185,9 @@ public sealed class DataTransaction : IAsyncDisposable
     public async ValueTask<Result> RollbackToSavepointAsync(string name, CancellationToken ct = default)
     {
         var result = await SavepointCoreAsync(name, static (t, n, token) => t.RollbackAsync(n, token),
-            "ROLLBACK TO SAVEPOINT ", ct).ConfigureAwait(false);
-        if (result.IsFailure && Inactive is null)
+            "ROLLBACK TO SAVEPOINT ", ct, whileAborted: true).ConfigureAwait(false);
+        if (result.IsSuccess) _aborted = null;   // the database accepts statements again
+        else if (InactiveExceptAborted is null)
         {
             _dirty = true;
             _rollbackOnly = Error.Internal(DataErrors.RollbackFailedCode,
@@ -188,10 +205,10 @@ public sealed class DataTransaction : IAsyncDisposable
         }, null, ct);
 
     private async ValueTask<Result> SavepointCoreAsync(string name, Func<DbTransaction, string, CancellationToken, Task> action,
-        string? fallbackSql, CancellationToken ct)
+        string? fallbackSql, CancellationToken ct, bool whileAborted = false)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
-        if (Inactive is { } inactive) return inactive;
+        if ((whileAborted ? InactiveExceptAborted : Inactive) is { } inactive) return inactive;
         if (!_owner.Provider.Capabilities.Savepoints)
             return DataErrors.Unsupported($"Provider '{_owner.Provider.Name}' does not support savepoints.");
         try
@@ -224,7 +241,36 @@ public sealed class DataTransaction : IAsyncDisposable
     {
         if (Inactive is { } inactive) return ValueTask.FromResult<Result<TResult>>(inactive);
         if (context is null or { IsWrite: true }) _wrote = true;
-        return _owner.Executor.ExecuteAsync(_owner.Primary, spec, state, body, _connection, _transaction, ct, context);
+        var pending = _owner.Executor.ExecuteAsync(_owner.Primary, spec, state, body, _connection, _transaction, ct, context);
+        if (!pending.IsCompletedSuccessfully) return Observed(pending);
+        var result = pending.Result;
+        if (result.IsFailure) NoteFailure(result.Error!);
+        return ValueTask.FromResult(result);
+    }
+
+    private async ValueTask<Result<TResult>> Observed<TResult>(ValueTask<Result<TResult>> pending)
+    {
+        var result = await pending.ConfigureAwait(false);
+        if (result.IsFailure) NoteFailure(result.Error!);
+        return result;
+    }
+
+    /// <summary>
+    /// Records what a failed statement did to the transaction on the server, so later statements and the commit report it
+    /// instead of running outside the transaction or "committing" what the server already rolled back.
+    /// </summary>
+    internal void NoteFailure(Error error)
+    {
+        var capabilities = _owner.Provider.Capabilities;
+        if (capabilities.DeadlockEndsTransaction && error.Code == DataErrors.DeadlockCode)
+        {
+            _serverEnded = true;
+            _rollbackOnly ??= DataErrors.TransactionAborted(error);
+        }
+        else if (capabilities.ErrorAbortsTransaction)
+        {
+            _aborted ??= DataErrors.TransactionAborted(error);
+        }
     }
 
     /// <summary>
@@ -235,7 +281,9 @@ public sealed class DataTransaction : IAsyncDisposable
     internal (DbConnection Connection, DbTransaction Transaction) Handles => (_connection, _transaction);
 
     /// <summary>Blocks work after completion or failed recovery while still permitting a full rollback.</summary>
-    internal Error? Inactive => _unconfirmed ?? (_completed
+    internal Error? Inactive => InactiveExceptAborted ?? _aborted;
+
+    private Error? InactiveExceptAborted => _unconfirmed ?? (_completed
         ? DataErrors.Validation("The transaction is already completed.")
         : _rollbackOnly);
 

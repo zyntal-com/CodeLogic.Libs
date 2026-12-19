@@ -1,5 +1,13 @@
 # Changelog
 
+## 5.0 audit round 7
+
+- **A `ulong` above 9,223,372,036,854,775,807 is refused with `data.value_out_of_range`.** It was stored as a negative number and the row could not be read again.
+- **`UpsertManyAsync` of more than about a thousand `[TenantKey]` rows** works ("expression tree is too large").
+- **`%` on `decimal` and `double`** keeps the fraction.
+- **Snapshots are created for their owner only** (0600).
+- Other fixes (lost updates with `byte[]` tokens, `WhereNotIn`, wide integer arithmetic): see CodeLogic.Data.
+
 ## 5.0 audit round 6
 
 - **`TimeSpan` columns sort and compare by duration.** They are stored as text, so `1.00:00:00` came before `12:00:00` in `OrderBy`, `<`, `>`, `MIN`, `MAX` and cursor paging. Stored values do not change. Queries use a collation that CL.Data registers on its connections; raw SQL can use it as `COLLATE cl_duration`.

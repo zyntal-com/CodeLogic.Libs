@@ -105,6 +105,9 @@ internal static class CursorToken
                 'i' or 'v' => Convert.ChangeType(body, type, CultureInfo.InvariantCulture),
                 _ => throw new FormatException(),
             };
+            // A cursor edited to carry another type for a column (text where a number sorts) would reach the database as a
+            // mismatched parameter; it is refused here instead.
+            if (value is not null && type != typeof(object) && !type.IsInstanceOfType(value)) return null;
             return new Box(value);
         }
         catch (Exception ex) when (ex is FormatException or InvalidCastException or OverflowException or ArgumentException)
