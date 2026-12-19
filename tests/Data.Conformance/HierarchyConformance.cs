@@ -44,6 +44,35 @@ public sealed class ConfCat : ConfPet
     [Column(Size = 30)] public string? Color { get; set; }
 }
 
+/// <summary>Shape kinds, stored as numbers.</summary>
+public enum ConfShapeKind
+{
+    /// <summary>A circle.</summary>
+    Circle = 1,
+    /// <summary>A concrete base row.</summary>
+    Plain = 2,
+}
+
+/// <summary>A concrete base class with an enum discriminator and rows of its own.</summary>
+[Table(Name = "conf_shapes")]
+[Discriminator(nameof(Kind))]
+[DerivedType<ConfShape>(ConfShapeKind.Plain)]
+[DerivedType<ConfCircle>(1)]   // the enum's number works too
+public class ConfShape
+{
+    /// <summary>Identity.</summary>
+    [Column(Primary = true, AutoIncrement = true)] public long Id { get; set; }
+    /// <summary>Discriminator.</summary>
+    public ConfShapeKind Kind { get; set; }
+}
+
+/// <summary>A circle.</summary>
+public sealed class ConfCircle : ConfShape
+{
+    /// <summary>Radius.</summary>
+    public double Radius { get; set; }
+}
+
 /// <summary>Table per hierarchy from attributes: polymorphic reads and writes on one table.</summary>
 public abstract class HierarchyConformance(ProviderFixture fixture) : ConformanceSuite(fixture)
 {
@@ -117,6 +146,19 @@ public abstract class HierarchyConformance(ProviderFixture fixture) : Conformanc
         tracked.Barks = false;
         Assert.Equal(1, (await work.SaveChangesAsync()).ValueOrThrow());
         Assert.False((await Db.Query<ConfDog>().FirstOrDefaultAsync(d => d.Id == dog.Id)).ValueOrThrow()!.Barks);
+    }
+
+    [SkippableFact]
+    public async Task Enum_discriminators_and_a_concrete_base_with_rows_of_its_own()
+    {
+        RequireProvider();
+        (await Db.ExecuteSqlAsync($"DROP TABLE IF EXISTS {Sql.Identifier("conf_shapes")}")).ValueOrThrow();
+        (await Db.Schema.SyncAsync<ConfShape>(new SchemaSyncOptions { Level = SchemaSyncLevel.Additive, Force = true })).ValueOrThrow();
+        (await Db.Repository<ConfShape>().InsertManyAsync([new ConfShape(), new ConfCircle { Radius = 2.5 }])).ValueOrThrow();
+        var shapes = (await Db.Query<ConfShape>().OrderBy(s => s.Id).ToListAsync()).ValueOrThrow();
+        Assert.Equal([typeof(ConfShape), typeof(ConfCircle)], shapes.Select(s => s.GetType()));
+        Assert.Equal([ConfShapeKind.Plain, ConfShapeKind.Circle], shapes.Select(s => s.Kind));
+        Assert.Equal(2.5, Assert.Single((await Db.Query<ConfCircle>().ToListAsync()).ValueOrThrow()).Radius);
     }
 
     [SkippableFact]
