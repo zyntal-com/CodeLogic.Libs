@@ -174,7 +174,8 @@ public abstract class BackupConformance(ProviderFixture fixture) : ConformanceSu
             (await Db.Backup.BackupAsync(directory, ["audit_tree"])).ValueOrThrow();
             // A backup holds every row in plain text: its files are for the account that wrote them.
             if (!OperatingSystem.IsWindows())
-                Assert.All(Directory.GetFiles(directory), file => Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(file)));
+                foreach (var file in Directory.GetFiles(directory))   // a loop, so the platform check covers the call (CA1416)
+                    Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(file));
             (await Db.ExecuteSqlAsync($"DELETE FROM audit_tree WHERE id = 1")).ValueOrThrow();
 
             (await Db.Backup.RestoreAsync(directory)).ValueOrThrow();

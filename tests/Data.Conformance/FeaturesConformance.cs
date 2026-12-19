@@ -558,7 +558,7 @@ public abstract partial class FeaturesConformance(ProviderFixture fixture) : Con
         {
             // SQL Server (no readable position) and MySQL without GTIDs say so instead of handing out a token that proves nothing.
             Assert.Equal(DataErrors.UnsupportedCode, token.Error!.Code);
-            Assert.False(kind.Contains("postgres"));
+            Assert.DoesNotContain("postgres", kind);
             return;
         }
 
