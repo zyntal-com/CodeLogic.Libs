@@ -87,20 +87,23 @@ internal sealed class MemoryPgpContext : OpenPgpContext
     private readonly List<PgpPublicKeyRing> _public = [];
     private readonly List<(PgpSecretKeyRing Ring, string Password)> _secret = [];
 
-    private static Stream Decode(string armored) =>
-        PgpUtilities.GetDecoderStream(new MemoryStream(System.Text.Encoding.ASCII.GetBytes(armored)));
+    /// <summary>Reads an armored (or binary) key block; <paramref name="read"/> must consume it before returning.</summary>
+    private static T Read<T>(string armored, Func<Stream, T> read)
+    {
+        using var bytes = new MemoryStream(System.Text.Encoding.ASCII.GetBytes(armored));
+        using var decoded = PgpUtilities.GetDecoderStream(bytes);
+        return read(decoded);
+    }
 
     public void AddPublicKey(string armored)
     {
-        using var stream = Decode(armored);
-        var bundle = new PgpPublicKeyRingBundle(stream);
+        var bundle = Read(armored, stream => new PgpPublicKeyRingBundle(stream));
         _public.AddRange(bundle.GetKeyRings());
     }
 
     public void AddSecretKey(string armored, string password)
     {
-        using var stream = Decode(armored);
-        var bundle = new PgpSecretKeyRingBundle(stream);
+        var bundle = Read(armored, stream => new PgpSecretKeyRingBundle(stream));
         foreach (var ring in bundle.GetKeyRings()) _secret.Add((ring, password));
         if (_secret.Count == 0) throw new InvalidOperationException("The PGP secret key block holds no key");
     }
@@ -135,8 +138,7 @@ internal sealed class MemoryPgpContext : OpenPgpContext
 
     public static PgpPublicKey EncryptionKey(string armored)
     {
-        using var stream = Decode(armored);
-        return new PgpPublicKeyRingBundle(stream).GetKeyRings()
+        return Read(armored, stream => new PgpPublicKeyRingBundle(stream)).GetKeyRings()
                 .SelectMany(ring => ring.GetPublicKeys().Select(key => (Key: key, Usage: Usage(key, ring.GetPublicKey().KeyId))))
                 .Where(c => c.Key.IsEncryptionKey && Usable(c.Key) && (c.Usage == 0 || (c.Usage & EncryptFlags) != 0))
                 .OrderBy(c => Rank(c.Usage, EncryptFlags, c.Key.IsMasterKey))

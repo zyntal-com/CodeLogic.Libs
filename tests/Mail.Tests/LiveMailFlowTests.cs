@@ -66,7 +66,8 @@ public sealed class LiveMailFlowTests
         var read = await Ok(pop3.GetMessageAsync(listed[0].UniqueId));
         using var raw = new MemoryStream();
         var length = await Ok(pop3.DownloadMessageAsync(listed[1].UniqueId, raw));
-        var tooSmall = await pop3.DownloadMessageAsync(listed[0].UniqueId, new MemoryStream(), maxBytes: 20);
+        using var discard = new MemoryStream();
+        var tooSmall = await pop3.DownloadMessageAsync(listed[0].UniqueId, discard, maxBytes: 20);
         var unknown = await pop3.GetMessageAsync("no-such-id");
 
         Assert.Equal(2, listed.Count);

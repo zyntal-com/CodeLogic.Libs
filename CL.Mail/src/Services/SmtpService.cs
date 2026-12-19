@@ -463,10 +463,6 @@ public sealed class SmtpService : IDisposable
     // The invitation is one more alternative of the body, inside the mixed part when there are attachments.
     private static MimeEntity AddCalendar(MimeEntity root, MailCalendarInvite invite)
     {
-        var calendar = new TextPart("calendar");
-        calendar.SetText(System.Text.Encoding.UTF8, invite.ToICalendar());
-        calendar.ContentType.Parameters["method"] = invite.Method.ToString().ToUpperInvariant();
-
         if (root is Multipart mixed && mixed.ContentType.IsMimeType("multipart", "mixed"))
         {
             var body = mixed[0];
@@ -479,9 +475,18 @@ public sealed class SmtpService : IDisposable
         MimeEntity Alternative(MimeEntity body)
         {
             var alternative = body as MultipartAlternative ?? new MultipartAlternative { body };
-            alternative.Add(calendar);
+            // The message owns the part from here on and disposes it with the rest of the body.
+            alternative.Add(CalendarPart(invite));
             return alternative;
         }
+    }
+
+    private static TextPart CalendarPart(MailCalendarInvite invite)
+    {
+        var part = new TextPart("calendar");
+        part.SetText(System.Text.Encoding.UTF8, invite.ToICalendar());
+        part.ContentType.Parameters["method"] = invite.Method.ToString().ToUpperInvariant();
+        return part;
     }
 
     // ── Helpers ───────────────────────────────────────────────────────────────

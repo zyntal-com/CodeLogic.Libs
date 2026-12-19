@@ -68,7 +68,8 @@ public sealed class MailHardeningTests
 
         foreach (var recipient in new[] { first, second })
         {
-            var opened = await SecureMailReader.OpenAsync(new MemoryStream(raw),
+            using var input = new MemoryStream(raw);
+            var opened = await SecureMailReader.OpenAsync(input,
                 new MailOpenOptions { PgpSecretKeys = [(recipient.Secret, "pass")] });
 
             Assert.True(opened.IsSuccess, opened.Error?.ToString());
@@ -85,7 +86,8 @@ public sealed class MailHardeningTests
             TextBody = new string('a', 4_000_000), Protection = new PgpProtection { RecipientKeys = [keys.Public] }
         });
 
-        var opened = await SecureMailReader.OpenAsync(new MemoryStream(raw), new MailOpenOptions
+        using var input = new MemoryStream(raw);
+        var opened = await SecureMailReader.OpenAsync(input, new MailOpenOptions
         {
             PgpSecretKeys = [(keys.Secret, "pass")], Limits = new MailReadLimits { MaxMessageBytes = 100_000 }
         });
@@ -105,8 +107,10 @@ public sealed class MailHardeningTests
     {
         using var imap = new ImapService(new ImapConfig { Host = "127.0.0.1", Port = 1 });
 
-        var cancelled = await imap.AppendRawAsync("INBOX", Sample.Eml("Subject: s\n\nx"), cancellationToken: new CancellationToken(true));
-        var broken = await imap.AppendRawAsync("INBOX", new BrokenStream());
+        using var message = Sample.Eml("Subject: s\n\nx");
+        using var failing = new BrokenStream();
+        var cancelled = await imap.AppendRawAsync("INBOX", message, cancellationToken: new CancellationToken(true));
+        var broken = await imap.AppendRawAsync("INBOX", failing);
 
         Assert.Equal(MailErrorCodes.Cancelled, cancelled.Error!.Code);
         Assert.Equal(MailErrorCodes.InvalidMessage, broken.Error!.Code);

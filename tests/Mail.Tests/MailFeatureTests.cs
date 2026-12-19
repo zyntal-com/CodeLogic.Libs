@@ -56,10 +56,11 @@ public sealed class ComposingTests
     [Fact]
     public async Task Bytes_streams_and_inline_images_arrive()
     {
+        using var content = new MemoryStream([2, 3]);
         var message = new MailBuilder("a@example.com").To("b@example.com").Subject("s").TextBody("t")
             .HtmlBody("<img src=\"cid:logo\">")
             .Attach("a.txt", "one"u8.ToArray())
-            .Attach("b.bin", new MemoryStream([2, 3]), "application/octet-stream")
+            .Attach("b.bin", content, "application/octet-stream")
             .Embed("logo", "logo.png", [1, 2, 3])
             .Build();
 
@@ -247,9 +248,12 @@ public sealed class ParsingTests
     {
         var raw = await Sample.Raw(Sample.Message() with { DataAttachments = [new MailAttachment { FileName = "a", Content = new byte[1000] }] });
 
-        var limited = await MailParser.ParseAsync(new MemoryStream(raw), new MailReadLimits { MaxAttachmentBytes = 10, MaxBodyBytes = 3 });
-        var huge = await MailParser.ParseAsync(new MemoryStream(new byte[200_000]), new MailReadLimits { MaxMessageBytes = 10 });
-        var empty = await MailParser.ParseAsync(new MemoryStream());
+        using var whole = new MemoryStream(raw);
+        using var zeros = new MemoryStream(new byte[200_000]);
+        using var nothing = new MemoryStream();
+        var limited = await MailParser.ParseAsync(whole, new MailReadLimits { MaxAttachmentBytes = 10, MaxBodyBytes = 3 });
+        var huge = await MailParser.ParseAsync(zeros, new MailReadLimits { MaxMessageBytes = 10 });
+        var empty = await MailParser.ParseAsync(nothing);
 
         Assert.True(limited.Value!.ContentTruncated);
         Assert.Null(limited.Value.TextBody);
@@ -296,7 +300,8 @@ public sealed class ParsingTests
     [Fact]
     public async Task A_delivery_status_notification_is_read()
     {
-        var bounce = (await MailBounceParser.ParseAsync(Sample.Eml(Bounce))).Value!;
+        using var report = Sample.Eml(Bounce);
+        var bounce = (await MailBounceParser.ParseAsync(report)).Value!;
 
         Assert.Equal("original-7@example.com", bounce.OriginalMessageId);
         Assert.Equal("mx.example.com", bounce.ReportingServer);
@@ -310,8 +315,10 @@ public sealed class ParsingTests
     {
         var headersOnly = Bounce.Replace("Content-Type: message/rfc822", "Content-Type: text/rfc822-headers");
 
-        var bounce = (await MailBounceParser.ParseAsync(Sample.Eml(headersOnly))).Value!;
-        var ordinary = await MailBounceParser.ParseAsync(new MemoryStream(await Sample.Raw(Sample.Message())));
+        using var report = Sample.Eml(headersOnly);
+        using var plain = new MemoryStream(await Sample.Raw(Sample.Message()));
+        var bounce = (await MailBounceParser.ParseAsync(report)).Value!;
+        var ordinary = await MailBounceParser.ParseAsync(plain);
 
         Assert.Equal("original-7@example.com", bounce.OriginalMessageId);
         Assert.Equal(MailErrorCodes.NotABounce, ordinary.Error!.Code);
@@ -386,7 +393,8 @@ public sealed class CryptographyTests
 
     private static async Task<OpenedMail> Open(byte[] raw, MailOpenOptions options)
     {
-        var opened = await SecureMailReader.OpenAsync(new MemoryStream(raw), options);
+        using var input = new MemoryStream(raw);
+        var opened = await SecureMailReader.OpenAsync(input, options);
         Assert.True(opened.IsSuccess, opened.Error?.ToString());
         return opened.Value!;
     }
@@ -406,7 +414,8 @@ public sealed class CryptographyTests
         var raw = await Sample.Raw(Secret(new SmimeProtection { SigningCertificate = sender, RecipientCertificates = [recipient] }));
         var opened = await Open(raw, new MailOpenOptions { DecryptionCertificates = [recipient], TrustedCertificates = [sender] });
         var untrusted = await Open(raw, new MailOpenOptions { DecryptionCertificates = [recipient] });
-        var locked = await SecureMailReader.OpenAsync(new MemoryStream(raw), new MailOpenOptions());
+        using var sealedMail = new MemoryStream(raw);
+        var locked = await SecureMailReader.OpenAsync(sealedMail, new MailOpenOptions());
 
         Assert.DoesNotContain("the secret text", Encoding.UTF8.GetString(raw));
         Assert.True(opened.WasEncrypted && opened.WasSigned && opened.SignatureValid && opened.SignerTrusted);
@@ -465,7 +474,8 @@ public sealed class CryptographyTests
         var signedOnly = await Sample.Raw(Secret(new PgpProtection { SigningKey = sender.Secret, SigningKeyPassword = "s-pass" }));
         var verified = await Open(signedOnly, new MailOpenOptions { PgpPublicKeys = [sender.Public] });
         var stranger = await Open(signedOnly, new MailOpenOptions { PgpPublicKeys = [recipient.Public] });
-        var locked = await SecureMailReader.OpenAsync(new MemoryStream(raw), new MailOpenOptions());
+        using var sealedMail = new MemoryStream(raw);
+        var locked = await SecureMailReader.OpenAsync(sealedMail, new MailOpenOptions());
 
         Assert.DoesNotContain("the secret text", Encoding.UTF8.GetString(raw));
         Assert.True(opened.WasEncrypted && opened.WasSigned && opened.SignatureValid && opened.SignerTrusted);

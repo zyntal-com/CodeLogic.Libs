@@ -45,7 +45,8 @@ public sealed class LiveImapTests
 
     private static async Task<uint> Add(ImapService imap, string eml, CL.Mail.Models.MessageFlags flags = CL.Mail.Models.MessageFlags.None, string folder = "INBOX")
     {
-        var added = await imap.AppendRawAsync(folder, Eml(eml), flags);
+        using var raw = Eml(eml);
+        var added = await imap.AppendRawAsync(folder, raw, flags);
         Assert.True(added.IsSuccess, added.Error?.ToString());
         return added.Value!.Uid!.Value;
     }
@@ -341,8 +342,9 @@ public sealed class LiveImapTests
         var length = await Ok(imap.DownloadMessageAsync("INBOX", uid, raw));
         raw.Position = 0;
         var parsed = await MailParser.ParseAsync(raw);
-        var tooSmall = await imap.DownloadMessageAsync("INBOX", uid, new MemoryStream(), maxBytes: 50);
-        var missing = await imap.DownloadMessageAsync("INBOX", 999, new MemoryStream());
+        using var discard = new MemoryStream();
+        var tooSmall = await imap.DownloadMessageAsync("INBOX", uid, discard, maxBytes: 50);
+        var missing = await imap.DownloadMessageAsync("INBOX", 999, discard);
         var message = await Ok(imap.GetMessageAsync("INBOX", uid));
 
         Assert.Equal(raw.Length, length);

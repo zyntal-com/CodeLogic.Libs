@@ -12,13 +12,19 @@ namespace Mail.Tests;
 /// <summary>Threading and filtering headers on <see cref="ReceivedMessage"/>.</summary>
 public sealed class ImapHeaderTests
 {
+    private static HeaderList Load(string headers)
+    {
+        using var raw = new MemoryStream(Encoding.UTF8.GetBytes(headers + "\r\n"));
+        return HeaderList.Load(raw);
+    }
+
     private static Task<ReceivedMessage> Read(string? headers, string? inReplyTo = null)
     {
         var summary = new MessageSummary(0)
         {
             UniqueId = new UniqueId(1),
             Envelope = new Envelope { InReplyTo = inReplyTo },
-            Headers = headers is null ? null : HeaderList.Load(new MemoryStream(Encoding.UTF8.GetBytes(headers + "\r\n")))
+            Headers = headers is null ? null : Load(headers)
         };
         return ImapMessageReader.ReadAsync(summary, "INBOX", new ImapConfig(), false, false,
             (_, _, _) => throw new InvalidOperationException("No part may be opened"), default);
