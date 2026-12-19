@@ -235,6 +235,61 @@ public sealed class LiveImapTests
         Assert.Equal(["second", "first"], page.Select(m => m.Subject));
     }
 
+    /// <summary>Folders as another mail program might leave them: nested, subscribed or not.</summary>
+    private async Task Arrange(Func<MailKit.Net.Imap.ImapClient, MailKit.IMailFolder, Task> arrange)
+    {
+        using var client = new MailKit.Net.Imap.ImapClient { ServerCertificateValidationCallback = (_, _, _, _) => true };
+        await client.ConnectAsync(_config.Host, _config.Port, ImapService.MapSecurity(_config.SecurityMode));
+        await client.AuthenticateAsync(_config.Username, _config.Password);
+        await arrange(client, client.GetFolder(client.PersonalNamespaces[0]));
+        await client.DisconnectAsync(true);
+    }
+
+    [FactRequiresEnv(Env, Skip)]
+    public async Task Every_folder_is_listed_once_nested_and_unsubscribed_included()
+    {
+        using var imap = Service();
+        Assert.True((await imap.CreateFolderAsync("Unsubscribed")).IsSuccess);
+        await Arrange(async (client, root) =>
+        {
+            var work = await root.CreateAsync("Work", true);
+            var year = await work!.CreateAsync("2026", true);
+            await year!.CreateAsync("Invoices", true);
+            await work.SubscribeAsync();
+            await client.Inbox.SubscribeAsync();
+        });
+
+        var folders = await Ok(imap.ListFoldersAsync());
+
+        var names = folders.Select(f => f.FullName).ToList();
+        Assert.Contains("Unsubscribed", names);
+        Assert.Contains("Work/2026/Invoices", names);
+        Assert.Single(names, n => n.Equals("INBOX", StringComparison.OrdinalIgnoreCase));
+        Assert.Equal(names.Count, names.Distinct(StringComparer.Ordinal).Count());
+        var nested = folders.Single(f => f.FullName == "Work/2026/Invoices");
+        Assert.Equal("Invoices", nested.Name);
+        Assert.True(nested.CanSelect);
+        Assert.NotEqual(0u, nested.UidValidity);
+    }
+
+    [FactRequiresEnv(Env, Skip)]
+    public async Task A_special_folder_is_found_under_the_inbox_but_not_in_an_unrelated_folder()
+    {
+        using var imap = Service();
+        await Arrange(async (client, root) =>
+        {
+            var work = await root.CreateAsync("Work", true);
+            await work!.CreateAsync("Archive", true);
+        });
+
+        var unrelated = await imap.GetSpecialFolderAsync(MailSpecialFolder.Archive);
+        await Arrange(async (client, _) => await client.Inbox.CreateAsync("Archive", true));
+        var found = await Ok(imap.GetSpecialFolderAsync(MailSpecialFolder.Archive));
+
+        Assert.Equal(MailErrorCodes.FolderNotFound, unrelated.Error!.Code);
+        Assert.Equal("INBOX/Archive", found.FullName);
+    }
+
     [FactRequiresEnv(Env, Skip)]
     public async Task Search_finds_by_message_id_and_header_and_pages()
     {

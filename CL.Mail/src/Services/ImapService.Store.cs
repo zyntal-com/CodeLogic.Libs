@@ -98,15 +98,28 @@ public sealed partial class ImapService
         {
             using var _ = await LockAsync(cancellationToken).ConfigureAwait(false);
             var client = await EnsureConnectedAsync(cancellationToken).ConfigureAwait(false);
-            var folders = await client.GetFolder(client.PersonalNamespaces[0]).GetSubfoldersAsync(false, cancellationToken).ConfigureAwait(false);
+            var folders = await AllFoldersAsync(client, cancellationToken).ConfigureAwait(false);
             var selectable = folders.Where(f => !f.Attributes.HasFlag(FolderAttributes.NoSelect)).ToList();
 
             var found = selectable.FirstOrDefault(f => SpecialUseOf(f.Attributes) == kind);
             if (found is null && (client.Capabilities.Contains(ImapCapability.SpecialUse) || client.Capabilities.Contains(ImapCapability.XList)))
                 found = client.GetFolder(ToSpecialFolder(kind));
+            // By name only at the top or directly under INBOX: a "Sent" deeper down is somebody's own folder.
+            var root = client.PersonalNamespaces[0].Path.TrimEnd(client.PersonalNamespaces[0].DirectorySeparator);
+            var candidates = selectable
+                .Where(f => Depth(f) is 0 or 1)
+                .OrderBy(Depth)
+                .ToList();
             found ??= UsualNames(kind)
-                .Select(name => selectable.FirstOrDefault(f => f.Name.Equals(name, StringComparison.OrdinalIgnoreCase)))
+                .Select(name => candidates.FirstOrDefault(f => f.Name.Equals(name, StringComparison.OrdinalIgnoreCase)))
                 .FirstOrDefault(f => f is not null);
+
+            int Depth(IMailFolder folder)
+            {
+                var parent = folder.ParentFolder?.FullName ?? "";
+                if (parent.Length == 0 || parent.Equals(root, StringComparison.OrdinalIgnoreCase)) return 0;
+                return parent.Equals("INBOX", StringComparison.OrdinalIgnoreCase) ? 1 : 2;
+            }
 
             return found is null
                 ? MailErrors.NotFound(MailErrorCodes.FolderNotFound, $"The server has no {kind} folder")

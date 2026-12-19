@@ -1,6 +1,7 @@
 using CL.Mail.Models;
 using CodeLogic.Core.Results;
 using MailKit;
+using MailKit.Net.Imap;
 using ModelMailFolder = CL.Mail.Models.MailFolder;
 
 namespace CL.Mail.Services;
@@ -8,7 +9,10 @@ namespace CL.Mail.Services;
 // Folder operations: list, create, delete, rename.
 public sealed partial class ImapService
 {
-    /// <summary>Lists all selectable folders on the server including INBOX.</summary>
+    /// <summary>
+    /// Lists every folder of the account, at any depth, subscribed or not, with INBOX first. A folder that only holds
+    /// other folders has <see cref="ModelMailFolder.CanSelect"/> false. Shared and public folders are not listed.
+    /// </summary>
     public async Task<Result<IReadOnlyList<ModelMailFolder>>> ListFoldersAsync(CancellationToken cancellationToken = default)
     {
         try
@@ -16,8 +20,7 @@ public sealed partial class ImapService
             using var _ = await LockAsync(cancellationToken).ConfigureAwait(false);
             var client = await EnsureConnectedAsync(cancellationToken).ConfigureAwait(false);
 
-            var personal = client.GetFolder(client.PersonalNamespaces[0]);
-            var subfolders = await personal.GetSubfoldersAsync(true, cancellationToken).ConfigureAwait(false);
+            var others = await AllFoldersAsync(client, cancellationToken).ConfigureAwait(false);
             var folders = new List<ModelMailFolder>();
 
             // INBOX
@@ -25,7 +28,7 @@ public sealed partial class ImapService
             await inbox.StatusAsync(CounterItems, cancellationToken).ConfigureAwait(false);
             folders.Add(ToModel(inbox, inbox.Count, inbox.Unread, canSelect: true));
 
-            foreach (var f in subfolders)
+            foreach (var f in others)
             {
                 try
                 {
@@ -50,6 +53,14 @@ public sealed partial class ImapService
         {
             return Fail(ex, "Error listing folders");
         }
+    }
+
+    /// <summary>Every existing folder of the personal namespace but INBOX. Caller holds the gate.</summary>
+    private static async Task<List<IMailFolder>> AllFoldersAsync(ImapClient client, CancellationToken cancellationToken)
+    {
+        var folders = await client.GetFoldersAsync(client.PersonalNamespaces[0], false, cancellationToken).ConfigureAwait(false);
+        return folders.Where(folder => !folder.Attributes.HasFlag(FolderAttributes.NonExistent)
+            && !folder.FullName.Equals("INBOX", StringComparison.OrdinalIgnoreCase)).ToList();
     }
 
     private const StatusItems CounterItems = StatusItems.Count | StatusItems.Unread | StatusItems.UidValidity | StatusItems.UidNext;

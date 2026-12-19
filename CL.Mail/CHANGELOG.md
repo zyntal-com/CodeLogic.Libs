@@ -27,6 +27,7 @@ All notable changes to **CodeLogic.Mail** are documented here. Versions follow
 - `DeleteMessageAsync` removed every message in the folder that carried `\Deleted`, including ones marked by another client. It now removes only the given message.
 - IDLE reported new mail only when the refresh interval ended (25 minutes by default). It now reports at once, and also when another message was removed at the same time.
 - A dropped connection or failed TLS handshake while sending returned `mail.smtp_error` (`InternalError`) instead of `mail.smtp_connection_failed`.
+- `ListFoldersAsync` listed only subscribed, top-level folders, so nested folders and those made with `CreateFolderAsync` were missing, and a subscribed INBOX appeared twice. It now lists every folder once, at any depth.
 - `FetchMessagesAsync` could miss mail that arrived in a folder an earlier call had already selected, most visibly in an emptied folder.
 - A call that was waiting for the IMAP connection while a config change replaced the service reconnected with the old settings.
 - A message that is one attachment and nothing else returned the whole raw message, headers included, as that attachment, and `GetAttachmentAsync` refused it.

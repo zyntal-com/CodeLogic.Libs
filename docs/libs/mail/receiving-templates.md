@@ -35,6 +35,8 @@ await mail.Imap.RenameFolderAsync("Projects", "Active Projects");
 await mail.Imap.DeleteFolderAsync("Active Projects");
 ```
 
+`ListFoldersAsync` returns every folder of the account, at any depth, whether or not it is subscribed; `FullName` is the path to pass to the other calls. A folder that only holds folders has `CanSelect = false`. Shared and public folders are not listed. It asks the server for each folder's counters, one round trip per folder.
+
 ### Fetch & page messages
 
 `FetchMessagesAsync` returns a page of messages **newest first**. Pass `includeBody: false` (the default) for fast envelope-only listing; set it to `true` to pull bodies. `GetMessageAsync` retrieves a single message by UID with full body and attachment content.
