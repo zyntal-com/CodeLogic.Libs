@@ -147,7 +147,7 @@ var message = mail.CreateMessage().To("alice@example.com").Subject("Installation
     .TextBody("See you then.").Calendar(invite).Build();
 ```
 
-`Method` is `Request` (default), `Reply`, `Cancel` or `Publish`. A received invitation is an inline or attached `text/calendar` part; read it with `MailCalendarInvite.Parse(text)`. Recurrence rules are not interpreted.
+`Method` (`MailCalendarMethod`) is `Request` (default), `Reply`, `Cancel` or `Publish`. Set `IsAllDay` for a date-only event, and `Location` and `Description` as needed; `ToICalendar()` returns the text itself. A received invitation is an inline or attached `text/calendar` part; read it with `MailCalendarInvite.Parse(text)`. Recurrence rules are not interpreted.
 
 ### Signing and encrypting
 
@@ -250,7 +250,7 @@ Microsoft 365 and Google no longer accept a plain password for most mailboxes. S
 }
 ```
 
-With a `refreshToken` the refresh-token grant is used, without one client credentials. The provider caches each token until shortly before it expires. When the server issues a new refresh token, `OAuth2TokenProvider.RefreshTokenChanged` fires: store it, or the configured one may stop working after a restart.
+With a `refreshToken` the refresh-token grant is used, without one client credentials. The provider caches each token until shortly before it expires; `Invalidate()` drops the cached one. When the server issues a new refresh token, `OAuth2TokenProvider.RefreshTokenChanged` fires: store it, or the configured one may stop working after a restart.
 
 ```csharp
 if (mail.Imap.TokenProvider is OAuth2TokenProvider provider)

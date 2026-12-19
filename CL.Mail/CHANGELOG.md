@@ -3,7 +3,7 @@
 All notable changes to **CodeLogic.Mail** are documented here. Versions follow
 [Semantic Versioning](https://semver.org/).
 
-## Unreleased
+## 5.0 mail features and fixes (December 2026)
 
 ### Added
 

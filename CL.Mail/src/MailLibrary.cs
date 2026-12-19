@@ -30,9 +30,9 @@ public sealed partial class MailLibrary : ILibrary, IConfigReloadable
         Id = "CL.Mail",
         Name = "Mail Library",
         Version = CL.Internal.InternalLibraryVersion.Current,
-        Description = "SMTP/IMAP e-mail with variable-substitution template engine",
+        Description = "SMTP, IMAP and POP3 e-mail with variable-substitution template engine",
         Author = "Zyntal.com",
-        Tags = ["email", "smtp", "imap", "templates"]
+        Tags = ["email", "smtp", "imap", "pop3", "templates"]
     };
 
     private LibraryContext? _context;

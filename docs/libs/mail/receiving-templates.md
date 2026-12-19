@@ -318,11 +318,11 @@ public sealed class ImapSearchCriteria
 Add a `Pop3` section and use `mail.Pop3`, for servers without IMAP. POP3 has one mailbox, no folders or flags, and reading does not delete.
 
 ```csharp
-var list = await mail.Pop3.ListMessagesAsync();            // UniqueId (UIDL) and size
+var list = await mail.Pop3.ListMessagesAsync();            // Pop3MessageInfo: UniqueId (UIDL), Size
 foreach (var info in list.Value!.Where(i => !seen.Contains(i.UniqueId)))
 {
     var message = await mail.Pop3.GetMessageAsync(info.UniqueId);
-    // message.Value!.Message is a ReceivedMessage (Uid and Folder unused)
+    // message.Value! is a Pop3Message: UniqueId and a ReceivedMessage (Uid and Folder unused)
 }
 await mail.Pop3.DownloadMessageAsync(id, stream);          // raw .eml
 await mail.Pop3.DeleteMessagesAsync([id]);
@@ -341,7 +341,7 @@ if (bounce.IsSuccess)
         Disable(r.Address);                  // bounce.Value.OriginalMessageId names what bounced
 ```
 
-`MailBounceParser` reads standard delivery status notifications (RFC 3464); other messages, including free-text bounces, give `mail.not_a_bounce`. Anyone can send a message that looks like a bounce: check `OriginalMessageId` against mail you sent before acting on it. `MailReadLimits` bounds what parsing keeps.
+Each `MailBounceRecipient` has `Address`, `Action`, `Status` and `Diagnostic`. `MailBounceParser` reads standard delivery status notifications (RFC 3464); other messages, including free-text bounces, give `mail.not_a_bounce`. Anyone can send a message that looks like a bounce: check `OriginalMessageId` against mail you sent before acting on it. `MailReadLimits` bounds what parsing keeps.
 
 ## Secured mail
 
@@ -359,7 +359,7 @@ var opened = await SecureMailReader.OpenAsync(raw, new MailOpenOptions
 });
 ```
 
-The result holds the readable `Message` and `WasEncrypted`, `WasSigned`, `SignatureValid`, `SignerTrusted` and `SignerAddresses`. A valid signature says who signed, not that the signer is the sender: compare `SignerAddresses` with `message.From`. Decrypted PGP content over twice `Limits.MaxMessageBytes` gives `mail.message_too_large`, so a compressed message cannot exhaust memory. Certificate revocation is not checked, and only a signature around the whole content is verified (PGP/MIME and S/MIME, not inline PGP in the text).
+The result (`OpenedMail`) holds the readable `Message` and `WasEncrypted`, `WasSigned`, `SignatureValid`, `SignerTrusted` and `SignerAddresses`. A valid signature says who signed, not that the signer is the sender: compare `SignerAddresses` with `message.From`. Decrypted PGP content over twice `Limits.MaxMessageBytes` gives `mail.message_too_large`, so a compressed message cannot exhaust memory. Certificate revocation is not checked, and only a signature around the whole content is verified (PGP/MIME and S/MIME, not inline PGP in the text).
 
 ## Templates
 
