@@ -94,6 +94,7 @@ internal sealed class EntityShape
                 if (!seen.Add(p.Name)) continue;
                 var attributes = InheritedAttributes(p);
                 if (attributes.Any(a => a.AttributeClass?.ToDisplayString() == "CL.Data.IgnoreAttribute")) continue;
+                if (p.Type is INamedTypeSymbol navigation && DerivesFrom(navigation, "CL.Data.Query.LazyNavigation")) continue;   // never a column
                 if (p.GetMethod is not { DeclaredAccessibility: Accessibility.Public })
                 {
                     shape.Fallback ??= $"property '{p.Name}' has no public getter (mark it [Ignore] or make the getter public)";
@@ -166,6 +167,13 @@ internal sealed class EntityShape
         }
         return shape;
     }
+
+    /// <summary>The types listed with <c>[DerivedType&lt;T&gt;]</c> on a <c>[Discriminator]</c> base class.</summary>
+    internal static IEnumerable<INamedTypeSymbol> DerivedTypes(INamedTypeSymbol root) =>
+        root.GetAttributes()
+            .Where(a => a.AttributeClass is { IsGenericType: true } c && c.OriginalDefinition.ToDisplayString() == "CL.Data.DerivedTypeAttribute<T>")
+            .Select(a => a.AttributeClass!.TypeArguments[0]).OfType<INamedTypeSymbol>()
+            .Where(t => !SymbolEqualityComparer.Default.Equals(t, root) || !t.IsAbstract);
 
     internal static bool HasAttribute(ISymbol symbol, string fullName) =>
         symbol.GetAttributes().Any(a => a.AttributeClass?.ToDisplayString() == fullName);

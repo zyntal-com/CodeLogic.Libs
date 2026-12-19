@@ -91,7 +91,7 @@ var rows = await db.Query<Product>()
     .ToListAsync();
 
 var lines = await db.Query<Order>()
-    .Join<Customer>((o, c) => o.CustomerId == c.Id)               // LeftJoin, and up to 5 tables
+    .Join<Customer>((o, c) => o.CustomerId == c.Id)               // LeftJoin, and up to 8 tables
     .Select((o, c) => new { o.Id, c.Name, o.Total })
     .ToListAsync();
 

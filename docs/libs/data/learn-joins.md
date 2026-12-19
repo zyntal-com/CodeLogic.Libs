@@ -20,7 +20,7 @@ For "rows without a match", `WhereNotExists` (below) is an alternative that need
 
 [!code-csharp[Four tables](../../../samples/Data.Tutorial/Joins.cs#multi-join)]
 
-A query joins up to five tables. `Join<T2, TKey>(left => left.Key, right => right.Key)` is a shorter form for joins on one key.
+A query joins up to eight tables. Past seven, the tuple from `ToListAsync` has an `Item8` like any C# tuple; a `Select` projection is usually easier to read. `Join<T2, TKey>(left => left.Key, right => right.Key)` is a shorter form for joins on one key.
 
 ## Filter and sort what an include loads
 

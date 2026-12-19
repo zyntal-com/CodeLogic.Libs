@@ -14,6 +14,7 @@ public static class SchemaBuilder
     /// <summary>The table <paramref name="map"/> should have on <paramref name="provider"/>.</summary>
     public static Result<TableSchema> FromMap(EntityMap map, DataProvider provider, DataConnectionConfig config)
     {
+        map = map.HierarchyRoot ?? map;   // a derived type's table is its base type's, with every type's columns
         if (!map.IsTable) return DataErrors.Unsupported($"'{map.ClrType.Name}' is a [DataRow] type and has no table.");
         var names = map.GetNames(config.NamingPolicy);
         var schema = provider.Capabilities.Schemas ? map.Schema ?? provider.GetDefaultSchema(config) : null;

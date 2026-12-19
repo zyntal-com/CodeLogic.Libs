@@ -114,6 +114,18 @@ public sealed class QueryBuilder<T>
     /// <summary>Also returns soft-deleted rows.</summary>
     public QueryBuilder<T> IncludeDeleted() => With(_state with { IncludeDeleted = true });
 
+    /// <summary>
+    /// Reads without tracking. A query from <see cref="DataUnitOfWork.Query{T}"/> tracks the entities it returns; after
+    /// this call it returns detached copies that the unit of work does not save. Other queries are not tracked anyway.
+    /// </summary>
+    public QueryBuilder<T> AsNoTracking() => _state.Tracker is null ? this : With(_state with { Tracker = null });
+
+    /// <summary>True when the entities this query returns are tracked by a unit of work.</summary>
+    public bool IsTracking => _state.Tracker is not null;
+
+    /// <summary>This query, tracked by <paramref name="work"/>.</summary>
+    internal QueryBuilder<T> TrackedBy(DataUnitOfWork work) => With(_state with { Tracker = work });
+
     /// <summary>Routes this query's reads by <paramref name="preference"/> (for example <c>ReadPreference.Primary</c> for fresh data).</summary>
     public QueryBuilder<T> ReadFrom(CL.Data.Routing.ReadPreference preference) => new(_db.ReadFrom(preference), _state);
 
@@ -196,7 +208,7 @@ public sealed class QueryBuilder<T>
     public IncludedQuery<T, TChild> Include<TChild>(EntityRelationship<T, TChild> relationship)
     {
         ArgumentNullException.ThrowIfNull(relationship);
-        return new IncludedQuery<T, T>(Database, async (identities, ct) =>
+        return new IncludedQuery<T, T>(Database, _state.Tracker, async (identities, ct) =>
         {
             var roots = await ToListAsync(ct).ConfigureAwait(false);
             if (roots.IsFailure) return roots.Error!;
@@ -251,7 +263,7 @@ public sealed class QueryBuilder<T>
     {
         ArgumentNullException.ThrowIfNull(on);
         InnerMaps.Ensure<T2>();
-        return new JoinedQuery<T, T2>(JoinCore.Start(_db, JoinSource(), _state.Cache).Join(typeof(T2), SqlJoinKind.Inner, on));
+        return new JoinedQuery<T, T2>(JoinCore.Start(_db, JoinSource(), _state.Cache, _state.Tracker).Join(typeof(T2), SqlJoinKind.Inner, on));
     }
 
     /// <summary>Left-joins <typeparamref name="T2"/> on <paramref name="on"/> (the joined entity is null when nothing matched).</summary>
@@ -259,7 +271,7 @@ public sealed class QueryBuilder<T>
     {
         ArgumentNullException.ThrowIfNull(on);
         InnerMaps.Ensure<T2>();
-        return new JoinedQuery<T, T2>(JoinCore.Start(_db, JoinSource(), _state.Cache).Join(typeof(T2), SqlJoinKind.Left, on));
+        return new JoinedQuery<T, T2>(JoinCore.Start(_db, JoinSource(), _state.Cache, _state.Tracker).Join(typeof(T2), SqlJoinKind.Left, on));
     }
 
     /// <summary>
@@ -307,6 +319,14 @@ public sealed class QueryBuilder<T>
     /// <summary>Runs the query and returns every row.</summary>
     public async ValueTask<Result<List<T>>> ToListAsync(CancellationToken ct = default)
     {
+        if (_state.Tracker is not { } tracker) return await ReadListAsync(ct).ConfigureAwait(false);
+        if (tracker.Ready() is { IsFailure: true } notReady) return notReady.Error!;
+        var rows = await ReadListAsync(ct).ConfigureAwait(false);
+        return rows.IsSuccess ? tracker.ResolveAll(rows.Value!) : rows;
+    }
+
+    private async ValueTask<Result<List<T>>> ReadListAsync(CancellationToken ct)
+    {
         if (TryPlanned(CompiledTerminal.List, out var planned, out var spec))
         {
             return await _db.QuerySpecAsync(spec, false, (IEntityAccessor<T>)planned.Accessor, planned.Table, planned.Tags, ct, _state.Cache,
@@ -321,6 +341,14 @@ public sealed class QueryBuilder<T>
 
     /// <summary>The first row, or null.</summary>
     public async ValueTask<Result<T?>> FirstOrDefaultAsync(CancellationToken ct = default)
+    {
+        if (_state.Tracker is not { } tracker) return await ReadFirstAsync(ct).ConfigureAwait(false);
+        if (tracker.Ready() is { IsFailure: true } notReady) return notReady.Error!;
+        var row = await ReadFirstAsync(ct).ConfigureAwait(false);
+        return row is { IsSuccess: true, Value: { } found } ? tracker.ResolveOne(found) : row;
+    }
+
+    private async ValueTask<Result<T?>> ReadFirstAsync(CancellationToken ct)
     {
         if (TryPlanned(CompiledTerminal.First, out var planned, out var spec))
         {
@@ -596,6 +624,7 @@ public sealed class QueryBuilder<T>
             select = select with { Where = ReadPlanner.And(select.Where, seek ?? new LiteralExpr(false)) };
         }
 
+        if (_state.Tracker?.Ready() is { IsFailure: true } notReady) return notReady.Error!;
         var rows = await _db.QueryAsync(select, accessor.Value, table, DataTags.TableOnly(table), ct, _state.Cache).ConfigureAwait(false);
         if (rows.IsFailure) return rows.Error!;
         var items = rows.Value!;
@@ -610,9 +639,12 @@ public sealed class QueryBuilder<T>
         if (items.Count == 0) return new CursorPage<T>(items, null);
         // In the direction that was read, a further page is known to exist or not; in the other one the cursor that was
         // passed says there was a row.
-        return backward
+        var page = backward
             ? new CursorPage<T>(items, Cursor(items[^1])) { PreviousCursor = more ? Cursor(items[0]) : null }
             : new CursorPage<T>(items, more ? Cursor(items[^1]) : null) { PreviousCursor = after is null ? null : Cursor(items[0]) };
+        // The cursors come from the values read; a tracked instance may hold edits that are not saved yet.
+        _state.Tracker?.ResolveAll(items);
+        return page;
     }
 
     /// <summary>
@@ -632,8 +664,10 @@ public sealed class QueryBuilder<T>
         var plan = BuildSelect();
         if (plan.IsFailure) throw new DataQueryException(plan.Error!);
         var (select, accessor, table) = plan.Value!;
+        var tracker = _state.Tracker;
+        if (tracker?.Ready() is { IsFailure: true } notReady) throw new DataQueryException(notReady.Error!);
         await foreach (var row in _db.StreamAsync(select, accessor, table, ct).ConfigureAwait(false))
-            yield return row;
+            yield return tracker is null ? row : tracker.ResolveOne(row);
     }
 
     // ── Set-based writes ────────────────────────────────────────────────────
@@ -1164,6 +1198,7 @@ public sealed class QueryBuilder<T>
         public bool Correlated { get; init; }
         public LockClause? Lock { get; init; }
         public bool AllRows { get; init; }
+        public DataUnitOfWork? Tracker { get; init; }
     }
 }
 

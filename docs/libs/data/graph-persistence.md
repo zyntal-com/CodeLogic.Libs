@@ -25,6 +25,60 @@ var products = await db.Query<Product>().OrderBy(p => p.Id)
 
 CL.Data batches key lookups within the provider's parameter limit and the connection's batch size. A link table requires two legs of reads after the root page. A tag shared by several products resolves to one instance during this query. Include executes multiple statements. For a consistent point-in-time view across those statements, run the read on a transaction view at an isolation level that provides the required database snapshot.
 
+## Track what you query
+
+Queries made through a unit of work are tracked: every row comes back as the instance the scope already tracks for its key, or is attached as it is read. Edit the objects and save; there is no `Attach` step, and only the changed columns are written.
+
+```csharp
+var work = db.CreateUnitOfWork();
+var order = (await work.Query<Order>().Include(lines).SingleAsync(o => o.Id == id)).ValueOrThrow();
+order.Status = OrderStatus.Shipped;                      // a changed column
+order.Lines = [.. order.Lines.Where(l => l.Sku != "OLD"),  // a removed child is deleted
+               new OrderLine { Sku = "NEW", Quantity = 1 }]; // a new child is inserted with the order's key
+await work.SaveChangesAsync();
+```
+
+- Lists, `FirstOrDefaultAsync`, `SingleAsync`, offset and cursor pages, streams, includes and the entities of a join are all tracked. Projections (`Select`), groups and aggregates return values, not entities, and are not tracked.
+- A tracked instance keeps its in-memory values: reading the row again returns the same object with its unsaved edits, not the stored values. `AsNoTracking()` reads a detached copy that the scope does not save.
+- A collection loaded by `Include` with a relationship declared by `NavigationMapping.HasMany` is compared with what was loaded when you save. A new child is inserted (with the rows reachable from it through registered navigations) and gets the parent's key; a child moved from another tracked collection gets the new parent's key; a child that is in no tracked collection any more is deleted. Removing the parent deletes the children loaded with it. `relationship.OnOrphan(OrphanAction.Keep)` keeps removed children in the database instead.
+- Including a collection again replaces the list on the parent and its baseline.
+- `work.HasChanges` tells whether a save has anything to write.
+- `db.Query<T>()` and repositories are never tracked: a unit of work is short-lived and belongs to one caller, so the long-lived `Database` holds no entities.
+
+## Load navigations lazily
+
+A `LazyList<T>` or `LazyRef<T>` property is a navigation that a unit of work loads when it is first needed. Declare it once at startup; mappers never treat it as a column.
+
+```csharp
+public sealed class Order
+{
+    [Column(Primary = true, AutoIncrement = true)] public long Id { get; set; }
+    public LazyList<OrderLine> Lines { get; } = new();
+}
+public sealed class OrderLine
+{
+    [Column(Primary = true, AutoIncrement = true)] public long Id { get; set; }
+    public long OrderId { get; set; }
+    [Column(Size = 32)] public string Sku { get; set; } = "";
+    public LazyRef<Order> Order { get; } = new();
+}
+
+var lines = NavigationMapping.HasMany<Order, OrderLine, long>(o => o.Lines, o => o.Id, l => l.OrderId);
+var order = NavigationMapping.HasOne<OrderLine, Order, long>(l => l.Order, l => l.OrderId, o => o.Id);
+
+var work = db.CreateUnitOfWork();
+var orders = (await work.Query<Order>().OrderBy(o => o.Id).Take(50).ToListAsync()).ValueOrThrow();
+await orders[0].Lines.LoadAsync();         // one query loads the lines of every order the scope tracks
+orders[0].Lines.Add(new OrderLine { Sku = "PEN" });
+await work.SaveChangesAsync();             // inserted with the order's key, like any tracked collection
+```
+
+- **Batched:** the first load of a navigation loads it for every entity of the type that the unit of work tracks and has not loaded it yet, in one query per batch of keys. A loop over a page of orders runs one query, not one per order.
+- **Async by default:** reading or changing a navigation before it is loaded throws `InvalidOperationException`: await `LoadAsync()` (or `LazyRef.GetAsync()`) first. Set `work.LazyLoading = LazyLoadMode.Blocking` to load on first read instead; that blocks the thread on database I/O, so keep it for scripts, tools and tests.
+- **Include still works:** `Include(lines)` loads up front and marks the navigation loaded.
+- **Outside a unit of work** a lazy navigation is a plain holder: it contains what was included or assigned, and `LoadAsync()` does nothing.
+- Loaded rows are tracked, so a `LazyRef` to a row the scope already holds is the same instance. Assigning `LazyRef.Value` does not change the foreign key: set the key property instead.
+
 ## Choose a tracking operation
 
 | Starting state | Operation | Effect |

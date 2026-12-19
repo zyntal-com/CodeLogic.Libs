@@ -20,6 +20,7 @@ public sealed class DataGenerator : IIncrementalGenerator
 {
     internal const string TableAttribute = "CL.Data.TableAttribute";
     internal const string DataRowAttribute = "CL.Data.DataRowAttribute";
+    internal const string DiscriminatorAttribute = "CL.Data.DiscriminatorAttribute";
 
     /// <inheritdoc />
     public void Initialize(IncrementalGeneratorInitializationContext context)
@@ -29,8 +30,15 @@ public sealed class DataGenerator : IIncrementalGenerator
         var rows = context.SyntaxProvider.ForAttributeWithMetadataName(DataRowAttribute,
             static (node, _) => node is TypeDeclarationSyntax, static (ctx, ct) => EntityEmitter.Emit((INamedTypeSymbol)ctx.TargetSymbol, ct));
 
-        var entities = tables.Collect().Combine(rows.Collect())
-            .Select(static (pair, _) => pair.Left.AddRange(pair.Right)
+        // The concrete types of a table-per-hierarchy mapping are listed on the base class ([DerivedType<T>]) and need no
+        // [Table] of their own: each gets an accessor, which the runtime combines with the others.
+        var derived = context.SyntaxProvider.ForAttributeWithMetadataName(DiscriminatorAttribute,
+            static (node, _) => node is TypeDeclarationSyntax, static (ctx, ct) => EntityShape.DerivedTypes((INamedTypeSymbol)ctx.TargetSymbol)
+                .Select(t => EntityEmitter.Emit(t, ct)).ToImmutableArray())
+            .SelectMany(static (list, _) => list);
+
+        var entities = tables.Collect().Combine(rows.Collect()).Combine(derived.Collect())
+            .Select(static (pair, _) => pair.Left.Left.AddRange(pair.Left.Right).AddRange(pair.Right)
                 .Where(e => e.Source is not null)
                 .GroupBy(e => e.HintName).Select(g => g.First())   // a type with both attributes is emitted once
                 .OrderBy(e => e.HintName, System.StringComparer.Ordinal)
