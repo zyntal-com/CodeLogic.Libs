@@ -1,5 +1,16 @@
 # Changelog
 
+## 5.0 upsert deadlocks, part 2
+
+### Fixed
+
+- **Every upsert runs again after a deadlock on MySQL,** also `UpsertWithIncrementsAsync`, rows with a concurrency token
+  and `UpsertManyAsync`. They were left out because a replay could count twice, but a MySQL upsert already runs in a
+  transaction of its own, so a deadlock victim has written nothing.
+- **A deadlocked upsert inside a transaction returns `data.deadlock`** on MySQL and SQL Server, so `InTransactionAsync`
+  runs the block again. It returned `data.rollback_failed`, because the database had already rolled back the savepoint
+  the upsert ran under.
+
 ## 5.0 upsert deadlocks
 
 ### Fixed
