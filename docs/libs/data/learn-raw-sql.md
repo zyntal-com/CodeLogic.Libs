@@ -48,3 +48,17 @@ entity save hooks don't run. When you need the keys, use `InsertManyAsync`.
 **Next:** the advanced topics: [Caching](caching.md), [Schema & migrations](schema-migrations.md),
 [Related rows & graphs](graph-persistence.md), [Mappings & inheritance](mapping-models.md), or the full
 [Queries & writes reference](queries.md).
+
+## Lists and reusable fragments
+
+```csharp
+var ids = new[] { 1, 2, 3 };
+var rows = await db.SqlQueryAsync<Product>($"SELECT * FROM products WHERE id IN {Sql.In(ids)}");
+
+SqlText active = $"status = {Status.Active} AND deleted_at IS NULL";
+var count = await db.SqlScalarAsync<long>($"SELECT COUNT(*) FROM products WHERE {active} AND price > {min}");
+```
+
+`Sql.In(list)` writes one parameter per value. An empty list renders as `(NULL)`, which matches nothing, also after
+`NOT IN`. A `SqlText` inside another `SqlText` is spliced in and its parameters are renumbered: conditions can be built
+in pieces without ever concatenating strings.

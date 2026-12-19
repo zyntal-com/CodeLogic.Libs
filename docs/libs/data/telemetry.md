@@ -36,6 +36,8 @@ builder.Services.AddOpenTelemetry()
 | `cl.data.recovery.failures` | {failure} | cache delivery, invalidation or driver cleanup failure, tagged by `operation` |
 | `cl.data.retries` | {retry} | tagged with the error that caused the retry |
 | `cl.data.cache.hits` / `cl.data.cache.misses` | {hit} / {miss} | result cache; observable counters, read from the caches when collected |
+| `cl.data.cache.entries` / `cl.data.cache.size` | {entry} / By | what the result caches hold now |
+| `cl.data.cache.evictions` / `cl.data.cache.refreshes` | {entry} / {refresh} | entries pushed out by a limit; background reloads of warm queries |
 | `cl.data.circuit.opened` | {event} | per node |
 | `cl.data.replica.lag` | ms | observable gauge per replica |
 

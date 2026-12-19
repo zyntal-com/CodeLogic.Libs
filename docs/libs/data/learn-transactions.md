@@ -34,6 +34,22 @@ Use a durable unique operation ID and reconcile on the authoritative primary wit
 
 [!code-csharp[Roll back with an error](../../../samples/Data.Tutorial/Transactions.cs#rollback)]
 
+### Carrying on after a failed statement (PostgreSQL)
+
+```csharp
+tx.StatementSavepoints = true;
+```
+
+Each statement then runs inside a savepoint, so a failed statement (a duplicate key you expect, say) is undone on its
+own and the transaction goes on, as it does on the other databases. It costs two extra round trips per statement, so it
+is off by default. It has no effect on MySQL, SQL Server and SQLite.
+
+### A limit on retrying
+
+`retryBudgetMs` caps the time one command, or one `InTransactionAsync` unit, spends on its attempts and the waits
+between them. Once it is spent no further attempt starts and the last error is returned. An attempt that is already
+running is not cut short: that is what the command timeout is for.
+
 ## Explicit transactions, row locks and savepoints
 
 When the work doesn't fit in one lambda, begin the transaction yourself:

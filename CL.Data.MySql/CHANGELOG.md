@@ -1,5 +1,15 @@
 # Changelog
 
+## 5.0 features from audit round 7
+
+- **Restore loads into staging tables and swaps them in atomically** (`RENAME TABLE`): a restore that fails while loading leaves the live tables untouched.
+- **`[Index(FullText = true)]`** creates a `FULLTEXT` index; `[Index(Filter = ...)]` is `data.unsupported` (MySQL has no partial indexes).
+- **A `Contains` list of more than 32,767 whole numbers** is sent as one JSON parameter (`JSON_TABLE`).
+- **Constraint errors name the constraint and columns** (1062, 1451, 1452, 3819, 1048, 1364).
+- **`data.pool_exhausted`** when no pooled connection comes free.
+- **Write tokens** (`GetWriteTokenAsync` / `ReadAfter`) use the GTID set; with GTID mode off they are `data.unsupported`.
+- **`DatabaseOptions.PasswordProvider`** is supported.
+
 ## 5.0 audit round 7
 
 - **Schema sync no longer drops FULLTEXT, SPATIAL, prefix and expression indexes.** They are not part of the model, so sync at `Additive` or `Full` removed them as undeclared indexes.

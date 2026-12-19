@@ -134,6 +134,14 @@ Console.WriteLine($"{cache.Hits} hits, {cache.Misses} misses, {cache.WarmQueries
 **Events and metrics:**
 - With `publishEvents`, every cached read publishes `CacheHitEvent` or `CacheMissEvent`.
 - The meters `cl.data.cache.hits` and `cl.data.cache.misses` always count (see [Telemetry](telemetry.md)). They are observable counters: read from the caches when a listener collects, so a hit costs nothing extra.
+- `cl.data.cache.entries` and `cl.data.cache.size` (bytes) show what the caches hold now; `cl.data.cache.evictions` and `cl.data.cache.refreshes` count what the limits pushed out and what was reloaded in the background.
+
+**Limits.** `maxEntries` and `maxMemoryMb` bound the cache as a whole. `maxEntryKb` (0 = off) keeps a single huge
+result out, so it can't push everything else out. `maxWarmQueries` (default 1,000) bounds the queries kept warm; past
+it a further warm query is cached as an ordinary one.
+
+**Keys.** The fast digests are seeded per process, so a key cannot be predicted or made to collide from outside. A
+parameter of a type CL.Data cannot describe (it inherits `ToString`) is never served from the cache.
 
 ### Selecting a cache digest
 

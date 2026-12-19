@@ -1,5 +1,14 @@
 # Changelog
 
+## 5.0 features from audit round 7
+
+- **`DataTransaction.StatementSavepoints`**: a failed statement no longer ends the transaction.
+- **A `Contains` list of more than 32,767 whole numbers, strings or GUIDs** is sent as one array (`= ANY(@p)`).
+- **`[Index(Filter = ...)]`** creates a partial index; `FullText = true` is `data.unsupported` (create a GIN index with SQL).
+- **Constraint errors name the constraint, table and column** from the server's own error fields.
+- **Write tokens** (`GetWriteTokenAsync` / `ReadAfter`) use the WAL position.
+- **`data.pool_exhausted`** and **`DatabaseOptions.PasswordProvider`** are supported.
+
 ## 5.0 audit round 7
 
 - **A transaction is not reported as committed after one of its statements failed.** PostgreSQL answers `ROLLBACK` to that `COMMIT`; CL.Data returns `data.transaction_aborted` for the commit and for every command after the failure. Roll back to a savepoint to continue.

@@ -65,8 +65,8 @@ Reproduced:
 
 Reported by review, not yet reproduced (candidates for round 8):
 
-- Cache: key falls back to `ToString()` for unknown parameter types (possible collisions, should fail closed);
-  unseeded 128-bit hash; warm entries unbounded; size accounting of buffered results; a connection leak in `WarmAsync`.
+- Cache: size accounting of buffered results; a connection leak in `WarmAsync`. (The key fallback, the unseeded hash
+  and the unbounded warm set were fixed with the features below.)
 - Replicas: a failed lag probe erases the known lag; read timeouts retried up to four times; a dead replica costs the
   whole retry budget; transactions bypass the circuit breaker.
 - MySQL: `FailoverHosts` entries with `host:port`; restore batches by parameter count only (`max_allowed_packet`);
@@ -78,27 +78,31 @@ Reported by review, not yet reproduced (candidates for round 8):
   applied to an arithmetic operand.
 - PostgreSQL `ListenAsync` has no keepalive; a rejected commit still accepts commands.
 
-## Proposed features
+## Features built after the audit
 
-Ordered by value for effort.
+All twelve proposals were implemented, each with tests on the four databases (`tests/Data.Conformance/FeaturesConformance.cs`
+and `BackupConformance.cs`). Details are in the changelogs under "5.0 features from audit round 7".
 
-1. **Safety switch for set-based writes**: `Query<T>().UpdateAsync/DeleteAsync` without `Where` requires `.AllRows()`.
-2. **Signed cursors and backward paging**: HMAC the cursor with a configured key; add `before`.
-3. **Large `Contains` lists** without the parameter limit: arrays on PostgreSQL, table-valued parameters or
-   `OPENJSON` on SQL Server, `json_each` on SQLite, `JSON_TABLE` on MySQL.
-4. **Structured constraint errors**: constraint and column name on `data.duplicate_key`, `data.foreign_key_violation`,
-   `data.value_out_of_range`, so applications can map them to form fields.
-5. **Backup integrity**: SHA-256 per rows file in the manifest, optional HMAC and encryption, MySQL restore into
-   staging tables with an atomic rename.
-6. **Index attributes for what sync now ignores**: full-text, partial (`Where = "..."` per provider) and included
-   columns, plus a report of unmanaged indexes in `PlanAsync`.
-7. **Per-statement savepoints as an option** (`TransactionOptions.StatementSavepoints`) for PostgreSQL code that wants
-   MySQL-like "the statement failed, carry on" semantics.
-8. **A total deadline / retry budget** per operation, and `data.pool_exhausted` as its own code.
-9. **Read-your-writes on replicas** (a token carrying the primary's position after a write).
-10. **Rotating credentials** (a password callback; IAM / Entra tokens) without restarting.
-11. **`SingleAsync`**, filtered and ordered includes, more string/date/bitwise translations, `Sql.In(list)` and nested
-    `SqlText` fragments.
-12. **A `TimeSpan`-as-ticks converter** shipped in the box; cache limits, metrics and a seeded hash.
+1. **Safety switch for set-based writes**: `UpdateAsync`/`DeleteAsync` without a filter need `.AllRows()`.
+2. **Signed cursors and backward paging**: `CursorSigningKey`, `ToCursorPageBeforeAsync`, `PreviousCursor`.
+3. **Large `Contains` lists** as one parameter: arrays on PostgreSQL, `OPENJSON` on SQL Server, `json_each` on SQLite,
+   `JSON_TABLE` on MySQL (whole numbers only there).
+4. **Structured constraint errors**: `DataErrors.ConstraintOf(error)` gives the constraint, table and columns.
+5. **Backup integrity**: SHA-256 per rows file, optional signing and AES-256-GCM encryption (`BackupOptions`), MySQL
+   restore into staging tables with one atomic rename.
+6. **Partial and full-text indexes** in the model (`Filter`, `FullText`), and `UnmanagedIndexes` in `PlanAsync`.
+   Included columns were left out.
+7. **Per-statement savepoints**: `DataTransaction.StatementSavepoints`.
+8. **Retry budget** (`RetryBudgetMs`) and `data.pool_exhausted`.
+9. **Read-your-writes on replicas**: `GetWriteTokenAsync` / `ReadAfter` (PostgreSQL WAL position, MySQL GTID).
+10. **Rotating credentials**: `DatabaseOptions.PasswordProvider`.
+11. **`SingleAsync`**, filtered and ordered includes, bit masks, `HasFlag`, `TrimStart`/`TrimEnd`/`IndexOf`,
+    `Sql.In(list)` and nested `SqlText`. More date translations were left out.
+12. **`TimeSpanTicksConverter`**; cache entry and warm-set limits, usage metrics, seeded keys, fail-closed key fallback.
+
+What the tests could not cover here: read-your-writes ran against a server acting as its own replica (the caught-up
+path on PostgreSQL and the fallback for an unknown token); the MySQL container has GTID mode off, so the token is
+`data.unsupported` there. Rotating credentials ran against real servers with a provider that changes its answer, not
+against a cloud identity service.
 
 Locked-in decisions and limitations are documented in `docs/libs/data/decisions-limitations.md`.

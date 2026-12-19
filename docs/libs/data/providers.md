@@ -193,3 +193,30 @@ A provider derives from `CL.Data.Providers.DataProvider` and supplies:
 - **Optional:** schema introspection, DDL generation, advisory locks, bulk copy (`BulkCopier`), explain (`QueryExplainer`), a replica probe (`ReplicaProbe`) and database admin.
 
 To make it available, register it with `DataProviderRegistry.Register(...)`, or ship a small `ILibrary` that registers it during Configure and declares `Dependencies = [LibraryDependency.Required("CL.Data")]`. Then run the conformance suites (`tests/Data.Conformance`) against it.
+
+## Rotating credentials
+
+```csharp
+var options = new DatabaseOptions
+{
+    PasswordProvider = ct => vault.GetSecretAsync("db-password", ct),
+    PasswordRefreshInterval = TimeSpan.FromMinutes(5),
+};
+```
+
+The password comes from the callback instead of the configuration: a vault, a rotated secret, or a cloud access token
+used as the password (Amazon RDS IAM, Azure Database for PostgreSQL and MySQL). It is asked for before the first
+connection, again once it is older than the refresh interval, and at once when a new connection is refused. A changed
+password gets a fresh pool; sessions that are open keep running. MySQL, PostgreSQL and SQL Server; SQLite returns
+`data.unsupported`. SQL Server signs in with Entra through its own `authentication` setting.
+
+## Constraint details
+
+```csharp
+if (result.Error is { Code: DataErrors.DuplicateKeyCode } error && DataErrors.ConstraintOf(error) is { } constraint)
+    Console.WriteLine($"{constraint.Name} on {constraint.Table} ({string.Join(", ", constraint.Columns)})");
+```
+
+`data.duplicate_key`, `data.foreign_key_violation` and `data.constraint_violation` carry the constraint's name, and
+the table and columns where the database reports them (PostgreSQL reports all three; SQLite the columns; MySQL and SQL
+Server the name and usually the table).

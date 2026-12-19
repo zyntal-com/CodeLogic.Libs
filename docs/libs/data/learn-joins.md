@@ -22,6 +22,17 @@ For "rows without a match", `WhereNotExists` (below) is an alternative that need
 
 A query joins up to five tables. `Join<T2, TKey>(left => left.Key, right => right.Key)` is a shorter form for joins on one key.
 
+## Filter and sort what an include loads
+
+```csharp
+var lines = new CollectionRelationship<Order, OrderLine, long>(o => o.Id, l => l.OrderId, (o, list) => o.Lines = list);
+var open = lines.Where(l => !l.Cancelled).OrderByDescending(l => l.Amount);
+var orders = await db.Query<Order>().Where(o => o.CustomerId == id).Include(open).ToListAsync();
+```
+
+`Where`, `OrderBy` and `OrderByDescending` return a new relationship; the declared one is unchanged. The filter runs in
+the database, and a parent without matching children gets an empty list.
+
 ## Group and aggregate
 
 [!code-csharp[Group by](../../../samples/Data.Tutorial/Joins.cs#group)]

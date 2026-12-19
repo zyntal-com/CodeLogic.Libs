@@ -72,6 +72,17 @@ var max = await db.Query<Product>().Where(p => p.Price > min).MaxAsync(p => p.Pr
 
 **Other filters:** `WhereIn`/`WhereNotIn` (sub-queries; for a list use `list.Contains(p.Column)`), `WhereExists`/`WhereNotExists`, `Exclude(p => p.Body)` (skip large columns), `IncludeDeleted()` and `IgnoreFilters()`.
 
+`SingleAsync` expects exactly one row (`data.not_found` for none, `data.validation` for several); `SingleOrDefaultAsync`
+allows none.
+
+**Long lists.** `ids.Contains(x.Id)` sends one parameter per value. A list too long for that (more than 1,000 values
+on SQL Server, 16,383 on SQLite, 32,767 on MySQL and PostgreSQL) travels as one parameter instead: an array on
+PostgreSQL, a JSON document on the others. That covers whole numbers and strings (MySQL: whole numbers only) and, on
+PostgreSQL and SQL Server, GUIDs. Lists of other types still fail with `data.parameter_limit` past the provider's limit.
+
+**Bit masks and more string methods.** `(x.Flags & 4) != 0`, `x.Permissions.HasFlag(Permission.Write)`, `x.Bits | 1`,
+`x.Name.TrimStart()`, `TrimEnd()` and `x.Name.IndexOf("-")` run in the database.
+
 ## Projections, joins, grouping
 
 ```csharp
@@ -117,7 +128,8 @@ var job = await db.Query<Job>().Where(j => j.State == JobState.Pending).OrderBy(
     .UpdateAndGetAsync(j => new Job { State = JobState.Running });
 ```
 
-Set-based updates refuse key and tenant columns (`data.validation`).
+Set-based updates refuse key and tenant columns (`data.validation`). A set-based write without a `Where` (or a `Take`
+on a delete) is refused too; `.AllRows()` states that every row is meant.
 
 ## Transactions, locks, batches
 

@@ -19,6 +19,14 @@ shift the pages. CL.Data completes your `OrderBy` with the primary key, so rows 
 (only property sorts are allowed). Sort keys can be numbers, text, dates and times, GUIDs, enums, `bool`, `char` and
 `byte[]` (for example a SQL Server `rowversion`). An invalid cursor returns `data.invalid_cursor`.
 
+**Going back.** A page also carries `PreviousCursor` and `HasPrevious`; `ToCursorPageBeforeAsync(pageSize, cursor)`
+returns the page before it, in the same order.
+
+**Signed cursors.** A cursor is readable base64 by default: a client can edit it, which only moves the position inside
+the query you run anyway. Set `CursorSigningKey` (`DatabaseOptions`, or the connection's configuration) and every
+cursor is signed with HMAC-SHA256; an unsigned, changed or other tenant's cursor is then `data.invalid_cursor`. Every
+instance that serves the same clients needs the same key.
+
 ## Stream rows
 
 [!code-csharp[Stream](../../../samples/Data.Tutorial/Paging.cs#stream)]

@@ -1,5 +1,38 @@
 # Changelog
 
+## 5.0 features from audit round 7
+
+The twelve features the audit proposed, each tested on MySQL, PostgreSQL, SQL Server and SQLite.
+
+### Behaviour changes
+
+- **`Query<T>().UpdateAsync`, `UpdateAndGetAsync` and `DeleteAsync` without a filter need `.AllRows()`.** Without it they return `data.validation` instead of changing every row. A `Where`, or a `Take` on a delete, counts as a filter. Add `.AllRows()` where every row is meant.
+- **A `Contains` list too long for separate parameters is sent as one parameter**: an array on PostgreSQL (`= ANY(@p)`), a JSON document read back with `OPENJSON` (SQL Server), `json_each` (SQLite) or `JSON_TABLE` (MySQL, whole numbers only). It applies to lists of whole numbers, strings and (PostgreSQL, SQL Server) GUIDs longer than 1,000 values on SQL Server, 16,383 on SQLite and 32,767 on MySQL and PostgreSQL. Such a query used to fail with `data.parameter_limit`; lists of other types still do.
+- **Constraint errors carry the constraint.** `Details` of `data.duplicate_key`, `data.foreign_key_violation` and `data.constraint_violation` end with `[constraint: name; table: t; columns: a,b]` where the database reports them; read it with `DataErrors.ConstraintOf(error)`.
+- **Backups record a SHA-256 for every rows file** and a restore compares it before it changes anything. Older backups (no hash) restore as before.
+- **A MySQL restore loads into staging tables and swaps them in with one `RENAME TABLE`.** A restore that fails while loading rows used to leave the tables dropped or half filled; now they stay as they were. Staging tables are named `cl_restore_N` / `cl_retired_N`.
+- **Result-cache keys are seeded per process** (xxHash): a key cannot be predicted or made to collide from outside. A parameter of a type that cannot describe itself (it inherits `ToString`) is never served from the cache instead of sharing one entry with every other value of its type.
+- **A full connection pool is `data.pool_exhausted`** (kind Unavailable), not `data.unavailable`. It is not retried and does not count against the circuit breaker.
+
+### Added
+
+- **`QueryBuilder.AllRows()`**, **`SingleAsync` / `SingleOrDefaultAsync`** (none: `data.not_found`; several: `data.validation`).
+- **Signed cursors**: `DatabaseOptions.CursorSigningKey` / `DataConnectionConfig.CursorSigningKey`. With a key, an unsigned, changed or other tenant's cursor is `data.invalid_cursor`.
+- **Backward paging**: `ToCursorPageBeforeAsync`, `CursorPage.PreviousCursor` and `HasPrevious`.
+- **`Sql.In(list)`** in raw SQL (one parameter per value; an empty list matches nothing) and **`SqlText` fragments inside `SqlText`** (parameters are renumbered).
+- **`DataErrors.ConstraintOf(error)`** returns a `ConstraintInfo(Name, Table, Columns)`.
+- **Backup keys**: `BackupAsync(directory, new BackupOptions { SigningKey, EncryptionKey })` signs the manifest (HMAC-SHA256, `manifest.sig`) and encrypts the rows files (AES-256-GCM in chunks). `RestoreAsync(directory, options)` refuses an unsigned or changed backup when given the signing key.
+- **Partial and full-text indexes in the model**: `[Index(Filter = "...")]` (PostgreSQL, SQL Server, SQLite) and `[Index(FullText = true)]` (MySQL), also on `[CompositeIndex]`. They are created once and then recognised by name. **`SchemaPlan.UnmanagedIndexes`** lists the indexes on a table that sync leaves alone.
+- **`DataTransaction.StatementSavepoints`**: on PostgreSQL each statement runs in a savepoint, so one failed statement does not end the transaction. No effect elsewhere.
+- **`RetryBudgetMs`**: the most time a command or an `InTransactionAsync` unit spends on attempts and waits before retrying stops.
+- **Read-your-writes across instances**: `db.GetWriteTokenAsync()` after a write, `db.ReadAfter(token)` for the reads. A replica serves the read only once it has replayed up to the token (PostgreSQL WAL position, MySQL GTID set).
+- **Rotating credentials**: `DatabaseOptions.PasswordProvider` and `PasswordRefreshInterval`. The password is asked for again when it is due and at once when a new connection is refused; a changed password gets a fresh pool.
+- **Includes can filter and sort**: `relationship.Where(...)`, `.OrderBy(...)`, `.OrderByDescending(...)`.
+- **Translations**: `&` and `|` on whole numbers, `Enum.HasFlag`, `string.TrimStart()`, `TrimEnd()` and `IndexOf(string)`.
+- **`TimeSpanTicksConverter`** for durations beyond a day or below a microsecond.
+- **Cache**: `DataCacheConfig.MaxEntryKb` and `MaxWarmQueries`; instruments `cl.data.cache.evictions`, `cl.data.cache.refreshes`, `cl.data.cache.entries` and `cl.data.cache.size`.
+- **Provider SPI**: `SqlDialect.PackedListThreshold` / `PackedList` / `PackList`, `DdlGenerator.RenameTablesSql` / `ReferencingTablesSql`, `DataProvider.WithPassword`, `IReplicaPositionProbe`, `TableSchema.UnmanagedIndexes`.
+
 ## 5.0 audit round 7
 
 Found by running real scenarios against MySQL 8.4, PostgreSQL 18, SQL Server 2019 and SQLite. No SQL injection, tenant

@@ -69,6 +69,27 @@ var script = (await db.Schema.ScriptAsync(maps, SchemaSyncLevel.Full)).ValueOrTh
 File.WriteAllText("01-schema.sql", script.ToSql());
 ```
 
+### Partial and full-text indexes
+
+```csharp
+[Column(Size = 20), Index(Name = "ux_task_open", Unique = true, Filter = "\"State\" = 1")]
+public string Code { get; set; } = "";
+
+[Column(Size = 500), Index(Name = "ft_post_body", FullText = true)]
+public string Body { get; set; } = "";
+```
+
+- `Filter` makes a partial index (`CREATE INDEX ... WHERE filter`) on PostgreSQL, SQL Server and SQLite; MySQL has
+  none, so sync returns `data.unsupported` there. The text is SQL of your database and goes into the DDL as written:
+  it is yours to write, never input.
+- `FullText` creates a MySQL `FULLTEXT` index, which `SqlFn.FullText.Match` needs there. On the other databases
+  full-text indexes take more than one statement to set up; create them with SQL (sync returns `data.unsupported`).
+- Sync creates such an index once and then recognises it **by name**. To change its filter, rename it or drop the old
+  one yourself.
+
+`PlanAsync` lists in `UnmanagedIndexes` every index on the table that the model does not declare and sync cannot
+describe (partial, expression, full-text, spatial, prefix, other access methods). Sync never changes or drops them.
+
 ## Migrations
 
 ```csharp
@@ -134,6 +155,21 @@ await db.Backup.RestoreAsync("backups/2026-10-31");
 await db.Backup.SnapshotAsync("backups/app.db");                                     // SQLite: VACUUM INTO, a consistent file copy
 ```
 
+**Integrity, signing and encryption.** The manifest records the SHA-256 of every rows file, and a restore compares
+them before it changes anything, which catches a damaged or edited file. Two optional keys go further:
+
+```csharp
+var keys = new BackupOptions { SigningKey = signingKey, EncryptionKey = encryptionKey };   // 16+ bytes, exactly 32 bytes
+await db.Backup.BackupAsync("backups/2026-10-31", keys);
+await db.Backup.RestoreAsync("backups/2026-10-31", keys);
+```
+
+- `SigningKey` writes `manifest.sig` (HMAC-SHA256 of the manifest, which holds the file hashes). A restore given the
+  key refuses a backup that is unsigned, signed with another key, or changed in any file. A restore without the key
+  does not look at the signature.
+- `EncryptionKey` encrypts the rows files with AES-256-GCM. The manifest stays readable: it holds table definitions,
+  no rows. Keep the key somewhere other than the backup.
+
 A restore checks `manifest.json` before it drops anything. Store types, collations, defaults and table options are written
 into `CREATE TABLE`, so they must be plain values: a type name with an optional size and modifiers (`varchar(64)`,
 `timestamp(3) with time zone`, `bigint unsigned`, `enum('a','b')`), a collation or option made of letters, digits and `_`, and
@@ -157,8 +193,9 @@ connection's default schema and are always addressed there. Migrations, schema s
 one connection while they work on another on providers with advisory locks. A pooled connection needs `MaxPoolSize` of at least 2 there. On SQLite each seed runner checks the recorded version again after acquiring the write transaction, so concurrent runners apply a given version once.
 
 The DDL and every rows file are checked before a table is dropped. On PostgreSQL, SQL Server and SQLite the whole restore is
-one transaction, so a failure leaves the tables as they were; on MySQL the rows are parsed first and the tables are dropped
-in one statement. Start a restore outside a transaction. A table that tables outside the backup reference can be restored
+one transaction, so a failure leaves the tables as they were. MySQL cannot roll DDL back, so there the tables are
+created and filled under staging names (`cl_restore_N`) and swapped in with one atomic `RENAME TABLE`; a failure
+before the swap leaves the live tables untouched. Start a restore outside a transaction. A table that tables outside the backup reference can be restored
 on SQLite when every referencing row still finds its parent afterwards (otherwise `data.foreign_key_violation`, nothing
 changed); the other databases refuse it, so back up the referencing tables with it. A backup holds columns, keys, indexes
 and foreign keys: computed columns, CHECK constraints (other than a JSON column's) and triggers are not part of it.

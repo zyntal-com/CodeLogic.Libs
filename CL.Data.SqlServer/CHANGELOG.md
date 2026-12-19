@@ -1,5 +1,12 @@
 # Changelog
 
+## 5.0 features from audit round 7
+
+- **A `Contains` list of more than 1,000 whole numbers, strings or GUIDs** is sent as one JSON parameter (`OPENJSON`), so the 2,100-parameter limit no longer applies to it. Needs compatibility level 130 or higher.
+- **`[Index(Filter = ...)]`** creates a filtered index; `FullText = true` is `data.unsupported`.
+- **Constraint errors name the constraint and table** (2627, 2601, 547, 515).
+- **`data.pool_exhausted`** and **`DatabaseOptions.PasswordProvider`** are supported. Write tokens are `data.unsupported`.
+
 ## 5.0 audit round 7
 
 - **Schema sync no longer fails or drops things on indexes it cannot describe:** filtered indexes (other than CL.Data's own NULL filter), columnstore, XML and spatial indexes are ignored, and the index of a `UNIQUE` constraint is never dropped (error 3723 on every start).

@@ -49,6 +49,24 @@ var reporting = db.ReadFrom(ReadPreference.ReplicaOnly);        // a cheap view 
 var stats = await reporting.Query<Order>().GroupBy(o => o.Status).Select(g => new { g.Key, N = g.Count() }).ToListAsync();
 ```
 
+### Reading your own write from a replica
+
+`stickyAfterWriteMs` keeps reads on the primary for a while after a write, on the instance that wrote. When the next
+request may land on another instance, carry the position instead:
+
+```csharp
+await db.Repository<Order>().InsertAsync(order);
+var token = (await db.GetWriteTokenAsync()).ValueOrThrow();   // token.Position: plain text, safe to send to the client
+
+// later, anywhere:
+var orders = await db.ReadAfter(token).Query<Order>().Where(o => o.CustomerId == id).ToListAsync();
+```
+
+A replica serves the read only once it has replayed up to the token; until then the read goes to the primary
+(`PreferReplica`) or fails with `data.no_healthy_node` (`ReplicaOnly`). The token is a PostgreSQL WAL position or a
+MySQL GTID set (GTID mode must be on); SQL Server and SQLite return `data.unsupported`. A token that was tampered with
+only sends the read to the primary.
+
 ## Lag probes
 
 Each server provider measures lag on its replicas, and `DataLibrary` runs the probes every `replicaProbeIntervalSeconds`.
@@ -80,6 +98,11 @@ Failover of the primary is left to the drivers, configured through CL.Data:
 - Individual commands inside a transaction never retry. Only use whole-block retries for replayable work confined to the transaction. See [transaction recovery](learn-transactions.md).
 
 After the last attempt you get the original error (`data.deadlock`, `data.unavailable`, ...), not a wrapper.
+
+`retryBudgetMs` (default 0 = off) caps the total time spent on attempts and waits. A full connection pool is
+`data.pool_exhausted`: the wait for a free connection already took the whole connect timeout, so it is not retried, and
+it does not count against the circuit breaker (the database may be fine). Raise `maxPoolSize` or look for work that
+holds connections.
 
 ## Circuit breakers
 

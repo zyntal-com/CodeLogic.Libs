@@ -45,6 +45,13 @@ Change many rows in one statement, without loading them:
 The `new Product { ... }` in `UpdateAsync` lists the columns to set. Its values can use the row's current values
 (`p.Price * 2`). Both `UpdateAsync` and `UpdateAndGetAsync` apply the target column converter to captured values and literals in the setter. Key and tenant columns can't be set this way (`data.validation`).
 
+A set-based write needs a filter. Without a `Where` (or, for a delete, a `Take`) it returns `data.validation` and changes
+nothing, so a forgotten condition can't empty a table. When every row is meant, say so:
+
+```csharp
+await db.Query<Session>().AllRows().DeleteAsync();
+```
+
 ## Upsert and insert-ignore
 
 [!code-csharp[Upsert](../../../samples/Data.Tutorial/Writes.cs#upsert)]
