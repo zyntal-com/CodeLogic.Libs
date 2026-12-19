@@ -42,7 +42,7 @@ provider options.
 | **Writes** | Insert (generated keys filled in), multi-row inserts, update (all, listed or changed columns only), soft and hard delete, set-based `UPDATE`/`DELETE` (an unfiltered one needs `AllRows()`), upserts, insert-ignore, atomic counters, job-queue claims with `SKIP LOCKED` | [Insert, update & delete](learn-writes.md) |
 | **Transactions** | `InTransactionAsync` (retries the block on a deadlock), explicit transactions, savepoints (optionally one per statement), row locks (`ForUpdate`/`ForShare`, `NoWait`, `SkipLocked`), named advisory locks | [Transactions & errors](learn-transactions.md) |
 | **Errors** | Every expected failure is a `Result` with a stable `data.*` code and an error kind (`ConflictError`, `TimeoutError`, ...); exceptions only for bugs | [Transactions & errors](learn-transactions.md#handle-errors) |
-| **Joins & grouping** | Inner and left joins of up to five tables, `GroupBy` with `Having`, composite group keys, `IN`/`EXISTS` sub-queries, `CASE`, date, string, math, JSON and full-text functions | [Joins, grouping & functions](learn-joins.md) |
+| **Joins & grouping** | Inner and left joins of up to eight tables, `GroupBy` with `Having`, composite group keys, `IN`/`EXISTS` sub-queries, `CASE`, date, string, math, JSON and full-text functions | [Joins, grouping & functions](learn-joins.md) |
 | **Large results** | Offset paging with optional totals, keyset (cursor) paging in both directions with optional signed cursors, streaming with `IAsyncEnumerable`, several queries in one round trip | [Paging, batches & compiled queries](learn-paging.md) |
 | **Speed** | Plan cache, compiled queries, source-generated readers, multi-row batches, native bulk copy (`COPY`, `SqlBulkCopy`, `MySqlBulkCopy`) | [Performance](performance.md) |
 | **Caching** | Result cache with TTL, sliding expiry, tags and background refresh; entity cache; dropped on write, with cross-node invalidation | [Caching](caching.md) |
@@ -102,7 +102,7 @@ What CL.Data does not do, or does differently, so you can plan around it:
 | **Platform** | Needs .NET 11, C# 15 and CodeLogic 5. | Stay on the 4.x database libraries on .NET 10. |
 | **Translation** | No client-side evaluation. A method CL.Data cannot translate fails with `data.translation_failed` (and a CLD101–CLD103 build warning). | Use `SqlFn`, compute the value before the query, or write raw SQL. |
 | **Paging** | `Take`/`Skip` before `Join`, `GroupBy` or an aggregate returns `data.validation`. | Page the final query, or use a sub-query (`WhereIn`). |
-| **Joins** | Up to five tables per query. | Split larger reports, or use raw SQL. |
+| **Joins** | Up to eight tables per query. | Split larger reports, use a sub-query (`WhereIn`, `WhereExists`), or raw SQL. |
 | **Related data** | No lazy loading, and no automatic change tracking. Navigations are loaded with explicit relationships. | Use `Include` with relationship objects and a unit of work ([guide](graph-persistence.md)). |
 | **IQueryable adapter** | `Join` must be the last operator; a navigation `Any` must be the whole `Where`; aggregate terminals are not supported. | Use `db.Query<T>()` for those shapes ([guide](standard-linq.md)). |
 | **Bulk copy** | Doesn't read back generated keys or run entity save hooks. MySQL's native path needs `mySql.allowLoadLocalInfile` and the server's `local_infile`; otherwise CL.Data falls back to batched inserts. | Use `InsertManyAsync` when you need the keys. |

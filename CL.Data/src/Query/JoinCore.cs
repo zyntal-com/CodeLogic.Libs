@@ -11,7 +11,7 @@ namespace CL.Data.Query;
 
 /// <summary>
 /// The shared engine behind <c>JoinedQuery&lt;...&gt;</c> of every arity. Tables are aliased <c>t0</c> (the source query)
-/// to <c>t4</c>; each lambda's parameters bind to those tables in order. Joined entities' standing filters (soft
+/// to <c>t7</c>; each lambda's parameters bind to those tables in order. Joined entities' standing filters (soft
 /// delete, tenant) go into their ON clause, so LEFT JOINs keep the left row when the right one is filtered out.
 /// </summary>
 internal sealed class JoinCore

@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased: modelling (joins, tracking, lazy loading, inheritance)
+
+### Added
+
+- **Joins of up to eight tables** (was five): `JoinedQuery<T1, …, T8>` with the same `Join`, `LeftJoin`, `Where`, ordering, paging, `Select`, `ToListAsync` and `CountAsync`. The wrappers are written by `CL.Data/tools/New-JoinedQuery.ps1`.
+
 ## 5.0 new features: safer writes, signed cursors, backup integrity
 
 Each tested on MySQL, PostgreSQL, SQL Server and SQLite.

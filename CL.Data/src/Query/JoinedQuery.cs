@@ -1,4 +1,5 @@
-// Typed join wrappers for 2 to 5 tables; all logic is in JoinCore.
+// Written by CL.Data/tools/New-JoinedQuery.ps1: edit the script, not this file.
+// Typed join wrappers for 2 to 8 tables; all logic is in JoinCore.
 using System.Linq.Expressions;
 using CL.Data.Sql;
 using CodeLogic.Core.Results;
@@ -207,6 +208,20 @@ public sealed class JoinedQuery<T1, T2, T3, T4, T5>
 
     internal JoinedQuery(JoinCore core) => _core = core;
 
+    /// <summary>Inner-joins <typeparamref name="T6"/> on <paramref name="on"/>.</summary>
+    public JoinedQuery<T1, T2, T3, T4, T5, T6> Join<T6>(Expression<Func<T1, T2, T3, T4, T5, T6, bool>> on)
+    {
+        InnerMaps.Ensure<T6>();
+        return new(_core.Join(typeof(T6), SqlJoinKind.Inner, on));
+    }
+
+    /// <summary>Left-joins <typeparamref name="T6"/> on <paramref name="on"/>.</summary>
+    public JoinedQuery<T1, T2, T3, T4, T5, T6> LeftJoin<T6>(Expression<Func<T1, T2, T3, T4, T5, T6, bool>> on)
+    {
+        InnerMaps.Ensure<T6>();
+        return new(_core.Join(typeof(T6), SqlJoinKind.Left, on));
+    }
+
     /// <summary>Adds a condition over the joined tables.</summary>
     public JoinedQuery<T1, T2, T3, T4, T5> Where(Expression<Func<T1, T2, T3, T4, T5, bool>> predicate) => new(_core.Where(predicate));
 
@@ -234,6 +249,160 @@ public sealed class JoinedQuery<T1, T2, T3, T4, T5>
     /// <summary>Runs the query and returns the joined entities of each row.</summary>
     public ValueTask<Result<List<(T1, T2?, T3?, T4?, T5?)>>> ToListAsync(CancellationToken ct = default) =>
         _core.EntitiesAsync(static (r, o) => (JoinCore.Entity<T1>(r, o, 0)!, JoinCore.Entity<T2>(r, o, 1), JoinCore.Entity<T3>(r, o, 2), JoinCore.Entity<T4>(r, o, 3), JoinCore.Entity<T5>(r, o, 4)), ct);
+
+    /// <summary>Number of joined rows.</summary>
+    public ValueTask<Result<long>> CountAsync(CancellationToken ct = default) => _core.CountAsync(ct);
+}
+
+/// <summary>
+/// A query over 6 joined tables. Lambdas take one parameter per table, in join order. <c>ToListAsync</c> returns a
+/// tuple of entities (a LEFT JOINed entity is null when nothing matched); <c>Select</c> projects.
+/// </summary>
+public sealed class JoinedQuery<T1, T2, T3, T4, T5, T6>
+{
+    private readonly JoinCore _core;
+
+    internal JoinedQuery(JoinCore core) => _core = core;
+
+    /// <summary>Inner-joins <typeparamref name="T7"/> on <paramref name="on"/>.</summary>
+    public JoinedQuery<T1, T2, T3, T4, T5, T6, T7> Join<T7>(Expression<Func<T1, T2, T3, T4, T5, T6, T7, bool>> on)
+    {
+        InnerMaps.Ensure<T7>();
+        return new(_core.Join(typeof(T7), SqlJoinKind.Inner, on));
+    }
+
+    /// <summary>Left-joins <typeparamref name="T7"/> on <paramref name="on"/>.</summary>
+    public JoinedQuery<T1, T2, T3, T4, T5, T6, T7> LeftJoin<T7>(Expression<Func<T1, T2, T3, T4, T5, T6, T7, bool>> on)
+    {
+        InnerMaps.Ensure<T7>();
+        return new(_core.Join(typeof(T7), SqlJoinKind.Left, on));
+    }
+
+    /// <summary>Adds a condition over the joined tables.</summary>
+    public JoinedQuery<T1, T2, T3, T4, T5, T6> Where(Expression<Func<T1, T2, T3, T4, T5, T6, bool>> predicate) => new(_core.Where(predicate));
+
+    /// <summary>Sorts ascending (replacing earlier sorts).</summary>
+    public JoinedQuery<T1, T2, T3, T4, T5, T6> OrderBy<TKey>(Expression<Func<T1, T2, T3, T4, T5, T6, TKey>> key) => new(_core.Order(key, false, false));
+
+    /// <summary>Sorts descending (replacing earlier sorts).</summary>
+    public JoinedQuery<T1, T2, T3, T4, T5, T6> OrderByDescending<TKey>(Expression<Func<T1, T2, T3, T4, T5, T6, TKey>> key) => new(_core.Order(key, true, false));
+
+    /// <summary>Adds a secondary ascending sort.</summary>
+    public JoinedQuery<T1, T2, T3, T4, T5, T6> ThenBy<TKey>(Expression<Func<T1, T2, T3, T4, T5, T6, TKey>> key) => new(_core.Order(key, false, true));
+
+    /// <summary>Adds a secondary descending sort.</summary>
+    public JoinedQuery<T1, T2, T3, T4, T5, T6> ThenByDescending<TKey>(Expression<Func<T1, T2, T3, T4, T5, T6, TKey>> key) => new(_core.Order(key, true, true));
+
+    /// <summary>Returns at most <paramref name="count"/> rows.</summary>
+    public JoinedQuery<T1, T2, T3, T4, T5, T6> Take(int count) => new(_core.Take(count));
+
+    /// <summary>Skips <paramref name="count"/> rows.</summary>
+    public JoinedQuery<T1, T2, T3, T4, T5, T6> Skip(int count) => new(_core.Skip(count));
+
+    /// <summary>Projects each joined row.</summary>
+    public JoinProjection<TResult> Select<TResult>(Expression<Func<T1, T2, T3, T4, T5, T6, TResult>> selector) => new(_core, selector);
+
+    /// <summary>Runs the query and returns the joined entities of each row.</summary>
+    public ValueTask<Result<List<(T1, T2?, T3?, T4?, T5?, T6?)>>> ToListAsync(CancellationToken ct = default) =>
+        _core.EntitiesAsync(static (r, o) => (JoinCore.Entity<T1>(r, o, 0)!, JoinCore.Entity<T2>(r, o, 1), JoinCore.Entity<T3>(r, o, 2), JoinCore.Entity<T4>(r, o, 3), JoinCore.Entity<T5>(r, o, 4), JoinCore.Entity<T6>(r, o, 5)), ct);
+
+    /// <summary>Number of joined rows.</summary>
+    public ValueTask<Result<long>> CountAsync(CancellationToken ct = default) => _core.CountAsync(ct);
+}
+
+/// <summary>
+/// A query over 7 joined tables. Lambdas take one parameter per table, in join order. <c>ToListAsync</c> returns a
+/// tuple of entities (a LEFT JOINed entity is null when nothing matched); <c>Select</c> projects.
+/// </summary>
+public sealed class JoinedQuery<T1, T2, T3, T4, T5, T6, T7>
+{
+    private readonly JoinCore _core;
+
+    internal JoinedQuery(JoinCore core) => _core = core;
+
+    /// <summary>Inner-joins <typeparamref name="T8"/> on <paramref name="on"/>.</summary>
+    public JoinedQuery<T1, T2, T3, T4, T5, T6, T7, T8> Join<T8>(Expression<Func<T1, T2, T3, T4, T5, T6, T7, T8, bool>> on)
+    {
+        InnerMaps.Ensure<T8>();
+        return new(_core.Join(typeof(T8), SqlJoinKind.Inner, on));
+    }
+
+    /// <summary>Left-joins <typeparamref name="T8"/> on <paramref name="on"/>.</summary>
+    public JoinedQuery<T1, T2, T3, T4, T5, T6, T7, T8> LeftJoin<T8>(Expression<Func<T1, T2, T3, T4, T5, T6, T7, T8, bool>> on)
+    {
+        InnerMaps.Ensure<T8>();
+        return new(_core.Join(typeof(T8), SqlJoinKind.Left, on));
+    }
+
+    /// <summary>Adds a condition over the joined tables.</summary>
+    public JoinedQuery<T1, T2, T3, T4, T5, T6, T7> Where(Expression<Func<T1, T2, T3, T4, T5, T6, T7, bool>> predicate) => new(_core.Where(predicate));
+
+    /// <summary>Sorts ascending (replacing earlier sorts).</summary>
+    public JoinedQuery<T1, T2, T3, T4, T5, T6, T7> OrderBy<TKey>(Expression<Func<T1, T2, T3, T4, T5, T6, T7, TKey>> key) => new(_core.Order(key, false, false));
+
+    /// <summary>Sorts descending (replacing earlier sorts).</summary>
+    public JoinedQuery<T1, T2, T3, T4, T5, T6, T7> OrderByDescending<TKey>(Expression<Func<T1, T2, T3, T4, T5, T6, T7, TKey>> key) => new(_core.Order(key, true, false));
+
+    /// <summary>Adds a secondary ascending sort.</summary>
+    public JoinedQuery<T1, T2, T3, T4, T5, T6, T7> ThenBy<TKey>(Expression<Func<T1, T2, T3, T4, T5, T6, T7, TKey>> key) => new(_core.Order(key, false, true));
+
+    /// <summary>Adds a secondary descending sort.</summary>
+    public JoinedQuery<T1, T2, T3, T4, T5, T6, T7> ThenByDescending<TKey>(Expression<Func<T1, T2, T3, T4, T5, T6, T7, TKey>> key) => new(_core.Order(key, true, true));
+
+    /// <summary>Returns at most <paramref name="count"/> rows.</summary>
+    public JoinedQuery<T1, T2, T3, T4, T5, T6, T7> Take(int count) => new(_core.Take(count));
+
+    /// <summary>Skips <paramref name="count"/> rows.</summary>
+    public JoinedQuery<T1, T2, T3, T4, T5, T6, T7> Skip(int count) => new(_core.Skip(count));
+
+    /// <summary>Projects each joined row.</summary>
+    public JoinProjection<TResult> Select<TResult>(Expression<Func<T1, T2, T3, T4, T5, T6, T7, TResult>> selector) => new(_core, selector);
+
+    /// <summary>Runs the query and returns the joined entities of each row.</summary>
+    public ValueTask<Result<List<(T1, T2?, T3?, T4?, T5?, T6?, T7?)>>> ToListAsync(CancellationToken ct = default) =>
+        _core.EntitiesAsync(static (r, o) => (JoinCore.Entity<T1>(r, o, 0)!, JoinCore.Entity<T2>(r, o, 1), JoinCore.Entity<T3>(r, o, 2), JoinCore.Entity<T4>(r, o, 3), JoinCore.Entity<T5>(r, o, 4), JoinCore.Entity<T6>(r, o, 5), JoinCore.Entity<T7>(r, o, 6)), ct);
+
+    /// <summary>Number of joined rows.</summary>
+    public ValueTask<Result<long>> CountAsync(CancellationToken ct = default) => _core.CountAsync(ct);
+}
+
+/// <summary>
+/// A query over 8 joined tables. Lambdas take one parameter per table, in join order. <c>ToListAsync</c> returns a
+/// tuple of entities (a LEFT JOINed entity is null when nothing matched); <c>Select</c> projects.
+/// </summary>
+public sealed class JoinedQuery<T1, T2, T3, T4, T5, T6, T7, T8>
+{
+    private readonly JoinCore _core;
+
+    internal JoinedQuery(JoinCore core) => _core = core;
+
+    /// <summary>Adds a condition over the joined tables.</summary>
+    public JoinedQuery<T1, T2, T3, T4, T5, T6, T7, T8> Where(Expression<Func<T1, T2, T3, T4, T5, T6, T7, T8, bool>> predicate) => new(_core.Where(predicate));
+
+    /// <summary>Sorts ascending (replacing earlier sorts).</summary>
+    public JoinedQuery<T1, T2, T3, T4, T5, T6, T7, T8> OrderBy<TKey>(Expression<Func<T1, T2, T3, T4, T5, T6, T7, T8, TKey>> key) => new(_core.Order(key, false, false));
+
+    /// <summary>Sorts descending (replacing earlier sorts).</summary>
+    public JoinedQuery<T1, T2, T3, T4, T5, T6, T7, T8> OrderByDescending<TKey>(Expression<Func<T1, T2, T3, T4, T5, T6, T7, T8, TKey>> key) => new(_core.Order(key, true, false));
+
+    /// <summary>Adds a secondary ascending sort.</summary>
+    public JoinedQuery<T1, T2, T3, T4, T5, T6, T7, T8> ThenBy<TKey>(Expression<Func<T1, T2, T3, T4, T5, T6, T7, T8, TKey>> key) => new(_core.Order(key, false, true));
+
+    /// <summary>Adds a secondary descending sort.</summary>
+    public JoinedQuery<T1, T2, T3, T4, T5, T6, T7, T8> ThenByDescending<TKey>(Expression<Func<T1, T2, T3, T4, T5, T6, T7, T8, TKey>> key) => new(_core.Order(key, true, true));
+
+    /// <summary>Returns at most <paramref name="count"/> rows.</summary>
+    public JoinedQuery<T1, T2, T3, T4, T5, T6, T7, T8> Take(int count) => new(_core.Take(count));
+
+    /// <summary>Skips <paramref name="count"/> rows.</summary>
+    public JoinedQuery<T1, T2, T3, T4, T5, T6, T7, T8> Skip(int count) => new(_core.Skip(count));
+
+    /// <summary>Projects each joined row.</summary>
+    public JoinProjection<TResult> Select<TResult>(Expression<Func<T1, T2, T3, T4, T5, T6, T7, T8, TResult>> selector) => new(_core, selector);
+
+    /// <summary>Runs the query and returns the joined entities of each row.</summary>
+    public ValueTask<Result<List<(T1, T2?, T3?, T4?, T5?, T6?, T7?, T8?)>>> ToListAsync(CancellationToken ct = default) =>
+        _core.EntitiesAsync(static (r, o) => (JoinCore.Entity<T1>(r, o, 0)!, JoinCore.Entity<T2>(r, o, 1), JoinCore.Entity<T3>(r, o, 2), JoinCore.Entity<T4>(r, o, 3), JoinCore.Entity<T5>(r, o, 4), JoinCore.Entity<T6>(r, o, 5), JoinCore.Entity<T7>(r, o, 6), JoinCore.Entity<T8>(r, o, 7)), ct);
 
     /// <summary>Number of joined rows.</summary>
     public ValueTask<Result<long>> CountAsync(CancellationToken ct = default) => _core.CountAsync(ct);
