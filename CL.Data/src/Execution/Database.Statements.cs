@@ -809,7 +809,10 @@ public sealed partial class Database
                     // The server ended the transaction (a deadlock): the savepoint went with it and there is nothing to recover.
                     if (transaction.EndedByServer) return result.Error!;
                     var recovered = await transaction.RollbackToSavepointAsync(savepoint, CancellationToken.None).ConfigureAwait(false);
-                    if (recovered.IsFailure) return DataErrors.RollbackFailed(result.Error!, recovered.Error!);
+                    // A deadlock victim's whole transaction is already rolled back on MySQL and SQL Server, savepoint included.
+                    // Report the deadlock, so InTransactionAsync runs the block again; the transaction is rollback-only either way.
+                    if (recovered.IsFailure)
+                        return result.Error!.Code == DataErrors.DeadlockCode ? result.Error! : DataErrors.RollbackFailed(result.Error!, recovered.Error!);
                 }
                 var released = await transaction.ReleaseSavepointAsync(savepoint, CancellationToken.None).ConfigureAwait(false);
                 if (result.IsSuccess && released.IsFailure) return released.Error!;

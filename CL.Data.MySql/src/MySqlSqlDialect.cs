@@ -121,10 +121,6 @@ public sealed class MySqlSqlDialect : SqlDialect
     public override bool UpsertRequiresMappedConflictKey => true;
 
     /// <inheritdoc />
-    // RenderUpsert writes an INSERT per row, preceded by an UPDATE unless conflicts are ignored; in autocommit each commits alone.
-    public override bool UpsertIsAtomic(int rows, bool ignoreOnConflict) => ignoreOnConflict && rows == 1;
-
-    /// <inheritdoc />
     public override void RenderUpsert(SqlWriter w, UpsertStatement upsert)
     {
         var insert = upsert.Insert;
