@@ -277,6 +277,13 @@ internal sealed partial class ExpressionTranslator(TranslationScope scope)
 
     private ColumnMap? ContextColumn(Expression expression) => ColumnOf(expression)?.Column;
 
+    private static bool IsWholeNumber(Type type)
+    {
+        type = NonNullable(type);
+        return type.IsEnum || type == typeof(int) || type == typeof(long) || type == typeof(short) || type == typeof(byte)
+            || type == typeof(sbyte) || type == typeof(ushort) || type == typeof(uint);
+    }
+
     /// <summary>The first key column of the row bound to <paramref name="expression"/> when it is a table parameter, or null.</summary>
     private ColumnExpr? RowKey(Expression expression)
     {
@@ -308,6 +315,12 @@ internal sealed partial class ExpressionTranslator(TranslationScope scope)
             {
                 var context = ContextColumn(left) ?? ContextColumn(right);
                 return new FunctionExpr(SqlFunction.Coalesce, [Value(left, context), Value(right, context)]);
+            }
+            case ExpressionType.And or ExpressionType.Or when IsWholeNumber(left.Type) && IsWholeNumber(right.Type):
+            {
+                // (x.Flags & 4) != 0: flags and bit masks.
+                var context = ContextColumn(left) ?? ContextColumn(right);
+                return new FunctionExpr(binary.NodeType == ExpressionType.And ? SqlFunction.BitAnd : SqlFunction.BitOr, [Value(left, context), Value(right, context)]);
             }
             case ExpressionType.Equal or ExpressionType.NotEqual:
                 return Equality(left, right, binary.NodeType == ExpressionType.NotEqual);
@@ -491,7 +504,7 @@ internal sealed partial class ExpressionTranslator(TranslationScope scope)
                 return false;
             case BinaryExpression { NodeType: ExpressionType.Add or ExpressionType.AddChecked or ExpressionType.Subtract
                 or ExpressionType.SubtractChecked or ExpressionType.Multiply or ExpressionType.MultiplyChecked
-                or ExpressionType.Modulo or ExpressionType.Coalesce } binary:
+                or ExpressionType.Modulo or ExpressionType.Coalesce or ExpressionType.And or ExpressionType.Or } binary:
                 return May(binary.Left) && May(binary.Right);
             case ConditionalExpression conditional:
                 return May(conditional.IfTrue) && May(conditional.IfFalse);

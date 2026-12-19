@@ -284,6 +284,12 @@ public abstract class SqlDialect
             case SqlFunction.Lower: Call(w, "LOWER", a); break;
             case SqlFunction.Upper: Call(w, "UPPER", a); break;
             case SqlFunction.Trim: Call(w, "TRIM", a); break;
+            case SqlFunction.TrimStart: Call(w, "LTRIM", a); break;
+            case SqlFunction.TrimEnd: Call(w, "RTRIM", a); break;
+            case SqlFunction.IndexOf: w.Append("(POSITION(").Expr(a[1]).Append(" IN ").Expr(a[0]).Append(") - 1)"); break;
+            // In brackets: where & and | sit among the other operators differs from database to database.
+            case SqlFunction.BitAnd: w.Append('(').Operand(a[0]).Append(" & ").Operand(a[1]).Append(')'); break;
+            case SqlFunction.BitOr: w.Append('(').Operand(a[0]).Append(" | ").Operand(a[1]).Append(')'); break;
             case SqlFunction.Length: Call(w, "CHAR_LENGTH", a); break;
             case SqlFunction.Substring: Call(w, "SUBSTRING", a); break;
             case SqlFunction.Replace: Call(w, "REPLACE", a); break;

@@ -39,6 +39,15 @@ internal sealed partial class ExpressionTranslator
         if (declaring == typeof(string)) return StringMethod(call);
         if (declaring == typeof(Math) || declaring == typeof(MathF)) return MathMethod(call);
 
+        // x.Flags.HasFlag(Flag.A): every bit of the flag is set.
+        if (method.Name == nameof(Enum.HasFlag) && declaring == typeof(Enum) && call.Object is not null && args.Count == 1)
+        {
+            var flag = args[0] is UnaryExpression { NodeType: ExpressionType.Convert } boxed ? boxed.Operand : args[0];
+            var context = ContextColumn(call.Object);
+            var (value, mask) = (Value(call.Object, context), Value(flag, context));
+            return new BinaryExpr(SqlBinaryOperator.Equal, new FunctionExpr(SqlFunction.BitAnd, [value, mask]), mask);
+        }
+
         // a.Equals(b) / object.Equals(a, b)
         if (method.Name == nameof(Equals) && method.ReturnType == typeof(bool))
         {
@@ -88,6 +97,12 @@ internal sealed partial class ExpressionTranslator
                 return Function(SqlFunction.Upper, target);
             case nameof(string.Trim) when target is not null && args.Count == 0:
                 return Function(SqlFunction.Trim, target);
+            case nameof(string.TrimStart) when target is not null && args.Count == 0:
+                return Function(SqlFunction.TrimStart, target);
+            case nameof(string.TrimEnd) when target is not null && args.Count == 0:
+                return Function(SqlFunction.TrimEnd, target);
+            case nameof(string.IndexOf) when target is not null && args.Count == 1 && args[0].Type == typeof(string):
+                return Function(SqlFunction.IndexOf, target, args[0]);
             case nameof(string.Replace) when target is not null && args.Count == 2 && args[0].Type == typeof(string):
                 return Function(SqlFunction.Replace, target, args[0], args[1]);
             case nameof(string.Substring) when target is not null && args.Count is 1 or 2:

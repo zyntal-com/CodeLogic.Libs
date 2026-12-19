@@ -113,6 +113,7 @@ public sealed class SqlServerSqlDialect : SqlDialect
         switch (function.Function)
         {
             // LEN ignores trailing spaces; .NET Length counts UTF-16 code units, which is what nvarchar stores.
+            case SqlFunction.IndexOf: w.Append("(CHARINDEX(").Expr(a[1]).Append(", ").Expr(a[0]).Append(") - 1)"); break;
             case SqlFunction.Length: w.Append("CAST(DATALENGTH(CAST(").Expr(a[0]).Append(" AS nvarchar(max))) / 2 AS int)"); break;
             case SqlFunction.CastDouble: w.Append("CAST(").Expr(a[0]).Append(" AS float)"); break;
             case SqlFunction.Year: Call(w, "YEAR", a); break;

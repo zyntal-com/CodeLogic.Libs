@@ -49,6 +49,7 @@ public sealed class SqliteSqlDialect : SqlDialect
         switch (function.Function)
         {
             case SqlFunction.Length: Call(w, "LENGTH", a); break;
+            case SqlFunction.IndexOf: w.Append("(INSTR(").Expr(a[0]).Append(", ").Expr(a[1]).Append(") - 1)"); break;
             case SqlFunction.Substring: Call(w, "SUBSTR", a); break;
             case SqlFunction.Least: Call(w, "MIN", a); break;
             case SqlFunction.Greatest: Call(w, "MAX", a); break;

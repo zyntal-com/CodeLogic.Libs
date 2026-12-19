@@ -122,6 +122,21 @@ public enum SqlFunction
     JsonContains,
     /// <summary>Full-text match (column, search terms).</summary>
     FullTextMatch,
+
+    /// <summary>Bitwise AND of two whole numbers.</summary>
+    BitAnd,
+
+    /// <summary>Bitwise OR of two whole numbers.</summary>
+    BitOr,
+
+    /// <summary>A string without its leading spaces.</summary>
+    TrimStart,
+
+    /// <summary>A string without its trailing spaces.</summary>
+    TrimEnd,
+
+    /// <summary>Zero-based position of the second string in the first; -1 when it is not there.</summary>
+    IndexOf,
     /// <summary>Native array contains an element (array, value).</summary>
     ArrayContains,
     /// <summary>Native array contains all elements (array, array).</summary>

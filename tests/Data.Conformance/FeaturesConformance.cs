@@ -40,6 +40,34 @@ public sealed class FText
     [Column(Size = 500), Index(Name = "ft_f_text_body", FullText = true)] public string Body { get; set; } = "";
 }
 
+/// <summary>What a member may do.</summary>
+[Flags]
+public enum FPermission
+{
+    /// <summary>Nothing.</summary>
+    None = 0,
+    /// <summary>Read.</summary>
+    Read = 1,
+    /// <summary>Write.</summary>
+    Write = 2,
+    /// <summary>Administer.</summary>
+    Admin = 4,
+}
+
+/// <summary>Members with a set of permissions stored as bits.</summary>
+[Table(Name = "f_members")]
+public sealed class FMember
+{
+    /// <summary>Key.</summary>
+    [Column(Primary = true)] public int Id { get; set; }
+    /// <summary>Name, with stray spaces.</summary>
+    [Column(Size = 40)] public string Name { get; set; } = "";
+    /// <summary>Permission bits.</summary>
+    public FPermission Permissions { get; set; }
+    /// <summary>Plain bits.</summary>
+    public int Bits { get; set; }
+}
+
 /// <summary>Features added after the seventh audit, on every database.</summary>
 public abstract partial class FeaturesConformance(ProviderFixture fixture) : ConformanceSuite(fixture)
 {
@@ -546,5 +574,66 @@ public abstract partial class FeaturesConformance(ProviderFixture fixture) : Con
 
         Assert.Equal(DataErrors.ValidationCode, (await db.InTransactionAsync(async (tx, ct) =>
             (await tx.Db.GetWriteTokenAsync(ct)).IsFailure ? DataErrors.Validation("in a transaction") : Result.Success())).Error?.Code);
+    }
+
+    [SkippableFact]
+    public async Task Bit_masks_flags_and_more_string_methods_translate()
+    {
+        RequireProvider();
+        await FreshAsync<FMember>();
+        (await Db.Repository<FMember>().InsertManyAsync([
+            new FMember { Id = 1, Name = "  ann", Permissions = FPermission.Read, Bits = 0b0101 },
+            new FMember { Id = 2, Name = "bob  ", Permissions = FPermission.Read | FPermission.Write, Bits = 0b0010 },
+            new FMember { Id = 3, Name = "cy-rus", Permissions = FPermission.Read | FPermission.Write | FPermission.Admin, Bits = 0b1000 },
+        ])).ValueOrThrow();
+
+        async Task<List<int>> IdsAsync(System.Linq.Expressions.Expression<Func<FMember, bool>> where) =>
+            (await Db.Query<FMember>().Where(where).OrderBy(x => x.Id).Select(x => x.Id).ToListAsync()).ValueOrThrow();
+
+        var mask = 0b0100;
+        Assert.Equal([1], await IdsAsync(x => (x.Bits & mask) != 0));
+        Assert.Equal([1, 2], await IdsAsync(x => (x.Bits & 8) == 0));
+        Assert.Equal([2, 3], await IdsAsync(x => (x.Bits | 1) != 5));
+        Assert.Equal([2, 3], await IdsAsync(x => (x.Permissions & FPermission.Write) != 0));
+        Assert.Equal([3], await IdsAsync(x => x.Permissions.HasFlag(FPermission.Admin)));
+        var both = FPermission.Read | FPermission.Write;
+        Assert.Equal([2, 3], await IdsAsync(x => x.Permissions.HasFlag(both)));
+        Assert.Equal([1], await IdsAsync(x => !x.Permissions.HasFlag(FPermission.Write)));
+        // Mixed with comparisons and other operators: the brackets keep the meaning on every database.
+        Assert.Equal([1, 3], await IdsAsync(x => (x.Bits & 4) == 4 || x.Id + (x.Bits & 8) == 11));
+
+        Assert.Equal([1], await IdsAsync(x => x.Name.TrimStart() == "ann"));
+        Assert.Equal([2], await IdsAsync(x => x.Name.TrimEnd() == "bob"));
+        Assert.Equal([3], await IdsAsync(x => x.Name.IndexOf("-") == 2));
+        Assert.Equal([1, 2], await IdsAsync(x => x.Name.IndexOf("-") < 0));
+        var positions = (await Db.Query<FMember>().OrderBy(x => x.Id).Select(x => x.Name.IndexOf("b")).ToListAsync()).ValueOrThrow();
+        Assert.Equal([-1, 0, -1], positions);
+    }
+
+    [SkippableFact]
+    public async Task An_include_can_filter_and_order_the_children()
+    {
+        RequireProvider();
+        await Fixture.ResetAsync();
+        (await Db.Repository<Product>().InsertManyAsync([
+            new Product { Sku = "INC-1", Name = "one", Price = 1m, Stock = 1 }, new Product { Sku = "INC-2", Name = "two", Price = 1m, Stock = 1 },
+        ])).ValueOrThrow();
+        var ids = (await Db.Query<Product>().Where(p => p.Sku.StartsWith("INC-")).OrderBy(p => p.Sku).Select(p => p.Id).ToListAsync()).ValueOrThrow();
+        var (first, second) = (ids[0], ids[1]);
+        (await Db.Repository<ProductTag>().InsertManyAsync([
+            new ProductTag { ProductId = first, Tag = "a", Weight = 1 }, new ProductTag { ProductId = first, Tag = "b", Weight = 9 },
+            new ProductTag { ProductId = first, Tag = "c", Weight = 5 }, new ProductTag { ProductId = second, Tag = "d", Weight = 2 },
+        ])).ValueOrThrow();
+
+        var tags = new CollectionRelationship<Product, ProductTag, long>(p => p.Id, t => t.ProductId, (p, list) => p.Tags = list);
+        var heavy = tags.Where(t => t.Weight >= 5).OrderByDescending(t => t.Weight);
+        var loaded = (await Db.Query<Product>().Where(p => p.Sku.StartsWith("INC-")).OrderBy(p => p.Id).Include(heavy).ToListAsync()).ValueOrThrow();
+        Assert.Equal(["b", "c"], loaded[0].Tags.Select(t => t.Tag));   // filtered, heaviest first
+        Assert.Empty(loaded[1].Tags);                                  // a parent without such children
+
+        // The declared relationship itself is unchanged.
+        var all = (await Db.Query<Product>().Where(p => p.Sku.StartsWith("INC-")).OrderBy(p => p.Id).Include(tags.OrderBy(t => t.Tag)).ToListAsync()).ValueOrThrow();
+        Assert.Equal(["a", "b", "c"], all[0].Tags.Select(t => t.Tag));
+        Assert.Equal(["d"], all[1].Tags.Select(t => t.Tag));
     }
 }
