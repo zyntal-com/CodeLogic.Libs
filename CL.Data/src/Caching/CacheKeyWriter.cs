@@ -200,11 +200,12 @@ internal ref struct CacheKeyWriter
             default:
                 Write(Tag.Other);
                 WriteChars(value.GetType().FullName);
-                // A type that does not say what it holds (ToString is the inherited one, which prints the type name) gets a
-                // key of its own every time: two different values must never share a cached result.
-                if (value.GetType().GetMethod(nameof(ToString), Type.EmptyTypes)?.DeclaringType is { } declaring
-                    && declaring != typeof(object) && declaring != typeof(ValueType))
-                    WriteChars(value.ToString());
+                // A type that does not say what it holds (the inherited ToString prints only the type name) gets a key of
+                // its own every time: two different values must never share a cached result. Compared by text rather than
+                // by reflection, which trimming cannot follow.
+                var described = value.ToString();
+                if (described is not null && described != value.GetType().ToString())
+                    WriteChars(described);
                 else
                     WriteInt64(Interlocked.Increment(ref _unkeyed));
                 break;
