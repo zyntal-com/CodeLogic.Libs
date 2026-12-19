@@ -27,6 +27,8 @@ internal sealed class SqlKey(string sql, UInt128 hash)
 /// </summary>
 internal ref struct CacheKeyWriter
 {
+    private static long _unkeyed;
+
     private enum Tag : byte
     {
         Null = 1, Bytes, String, DateTimeOffset, DateTime, TimeOnly, DateOnly, TimeSpan, Boolean, Byte, SByte, Int16, UInt16,
@@ -198,7 +200,13 @@ internal ref struct CacheKeyWriter
             default:
                 Write(Tag.Other);
                 WriteChars(value.GetType().FullName);
-                WriteChars(value.ToString());
+                // A type that does not say what it holds (ToString is the inherited one, which prints the type name) gets a
+                // key of its own every time: two different values must never share a cached result.
+                if (value.GetType().GetMethod(nameof(ToString), Type.EmptyTypes)?.DeclaringType is { } declaring
+                    && declaring != typeof(object) && declaring != typeof(ValueType))
+                    WriteChars(value.ToString());
+                else
+                    WriteInt64(Interlocked.Increment(ref _unkeyed));
                 break;
         }
     }

@@ -27,10 +27,15 @@ public sealed class CacheKeyTests
     }
 
     [Fact]
-    public void Empty_input_matches_portable_digest_vectors()
+    public void Fast_digests_are_seeded_per_process_and_sha256_is_the_plain_digest()
     {
-        Assert.Equal("99aa06d3014798d86001c324468d497f", ResultCacheKey.Create(CacheHashAlgorithm.XxHash128, []).Digest.ToString("x32"));
-        Assert.Equal("2d06800538d394c2", ResultCacheKey.Create(CacheHashAlgorithm.XxHash3_64, []).Digest.ToString("x16"));
+        // The public (unseeded) vectors of the fast hashes: a key must not be predictable from outside the process.
+        var xx128 = ResultCacheKey.Create(CacheHashAlgorithm.XxHash128, []);
+        var xx64 = ResultCacheKey.Create(CacheHashAlgorithm.XxHash3_64, []);
+        Assert.NotEqual("99aa06d3014798d86001c324468d497f", xx128.Digest.ToString("x32"));
+        Assert.NotEqual("2d06800538d394c2", xx64.Digest.ToString("x16"));
+        Assert.Equal(xx128, ResultCacheKey.Create(CacheHashAlgorithm.XxHash128, []));   // stable inside the process
+        Assert.Equal(xx64, ResultCacheKey.Create(CacheHashAlgorithm.XxHash3_64, []));
         var sha = ResultCacheKey.Create(CacheHashAlgorithm.Sha256, []);
         Assert.Equal("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855", $"{sha.Digest:x32}{sha.Upper:x32}");
     }
