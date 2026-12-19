@@ -321,7 +321,7 @@ public abstract class QueryFixesConformance(ProviderFixture fixture) : Conforman
         RequireProvider();
         var rows = Enumerable.Range(1, 1200).Select(i => new ProductTag { ProductId = i, Tag = "batch", Weight = 1 }).ToArray();
         (await Db.Repository<ProductTag>().InsertManyAsync(rows)).ValueOrThrow();
-        var updated = (await Db.Query<ProductTag>().UpdateAndGetAsync(t => new ProductTag { Weight = t.Weight + 1 })).ValueOrThrow();
+        var updated = (await Db.Query<ProductTag>().AllRows().UpdateAndGetAsync(t => new ProductTag { Weight = t.Weight + 1 })).ValueOrThrow();
         Assert.Equal(rows.Select(t => t.ProductId), updated.Select(t => t.ProductId).Order());
         Assert.All(updated, t => Assert.Equal(2, t.Weight));
     }

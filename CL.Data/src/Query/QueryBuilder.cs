@@ -98,6 +98,19 @@ public sealed class QueryBuilder<T>
     /// <summary>Takes a shared lock on the selected rows until the transaction ends. Needs a transaction.</summary>
     public QueryBuilder<T> ForShare(LockWait wait = LockWait.Wait) => With(_state with { Lock = new LockClause(LockMode.Share, wait) });
 
+    /// <summary>
+    /// States that a set-based <see cref="UpdateAsync"/>, <see cref="UpdateAndGetAsync"/> or <see cref="DeleteAsync"/>
+    /// without a filter is meant to change every row (of the tenant). Without it such a write is refused with
+    /// <c>data.validation</c>: a missing <c>Where</c> is far more often a bug than an intention.
+    /// </summary>
+    public QueryBuilder<T> AllRows() => With(_state with { AllRows = true });
+
+    // A set-based write with no filter of the caller's (tenant, soft-delete and global filters do not count).
+    private Error? UnfilteredWrite(string operation, bool limited = false) =>
+        _state.AllRows || limited || _state.Filters.Count > 0 || _state.Subqueries.Count > 0
+            ? null
+            : DataErrors.Validation($"A set-based {operation} without Where would change every row. Add a filter, or call AllRows() when that is intended.");
+
     /// <summary>Also returns soft-deleted rows.</summary>
     public QueryBuilder<T> IncludeDeleted() => With(_state with { IncludeDeleted = true });
 
@@ -582,6 +595,7 @@ public sealed class QueryBuilder<T>
         var accessor = EntityAccessorRegistry.Get<T>();
         if (accessor.IsFailure) return accessor.Error!;
         var map = accessor.Value!.Map;
+        if (UnfilteredWrite("delete", _state.Take is not null) is { } unfiltered) return unfiltered;
         var where = BuildWhere(map, alias: null);
         if (where.IsFailure) return where.Error!;
 
@@ -641,6 +655,7 @@ public sealed class QueryBuilder<T>
 
         if (_state.Take is not null || _state.Skip is not null)
             return DataErrors.Validation("A set-based update cannot use Take or Skip; it updates every matching row (use UpdateAndGetAsync to claim a limited set).");
+        if (UnfilteredWrite("update") is { } unfiltered) return unfiltered;
         var where = BuildWhere(map, alias: null);
         if (where.IsFailure) return where.Error!;
         var set = BuildSet(map, setter);
@@ -661,6 +676,7 @@ public sealed class QueryBuilder<T>
     public async ValueTask<Result<List<T>>> UpdateAndGetAsync(Expression<Func<T, T>> setter, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(setter);
+        if (UnfilteredWrite("update", _state.Take is not null) is { } unfiltered) return unfiltered;
         if (_db.Transaction is null)
             return await _db.InTransactionAsync((tx, token) => new QueryBuilder<T>(tx.Db, _state).UpdateAndGetAsync(setter, token), ct: ct)
                 .ConfigureAwait(false);
@@ -1095,6 +1111,7 @@ public sealed class QueryBuilder<T>
         public CachePolicy? Cache { get; init; }
         public bool Correlated { get; init; }
         public LockClause? Lock { get; init; }
+        public bool AllRows { get; init; }
     }
 }
 

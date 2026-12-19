@@ -186,7 +186,7 @@ public abstract class AuditRound7Conformance(ProviderFixture fixture) : Conforma
         await SeedItemsAsync();
         Assert.Equal(1, (await Db.Query<R7Item>().Where(x => x.Id == 3).UpdateAsync(x => new R7Item { Admin = !x.Admin })).ValueOrThrow());
         Assert.True((await Db.Repository<R7Item>().GetByIdAsync(3)).ValueOrThrow()!.Admin);
-        Assert.Equal(3, (await Db.Query<R7Item>().UpdateAsync(x => new R7Item { Admin = x.Age > 100 })).ValueOrThrow());
+        Assert.Equal(3, (await Db.Query<R7Item>().AllRows().UpdateAsync(x => new R7Item { Admin = x.Age > 100 })).ValueOrThrow());
         Assert.Equal([3, 1, 2], (await Db.Query<R7Item>().OrderBy(x => x.Admin).ThenBy(x => x.Id).Select(x => x.Id).ToListAsync()).ValueOrThrow());
         Assert.Equal([1, 3, 2], (await Db.Query<R7Item>().OrderBy(x => x.Score == null).ThenBy(x => x.Id).Select(x => x.Id).ToListAsync()).ValueOrThrow());
     }

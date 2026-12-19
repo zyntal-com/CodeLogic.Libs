@@ -53,7 +53,7 @@ public abstract class AuditFixesConformance(ProviderFixture fixture) : Conforman
         RequireProvider();
         (await Db.Repository<Product>().InsertAsync(new Product { Sku = "converted", Name = "one" })).ValueOrThrow();
         var status = ProductStatus.Live;
-        var q = Db.Query<Product>();
+        var q = Db.Query<Product>().AllRows();
         Assert.Equal(1, (await q.UpdateAsync(p => new Product { Status = status })).ValueOrThrow());
         Assert.Equal(1L, (await q.Where(p => p.Status == status).CountAsync()).ValueOrThrow());
         Assert.Equal(ProductStatus.Retired, Assert.Single((await q.UpdateAndGetAsync(p =>

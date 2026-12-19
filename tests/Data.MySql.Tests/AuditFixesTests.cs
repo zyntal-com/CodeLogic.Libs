@@ -7,3 +7,4 @@ namespace Data.MySql.Tests;
 [Collection("mysql")] public sealed class MySqlAuditRound6Tests(MySqlFixture f) : AuditRound6Conformance(f);
 [Collection("mysql")] public sealed class MySqlAuditRound7Tests(MySqlFixture f) : AuditRound7Conformance(f);
 [Collection("mysql")] public sealed class MySqlUpsertDeadlockTests(MySqlFixture f) : UpsertDeadlockConformance(f);
+[Collection("mysql")] public sealed class MySqlFeaturesTests(MySqlFixture f) : FeaturesConformance(f);
