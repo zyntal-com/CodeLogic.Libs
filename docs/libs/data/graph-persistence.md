@@ -59,6 +59,7 @@ public sealed class OrderLine
 {
     [Column(Primary = true, AutoIncrement = true)] public long Id { get; set; }
     public long OrderId { get; set; }
+    [Column(Size = 32)] public string Sku { get; set; } = "";
     public LazyRef<Order> Order { get; } = new();
 }
 
@@ -66,7 +67,7 @@ var lines = NavigationMapping.HasMany<Order, OrderLine, long>(o => o.Lines, o =>
 var order = NavigationMapping.HasOne<OrderLine, Order, long>(l => l.Order, l => l.OrderId, o => o.Id);
 
 var work = db.CreateUnitOfWork();
-var orders = (await work.Query<Order>().Where(o => o.Placed > since).ToListAsync()).ValueOrThrow();
+var orders = (await work.Query<Order>().OrderBy(o => o.Id).Take(50).ToListAsync()).ValueOrThrow();
 await orders[0].Lines.LoadAsync();         // one query loads the lines of every order the scope tracks
 orders[0].Lines.Add(new OrderLine { Sku = "PEN" });
 await work.SaveChangesAsync();             // inserted with the order's key, like any tracked collection
