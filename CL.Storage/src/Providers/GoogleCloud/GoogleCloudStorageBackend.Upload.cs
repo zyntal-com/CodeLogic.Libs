@@ -63,6 +63,8 @@ public sealed partial class GoogleCloudStorageBackend
                 Bucket = _bucket,
                 Name = ToKey(normalizedPath),
                 ContentType = options.ContentType,
+                CacheControl = string.IsNullOrWhiteSpace(options.CacheControl) ? null : options.CacheControl,
+                ContentDisposition = string.IsNullOrWhiteSpace(options.ContentDisposition) ? null : options.ContentDisposition,
                 Metadata = options.Metadata.Count == 0 ? null : new Dictionary<string, string>(options.Metadata, StringComparer.Ordinal)
             };
             var uploaded = await _client.UploadObjectAsync(item, source, new UploadObjectOptions

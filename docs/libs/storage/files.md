@@ -19,6 +19,7 @@ connection cannot do it. Check `Capabilities` first when you need to know in adv
 | `Created`, `LastAccessed` | local, FTP listings (`Created`), SFTP (`LastAccessed`) |
 | `IsHidden` | dot-files; local hidden attribute |
 | `ETag`, `VersionId`, `ContentType`, metadata | object stores, WebDAV; local files get a weak ETag (`W/"…"`) from their write time, creation time, and size |
+| `CacheControl`, `ContentDisposition` (set on upload, kept by copies) | object stores (S3, Azure Blob, Google Cloud Storage, Swift); file-system providers ignore them |
 | `ModifiedPrecision` | how coarse `LastModified` is when a listing gives only minutes or days (FTP `LIST` without `MLSD`); null when exact |
 | `Sha256` | only on an item returned by a verified upload or streamed write |
 

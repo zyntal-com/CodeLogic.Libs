@@ -28,6 +28,8 @@ public sealed partial class S3StorageBackend
         Size = response.ContentLength,
         LastModified = response.LastModified.HasValue ? new DateTimeOffset(response.LastModified.Value) : null,
         ContentType = response.Headers.ContentType,
+        CacheControl = NullIfBlank(response.Headers.CacheControl),
+        ContentDisposition = NullIfBlank(response.Headers.ContentDisposition),
         ETag = response.ETag?.Trim('"'),
         VersionId = response.VersionId,
         Metadata = UserMetadata(response.Metadata)
@@ -184,4 +186,6 @@ public sealed partial class S3StorageBackend
     private sealed record S3VersionContinuation(string? KeyMarker, string? VersionIdMarker);
     private readonly record struct S3PartRead(int Count, bool EndOfStream);
     private sealed class StorageMultipartLimitException : Exception { }
+
+    private static string? NullIfBlank(string? value) => string.IsNullOrWhiteSpace(value) ? null : value;
 }

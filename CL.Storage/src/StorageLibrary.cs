@@ -40,6 +40,7 @@ public sealed partial class StorageLibrary : ILibrary, IAsyncDisposable
     private readonly StorageConnectionObserver _connectionObserver;
     private readonly bool _runtimeOnly;
     private readonly StorageConfig? _runtimeSettings;
+    private readonly TimeProvider _timeProvider;
     private readonly ConcurrentDictionary<Type, object> _memoryConfig = new();
     private readonly ConcurrentDictionary<string, StorageConnectionHealth> _health = new(StringComparer.OrdinalIgnoreCase);
     private LibraryContext? _context;
@@ -82,6 +83,7 @@ public sealed partial class StorageLibrary : ILibrary, IAsyncDisposable
         _runtimeOnly = options?.RuntimeOnly ?? false;
         // A copy: the caller changing its settings object later must not change the library's.
         _runtimeSettings = options?.Settings is { } settings ? CloneStorageConfig(settings) : null;
+        _timeProvider = options?.TimeProvider ?? TimeProvider.System;
         _factories = factories.ToDictionary(factory => factory.ConfigurationType);
         _defaultConnectionSnapshotCaptured = defaultConnectionSnapshotCaptured;
         _connectionObserver = new StorageConnectionObserver(TryCaptureEventPublisher, TryCaptureLogger);

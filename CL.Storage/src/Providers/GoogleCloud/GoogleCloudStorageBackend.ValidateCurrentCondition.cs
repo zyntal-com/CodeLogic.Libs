@@ -48,6 +48,8 @@ public sealed partial class GoogleCloudStorageBackend
         Size = path.EndsWith('/') || !item.Size.HasValue ? null : checked((long)item.Size.Value),
         LastModified = ParseTimestamp(item.UpdatedRaw),
         ContentType = item.ContentType,
+        CacheControl = string.IsNullOrWhiteSpace(item.CacheControl) ? null : item.CacheControl,
+        ContentDisposition = string.IsNullOrWhiteSpace(item.ContentDisposition) ? null : item.ContentDisposition,
         ETag = item.ETag,
         VersionId = item.Generation?.ToString(System.Globalization.CultureInfo.InvariantCulture),
         Metadata = item.Metadata is null

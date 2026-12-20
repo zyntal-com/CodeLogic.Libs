@@ -15,10 +15,17 @@ public closed class StorageConnectionConfigBase
     public bool Enabled { get; set; } = true;
     /// <summary>Gets or sets upload and download speed limits for this connection.</summary>
     public StorageTransferLimitsConfig TransferLimits { get; set; } = new();
+    /// <summary>
+    /// Gets or sets the connection's public object URLs and their signing; off until <c>BaseUrl</c> is set. See
+    /// <see cref="Abstractions.IStoragePublicUrlService"/>.
+    /// </summary>
+    public StoragePublicUrlConfig PublicUrl { get; set; } = new();
     /// <summary>Gets the provider-specific root mounted as provider-neutral path <c>/</c>.</summary>
     [JsonIgnore]
     public abstract string MountRoot { get; }
     internal virtual IEnumerable<string> GetValidationErrors() => [];
+    internal IEnumerable<string> GetPublicUrlValidationErrors() =>
+        (PublicUrl ?? new StoragePublicUrlConfig()).GetValidationErrors("PublicUrl.");
 
     /// <summary>Validates the provider connection settings.</summary>
     /// <returns>A configuration validation result containing every detected error.</returns>
@@ -26,6 +33,7 @@ public closed class StorageConnectionConfigBase
     {
         var errors = GetValidationErrors()
             .Concat((TransferLimits ?? new StorageTransferLimitsConfig()).GetValidationErrors("TransferLimits."))
+            .Concat(GetPublicUrlValidationErrors())
             .ToArray();
         return errors.Length == 0
             ? ConfigValidationResult.Valid()

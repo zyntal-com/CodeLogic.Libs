@@ -102,7 +102,12 @@ public sealed partial class StorageLibrary : IConfigReloadable
         var effective = CloneLocalConfig(persisted);
         ApplyRuntimeLocalOverrides(effective);
 
-        var diff = ConfigDiff.Keyed(_localConfig!.Connections, effective.Connections, StringComparer.OrdinalIgnoreCase);
+        // Backends are compared without their PublicUrl sections: new keys or URLs never reconnect a connection.
+        var full = ConfigDiff.Keyed(_localConfig!.Connections, effective.Connections, StringComparer.OrdinalIgnoreCase);
+        var diff = ConfigDiff.Keyed(
+            WithoutPublicUrls(_localConfig!.Connections),
+            WithoutPublicUrls(effective.Connections),
+            StringComparer.OrdinalIgnoreCase);
         return ApplyConnectionChangesAsync(
             "storage.local",
             diff,
@@ -117,6 +122,9 @@ public sealed partial class StorageLibrary : IConfigReloadable
                 ApplyRuntimeLocalOverrides(latest);
                 _localConfig = latest;
             },
+            syncPublicUrls: full.HasChanges
+                ? () => SyncPublicUrls(full, (id, connection) => SetPublicUrls(id, connection, runtime.Logger), runtime.Logger)
+                : null,
             runtime,
             ct);
     }
@@ -131,8 +139,10 @@ public sealed partial class StorageLibrary : IConfigReloadable
 
         var before = ToConnectionMap(previous);
         var after = ToConnectionMap(current);
-        var diff = ConfigDiff.Keyed(before, after, StringComparer.OrdinalIgnoreCase);
-        if (!HasWork(diff))
+        // Backends are compared without their PublicUrl sections: new keys or URLs never reconnect a connection.
+        var full = ConfigDiff.Keyed(before, after, StringComparer.OrdinalIgnoreCase);
+        var diff = ConfigDiff.Keyed(WithoutPublicUrls(before), WithoutPublicUrls(after), StringComparer.OrdinalIgnoreCase);
+        if (!HasWork(diff) && !full.HasChanges)
             return Task.CompletedTask;
 
         var connectionType = after.Values.Concat(before.Values).First().GetType();
@@ -147,6 +157,9 @@ public sealed partial class StorageLibrary : IConfigReloadable
                 id, CloneProviderConnection(connection), descriptor, snapshot, token),
             (id, connection) => DescribeConnection(id, descriptor.Provider, connection),
             commit: null,
+            syncPublicUrls: full.HasChanges
+                ? () => SyncPublicUrls(full, (id, connection) => SetPublicUrls(id, connection, runtime.Logger), runtime.Logger)
+                : null,
             runtime,
             ct);
     }
@@ -163,10 +176,25 @@ public sealed partial class StorageLibrary : IConfigReloadable
         Func<string, TConnection, RuntimeSnapshot, CancellationToken, Task<Result<BackendEntry>>> build,
         Func<string, TConnection, StorageConnectionInfo> describe,
         Action? commit,
+        Action? syncPublicUrls,
         RuntimeSnapshot runtime,
         CancellationToken ct)
     {
-        if (!HasWork(diff)) return;
+        if (!HasWork(diff))
+        {
+            // No backend changes, but a PublicUrl section changed: keep the snapshots and URLs current.
+            // Without one (nothing changed at all), return as before.
+            if (syncPublicUrls is null) return;
+            await _mutationGate.WaitAsync(ct).ConfigureAwait(false);
+            try
+            {
+                EnsureOperational();
+                commit?.Invoke();
+                if (runtime.Enabled) syncPublicUrls?.Invoke();
+            }
+            finally { _mutationGate.Release(); }
+            return;
+        }
 
         // A disabled library has no backends; the change is picked up when it is enabled (restart).
         if (!runtime.Enabled)
@@ -246,6 +274,7 @@ public sealed partial class StorageLibrary : IConfigReloadable
                     _health.TryRemove(id, out _);
                 }
             }
+            syncPublicUrls?.Invoke();
             prepared.Clear();
         }
         finally
