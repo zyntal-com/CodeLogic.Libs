@@ -1,0 +1,34 @@
+# Copy to wrangler.toml and adjust. Deploy with `npx wrangler deploy`.
+name = "media-public-urls"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+
+# The Worker answers for the whole media host, so the bucket itself needs no public access:
+# turn off the r2.dev URL and remove the bucket's public custom domain.
+routes = [
+  { pattern = "r3.example.com", custom_domain = true }
+]
+
+[[r2_buckets]]
+binding = "BUCKET"
+bucket_name = "media"
+
+[vars]
+# One entry per CL.Storage connection served on this host, copied from its PublicUrl settings
+# (StoragePublicUrlInfo: UrlPathPrefix, Scheme, ParameterName, Lifetime, ClockSkew, SignedPrefixes,
+# ExemptPrefixes). A path that matches no entry is refused (404).
+CONNECTIONS = '''
+[
+  { "urlPathPrefix": "/uploads", "scheme": "CloudflareHmac", "parameterName": "verify",
+    "lifetimeSeconds": 43200, "clockSkewSeconds": 60, "signedPrefixes": [], "exemptPrefixes": [] },
+  { "urlPathPrefix": "/theme/v2", "scheme": "None" }
+]
+'''
+# Cache-Control sent with objects (browser and edge cache).
+CACHE_CONTROL = "public, max-age=3600"
+# "1" adds an X-Verify-Result header to refusals. Leave off in production.
+DEBUG = "0"
+
+# The keys are a secret, never a var:
+#   npx wrangler secret put SIGNING_KEYS
+# and paste the connection's Signing.Keys as JSON: [{"keyId":"k1","secret":"..."}]

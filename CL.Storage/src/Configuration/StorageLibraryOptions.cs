@@ -13,4 +13,9 @@ public sealed record StorageLibraryOptions
 
     /// <summary>Gets library settings (limits, health timeout) used in runtime-only mode; defaults when omitted.</summary>
     public StorageConfig? Settings { get; init; }
+
+    /// <summary>
+    /// Gets the clock for public URL signing windows and token checks; <see cref="TimeProvider.System"/> when omitted.
+    /// </summary>
+    public TimeProvider? TimeProvider { get; init; }
 }

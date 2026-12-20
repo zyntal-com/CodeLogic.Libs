@@ -198,7 +198,14 @@ public sealed partial class AzureBlobStorageBackend
             }
             var uploadOptions = new BlobUploadOptions
             {
-                HttpHeaders = string.IsNullOrWhiteSpace(options.ContentType) ? null : new BlobHttpHeaders { ContentType = options.ContentType },
+                HttpHeaders = string.IsNullOrWhiteSpace(options.ContentType) && string.IsNullOrWhiteSpace(options.CacheControl) && string.IsNullOrWhiteSpace(options.ContentDisposition)
+                    ? null
+                    : new BlobHttpHeaders
+                    {
+                        ContentType = NullIfBlank(options.ContentType),
+                        CacheControl = NullIfBlank(options.CacheControl),
+                        ContentDisposition = NullIfBlank(options.ContentDisposition)
+                    },
                 Metadata = options.Metadata.Count == 0 ? null : new Dictionary<string, string>(options.Metadata, StringComparer.Ordinal),
                 Conditions = conditions
             };

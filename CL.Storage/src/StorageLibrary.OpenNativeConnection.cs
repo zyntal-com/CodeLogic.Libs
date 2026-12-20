@@ -152,6 +152,7 @@ public sealed partial class StorageLibrary
                 _connectionInfos[id] = new StorageConnectionInfo(id, StorageProvider.Local, localConnection.RootPath, localConnection.Enabled);
                 _health.TryRemove(id, out _);
             }
+            SetPublicUrls(id, Clone(localConnection), runtime.Logger);
             replacement = null;
         }
         catch (OperationCanceledException) { throw; }
@@ -180,7 +181,7 @@ public sealed partial class StorageLibrary
             return Result.Failure(StorageErrors.Unsupported(
                 $"Connection configuration type '{connection.GetType().Name}' does not have a provider factory."));
 
-        var errors = connection.GetValidationErrors().ToArray();
+        var errors = connection.GetValidationErrors().Concat(connection.GetPublicUrlValidationErrors()).ToArray();
         if (errors.Length > 0)
             return Result.Failure(StorageErrors.InvalidContent(
                 $"{descriptor.Value.Provider} storage connection '{id}' is invalid: {string.Join("; ", errors)}"));
@@ -246,6 +247,7 @@ public sealed partial class StorageLibrary
                 _connectionInfos[id] = DescribeConnection(id, descriptor.Value.Provider, effectiveConnection);
                 _health.TryRemove(id, out _);
             }
+            SetPublicUrls(id, effectiveConnection, runtime.Logger);
             replacement = null;
         }
         catch (OperationCanceledException) { throw; }

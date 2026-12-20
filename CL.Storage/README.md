@@ -263,6 +263,25 @@ default connection cannot be removed or disabled this way, and turning the libra
 needs a restart. Library-wide speed limits apply to every connection at once; `MaxBufferedDownloadBytes`
 applies to connections created or changed afterwards.
 
+## Public object URLs
+
+A `PublicUrl` section on any connection builds the object's address on a public host (an R2 bucket on a
+custom domain, a CDN, or your own server), with a short-lived signed token on the folders you choose:
+
+```csharp
+var media = storage.GetPublicUrls("Media");
+var url = media.GetPublicUrl("m/0b3c2a1e.webp").Value!;
+// https://r3.example.com/uploads/m/0b3c2a1e.webp?verify=1798761600-<mac>   (expires after Lifetime)
+
+var check = media.Verify(rawTarget);   // Valid, NotRequired, Missing, Malformed, Expired, BadSignature, ...
+```
+
+Every URL signed within one `WindowSeconds` is identical, so caches keep working. `CloudflareHmac`
+tokens are checked at Cloudflare's edge by a WAF rule that `StorageCloudflareRules.Build` writes for the
+connection; the native `Hmac` scheme adds signed download names, folder scopes and client binding. Keys
+rotate live. A Worker sample for the Free plan is in `samples/Storage.PublicUrls.Worker`. See
+[Public Object URLs](https://zyntal-com.github.io/CodeLogic.Libs/libs/storage/public-urls.html).
+
 ## Errors and events
 
 Expected failures come back as a failed `Result` with a stable `storage.*` code, such as

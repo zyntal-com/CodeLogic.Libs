@@ -74,6 +74,18 @@ public sealed record StorageUploadOptions
     public bool CreateParents { get; init; } = true;
     /// <summary>Gets the optional MIME content type stored with the object.</summary>
     public string? ContentType { get; init; }
+    /// <summary>
+    /// Gets the optional <c>Cache-Control</c> value stored with the object and sent with every read of it, such as
+    /// <c>public, max-age=31536000, immutable</c> for a file that never changes, or <c>private, max-age=7200</c> for one
+    /// a shared cache (a CDN) must not keep. Object stores keep it (S3, Azure Blob, Google Cloud Storage, Swift) and
+    /// copies keep it; file-system providers (local, FTP, SFTP, WebDAV) have nowhere to store it and ignore it.
+    /// </summary>
+    public string? CacheControl { get; init; }
+    /// <summary>
+    /// Gets the optional <c>Content-Disposition</c> value stored with the object, such as
+    /// <c>attachment; filename="report.pdf"</c>. Kept by the same providers as <see cref="CacheControl"/>.
+    /// </summary>
+    public string? ContentDisposition { get; init; }
     /// <summary>Optional condition applied atomically by providers that advertise conditional updates.</summary>
     public StorageMutationCondition? Condition { get; init; }
     /// <summary>
@@ -104,6 +116,10 @@ public sealed record StorageUploadOptions
     {
         var contentType = StorageOptionValidation.OptionalHeaderValue(ContentType, nameof(ContentType));
         if (contentType.IsFailure) return contentType;
+        var cacheControl = StorageOptionValidation.OptionalHeaderValue(CacheControl, nameof(CacheControl));
+        if (cacheControl.IsFailure) return cacheControl;
+        var disposition = StorageOptionValidation.OptionalHeaderValue(ContentDisposition, nameof(ContentDisposition));
+        if (disposition.IsFailure) return disposition;
         var metadata = StorageOptionValidation.Metadata(Metadata);
         if (metadata.IsFailure) return metadata;
         var condition = Condition?.Validate() ?? Result.Success();

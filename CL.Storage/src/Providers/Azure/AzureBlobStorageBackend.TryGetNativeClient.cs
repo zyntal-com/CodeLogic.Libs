@@ -83,6 +83,8 @@ public sealed partial class AzureBlobStorageBackend
             Size = blob.Properties.ContentLength,
             LastModified = blob.Properties.LastModified,
             ContentType = blob.Properties.ContentType,
+            CacheControl = NullIfBlank(blob.Properties.CacheControl),
+            ContentDisposition = NullIfBlank(blob.Properties.ContentDisposition),
             ETag = blob.Properties.ETag?.ToString().Trim('"'),
             VersionId = blob.VersionId,
             Metadata = blob.Metadata is null
@@ -99,6 +101,8 @@ public sealed partial class AzureBlobStorageBackend
         Size = path.EndsWith('/') ? null : properties.ContentLength,
         LastModified = properties.LastModified,
         ContentType = properties.ContentType,
+        CacheControl = NullIfBlank(properties.CacheControl),
+        ContentDisposition = NullIfBlank(properties.ContentDisposition),
         ETag = properties.ETag.ToString().Trim('"'),
         VersionId = properties.VersionId,
         Metadata = new Dictionary<string, string>(properties.Metadata, StringComparer.Ordinal)
@@ -157,4 +161,6 @@ public sealed partial class AzureBlobStorageBackend
         return ProviderErrorMapper.FromTransport(exception, operation, "Azure Blob")
             ?? StorageErrors.ProviderError($"{operation}: Azure Blob provider failed.", ProviderErrorMapper.ExceptionDetails(exception));
     }
+
+    private static string? NullIfBlank(string? value) => string.IsNullOrWhiteSpace(value) ? null : value;
 }

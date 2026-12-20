@@ -55,6 +55,13 @@ public sealed class LocalConnectionConfig
     /// <summary>Gets or sets upload and download speed limits for this connection.</summary>
     public StorageTransferLimitsConfig TransferLimits { get; set; } = new();
 
+    /// <summary>
+    /// Gets or sets the connection's public object URLs and their signing; off until <c>BaseUrl</c> is set. A local
+    /// connection has no mount prefix: <c>BaseUrl</c> is the URL of <see cref="RootPath"/>. See
+    /// <see cref="Abstractions.IStoragePublicUrlService"/>.
+    /// </summary>
+    public StoragePublicUrlConfig PublicUrl { get; set; } = new();
+
     /// <summary>Validates the local connection settings.</summary>
     /// <returns>A configuration validation result.</returns>
     public ConfigValidationResult Validate()
@@ -64,6 +71,7 @@ public sealed class LocalConnectionConfig
             errors.Add("RootPath is required for an enabled local connection");
         else if (Enabled && !Path.IsPathFullyQualified(RootPath))
             errors.Add("RootPath must be an absolute path (a relative root would depend on the process's working directory)");
+        errors.AddRange((PublicUrl ?? new StoragePublicUrlConfig()).GetValidationErrors("PublicUrl."));
         return errors.Count == 0 ? ConfigValidationResult.Valid() : ConfigValidationResult.Invalid(errors);
     }
 }

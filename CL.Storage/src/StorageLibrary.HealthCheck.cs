@@ -236,8 +236,11 @@ public sealed partial class StorageLibrary
         lock (_registryGate)
             _connectionInfos.TryGetValue(lease.Backend.ConnectionId, out info);
         _health.TryGetValue(lease.Backend.ConnectionId, out var health);
-        return await DiagnoseAsync(lease.Backend, info?.Host, info?.Port, info?.Security ?? StorageTransportSecurity.Unknown, health, cancellationToken)
+        var diagnosed = await DiagnoseAsync(lease.Backend, info?.Host, info?.Port, info?.Security ?? StorageTransportSecurity.Unknown, health, cancellationToken)
             .ConfigureAwait(false);
+        return diagnosed.IsSuccess && FindPublicUrlPolicy(lease.Backend.ConnectionId) is { } publicUrls
+            ? Result<StorageConnectionDiagnostics>.Success(diagnosed.Value! with { PublicUrl = publicUrls.Info })
+            : diagnosed;
     }
 
     private static async Task<Result<StorageConnectionDiagnostics>> DiagnoseAsync(
