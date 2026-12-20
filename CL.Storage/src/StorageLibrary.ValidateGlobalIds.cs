@@ -168,7 +168,8 @@ public sealed partial class StorageLibrary
         {
             MaxUploadBytesPerSecond = source.TransferLimits?.MaxUploadBytesPerSecond,
             MaxDownloadBytesPerSecond = source.TransferLimits?.MaxDownloadBytesPerSecond
-        }
+        },
+        PublicUrl = source.PublicUrl?.Clone() ?? new StoragePublicUrlConfig()
     };
 
     private void ApplyRuntimeLocalOverrides(LocalStorageConfig target)

@@ -14,4 +14,8 @@
   <ItemGroup>
     <ProjectReference Include="..\..\CL.Storage\CL.Storage.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- Known-answer vectors from make_vectors.py, shared with the Worker sample's check script. -->
+    <None Update="PublicUrls\vectors.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>

@@ -91,9 +91,11 @@ internal sealed class FakeStorageBackend :
     IStorageMetadataService,
     IStorageTagService,
     IStorageSignedUrlService,
-    IStorageVersionService
+    IStorageVersionService,
+    IStoragePublicUrlService
 {
     private readonly string _connectionId;
+    private readonly IStoragePublicUrlService? _publicUrls;
     private readonly Func<string>? _connectionIdGetter;
     private readonly object? _nativeClient;
     private Func<CancellationToken, Task<Result>> _health;
@@ -145,8 +147,10 @@ internal sealed class FakeStorageBackend :
         Func<string, string, CancellationToken, Task<Result>>? deleteVersion = null,
         Func<string, CancellationToken, Task<Result<IReadOnlyDictionary<string, string>>>>? getTags = null,
         Func<string, IReadOnlyDictionary<string, string>, StorageTagUpdateOptions?, CancellationToken, Task<Result<StorageItem>>>? setTags = null,
-        Func<string, StorageDownloadOptions?, CancellationToken, Task<Result<Stream>>>? downloadWithOptions = null)
+        Func<string, StorageDownloadOptions?, CancellationToken, Task<Result<Stream>>>? downloadWithOptions = null,
+        IStoragePublicUrlService? publicUrls = null)
     {
+        _publicUrls = publicUrls;
         _downloadWithOptions = downloadWithOptions;
         _connectionId = connectionId;
         _connectionIdGetter = connectionIdGetter;
@@ -269,6 +273,23 @@ internal sealed class FakeStorageBackend :
         Task.FromResult(Result.Failure(StorageErrors.Unsupported("versions unsupported")));
 
     public Task<Result> CheckHealthAsync(CancellationToken cancellationToken = default) => _health(cancellationToken);
+
+    private static Error NoPublicUrls => StorageErrors.Unsupported("fake backend has no public URLs");
+
+    public Result<StoragePublicUrl> GetPublicUrl(string path, StoragePublicUrlOptions? options = null) =>
+        _publicUrls?.GetPublicUrl(path, options) ?? Result<StoragePublicUrl>.Failure(NoPublicUrls);
+
+    public IReadOnlyList<Result<StoragePublicUrl>> GetPublicUrls(IReadOnlyList<string> paths, StoragePublicUrlOptions? options = null) =>
+        _publicUrls?.GetPublicUrls(paths, options) ?? [.. paths.Select(_ => Result<StoragePublicUrl>.Failure(NoPublicUrls))];
+
+    public Result<string> GetCanonicalUrl(string path) =>
+        _publicUrls?.GetCanonicalUrl(path) ?? Result<string>.Failure(NoPublicUrls);
+
+    public StoragePublicUrlVerification Verify(string pathAndQuery, DateTimeOffset? now = null, System.Net.IPAddress? clientAddress = null) =>
+        _publicUrls?.Verify(pathAndQuery, now, clientAddress) ?? new StoragePublicUrlVerification.Malformed("fake backend has no public URLs");
+
+    public Result<StoragePublicUrlInfo> GetPublicUrlInfo() =>
+        _publicUrls?.GetPublicUrlInfo() ?? Result<StoragePublicUrlInfo>.Failure(NoPublicUrls);
 
     public bool TryGetNativeClient<TClient>([NotNullWhen(true)] out TClient? client) where TClient : class
     {

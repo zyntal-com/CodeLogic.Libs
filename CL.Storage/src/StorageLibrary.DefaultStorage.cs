@@ -136,6 +136,13 @@ public sealed partial class StorageLibrary
                         _connectionInfos.Add(pair.Key, pair.Value);
                 }
 
+                // Settings were validated above, so a policy that cannot be compiled is logged and left off.
+                foreach (var (id, configuration) in local.Connections)
+                    if (builtEntries.ContainsKey(id)) SetPublicUrls(id, configuration, context.Logger);
+                foreach (var provider in new ProviderStorageConfigBase[] { s3, ftp, sftp, webDav, azure, gcs, swift })
+                    foreach (var (id, configuration) in provider.EnumerateConnections())
+                        if (builtEntries.ContainsKey(id)) SetPublicUrls(id, configuration, context.Logger);
+
                 _storageConfig = storage;
                 _libraryLimits = libraryLimits;
                 _localConfig = local;
@@ -203,6 +210,7 @@ public sealed partial class StorageLibrary
                     entries = _registry.Values.ToArray();
                     _registry.Clear();
                     _connectionInfos.Clear();
+                    _publicUrls.Clear();
                 }
             }
             finally

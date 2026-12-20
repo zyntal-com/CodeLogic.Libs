@@ -1,5 +1,32 @@
 # Changelog
 
+## 5.0 public object URLs with signed, expiring tokens (unreleased)
+
+Additive: no existing API or behaviour changes. `IStorageSignedUrlService` and S3 presigned URLs are unchanged.
+
+### Added
+
+- A `PublicUrl` section on every connection type, local folders included: `BaseUrl`, `AppendMountPrefix`
+  (`Auto`, `Always`, `Never`), `RequireHttps`, and `Signing` with `Scheme` (`None`, `CloudflareHmac`, `Hmac`),
+  `Keys` (the first signs, all verify), `WindowSeconds`, `LifetimeSeconds`, `ClockSkewSeconds`, `ParameterName`,
+  `SignedPrefixes` and `ExemptPrefixes`. Settings are validated (32-byte secrets, lifetime of at least one window
+  plus five minutes and at most seven days, HTTPS unless allowed, safe parameter names), and secrets never appear
+  in `ToString()`, diagnostics, test reports, the settings schema, logs or errors.
+- `IStoragePublicUrlService` per connection (`StorageLibrary.GetPublicUrls(id)`, the registry proxy, and
+  `IStorageService` extensions): `GetPublicUrl`, `GetPublicUrls` (batch), `GetCanonicalUrl`, `Verify` and
+  `GetPublicUrlInfo`. Every URL signed within one window is identical. `Verify` returns a closed
+  `StoragePublicUrlVerification` (`Valid`, `NotRequired`, `Missing`, `Malformed`, `Expired`, `NotYetValid`,
+  `BadSignature`, `UnknownKey`) and needs no ASP.NET.
+- The `CloudflareHmac` scheme, in the format Cloudflare's `is_timed_hmac_valid_v0` checks, and the native `Hmac`
+  v1 scheme with an expiry, a key ID and optional signed download name, content disposition, folder scope and
+  client address.
+- `StorageCloudflareRules.Build` writes the WAF custom rule and the Cache Rule for a connection, with secret
+  placeholders unless asked otherwise.
+- `StorageLibraryOptions.TimeProvider`, the clock public URLs use.
+- Key rotation and other `PublicUrl` changes apply live without replacing the connection's backend.
+- A Cloudflare Worker sample (`samples/Storage.PublicUrls.Worker`, not in the package) that verifies both schemes
+  in front of an R2 binding, and a docs page, *Public Object URLs*.
+
 ## 5.0 dependency updates (December 2026)
 
 - Upgrade AWSSDK.S3 from 4.1.3 to 4.1.100 and Google.Cloud.Storage.V1 from 5.0.0 to 5.1.0.
