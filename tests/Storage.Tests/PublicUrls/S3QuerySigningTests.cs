@@ -8,17 +8,17 @@ namespace Storage.Tests.PublicUrls;
 
 /// <summary>
 /// The S3Query scheme: Signature Version 4 query-signed GET URLs that the S3 server checks itself. The known answers are
-/// AWS's documented example and a URL from the Python signer that SeaweedFS 4.58 accepted (and refused when altered).
+/// AWS's documented example and a URL from an independent Python signer whose output SeaweedFS 4.58 accepts (and refused when altered).
 /// </summary>
 public sealed class S3QuerySigningTests
 {
-    private const string KeyId = "FHTESTKEY000000000";
+    private const string KeyId = "TESTKEYID000000000";
 
     private static StoragePublicUrlConfig S3Config(string baseUrl = "https://cdn.example.test/users", int window = 3_600, int lifetime = 7_200,
         string region = "us-east-1", params (string Id, string Secret)[] keys)
     {
         var config = Config(StorageUrlSigningScheme.S3Query, baseUrl, window, lifetime, keys.Length == 0 ? [(KeyId, SecretA)] : keys);
-        config.Signing.ParameterName = "fh-s";
+        config.Signing.ParameterName = "session";
         config.Signing.Region = region;
         return config;
     }
@@ -43,15 +43,15 @@ public sealed class S3QuerySigningTests
     }
 
     [Fact]
-    public void Matches_a_binding_url_SeaweedFS_accepted()
+    public void Matches_an_independent_signer_with_a_binding()
     {
         var clock = new PublicUrlClock(DateTimeOffset.FromUnixTimeSeconds(1_798_761_600 + 1_234));
         var url = Policy(S3Config(), clock).GetPublicUrl("m/0b9f3c1e-4d1a.webp", new StoragePublicUrlOptions { Binding = "a1b2c3d4e5f6" }).ValueOrThrow();
         Assert.Equal(
             "https://cdn.example.test/users/uploads/m/0b9f3c1e-4d1a.webp?X-Amz-Algorithm=AWS4-HMAC-SHA256" +
-            "&X-Amz-Credential=FHTESTKEY000000000%2F20270101%2Fus-east-1%2Fs3%2Faws4_request&X-Amz-Date=20270101T000000Z" +
-            "&X-Amz-Expires=7200&X-Amz-SignedHeaders=host&fh-s=a1b2c3d4e5f6" +
-            "&X-Amz-Signature=aed9f584859297d499c366aba82f9da63f9b04a63e798ecc27c90b4b897b42f3", url.Url);
+            "&X-Amz-Credential=TESTKEYID000000000%2F20270101%2Fus-east-1%2Fs3%2Faws4_request&X-Amz-Date=20270101T000000Z" +
+            "&X-Amz-Expires=7200&X-Amz-SignedHeaders=host&session=a1b2c3d4e5f6" +
+            "&X-Amz-Signature=0d11622d104ed69a12b491e1299ed9c6b1fd1615b76d1f6250530c2c8ad42917", url.Url);
     }
 
     [Fact]
@@ -77,10 +77,10 @@ public sealed class S3QuerySigningTests
         Assert.Equal(KeyId, valid.KeyId);
         Assert.Equal("m/a.webp", valid.Path);
         Assert.IsType<StoragePublicUrlVerification.BadSignature>(policy.Verify(target.Replace("session-a", "session-b"), clock.Now));
-        Assert.IsType<StoragePublicUrlVerification.BadSignature>(policy.Verify(target.Replace("&fh-s=session-a", ""), clock.Now));
+        Assert.IsType<StoragePublicUrlVerification.BadSignature>(policy.Verify(target.Replace("&session=session-a", ""), clock.Now));
         Assert.IsType<StoragePublicUrlVerification.BadSignature>(policy.Verify(target.Replace("m/a.webp", "m/b.webp"), clock.Now));
         Assert.IsType<StoragePublicUrlVerification.BadSignature>(policy.Verify(target.Replace("X-Amz-Expires=7200", "X-Amz-Expires=7000"), clock.Now));
-        Assert.IsType<StoragePublicUrlVerification.Missing>(policy.Verify("/users/uploads/m/a.webp?fh-s=session-a", clock.Now));
+        Assert.IsType<StoragePublicUrlVerification.Missing>(policy.Verify("/users/uploads/m/a.webp?session=session-a", clock.Now));
         Assert.IsType<StoragePublicUrlVerification.Expired>(policy.Verify(target, clock.Now.AddHours(3)));
         Assert.IsType<StoragePublicUrlVerification.Malformed>(policy.Verify(target.Replace("X-Amz-Expires=7200", "X-Amz-Expires=90000"), clock.Now));
     }

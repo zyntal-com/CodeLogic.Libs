@@ -296,14 +296,14 @@ public sealed class PublicUrlSigningTests
     [Fact]
     public void An_unsigned_connection_returns_plain_urls()
     {
-        var theme = Policy(new StoragePublicUrlConfig { BaseUrl = "https://r3.example.test" }, _clock, "fraghunt/v2");
+        var theme = Policy(new StoragePublicUrlConfig { BaseUrl = "https://r3.example.test" }, _clock, "theme/v2");
         var url = theme.GetPublicUrl("css/site.css").ValueOrThrow();
 
-        Assert.Equal("https://r3.example.test/fraghunt/v2/css/site.css", url.Url);
+        Assert.Equal("https://r3.example.test/theme/v2/css/site.css", url.Url);
         Assert.False(url.IsSigned);
         Assert.Null(url.KeyId);
         Assert.Null(url.ExpiresAt);
-        Assert.Equal("css/site.css", Assert.IsType<V.NotRequired>(theme.Verify("/fraghunt/v2/css/site.css")).Path);
+        Assert.Equal("css/site.css", Assert.IsType<V.NotRequired>(theme.Verify("/theme/v2/css/site.css")).Path);
         Assert.IsType<V.Malformed>(theme.Verify("/uploads/m/a.webp"));
     }
 
@@ -311,7 +311,7 @@ public sealed class PublicUrlSigningTests
     public void Requests_outside_the_connection_are_malformed()
     {
         var policy = Cloudflare();
-        Assert.IsType<V.Malformed>(policy.Verify("/fraghunt/v2/site.css"));
+        Assert.IsType<V.Malformed>(policy.Verify("/theme/v2/site.css"));
         Assert.IsType<V.Malformed>(policy.Verify("/UPLOADS/m/a.webp"));
         Assert.IsType<V.Malformed>(policy.Verify("/uploads"));
         Assert.IsType<V.Malformed>(policy.Verify("/uploads/"));

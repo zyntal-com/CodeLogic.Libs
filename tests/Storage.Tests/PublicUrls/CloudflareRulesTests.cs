@@ -12,17 +12,17 @@ public sealed class CloudflareRulesTests
     private readonly PublicUrlClock _clock = new(Now);
 
     [Fact]
-    public void The_fraghunt_rule_signs_the_media_prefix_with_a_placeholder()
+    public void The_media_rule_signs_the_media_prefix_with_a_placeholder()
     {
-        var media = Policy(Config(baseUrl: "https://r3.fraghunt.eu", keys: [("k1", SecretA)]), _clock, "uploads");
+        var media = Policy(Config(baseUrl: "https://r3.example.com", keys: [("k1", SecretA)]), _clock, "uploads");
 
         var rules = StorageCloudflareRules.Build(media).ValueOrThrow();
 
         Assert.Equal(
-            "(http.host eq \"r3.fraghunt.eu\" and starts_with(http.request.uri.path, \"/uploads/\") and " +
+            "(http.host eq \"r3.example.com\" and starts_with(http.request.uri.path, \"/uploads/\") and " +
             "not is_timed_hmac_valid_v0(\"{{secret:k1}}\", http.request.uri, 43200, http.request.timestamp.sec, 8, \"s\"))",
             rules.WafExpression);
-        Assert.Equal("(http.host eq \"r3.fraghunt.eu\" and starts_with(http.request.uri.path, \"/uploads/\"))", rules.CacheRuleExpression);
+        Assert.Equal("(http.host eq \"r3.example.com\" and starts_with(http.request.uri.path, \"/uploads/\"))", rules.CacheRuleExpression);
         Assert.Equal(43_200, rules.Ttl);
         Assert.Equal(8, rules.SeparatorLength);
         Assert.Equal("s", rules.Flags);
@@ -33,7 +33,7 @@ public sealed class CloudflareRulesTests
         using var json = JsonDocument.Parse(rules.WafRuleJson);
         Assert.Equal("block", json.RootElement.GetProperty("action").GetString());
         Assert.Equal(rules.WafExpression, json.RootElement.GetProperty("expression").GetString());
-        Assert.Contains("\\\"r3.fraghunt.eu\\\"", rules.WafRuleJson, StringComparison.Ordinal);
+        Assert.Contains("\\\"r3.example.com\\\"", rules.WafRuleJson, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -81,20 +81,20 @@ public sealed class CloudflareRulesTests
     [Fact]
     public void Protecting_the_whole_host_leaves_only_the_named_paths_public()
     {
-        var media = Policy(Config(baseUrl: "https://r3.fraghunt.eu", keys: [("k1", SecretA)]), _clock, "uploads");
+        var media = Policy(Config(baseUrl: "https://r3.example.com", keys: [("k1", SecretA)]), _clock, "uploads");
 
         var rules = StorageCloudflareRules.Build(media, new StorageCloudflareRuleOptions
         {
             ProtectWholeHost = true,
-            PublicPathPrefixes = ["/fraghunt/v2/"]
+            PublicPathPrefixes = ["/theme/v2/"]
         }).ValueOrThrow();
 
         Assert.Equal(
-            "(http.host eq \"r3.fraghunt.eu\" and not starts_with(http.request.uri.path, \"/fraghunt/v2/\") and " +
+            "(http.host eq \"r3.example.com\" and not starts_with(http.request.uri.path, \"/theme/v2/\") and " +
             "not is_timed_hmac_valid_v0(\"{{secret:k1}}\", http.request.uri, 43200, http.request.timestamp.sec, 8, \"s\"))",
             rules.WafExpression);
         Assert.Empty(rules.ProtectedPathPrefixes);
-        Assert.Equal(["/fraghunt/v2/"], rules.PublicPathPrefixes);
+        Assert.Equal(["/theme/v2/"], rules.PublicPathPrefixes);
     }
 
     [Fact]
@@ -116,7 +116,7 @@ public sealed class CloudflareRulesTests
         Assert.Equal(StorageErrors.UnsupportedCode, StorageCloudflareRules.Build(unsigned).Error!.Code);
 
         var media = Policy(Config(), _clock);
-        foreach (var bad in new[] { "", "fraghunt/", "/fraghunt", "/a\"b/", "/a b/" })
+        foreach (var bad in new[] { "", "theme/", "/theme", "/a\"b/", "/a b/" })
             Assert.Equal(StorageErrors.InvalidPathCode,
                 StorageCloudflareRules.Build(media, new StorageCloudflareRuleOptions { PublicPathPrefixes = [bad] }).Error!.Code);
     }

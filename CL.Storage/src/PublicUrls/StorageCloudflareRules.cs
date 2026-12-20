@@ -27,7 +27,7 @@ public sealed record StorageCloudflareRuleOptions
 
     /// <summary>
     /// Gets URL path prefixes on the same host that stay public with <see cref="ProtectWholeHost"/>, such as the theme
-    /// assets of another connection (<c>/fraghunt/v2/</c>). Percent-encoded, starting and ending with <c>/</c>.
+    /// assets of another connection (<c>/theme/v2/</c>). Percent-encoded, starting and ending with <c>/</c>.
     /// </summary>
     public IReadOnlyList<string> PublicPathPrefixes { get; init; } = [];
 

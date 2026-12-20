@@ -118,7 +118,7 @@ const media = vectors.find((vector) => vector.name === "cloudflare-basic");
 const download = vectors.find((vector) => vector.name === "hmac-download-name");
 const objects = new Map([
   ["uploads/" + media.path, "media bytes"],
-  ["fraghunt/v2/css/site.css", "body{}"],
+  ["theme/v2/css/site.css", "body{}"],
   ["uploads/" + download.path, "demo bytes"],
 ]);
 const bucket = {
@@ -138,31 +138,31 @@ const env = (connections, keys) => ({
   DEBUG: "1",
 });
 const ctx = { waitUntil() {} };
-const fraghunt = env(
+const site = env(
   [
     { urlPathPrefix: "/uploads", scheme: "CloudflareHmac", lifetimeSeconds: 43200 },
-    { urlPathPrefix: "/fraghunt/v2", scheme: "None" },
+    { urlPathPrefix: "/theme/v2", scheme: "None" },
   ],
   [{ keyId: "k1", secret: media.secret }]);
 
 const realNow = Date.now;
 Date.now = () => media.now * 1000;
 try {
-  const get = (url, init) => worker.fetch(new Request(url, init), fraghunt, ctx);
+  const get = (url, init) => worker.fetch(new Request(url, init), site, ctx);
   const ok = await get(media.expectedUrl);
   expect("fetch: signed object", ok.status === 200 && (await ok.text()) === "media bytes", `${ok.status}`);
   expect("fetch: no token", (await get(media.expectedUrl.split("?")[0])).status === 403);
   expect("fetch: bad token", (await get(media.expectedUrl.slice(0, -2) + "AA")).status === 403);
   expect("fetch: parameter after token", (await get(media.expectedUrl + "&x=1")).status === 400);
-  expect("fetch: theme stays public", (await get("https://r3.example.test/fraghunt/v2/css/site.css")).status === 200);
+  expect("fetch: theme stays public", (await get("https://r3.example.test/theme/v2/css/site.css")).status === 200);
   expect("fetch: outside every connection", (await get("https://r3.example.test/private/a.txt")).status === 404);
-  expect("fetch: missing object", (await get("https://r3.example.test/fraghunt/v2/none.css")).status === 404);
+  expect("fetch: missing object", (await get("https://r3.example.test/theme/v2/none.css")).status === 404);
   expect("fetch: method", (await get(media.expectedUrl, { method: "POST", body: "x" })).status === 405);
   const head = await get(media.expectedUrl, { method: "HEAD" });
   expect("fetch: head", head.status === 200 && head.headers.get("ETag") === '"e"');
   const quiet = console.error;
   console.error = () => {};
-  const noKeys = await worker.fetch(new Request(media.expectedUrl), { ...fraghunt, SIGNING_KEYS: undefined }, ctx);
+  const noKeys = await worker.fetch(new Request(media.expectedUrl), { ...site, SIGNING_KEYS: undefined }, ctx);
   console.error = quiet;
   expect("fetch: no keys fails closed", noKeys.status === 500);
 

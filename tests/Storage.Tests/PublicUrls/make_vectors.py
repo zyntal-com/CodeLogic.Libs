@@ -76,7 +76,7 @@ SECRET_B = "fake-test-secret-BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB"
 NOW = 1_798_761_600 + 12_345  # 2027-01-01T03:25:45Z
 
 VECTORS = [
-    # FragHunt-like: R2 custom domain, connection prefix "uploads" added by Auto, 6 h window, 12 h lifetime.
+    # Typical setup: R2 custom domain, connection prefix "uploads" added by Auto, 6 h window, 12 h lifetime.
     dict(name="cloudflare-basic", scheme="CloudflareHmac", baseUrl="https://r3.example.test",
          mountPrefix="uploads", appendMountPrefix="Auto", path="m/0b3c2a1e-5f6d-4c7b-8a9e-112233445566.webp"),
     dict(name="cloudflare-reserved-characters", scheme="CloudflareHmac", baseUrl="https://r3.example.test",
