@@ -37,7 +37,7 @@ public sealed partial class S3StorageBackend
             {
                 var content = new MemoryStream(buffer, 0, first.Count, writable: false, publiclyVisible: true);
                 await using var contentLifetime = content.ConfigureAwait(false);
-                var request = NewPutRequest(key, content, options.ContentType, options.Metadata);
+                var request = NewPutRequest(key, content, options.ContentType, options.Metadata, options);
                 if (!sendConditions) { /* checked before the upload */ }
                 else if (!options.Overwrite)
                     request.IfNoneMatch = "*";
@@ -53,6 +53,8 @@ public sealed partial class S3StorageBackend
                 Key = key,
                 ContentType = options.ContentType
             };
+            if (!string.IsNullOrWhiteSpace(options.CacheControl)) initiate.Headers.CacheControl = options.CacheControl;
+            if (!string.IsNullOrWhiteSpace(options.ContentDisposition)) initiate.Headers.ContentDisposition = options.ContentDisposition;
             foreach (var (name, value) in options.Metadata)
                 initiate.Metadata[name] = value;
             // Not cancelled half-way: an upload the server created but whose id never came back could not be aborted.

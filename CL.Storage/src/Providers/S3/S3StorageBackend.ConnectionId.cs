@@ -206,7 +206,7 @@ public sealed partial class S3StorageBackend
             }
             else
             {
-                var request = NewPutRequest(key, source, options.ContentType, options.Metadata);
+                var request = NewPutRequest(key, source, options.ContentType, options.Metadata, options);
                 if (!sendConditions) { /* checked above */ }
                 else if (!options.Overwrite)
                     request.IfNoneMatch = "*";

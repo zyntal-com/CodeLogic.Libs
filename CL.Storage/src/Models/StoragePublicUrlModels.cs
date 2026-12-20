@@ -30,7 +30,11 @@ public sealed record StoragePublicUrl(
     public Uri ToUri() => new(Url, UriKind.Absolute);
 }
 
-/// <summary>Extras for one signed public URL. Only the <see cref="StorageUrlSigningScheme.Hmac"/> scheme carries them.</summary>
+/// <summary>
+/// Extras for one signed public URL. The <see cref="StorageUrlSigningScheme.Hmac"/> scheme carries
+/// <see cref="DownloadName"/>, <see cref="Disposition"/>, <see cref="ScopePath"/> and <see cref="ClientAddress"/>;
+/// the <see cref="StorageUrlSigningScheme.S3Query"/> scheme carries <see cref="Binding"/>.
+/// </summary>
 public sealed record StoragePublicUrlOptions
 {
     /// <summary>
@@ -57,7 +61,17 @@ public sealed record StoragePublicUrlOptions
     /// </summary>
     public IPAddress? ClientAddress { get; init; }
 
+    /// <summary>
+    /// Gets an opaque value signed into the URL, such as a hash of the visitor's session: URLs with different values
+    /// differ, and the value cannot be changed or removed without breaking the signature. It is not a secret (the URL
+    /// shows it) and the server does not compare it with anything. 1 to 128 ASCII letters, digits, <c>-</c>,
+    /// <c>.</c>, <c>_</c> or <c>~</c>. Only the <see cref="StorageUrlSigningScheme.S3Query"/> scheme carries it.
+    /// </summary>
+    public string? Binding { get; init; }
+
     internal bool HasExtras => DownloadName is not null || Disposition is not null || ScopePath is not null || ClientAddress is not null;
+
+    internal bool HasBinding => Binding is not null;
 }
 
 /// <summary>A connection's public URL settings, without any secret.</summary>

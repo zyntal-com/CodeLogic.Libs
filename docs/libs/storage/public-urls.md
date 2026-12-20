@@ -120,7 +120,7 @@ one window gets the same URL, so the CDN and the browser cache keep working. A U
 end of a window has `Lifetime − Window` left, which is why `Lifetime` must exceed `Window` by at least
 five minutes. With a 6-hour window and a 12-hour lifetime, every URL works for 6 to 12 hours.
 
-## The two schemes
+## The schemes
 
 ### CloudflareHmac
 
@@ -148,6 +148,44 @@ five minutes. With a 6-hour window and a 12-hour lifetime, every URL works for 6
   - `ClientAddress`: binds the token to one IP address. Off unless you pass one; mobile clients change
     addresses, so use it only for short-lived downloads.
 - The Cloudflare WAF function cannot check this format; use the Worker or your own host.
+
+### S3Query (checked by the S3 server itself)
+
+A standard S3 query-signed GET URL (AWS Signature Version 4, as AWS documents for presigned URLs), which the S3-compatible
+server checks itself: AWS S3, SeaweedFS, MinIO, Garage. You need no verifier, Worker or WAF rule, only a base URL that
+reaches the server with the `Host` header the URL was signed for (directly, or through a proxy or tunnel that keeps it),
+and a URL path that is the server's path-style object path, `/<bucket>/<key>`.
+
+```json
+"PublicUrl": {
+  "BaseUrl": "https://cdn.example.com/users",
+  "Signing": {
+    "Scheme": "S3Query",
+    "Keys": [ { "KeyId": "<access key id>", "Secret": "<secret access key>" } ],
+    "Region": "us-east-1",
+    "WindowSeconds": 3600,
+    "LifetimeSeconds": 7200,
+    "ParameterName": "session"
+  }
+}
+```
+
+The details:
+
+- **Keys:** a key is an S3 access key. Give it read access to the bucket only: anyone who sees a URL sees the key ID,
+  and a URL can be used for exactly the object and method it was signed for.
+- **Windows:** the signing time is the start of the window, so every URL for an object is identical within a window and
+  caches keep hitting. The server accepts it until `X-Amz-Date + X-Amz-Expires` (the lifetime).
+- **Bindings:** `StoragePublicUrlOptions.Binding` adds an opaque value, such as a hash of the visitor's session, as the
+  `ParameterName` parameter. Signature Version 4 signs every query parameter, so the server refuses the URL when the
+  value is changed or removed. Every session then gets its own URLs. That is no access check: anyone holding a URL can
+  use it until it expires. It does keep one visitor's URLs out of a shared cache.
+- **Methods:** a GET URL is refused for HEAD, as in AWS.
+- **R2:** Cloudflare R2 checks these URLs on its S3 API host only, not on a custom domain.
+- **Caching:** for private objects, store them with `Cache-Control: private` so a CDN in front does not keep a copy past
+  the URL's life.
+
+`Verify` checks these URLs too (the same canonical request), for tests and for hosts that serve the files themselves.
 
 ## Verifying a request
 

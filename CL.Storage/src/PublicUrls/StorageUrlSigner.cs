@@ -27,6 +27,8 @@ internal sealed class StorageUrlSigningKey(string id, string secret)
 /// <param name="Key">The signing key.</param>
 /// <param name="ParameterName">The token query parameter.</param>
 /// <param name="Extras">The prepared extras, or null.</param>
+/// <param name="Host">The base URL's host and non-default port, lowercase (the S3 <c>Host</c> header).</param>
+/// <param name="Region">The S3 signing region.</param>
 internal readonly record struct StorageUrlSignRequest(
     string UrlPath,
     string[] Segments,
@@ -35,7 +37,9 @@ internal readonly record struct StorageUrlSignRequest(
     long ExpiresAt,
     StorageUrlSigningKey Key,
     string ParameterName,
-    StoragePreparedUrlOptions? Extras);
+    StoragePreparedUrlOptions? Extras,
+    string Host = "",
+    string Region = "");
 
 /// <summary>What a signer needs to check the token of one request.</summary>
 /// <param name="UrlPath">The request's URL path in canonical encoding.</param>
@@ -61,11 +65,13 @@ internal readonly record struct StorageUrlVerifyRequest(
 /// <param name="Disposition">The presentation.</param>
 /// <param name="ScopePath">The connection-relative scope folder.</param>
 /// <param name="ClientAddress">The client address in canonical text.</param>
+/// <param name="Binding">The opaque value signed into an S3 query URL.</param>
 internal sealed record StoragePreparedUrlOptions(
     string? DownloadName,
     StorageContentDisposition? Disposition,
     string? ScopePath,
-    string? ClientAddress);
+    string? ClientAddress,
+    string? Binding = null);
 
 /// <summary>
 /// A signing scheme: how a token is added to a URL and checked again. A new scheme is a new subclass and a case in
@@ -78,6 +84,9 @@ internal abstract class StorageUrlSigner
     /// <summary>Whether the scheme can carry signed extras (download name, scope, client address).</summary>
     public abstract bool SupportsExtras { get; }
 
+    /// <summary>Whether the scheme can carry <see cref="StoragePublicUrlOptions.Binding"/>.</summary>
+    public virtual bool SupportsBinding => false;
+
     /// <summary>Appends <c>?</c> and the token to <paramref name="url"/>, which ends with the URL path.</summary>
     public abstract void AppendToken(StringBuilder url, in StorageUrlSignRequest request);
 
@@ -89,6 +98,7 @@ internal abstract class StorageUrlSigner
         StorageUrlSigningScheme.None => null,
         StorageUrlSigningScheme.CloudflareHmac => CloudflareHmacUrlSigner.Instance,
         StorageUrlSigningScheme.Hmac => HmacV1UrlSigner.Instance,
+        StorageUrlSigningScheme.S3Query => S3QueryUrlSigner.Instance,
         _ => throw new ArgumentOutOfRangeException(nameof(scheme), scheme, "Unknown signing scheme.")
     };
 

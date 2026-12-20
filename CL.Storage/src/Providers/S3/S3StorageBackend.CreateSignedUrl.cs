@@ -100,7 +100,7 @@ public sealed partial class S3StorageBackend
         catch (Exception error) { return Result<StorageItem>.Failure(Map(error, "Get S3 directory info")); }
     }
 
-    private PutObjectRequest NewPutRequest(string key, Stream source, string? contentType, IReadOnlyDictionary<string, string>? metadata)
+    private PutObjectRequest NewPutRequest(string key, Stream source, string? contentType, IReadOnlyDictionary<string, string>? metadata, StorageUploadOptions? headers = null)
     {
         var request = new PutObjectRequest
         {
@@ -113,6 +113,8 @@ public sealed partial class S3StorageBackend
             DisableDefaultChecksumValidation = _disableChecksumValidation
         };
         if (!string.IsNullOrWhiteSpace(contentType)) request.ContentType = contentType;
+        if (!string.IsNullOrWhiteSpace(headers?.CacheControl)) request.Headers.CacheControl = headers.CacheControl;
+        if (!string.IsNullOrWhiteSpace(headers?.ContentDisposition)) request.Headers.ContentDisposition = headers.ContentDisposition;
         if (metadata is not null)
             foreach (var (name, value) in metadata) request.Metadata[name] = value;
         return request;

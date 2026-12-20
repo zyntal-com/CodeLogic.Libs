@@ -218,7 +218,7 @@ public static partial class StorageSync
                 new StagedWriteRequest
                 {
                     Path = toPath,
-                    Upload = new StorageUploadOptions { CreateParents = true, ContentType = version.ContentType, Metadata = version.Metadata },
+                    Upload = new StorageUploadOptions { CreateParents = true, ContentType = version.ContentType, CacheControl = version.CacheControl, ContentDisposition = version.ContentDisposition, Metadata = version.Metadata },
                     ExpectedLength = version.Size
                 },
                 (offset, token) => destination.DownloadAsync(fromPath, new StorageDownloadOptions { Offset = offset, VersionId = version.VersionId }, token),

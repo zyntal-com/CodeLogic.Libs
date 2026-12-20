@@ -44,6 +44,8 @@ public sealed class StoragePublicUrlPolicy : IStoragePublicUrlService
         LifetimeSeconds = signing.LifetimeSeconds;
         ClockSkewSeconds = signing.ClockSkewSeconds;
         ParameterName = signing.ParameterName;
+        Region = signing.Region;
+        Host = _origin[(_origin.IndexOf("://", StringComparison.Ordinal) + 3)..];
         _signedPrefixes = NormalizePrefixes(signing.SignedPrefixes);
         _exemptPrefixes = NormalizePrefixes(signing.ExemptPrefixes);
         Info = new StoragePublicUrlInfo(
@@ -66,6 +68,12 @@ public sealed class StoragePublicUrlPolicy : IStoragePublicUrlService
     internal StorageUrlSigner? Signer { get; }
     internal StorageUrlSigningKey[] Keys { get; }
     internal long WindowSeconds { get; }
+
+    /// <summary>The base URL's host and non-default port (the S3 <c>Host</c> header).</summary>
+    internal string Host { get; }
+
+    /// <summary>The S3 signing region.</summary>
+    internal string Region { get; }
     internal long LifetimeSeconds { get; }
     internal long ClockSkewSeconds { get; }
     internal string ParameterName { get; }
@@ -180,8 +188,19 @@ public sealed class StoragePublicUrlPolicy : IStoragePublicUrlService
     /// <summary>Validates per-URL extras once for a call or a batch.</summary>
     private Result<StoragePreparedUrlOptions?> Prepare(StoragePublicUrlOptions? options)
     {
-        if (options is null || !options.HasExtras)
+        if (options is null || (!options.HasExtras && !options.HasBinding))
             return Result<StoragePreparedUrlOptions?>.Success(null);
+        if (options.HasBinding)
+        {
+            if (Signer is not { SupportsBinding: true })
+                return Result<StoragePreparedUrlOptions?>.Failure(StorageErrors.Unsupported(
+                    $"A binding needs the S3Query signing scheme; this connection uses {Info.Scheme}."));
+            if (!StoragePublicUrlValidation.IsValidBinding(options.Binding))
+                return Result<StoragePreparedUrlOptions?>.Failure(StorageErrors.InvalidPath(
+                    "Binding must be 1 to 128 ASCII letters, digits, '-', '.', '_' or '~'."));
+            if (!options.HasExtras)
+                return Result<StoragePreparedUrlOptions?>.Success(new StoragePreparedUrlOptions(null, null, null, null, options.Binding));
+        }
         if (Signer is not { SupportsExtras: true })
             return Result<StoragePreparedUrlOptions?>.Failure(StorageErrors.Unsupported(
                 $"Download names, folder scopes and client binding need the Hmac signing scheme; this connection uses {Info.Scheme}."));
@@ -201,7 +220,8 @@ public sealed class StoragePublicUrlPolicy : IStoragePublicUrlService
             options.DownloadName,
             options.Disposition,
             scope,
-            options.ClientAddress is null ? null : CanonicalAddress(options.ClientAddress)));
+            options.ClientAddress is null ? null : CanonicalAddress(options.ClientAddress),
+            options.Binding));
     }
 
     private Result<StoragePublicUrl> Build(string? path, StoragePreparedUrlOptions? extras, long now, bool sign)
@@ -222,7 +242,7 @@ public sealed class StoragePublicUrlPolicy : IStoragePublicUrlService
             return extras is null
                 ? Result<StoragePublicUrl>.Success(new StoragePublicUrl(_origin + urlPath, normalized, false, null, null))
                 : Result<StoragePublicUrl>.Failure(StorageErrors.Unsupported(
-                    "The path is not signed, so its URL cannot carry a download name, folder scope or client binding."));
+                    "The path is not signed, so its URL cannot carry a download name, folder scope, client binding or binding."));
         }
         if (extras?.ScopePath is { } scope && !normalized.StartsWith(scope + "/", StringComparison.Ordinal))
             return Result<StoragePublicUrl>.Failure(StorageErrors.InvalidPath("The path is not inside ScopePath."));
@@ -235,7 +255,7 @@ public sealed class StoragePublicUrlPolicy : IStoragePublicUrlService
         var key = Keys[0];
         var url = new StringBuilder(_origin.Length + urlPath.Length + 160).Append(_origin).Append(urlPath);
         Signer!.AppendToken(url, new StorageUrlSignRequest(
-            urlPath, encoded, _rootEncodedSegments.Length, issuedAt, expiresAt, key, ParameterName, extras));
+            urlPath, encoded, _rootEncodedSegments.Length, issuedAt, expiresAt, key, ParameterName, extras, Host, Region));
         return Result<StoragePublicUrl>.Success(new StoragePublicUrl(
             url.ToString(), normalized, true, key.Id, DateTimeOffset.FromUnixTimeSeconds(expiresAt)));
     }

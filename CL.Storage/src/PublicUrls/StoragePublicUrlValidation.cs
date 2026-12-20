@@ -13,6 +13,9 @@ internal static class StoragePublicUrlValidation
     public const int MaximumClockSkewSeconds = 900;
     public const int MinimumSecretBytes = 32;
 
+    /// <summary>The shortest secret access key an S3Query key may have.</summary>
+    public const int MinimumS3SecretBytes = 8;
+
     /// <summary>The query parameters of an Hmac (v1) token besides the token itself.</summary>
     public static readonly string[] HmacParameterNames = ["exp", "kid", "scope", "dl", "disp", "ip"];
 
@@ -22,7 +25,7 @@ internal static class StoragePublicUrlValidation
         if (!Enum.IsDefined(config.AppendMountPrefix))
             yield return $"{prefix}AppendMountPrefix must be Auto, Always or Never";
         if (!Enum.IsDefined(signing.Scheme))
-            yield return $"{prefix}Signing.Scheme must be None, CloudflareHmac or Hmac";
+            yield return $"{prefix}Signing.Scheme must be None, CloudflareHmac, Hmac or S3Query";
         var signed = signing.Scheme != StorageUrlSigningScheme.None;
 
         if (!config.IsEnabled)
@@ -64,8 +67,10 @@ internal static class StoragePublicUrlValidation
             if (!seen.Add(key.KeyId))
                 yield return $"{name}: the key ID is listed more than once";
             // Only lengths and character classes are reported, never the value.
-            if (Encoding.UTF8.GetByteCount(key.Secret ?? string.Empty) < MinimumSecretBytes)
-                yield return $"{name}: Secret must be at least {MinimumSecretBytes} bytes";
+            // An S3Query key is the server's own secret access key, whose length the server decides (MinIO allows 8).
+            var minimum = signing.Scheme == StorageUrlSigningScheme.S3Query ? MinimumS3SecretBytes : MinimumSecretBytes;
+            if (Encoding.UTF8.GetByteCount(key.Secret ?? string.Empty) < minimum)
+                yield return $"{name}: Secret must be at least {minimum} bytes";
             else if (!IsValidSecret(key.Secret!))
                 yield return $"{name}: Secret cannot contain control characters, '\"' or '\\'";
         }
@@ -83,6 +88,10 @@ internal static class StoragePublicUrlValidation
             yield return "ParameterName must be 1 to 32 ASCII letters, digits, '-' or '_'";
         else if (signing.Scheme == StorageUrlSigningScheme.Hmac && HmacParameterNames.Contains(signing.ParameterName, StringComparer.Ordinal))
             yield return $"ParameterName cannot be one of the Hmac token's own parameters ({string.Join(", ", HmacParameterNames)})";
+        else if (signing.Scheme == StorageUrlSigningScheme.S3Query && signing.ParameterName.StartsWith("X-Amz-", StringComparison.OrdinalIgnoreCase))
+            yield return "ParameterName cannot start with 'X-Amz-' (the S3 signature's own parameters)";
+        if (signing.Scheme == StorageUrlSigningScheme.S3Query && !IsValidRegion(signing.Region))
+            yield return "Region must be 1 to 32 lowercase ASCII letters, digits or '-'";
 
         foreach (var error in PrefixErrors(signing.SignedPrefixes, "SignedPrefixes"))
             yield return error;
@@ -102,6 +111,13 @@ internal static class StoragePublicUrlValidation
     public static bool IsValidKeyId(string? value) =>
         !string.IsNullOrEmpty(value) && value.Length <= 32 &&
         value.All(character => char.IsAsciiLetterOrDigit(character) || character is '.' or '-' or '_');
+
+    public static bool IsValidRegion(string? value) =>
+        value is { Length: > 0 and <= 32 } && value.All(character => character is (>= 'a' and <= 'z') or (>= '0' and <= '9') or '-');
+
+    /// <summary>Whether a binding value is 1 to 128 RFC 3986 unreserved characters (it then needs no encoding).</summary>
+    public static bool IsValidBinding(string? value) =>
+        value is { Length: > 0 and <= 128 } && value.All(StorageUrlEncoding.IsUnreserved);
 
     public static bool IsValidParameterName(string? value) =>
         !string.IsNullOrEmpty(value) && value.Length <= 32 &&

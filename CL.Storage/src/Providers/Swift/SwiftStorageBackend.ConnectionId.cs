@@ -208,6 +208,10 @@ public sealed partial class SwiftStorageBackend
                 request.Content = new StreamContent(new NonDisposingReadStream(source));
                 if (!string.IsNullOrWhiteSpace(options.ContentType))
                     request.Content.Headers.ContentType = MediaTypeHeaderValue.Parse(options.ContentType);
+                if (!string.IsNullOrWhiteSpace(options.CacheControl))
+                    request.Content.Headers.TryAddWithoutValidation("Cache-Control", options.CacheControl);
+                if (!string.IsNullOrWhiteSpace(options.ContentDisposition))
+                    request.Content.Headers.TryAddWithoutValidation("Content-Disposition", options.ContentDisposition);
                 if (!options.Overwrite) request.Headers.TryAddWithoutValidation("If-None-Match", "*");
                 foreach (var (name, value) in options.Metadata)
                     request.Headers.TryAddWithoutValidation("X-Object-Meta-" + name, value);

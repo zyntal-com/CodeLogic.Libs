@@ -59,7 +59,7 @@ public sealed class PublicUrlConfigTests
         { "bad exempt prefix", c => c.Signing.ExemptPrefixes = ["a/../b"], "PublicUrl.Signing.ExemptPrefixes[0] is invalid: the path contains a '.' or '..' segment" },
         { "backslash prefix", c => c.Signing.ExemptPrefixes = ["a\\b"], "PublicUrl.Signing.ExemptPrefixes[0] is invalid: the path contains a backslash" },
         { "unknown mode", c => c.AppendMountPrefix = (StoragePublicUrlPrefixMode)9, "PublicUrl.AppendMountPrefix must be Auto, Always or Never" },
-        { "unknown scheme", c => c.Signing.Scheme = (StorageUrlSigningScheme)9, "PublicUrl.Signing.Scheme must be None, CloudflareHmac or Hmac" },
+        { "unknown scheme", c => c.Signing.Scheme = (StorageUrlSigningScheme)9, "PublicUrl.Signing.Scheme must be None, CloudflareHmac, Hmac or S3Query" },
     };
 
     [Theory]

@@ -7,7 +7,7 @@ Additive: no existing API or behaviour changes. `IStorageSignedUrlService` and S
 ### Added
 
 - A `PublicUrl` section on every connection type, local folders included: `BaseUrl`, `AppendMountPrefix`
-  (`Auto`, `Always`, `Never`), `RequireHttps`, and `Signing` with `Scheme` (`None`, `CloudflareHmac`, `Hmac`),
+  (`Auto`, `Always`, `Never`), `RequireHttps`, and `Signing` with `Scheme` (`None`, `CloudflareHmac`, `Hmac`, `S3Query`),
   `Keys` (the first signs, all verify), `WindowSeconds`, `LifetimeSeconds`, `ClockSkewSeconds`, `ParameterName`,
   `SignedPrefixes` and `ExemptPrefixes`. Settings are validated (32-byte secrets, lifetime of at least one window
   plus five minutes and at most seven days, HTTPS unless allowed, safe parameter names), and secrets never appear
@@ -23,6 +23,14 @@ Additive: no existing API or behaviour changes. `IStorageSignedUrlService` and S
 - `StorageCloudflareRules.Build` writes the WAF custom rule and the Cache Rule for a connection, with secret
   placeholders unless asked otherwise.
 - `StorageLibraryOptions.TimeProvider`, the clock public URLs use.
+- The `S3Query` scheme: S3 query-signed GET URLs (AWS Signature Version 4) that the S3-compatible server checks
+  itself (AWS S3, SeaweedFS, MinIO, Garage), with the signing time fixed per window so URLs stay stable, and
+  `Signing.Region`. `StoragePublicUrlOptions.Binding` signs an opaque value (such as a session hash) into the URL as
+  `ParameterName`, so every session gets its own URLs. S3Query keys are the server's access keys (secrets of 8+
+  bytes). Checked against AWS's documented example and live against SeaweedFS.
+- `StorageUploadOptions.CacheControl` and `ContentDisposition`, stored by S3, Azure Blob, Google Cloud Storage and
+  Swift (file-system providers ignore them, as they do `ContentType`), kept by copies and by sync, and reported as
+  `StorageItem.CacheControl` and `ContentDisposition` by single-object lookups.
 - Key rotation and other `PublicUrl` changes apply live without replacing the connection's backend.
 - A Cloudflare Worker sample (`samples/Storage.PublicUrls.Worker`, not in the package) that verifies both schemes
   in front of an R2 binding, and a docs page, *Public Object URLs*.

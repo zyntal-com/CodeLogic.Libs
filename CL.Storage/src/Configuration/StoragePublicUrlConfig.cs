@@ -35,7 +35,20 @@ public enum StorageUrlSigningScheme
     /// The library's own versioned token (<c>v1</c>) for its verifiers and Cloudflare Workers: expiry and key ID in
     /// the URL, HMAC-SHA256, and optional signed extras (download name, folder scope, client address).
     /// </summary>
-    Hmac = 2
+    Hmac = 2,
+    /// <summary>
+    /// An S3 query-signed GET URL (AWS Signature Version 4 query authentication), which the S3-compatible server checks
+    /// itself: AWS S3, SeaweedFS, MinIO, Garage. No verifier or edge rule is needed when the base URL points at that
+    /// server (directly or through a proxy that keeps the <c>Host</c> header) and the URL path is the server's path-style
+    /// object path, <c>/&lt;bucket&gt;/&lt;key&gt;</c>: for example a base URL <c>https://cdn.example.com/media</c> for
+    /// bucket <c>media</c>. A key's <see cref="StorageUrlSigningKeyConfig.KeyId"/> is the access key ID and its
+    /// <see cref="StorageUrlSigningKeyConfig.Secret"/> the secret access key; give it read access only.
+    /// <see cref="StorageUrlSigningConfig.Region"/> is the signing region. The signing time is the start of the window,
+    /// so every URL signed within one window is identical. <see cref="StoragePublicUrlOptions.Binding"/> is signed into
+    /// the URL as <see cref="StorageUrlSigningConfig.ParameterName"/>, giving, for example, every session its own URLs.
+    /// Cloudflare R2 checks these only on its S3 API host, not on a custom domain.
+    /// </summary>
+    S3Query = 3
 }
 
 /// <summary>Public object URLs for one connection: a base URL and optional signed, expiring tokens.</summary>
@@ -82,6 +95,7 @@ public sealed class StoragePublicUrlConfig
             LifetimeSeconds = Signing.LifetimeSeconds,
             ClockSkewSeconds = Signing.ClockSkewSeconds,
             ParameterName = Signing.ParameterName,
+            Region = Signing.Region,
             SignedPrefixes = [.. Signing.SignedPrefixes ?? []],
             ExemptPrefixes = [.. Signing.ExemptPrefixes ?? []]
         }
@@ -139,6 +153,13 @@ public sealed class StorageUrlSigningConfig
     public string ParameterName { get; set; } = DefaultParameterName;
 
     /// <summary>
+    /// Gets or sets the signing region of the <see cref="StorageUrlSigningScheme.S3Query"/> scheme: the region the S3
+    /// server expects (<c>us-east-1</c> for most self-hosted servers). Other schemes ignore it.
+    /// </summary>
+    [ConfigField(Label = "S3 signing region", Group = "Public URLs", Order = 98)]
+    public string Region { get; set; } = "us-east-1";
+
+    /// <summary>
     /// Gets or sets connection-relative path prefixes whose URLs are signed; empty signs every path. A prefix covers
     /// itself and everything below it (<c>uploads/m</c> covers <c>uploads/m/a.webp</c>, not <c>uploads/media</c>).
     /// </summary>
@@ -154,7 +175,7 @@ public sealed class StorageUrlSigningConfig
     public override string ToString() =>
         $"Signing {{ Scheme = {Scheme}, Keys = [{string.Join(", ", (Keys ?? []).Select(key => key?.KeyId))}], " +
         $"WindowSeconds = {WindowSeconds}, LifetimeSeconds = {LifetimeSeconds}, ClockSkewSeconds = {ClockSkewSeconds}, " +
-        $"ParameterName = {ParameterName} }}";
+        $"ParameterName = {ParameterName}, Region = {Region} }}";
 }
 
 /// <summary>One signing key: an ID and a secret of at least 32 bytes.</summary>
