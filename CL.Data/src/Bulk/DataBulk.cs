@@ -212,6 +212,7 @@ public sealed class DataBulk<T>
             // its metadata query): an interrupted copy leaves the session dirty.
             dirty = used is not null;
             var error = _db.Executor.Map(ex, ct);
+            _db.Transaction?.NoteFailure(error);   // the copy runs outside DataTransaction.ExecuteAsync, which notes other failures
             return Failed(table, error);
         }
         finally

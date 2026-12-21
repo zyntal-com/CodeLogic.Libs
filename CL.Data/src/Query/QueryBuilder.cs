@@ -123,6 +123,9 @@ public sealed class QueryBuilder<T>
     /// <summary>True when the entities this query returns are tracked by a unit of work.</summary>
     public bool IsTracking => _state.Tracker is not null;
 
+    /// <summary>The unit of work that tracks this query's entities, or null.</summary>
+    internal DataUnitOfWork? Tracker => _state.Tracker;
+
     /// <summary>This query, tracked by <paramref name="work"/>.</summary>
     internal QueryBuilder<T> TrackedBy(DataUnitOfWork work) => With(_state with { Tracker = work });
 

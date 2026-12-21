@@ -59,15 +59,7 @@ internal static class ReadPlanner
             filter = And(filter, new BinaryExpr(SqlBinaryOperator.Equal, new ColumnExpr(names.Of(tenant), alias), new ParameterExpr(value)));
         }
 
-        if (map.TypeFilter is { } types)
-        {
-            // Rows of the types this map reads in an inheritance hierarchy (one table, a discriminator column).
-            var column = new ColumnExpr(names.Of(types.Column), alias);
-            SqlExpr condition = types.Values.Length == 1
-                ? new BinaryExpr(SqlBinaryOperator.Equal, column, new ParameterExpr(SqlParameterValue.ForColumn(types.Values[0], types.Column)))
-                : new InListExpr(column, types.Values.Select(v => (SqlExpr)new ParameterExpr(SqlParameterValue.ForColumn(v, types.Column))).ToArray());
-            filter = And(filter, condition);
-        }
+        filter = And(filter, TypeCondition(map, names, alias));
 
         foreach (var user in db.Options.Filters)
         {
@@ -79,6 +71,18 @@ internal static class ReadPlanner
             filter = And(filter, condition.Value);
         }
         return Result<SqlExpr?>.Success(filter);
+    }
+
+    /// <summary>
+    /// The rows of the types <paramref name="map"/> reads in an inheritance hierarchy (one table, a discriminator column);
+    /// null for any other mapping.
+    /// </summary>
+    internal static SqlExpr? TypeCondition(EntityMap map, EntityNames names, string? alias = null)
+    {
+        if (map.TypeFilter is not { } types) return null;
+        var column = new ColumnExpr(names.Of(types.Column), alias);
+        var values = types.Values.Select(v => new ParameterExpr(SqlParameterValue.ForColumn(v, types.Column))).ToArray();
+        return values.Length == 1 ? new BinaryExpr(SqlBinaryOperator.Equal, column, values[0]) : new InListExpr(column, values);
     }
 
     /// <summary><c>key = @k</c> for <paramref name="key"/>, validating its size.</summary>

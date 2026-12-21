@@ -1,5 +1,26 @@
 # Changelog
 
+## 5.0 audit round 8: honest commits, inheritance keys, unit of work
+
+### Fixed
+
+- **PostgreSQL: a commit no longer reports success after a failed stream, bulk copy or `WithConnectionAsync` call in the transaction.** The server had already discarded the transaction and answered the `COMMIT` with a rollback, so every write in it was lost without an error. These paths now mark the transaction like any failed statement: later statements and the commit return `data.transaction_aborted`. On MySQL and SQL Server the same applies after a deadlock there, where later statements ran outside the transaction. `InTransactionAsync` also runs the unit again when a bulk copy was the deadlock victim.
+- **Inheritance (`[Discriminator]`): work by key stays inside the repository's type.** `Repository<Dog>().DeleteByIdAsync(id)`, `DeleteAsync`, `UpdateAsync` and the counters changed or deleted a cat with that key, `GetByIdAsync` failed instead of returning null, and `Retention.PurgeAsync<Dog>()` purged every type's rows. The base type's repository still covers every row.
+- **Unit of work, tracked collections:**
+  - Children moved to another parent are no longer deleted when their old parent is removed in the same save, and are updated before it goes.
+  - A child whose foreign key was pointed at another parent before it was taken out of the list is moved, not deleted.
+  - A move taken back after a failed save is no longer saved, and a foreign key set after a saved move or `Relate` is no longer put back.
+  - Removing a parent also deletes the children taken out of its list before (they were left behind, or blocked the delete).
+- **`DataBatch.Add` with a query of a unit of work returns tracked entities** (edits to them were not saved), and a query with a `ReadAfter` token of its own makes the batch read the primary.
+- **`ReadAfter` views no longer read from the result or entity cache**, which could return a result from before the write.
+- **`PasswordProvider`: every caller refused during a rotation goes on with the new password.** Only the first one did; the others failed with `data.access_denied`, or because the pool they were opening from had been closed.
+- **A restore compares each rows file with its recorded SHA-256 while it inserts the rows**, not only before: a file replaced in between passed a signed restore.
+
+### Performance
+
+- **`SaveChangesAsync` inserts new rows of one type together** instead of one statement each: 3,000 new children take about 60 ms instead of 2,300 ms on PostgreSQL and MySQL (local containers). A save interceptor may now see several entities in one `EntitySaveContext`.
+- **Planning a save no longer grows with the square of its rows**: deleting a parent with 3,000 children takes about 35 ms instead of 3 s on SQLite, and half as long on the server databases.
+
 ## 5.0 MySQL upserts without gap locks
 
 ### Fixed

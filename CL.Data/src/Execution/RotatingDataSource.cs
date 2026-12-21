@@ -21,14 +21,14 @@ internal sealed class RotatingDataSource(
 
     private bool Fresh => _current is not null && time.GetElapsedTime(Volatile.Read(ref _fetchedAt)) < refresh;
 
-    /// <summary>The pool for the current password; asks for the password when it is due (or <paramref name="force"/>d). Returns whether the password changed.</summary>
-    private async ValueTask<(DbDataSource Source, bool Changed)> CurrentAsync(bool force, CancellationToken ct)
+    /// <summary>The pool for the current password; asks for the password when it is due (or <paramref name="force"/>d). </summary>
+    private async ValueTask<DbDataSource> CurrentAsync(bool force, CancellationToken ct)
     {
-        if (!force && Fresh) return (_current!, false);
+        if (!force && Fresh) return _current!;
         await _gate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            if (!force && Fresh) return (_current!, false);
+            if (!force && Fresh) return _current!;
             string password;
             try
             {
@@ -39,15 +39,15 @@ internal sealed class RotatingDataSource(
             {
                 // The secret store is down: the password we have may well still be good.
                 Volatile.Write(ref _fetchedAt, time.GetTimestamp());
-                return (_current, false);
+                return _current;
             }
             Volatile.Write(ref _fetchedAt, time.GetTimestamp());
-            if (_current is not null && string.Equals(password, _password, StringComparison.Ordinal)) return (_current, false);
+            if (_current is not null && string.Equals(password, _password, StringComparison.Ordinal)) return _current;
             var old = _current;
             _current = create(password);
             _password = password;
             if (old is not null) await old.DisposeAsync().ConfigureAwait(false);   // idle sessions close now, busy ones when returned
-            return (_current, true);
+            return _current;
         }
         finally
         {
@@ -57,7 +57,7 @@ internal sealed class RotatingDataSource(
 
     /// <inheritdoc />
     protected override DbConnection CreateDbConnection() =>
-        CurrentAsync(false, default).AsTask().GetAwaiter().GetResult().Source.CreateConnection();
+        CurrentAsync(false, default).AsTask().GetAwaiter().GetResult().CreateConnection();
 
     /// <inheritdoc />
     protected override DbConnection OpenDbConnection() => OpenDbConnectionAsync(default).AsTask().GetAwaiter().GetResult();
@@ -65,7 +65,7 @@ internal sealed class RotatingDataSource(
     /// <inheritdoc />
     protected override async ValueTask<DbConnection> OpenDbConnectionAsync(CancellationToken cancellationToken = default)
     {
-        var (source, _) = await CurrentAsync(false, cancellationToken).ConfigureAwait(false);
+        var source = await CurrentAsync(false, cancellationToken).ConfigureAwait(false);
         try
         {
             return await source.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
@@ -73,9 +73,10 @@ internal sealed class RotatingDataSource(
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             // Refused: the password may have been rotated before its refresh was due. Ask once more, and go again only
-            // when the answer is a different password.
-            var (renewed, changed) = await CurrentAsync(true, cancellationToken).ConfigureAwait(false);
-            if (!changed) throw;
+            // when that gives another pool than the one that failed. Another caller may have renewed it meanwhile (and closed
+            // the pool this one was opening from), so the pools are compared, not whether this call changed the password.
+            var renewed = await CurrentAsync(true, cancellationToken).ConfigureAwait(false);
+            if (ReferenceEquals(renewed, source)) throw;
             return await renewed.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
         }
     }

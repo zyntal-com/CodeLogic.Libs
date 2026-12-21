@@ -184,8 +184,7 @@ public static class WritePlanner
         var key = accessor.GetKey(entity);
         var tenantScope = TenantPredicate(map, names, ctx);
         if (tenantScope.IsFailure) return tenantScope.Error!;
-        var where = KeyPredicate(map, names, key);
-        where = And(where, tenantScope.Value);
+        var where = And(And(KeyPredicate(map, names, key), tenantScope.Value), TypeScope(map, names))!;
 
         Action? onSuccess = null;
         ColumnMap[] returned = [];
@@ -279,7 +278,7 @@ public static class WritePlanner
     {
         var tenantScope = TenantPredicate(map, names, ctx);
         if (tenantScope.IsFailure) return tenantScope.Error!;
-        var where = And(KeyPredicate(map, names, key), tenantScope.Value);
+        var where = And(And(KeyPredicate(map, names, key), tenantScope.Value), TypeScope(map, names));
         // A null token is checked like any other value (IS NULL), as an update does: skipping it would delete an unseen version.
         if (checkToken && map.ConcurrencyToken is { } t) where = And(where, Equal(names.Of(t), token, t));
         var table = TableOf(map, names, ctx);
@@ -542,7 +541,7 @@ public static class WritePlanner
 
         var tenantScope = TenantPredicate(map, names, ctx);
         if (tenantScope.IsFailure) return tenantScope.Error!;
-        var where = And(KeyPredicate(map, names, key), tenantScope.Value);
+        var where = And(And(KeyPredicate(map, names, key), tenantScope.Value), TypeScope(map, names));
         if (map.SoftDelete is { } soft) where = And(where, new IsNullExpr(new ColumnExpr(names.Of(soft))));
         return new WriteCommand(new UpdateStatement(TableOf(map, names, ctx), set) { Where = where }, WriteKind.Update, names.Table, 1,
             Tags(names.Table, key));
@@ -569,7 +568,13 @@ public static class WritePlanner
         return where!;
     }
 
-    /// <summary><c>tenant = @tenant</c> when the entity is tenant-scoped and a tenant is set.</summary>
+    /// <summary>
+    /// Keeps a write by key through a derived type of an inheritance hierarchy to that type's rows: the types share one table
+    /// and one key space, so the key alone may name a row of another type. The base type covers every row.
+    /// </summary>
+    private static SqlExpr? TypeScope(EntityMap map, EntityNames names) =>
+        map.HierarchyRoot is null ? null : CL.Data.Query.ReadPlanner.TypeCondition(map, names);
+
     /// <summary>
     /// The tenant condition for an update, delete or counter change of <paramref name="map"/>: null for entities without
     /// <c>[TenantKey]</c>, <c>data.tenant_missing</c> when the entity has one but no tenant is set. Writes are scoped exactly

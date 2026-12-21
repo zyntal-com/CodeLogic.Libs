@@ -65,7 +65,7 @@ var orders = await db.ReadAfter(token).Query<Order>().Where(o => o.CustomerId ==
 A replica serves the read only once it has replayed up to the token; until then the read goes to the primary
 (`PreferReplica`) or fails with `data.no_healthy_node` (`ReplicaOnly`). The token is a PostgreSQL WAL position or a
 MySQL GTID set (GTID mode must be on); SQL Server and SQLite return `data.unsupported`. A token that was tampered with
-is never reached, so it is treated as above.
+is never reached, so it is treated as above. Reads of a `ReadAfter` view are never served from the result or entity cache.
 
 ## Lag probes
 
