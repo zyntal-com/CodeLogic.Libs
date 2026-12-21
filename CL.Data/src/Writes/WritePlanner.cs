@@ -437,21 +437,33 @@ public static class WritePlanner
                 // Duplicates must not eat into the range of an int identity; a 64-bit one has values to spare.
                 CheckBeforeInsert = identityGenerated && map.Identity!.ValueType != typeof(long) && map.Identity.ValueType != typeof(ulong),
             };
+            // Fail before writing when a conflicting row belongs to another tenant or, through a derived type of a hierarchy,
+            // to another type, so the caller gets an error rather than a silent no-op or an overwritten row. For tenants the
+            // SQL guard above still protects against a row inserted in between.
             if (!ignore && map.TenantKey is { } tenantColumn)
+                AddConflictCheck(entity => new BinaryExpr(SqlBinaryOperator.NotEqual, new ColumnExpr(names.Of(tenantColumn)),
+                    new ParameterExpr(SqlParameterValue.ForColumn(accessor.GetValue(entity, tenantColumn.Ordinal), tenantColumn))), null, null);
+            if (!ignore && map is { HierarchyRoot: not null, TypeFilter: { } types })
+                AddConflictCheck(null, new InListExpr(new ColumnExpr(names.Of(types.Column)),
+                    types.Values.Select(v => (SqlExpr)new ParameterExpr(SqlParameterValue.ForColumn(v, types.Column))).ToArray(), Negated: true),
+                    $"A row in '{names.Table}' with the same key is not a {map.ClrType.Name}.");
+
+            void AddConflictCheck(Func<T, SqlExpr>? perRow, SqlExpr? common, string? message)
             {
-                // Fail before writing when a conflicting row belongs to another tenant, so the caller gets an error rather
-                // than a silent no-op. The SQL guard above still protects against a row inserted in between.
                 List<SqlExpr> matches = new(chunk.Length);
                 foreach (var entity in chunk)
                 {
                     SqlExpr? match = null;
+                    var complete = true;
                     foreach (var column in conflict)
-                        match = And(match, Equal(names.Of(column), accessor.GetValue(entity, column.Ordinal), column));
-                    var owner = accessor.GetValue(entity, tenantColumn.Ordinal);
-                    match = And(match, new BinaryExpr(SqlBinaryOperator.NotEqual, new ColumnExpr(names.Of(tenantColumn)),
-                        new ParameterExpr(SqlParameterValue.ForColumn(owner, tenantColumn))));
-                    matches.Add(match!);
+                    {
+                        var value = accessor.GetValue(entity, column.Ordinal);
+                        complete &= value is not null;
+                        match = And(match, Equal(names.Of(column), value, column));
+                    }
+                    if (complete) matches.Add(And(match, perRow?.Invoke(entity))!);   // a key with a null part never conflicts
                 }
+                if (matches.Count == 0) return;
                 // Joined as a balanced tree: a chain of a thousand ORs is deeper than SQLite's expression limit.
                 while (matches.Count > 1)
                 {
@@ -460,9 +472,8 @@ public static class WritePlanner
                         pairs.Add(m + 1 < matches.Count ? new BinaryExpr(SqlBinaryOperator.Or, matches[m], matches[m + 1]) : matches[m]);
                     matches = pairs;
                 }
-                var foreign = matches[0];
-                var check = new SelectStatement(table) { Projection = [new ProjectionItem(new LiteralExpr(1))], Where = foreign, Limit = new LiteralExpr(1) };
-                commands.Add(new WriteCommand(check, WriteKind.Upsert, names.Table, 0, []) { Check = RowCheck.Empty });
+                var check = new SelectStatement(table) { Projection = [new ProjectionItem(new LiteralExpr(1))], Where = And(matches[0], common), Limit = new LiteralExpr(1) };
+                commands.Add(new WriteCommand(check, WriteKind.Upsert, names.Table, 0, []) { Check = RowCheck.Empty, ConflictMessage = message });
             }
             commands.Add(new WriteCommand(statement, WriteKind.Upsert, names.Table, chunk.Length, DataTags.TableOnly(names.Table))
             {

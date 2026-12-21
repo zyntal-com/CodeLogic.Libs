@@ -43,6 +43,7 @@ public class TestMembership
 [DataRow]
 public sealed record TestRow(long Id, string Name, decimal? Amount);
 
+[Collection("global mapping switch")]
 public sealed class MappingTests
 {
     private static EntityMap MapOf<T>() => EntityAccessorRegistry.Get<T>().ValueOrThrow().Map;
@@ -273,3 +274,7 @@ public sealed class MappingTests
         public void Write<TValue>(ColumnMap column, TValue value) => Value = value;
     }
 }
+
+/// <summary>Tests that change a process-wide mapping switch: nothing else may run beside them.</summary>
+[CollectionDefinition("global mapping switch", DisableParallelization = true)]
+public sealed class GlobalMappingSwitchCollection;

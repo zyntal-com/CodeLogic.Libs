@@ -6,10 +6,13 @@
 
 - **PostgreSQL: a commit no longer reports success after a failed stream, bulk copy or `WithConnectionAsync` call in the transaction.** The server had already discarded the transaction and answered the `COMMIT` with a rollback, so every write in it was lost without an error. These paths now mark the transaction like any failed statement: later statements and the commit return `data.transaction_aborted`. On MySQL and SQL Server the same applies after a deadlock there, where later statements ran outside the transaction. `InTransactionAsync` also runs the unit again when a bulk copy was the deadlock victim.
 - **Inheritance (`[Discriminator]`): work by key stays inside the repository's type.** `Repository<Dog>().DeleteByIdAsync(id)`, `DeleteAsync`, `UpdateAsync` and the counters changed or deleted a cat with that key, `GetByIdAsync` failed instead of returning null, and `Retention.PurgeAsync<Dog>()` purged every type's rows. The base type's repository still covers every row.
+- **An upsert through a derived type no longer overwrites a row of another type** with the same key; it returns `data.conflict`.
+- **A tenant upsert whose conflict key has a null part is no longer refused** because another tenant has a row without that value.
 - **Unit of work, tracked collections:**
   - Children moved to another parent are no longer deleted when their old parent is removed in the same save, and are updated before it goes.
   - A child whose foreign key was pointed at another parent before it was taken out of the list is moved, not deleted.
   - A move taken back after a failed save is no longer saved, and a foreign key set after a saved move or `Relate` is no longer put back.
+  - Including a collection again keeps its unsaved changes; it used to replace them. An unchanged collection is refreshed as before.
   - Removing a parent also deletes the children taken out of its list before (they were left behind, or blocked the delete).
 - **`DataBatch.Add` with a query of a unit of work returns tracked entities** (edits to them were not saved), and a query with a `ReadAfter` token of its own makes the batch read the primary.
 - **`ReadAfter` views no longer read from the result or entity cache**, which could return a result from before the write.

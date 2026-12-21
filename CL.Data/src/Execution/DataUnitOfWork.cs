@@ -127,6 +127,10 @@ public sealed class DataUnitOfWork
         return rows;
     }
 
+    /// <summary>True when the parent's tracked collection has changes that were not saved: reading it again must not replace it.</summary>
+    internal bool HasUnsavedCollection(object parent, object relationship) =>
+        _collections.TryGetValue((parent, relationship), out var collection) && collection.Changed(this);
+
     /// <summary>Remembers the children an include assigned to a tracked parent, so a save can find added and removed ones.</summary>
     internal void TrackCollection<TParent, TChild, TKey>(TParent parent, CollectionRelationship<TParent, TChild, TKey> relationship,
         IEnumerable<TChild> loaded) where TParent : class where TChild : class where TKey : notnull

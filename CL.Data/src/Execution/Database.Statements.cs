@@ -832,7 +832,7 @@ public sealed partial class Database
             }
             if (command.Check == RowCheck.Empty)
             {
-                if (result.Value != 0) return DataErrors.Conflict($"A row in '{command.Table}' with the same key belongs to another tenant.");
+                if (result.Value != 0) return DataErrors.Conflict(command.ConflictMessage ?? $"A row in '{command.Table}' with the same key belongs to another tenant.");
                 continue;
             }
             if (command.Check == RowCheck.ExactlyOne && result.Value == 0 && command.MatchCheck is { } match

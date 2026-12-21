@@ -120,6 +120,22 @@ public abstract class AuditRound8Conformance(ProviderFixture fixture) : Conforma
     }
 
     [SkippableFact]
+    public async Task An_upsert_through_a_derived_type_does_not_overwrite_another_type()
+    {
+        RequireProvider();
+        await SeedDocsAsync();
+        var memos = Db.Repository<R8Memo>();
+        var refused = await memos.UpsertManyAsync([new R8Memo { Id = 1, Text = "new" }, new R8Memo { Id = 2, Text = "taken over" }]);
+        Assert.Equal(DataErrors.ConflictCode, refused.Error?.Code);
+        Assert.Equal(7, Assert.IsType<R8Invoice>((await Db.Repository<R8Doc>().GetByIdAsync(2)).ValueOrThrow()).Amount);
+        Assert.Equal("hello", (await memos.GetByIdAsync(1)).ValueOrThrow()!.Text);
+
+        (await memos.UpsertManyAsync([new R8Memo { Id = 1, Text = "new" }, new R8Memo { Id = 3, Text = "third" }])).ValueOrThrow();
+        Assert.Equal(["new", "third"], (await Db.Query<R8Memo>().OrderBy(m => m.Id).ToListAsync()).ValueOrThrow().Select(m => m.Text));
+        Assert.Equal(InsertOutcome.Duplicate, (await memos.InsertIgnoreAsync(new R8Memo { Id = 2 })).ValueOrThrow());
+    }
+
+    [SkippableFact]
     public async Task Retention_of_a_derived_type_purges_only_its_rows()
     {
         RequireProvider();
@@ -262,6 +278,23 @@ public abstract class AuditRound8Conformance(ProviderFixture fixture) : Conforma
         a.Lines.Remove(line);
         (await work.SaveChangesAsync()).ValueOrThrow();
         Assert.Equal("11:2 12:1 21:2", await StoredAsync());
+    }
+
+    [SkippableFact]
+    public async Task Including_a_collection_again_keeps_its_unsaved_changes()
+    {
+        RequireProvider();
+        await SeedOrdersAsync();
+        var (work, a, b) = await LoadAsync();
+        a.Lines.RemoveAll(l => l.Id == 11);
+        a.Lines.Add(new R8Line { Id = 13, Code = "l13" });
+        (await Db.Repository<R8Line>().InsertAsync(new R8Line { Id = 22, OrderId = 2, Code = "l22" })).ValueOrThrow();
+
+        (await work.Query<R8Order>().Include(Lines.Value).ToListAsync()).ValueOrThrow();
+        Assert.Equal([12, 13], a.Lines.Select(l => l.Id).Order());
+        Assert.Equal([21, 22], b.Lines.Select(l => l.Id).Order());   // unchanged here: refreshed
+        (await work.SaveChangesAsync()).ValueOrThrow();
+        Assert.Equal("12:1 13:1 21:2 22:2", await StoredAsync());
     }
 
     [SkippableFact]

@@ -41,7 +41,7 @@ await work.SaveChangesAsync();
 - Lists, `FirstOrDefaultAsync`, `SingleAsync`, offset and cursor pages, streams, includes and the entities of a join are all tracked. Projections (`Select`), groups and aggregates return values, not entities, and are not tracked.
 - A tracked instance keeps its in-memory values: reading the row again returns the same object with its unsaved edits, not the stored values. `AsNoTracking()` reads a detached copy that the scope does not save.
 - A collection loaded by `Include` with a relationship declared by `NavigationMapping.HasMany` is compared with what was loaded when you save. A new child is inserted (with the rows reachable from it through registered navigations) and gets the parent's key; a child moved from another tracked collection gets the new parent's key; a child that is in no tracked collection any more is deleted, unless you pointed its foreign key at another parent (that moves it). Removing the parent deletes the children loaded with it, except those that moved to another parent. `relationship.OnOrphan(OrphanAction.Keep)` keeps removed children in the database instead.
-- Including a collection again replaces the list on the parent and its baseline.
+- Including a collection again refreshes the list on the parent and its baseline, unless the list has unsaved changes: then it stays as it is. Use `AsNoTracking()` to read the stored rows.
 - `work.HasChanges` tells whether a save has anything to write.
 - `db.Query<T>()` and repositories are never tracked: a unit of work is short-lived and belongs to one caller, so the long-lived `Database` holds no entities.
 
