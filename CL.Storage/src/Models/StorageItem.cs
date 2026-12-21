@@ -27,6 +27,13 @@ public sealed record StorageItem
     public TimeSpan? ModifiedPrecision { get; init; }
     /// <summary>Gets the provider content type for a file.</summary>
     public string? ContentType { get; init; }
+    /// <summary>
+    /// Gets the object's stored <c>Cache-Control</c> value, when the provider keeps one and reported it (object stores,
+    /// from a single-object lookup; listings may leave it empty).
+    /// </summary>
+    public string? CacheControl { get; init; }
+    /// <summary>Gets the object's stored <c>Content-Disposition</c> value, under the same conditions as <see cref="CacheControl"/>.</summary>
+    public string? ContentDisposition { get; init; }
     /// <summary>Gets the provider entity tag without assuming it is a content hash.</summary>
     public string? ETag { get; init; }
     /// <summary>Provider version, generation, or mutation identifier when one is available.</summary>

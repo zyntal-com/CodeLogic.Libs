@@ -29,8 +29,10 @@ public sealed class QueryLambdaAnalyzerTests
                 public DateTimeOffset At { get; set; }
                 public int? Parent { get; set; }
                 public decimal Price { get; set; }
+                public Perm Perms { get; set; }
                 [Ignore] public string Shout => Name + "!";
             }
+            [Flags] public enum Perm { None = 0, Read = 1, Write = 2 }
             public static class Helper { public static bool IsGood(string s) => s.Length > 2; }
             public static class Queries
             {
@@ -57,6 +59,7 @@ public sealed class QueryLambdaAnalyzerTests
             db.Query<Item>().Where(i => i.At.Year == DateTime.UtcNow.Year && i.At > DateTimeOffset.UtcNow.AddDays(-day));
             db.Query<Item>().Where(i => Math.Round(i.Price, 2) > 10 && string.IsNullOrEmpty(i.Nick) && SqlFn.Lower(i.Name) == "a");
             db.Query<Item>().Where(i => Helper.IsGood(term) && i.Name.Equals(term)).OrderBy(i => i.Name.Substring(1, 2)).ThenBy(i => i.Id);
+            db.Query<Item>().Where(i => i.Name.TrimStart().TrimEnd().IndexOf("-") > 0 && i.Perms.HasFlag(Perm.Write));
             """);
         Assert.Empty(found);
     }

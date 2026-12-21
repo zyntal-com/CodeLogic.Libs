@@ -44,8 +44,10 @@ public sealed partial class StorageLibrary
     {
         ArgumentNullException.ThrowIfNull(connection);
         var (host, port, security) = StorageEndpoints.Describe(connection);
+        var (mountRoot, appendByDefault) = UrlMount(connection);
         return TestConnectionCoreAsync(
-            connection.GetValidationErrors().ToArray(),
+            [.. connection.GetValidationErrors(), .. connection.GetPublicUrlValidationErrors()],
+            DescribePublicUrls(connection.PublicUrl, mountRoot, appendByDefault),
             connection.GetType(),
             // A pool of its own: a test must never use or disturb the sessions of a live connection with the same settings.
             () => _factories[connection.GetType()] is IIsolatedStorageBackendFactory isolated
@@ -68,6 +70,7 @@ public sealed partial class StorageLibrary
         ArgumentNullException.ThrowIfNull(connection);
         return TestConnectionCoreAsync(
             [.. connection.Validate().Errors],
+            DescribePublicUrls(connection.PublicUrl, string.Empty, appendByDefault: false),
             typeof(LocalConnectionConfig),
             () => _factories[typeof(LocalConnectionConfig)].Create("connection-test", connection, DefaultTestBufferBytes),
             null,
@@ -78,6 +81,7 @@ public sealed partial class StorageLibrary
 
     private async Task<StorageConnectionTestReport> TestConnectionCoreAsync(
         string[] validationErrors,
+        StoragePublicUrlInfo? publicUrls,
         Type configurationType,
         Func<IStorageBackend> create,
         string? host,
@@ -151,7 +155,7 @@ public sealed partial class StorageLibrary
             return new StorageConnectionTestReport(
                 true,
                 steps,
-                described.IsSuccess ? described.Value : null,
+                described.IsSuccess ? described.Value! with { PublicUrl = publicUrls } : null,
                 source?.PresentedIdentity,
                 null);
         }

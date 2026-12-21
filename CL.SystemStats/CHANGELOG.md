@@ -3,6 +3,10 @@
 All notable changes to **CodeLogic.SystemStats** are documented here. Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## 5.0 dependency updates (December 2026)
+
+- Upgrade System.Diagnostics.PerformanceCounter from 11.0.0 to 11.0.1.
+
 ## 5.0 (2026-11-10)
 
 ### Breaking

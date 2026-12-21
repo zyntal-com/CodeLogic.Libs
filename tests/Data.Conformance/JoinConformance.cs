@@ -23,7 +23,7 @@ public abstract class JoinConformance(ProviderFixture fixture) : ConformanceSuit
     public sealed class ActiveItem : Item;
     /// <summary>Concrete item produced when the stored discriminator is false.</summary>
     public sealed class InactiveItem : Item;
-    private static readonly Lazy<CollectionRelationship<Product, ProductTag, long>> ProductTags = new(() =>
+    internal static readonly Lazy<CollectionRelationship<Product, ProductTag, long>> ProductTags = new(() =>
         CL.Data.Mapping.NavigationMapping.HasMany<Product, ProductTag, long>(p => p.Tags, p => p.Id, t => t.ProductId, (p, tags) => p.Tags = tags));
     private static readonly Lazy<CL.Data.Mapping.EntityMap> ItemMap = new(() =>
         new CL.Data.Mapping.EntityModelBuilder<Item>(new CL.Data.TableAttribute { Name = ConformanceTables.Products }, () => new ActiveItem())
@@ -229,6 +229,42 @@ public abstract class JoinConformance(ProviderFixture fixture) : ConformanceSuit
             .ToListAsync()).ValueOrThrow();
 
         Assert.Equal([("A", "red", 1m), ("B", "red", 6m)], rows.Select(r => (r.Sku, r.Tag, r.Score)));
+    }
+
+    /// <summary>Eight tables: every lambda binds its own alias, inner and left joins mix, and both the tuple and the
+    /// projected result shapes come back (the tuple past seven elements nests on the C# side only).</summary>
+    [SkippableFact]
+    public async Task Eight_table_join_binds_every_alias_and_returns_tuples_and_projections()
+    {
+        RequireProvider();
+        await SeedAsync();
+        var query = Db.Query<Product>()
+            .Join<Product>((p1, p2) => p2.Id == p1.Id)
+            .Join<Product>((p1, p2, p3) => p3.Id == p2.Id)
+            .Join<Product>((p1, p2, p3, p4) => p4.Id == p3.Id)
+            .LeftJoin<ProductTag>((p1, p2, p3, p4, t5) => t5.ProductId == p4.Id && t5.Tag == "red")
+            .Join<Product>((p1, p2, p3, p4, t5, p6) => p6.Id == p1.Id)
+            .Join<Product>((p1, p2, p3, p4, t5, p6, p7) => p7.Id == p6.Id)
+            .LeftJoin<ProductTag>((p1, p2, p3, p4, t5, p6, p7, t8) => t8.ProductId == p7.Id && t8.Tag == "big")
+            .Where((p1, p2, p3, p4, t5, p6, p7, t8) => p7.Price < 3m)
+            .OrderBy((p1, p2, p3, p4, t5, p6, p7, t8) => p1.Sku);
+
+        var tuples = (await query.ToListAsync()).ValueOrThrow();
+        Assert.Equal(["A", "B"], tuples.Select(r => r.Item1.Sku));
+        Assert.All(tuples, r => Assert.Equal(r.Item1.Id, r.Item7!.Id));
+        Assert.Equal("big", tuples[0].Item8!.Tag);
+        Assert.Null(tuples[1].Item8);
+
+        var rows = (await query.Select((p1, p2, p3, p4, t5, p6, p7, t8) => new
+        {
+            p1.Sku,
+            Red = t5 != null,
+            Big = t8 != null,
+            Weight = t8 == null ? 0 : t8.Weight,
+        }).ToListAsync()).ValueOrThrow();
+        Assert.Equal([("A", true, true, 2), ("B", true, false, 0)], rows.Select(r => (r.Sku, r.Red, r.Big, r.Weight)));
+        Assert.Equal(2L, (await query.CountAsync()).ValueOrThrow());
+        Assert.Single((await query.Skip(1).ToListAsync()).ValueOrThrow());
     }
 
     [SkippableFact]

@@ -47,7 +47,7 @@ var report = await db.Query<Order>().WithCache()
   deletes, upserts, bulk copy, inserts of more than 64 rows, raw SQL, and an `Invalidate` call with the table tag.
 - **Transactions:** every write of a transaction is judged on its own, and all of it takes effect at commit. An update by
   key next to a set-based update of the same table drops every lookup of that table.
-- **Query results** (`WithCache()` queries) are dropped on any write to a table they read, as before.
+- **Query results** (`WithCache()` queries) are dropped on any write to a table they read.
 
 **How results are stored:**
 - **Fresh objects:** results are kept as raw rows and materialized on every hit, so callers get fresh objects and can't change what's cached.
@@ -120,8 +120,8 @@ invalidations travel:
 | `Database` | rows in a small `cl_data_cache_bus` table that every node polls (`DatabaseCacheBus`) | several nodes, with no extra infrastructure |
 
 **Delivery:**
-- Publishing never blocks or fails a write. If a publish fails, the other nodes fall back to their TTL.
-- `DatabaseCacheBus` delivers within one poll interval and prunes old rows. Multiline entity keys retain their exact tags. During a rolling upgrade, older subscribers invalidate the affected connection for those messages.
+- A publication failure leaves the database result intact. Monitor `cl.data.recovery.failures` for publish, subscriber and invalidation failures. Each in-process recipient gets a delivery attempt even if another throws. Remote nodes can retain stale entries until expiry when publication fails.
+- `DatabaseCacheBus` polls periodically and prunes old rows. A failed receiver returns a poll error and the next poll retries the row. The ten-second overlap covers short commit reordering. A transaction delayed longer can be missed. Use bounded TTLs and uncached primary reads for reconciliation. Multiline entity keys retain their exact tags. During a rolling upgrade, older subscribers invalidate the affected connection for those messages.
 - In code, `cache.UseBus(new InProcessCacheBus("channel"))` links caches inside one process.
 
 ## Statistics
@@ -134,6 +134,14 @@ Console.WriteLine($"{cache.Hits} hits, {cache.Misses} misses, {cache.WarmQueries
 **Events and metrics:**
 - With `publishEvents`, every cached read publishes `CacheHitEvent` or `CacheMissEvent`.
 - The meters `cl.data.cache.hits` and `cl.data.cache.misses` always count (see [Telemetry](telemetry.md)). They are observable counters: read from the caches when a listener collects, so a hit costs nothing extra.
+- `cl.data.cache.entries` and `cl.data.cache.size` (bytes) show what the caches hold now; `cl.data.cache.evictions` and `cl.data.cache.refreshes` count what the limits pushed out and what was reloaded in the background.
+
+**Limits.** `maxEntries` and `maxMemoryMb` bound the cache as a whole. `maxEntryKb` (0 = off) keeps a single huge
+result out, so it can't push everything else out. `maxWarmQueries` (default 1,000) bounds the queries kept warm; past
+it a further warm query is cached as an ordinary one.
+
+**Keys.** The fast digests are seeded per process, so a key cannot be predicted or made to collide from outside. A
+parameter of a type CL.Data cannot describe (it inherits `ToString`) is never served from the cache.
 
 ### Selecting a cache digest
 

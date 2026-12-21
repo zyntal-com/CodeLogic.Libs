@@ -114,6 +114,9 @@ internal sealed class PlanRecorder
     private readonly Dictionary<ParameterExpr, (int Root, Func<object?, SqlParameterValue> Binder)> _slots = new(ReferenceEqualityComparer.Instance);
     private bool _uncacheable;
 
+    /// <summary>The parameters that hold the current tenant (the standing tenant filter).</summary>
+    public HashSet<SqlParameterValue> Tenants { get; } = new(ReferenceEqualityComparer.Instance);
+
     /// <summary>
     /// The arguments parameter of a compiled query and the value to plan with. Roots that read it are evaluated with
     /// the probe value now and read the real arguments on every call.
@@ -290,7 +293,7 @@ internal readonly struct PlanBinder(
             BinaryExpr b => new BinaryExpr(b.Operator, Bind(b.Left), Bind(b.Right)),
             UnaryExpr u => new UnaryExpr(u.Operator, Bind(u.Operand)),
             IsNullExpr n => new IsNullExpr(Bind(n.Operand), n.Negated),
-            InListExpr l => new InListExpr(Bind(l.Operand), BindAll(l.Values), l.Negated),
+            InListExpr l => l with { Operand = Bind(l.Operand), Values = BindAll(l.Values) },
             LikeExpr l => new LikeExpr(Bind(l.Operand), Bind(l.Pattern), l.Negated),
             FunctionExpr f => new FunctionExpr(f.Function, BindAll(f.Arguments)),
             AggregateExpr a => a with { Operand = a.Operand is null ? null : Bind(a.Operand) },

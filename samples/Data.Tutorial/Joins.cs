@@ -35,7 +35,7 @@ static class JoinsLesson
         var lines = (await db.Query<OrderLine>()
             .Join<Order>((l, o) => l.OrderId == o.Id)
             .Join<Product>((l, o, p) => l.ProductId == p.Id)
-            .Join<Customer>((l, o, p, c) => o.CustomerId == c.Id)                   // up to five tables
+            .Join<Customer>((l, o, p, c) => o.CustomerId == c.Id)                   // up to eight tables
             .Where((l, o, p, c) => c.Name == "Avery")
             .Select((l, o, p, c) => new { o.Id, p.Sku, l.Quantity, LineTotal = l.Quantity * l.UnitPrice })
             .ToListAsync()).ValueOrThrow();

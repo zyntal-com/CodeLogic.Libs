@@ -67,7 +67,12 @@ public sealed class ColumnStorageHintTests
         Assert.IsType<AlterColumnChange>(Assert.Single(SchemaDiff.Compare(desired, actual, SchemaSyncLevel.Safe).Pending));
         var alter = Assert.IsType<AlterColumnChange>(Assert.Single(SchemaDiff.Compare(desired, actual, SchemaSyncLevel.Full).Apply));
         Assert.Equal("ALTER TABLE `t` MODIFY COLUMN `Body` varchar(255) CHARACTER SET ascii COLLATE ascii_bin NULL", Assert.Single(MySqlDataProvider.Instance.Ddl.Generate(alter)));
-        Assert.True(SchemaDiff.Compare(desired with { Columns = [column with { CharacterSet = null }] }, actual, SchemaSyncLevel.Full).IsEmpty);
+        // Nothing declared: the column's storage is left alone. A declared collation is applied without a character set too.
+        Assert.True(SchemaDiff.Compare(desired with { Columns = [column with { CharacterSet = null, Collation = null }] }, actual, SchemaSyncLevel.Full).IsEmpty);
+        var collated = desired with { Columns = [column with { CharacterSet = null }] };
+        Assert.IsType<AlterColumnChange>(Assert.Single(SchemaDiff.Compare(collated, actual, SchemaSyncLevel.Safe).Pending));
+        Assert.IsType<AlterColumnChange>(Assert.Single(SchemaDiff.Compare(collated, actual, SchemaSyncLevel.Full).Apply));
+        Assert.NotEqual(SchemaBuilder.Fingerprint(collated), SchemaBuilder.Fingerprint(collated with { Columns = [column with { CharacterSet = null, Collation = null }] }));
 
         var dense = new TableSchema("t", "dbo", [new ColumnSchema("X", "int", true) { Sparse = false }], []);
         var sparse = dense with { Columns = [dense.Columns[0] with { Sparse = true }] };

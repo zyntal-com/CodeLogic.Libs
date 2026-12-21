@@ -16,6 +16,7 @@ internal sealed class ReflectionEntityAccessor<T> : IEntityAccessor<T>
 {
     private readonly Func<T, object?>[] _getters;
     private readonly Action<T, object?>?[] _setters;
+    private readonly Action<object, object?>?[]? _boxedSetters;   // structs only: they set the properties of the boxed row
     private readonly ConstructorInfo? _ctor;
     private readonly int[] _ctorColumns;          // for each ctor parameter, the column index it binds
     private readonly bool _parameterless;
@@ -27,10 +28,13 @@ internal sealed class ReflectionEntityAccessor<T> : IEntityAccessor<T>
         var properties = Map.Columns.Select(c => type.GetProperty(c.PropertyName, BindingFlags.Public | BindingFlags.Instance)!).ToArray();
         _getters = new Func<T, object?>[properties.Length];
         _setters = new Action<T, object?>?[properties.Length];
+        _boxedSetters = type.IsValueType ? new Action<object, object?>?[properties.Length] : null;
         for (var i = 0; i < properties.Length; i++)
         {
             var p = properties[i];
             var settable = p.SetMethod is { IsPublic: true } && !type.IsValueType;
+            if (_boxedSetters is not null && p.SetMethod is { IsPublic: true })
+                _boxedSetters[i] = RuntimeFeature.IsDynamicCodeSupported && RuntimeFeature.IsDynamicCodeCompiled ? CompileBoxedSetter(p) : p.SetValue;
             if (RuntimeFeature.IsDynamicCodeSupported && RuntimeFeature.IsDynamicCodeCompiled)
             {
                 _getters[i] = CompileGetter(p);
@@ -74,6 +78,19 @@ internal sealed class ReflectionEntityAccessor<T> : IEntityAccessor<T>
                 args[i] = ordinals[c] >= 0 ? Read(reader, ordinals[c], column) : DefaultOf(column.ClrType);
             }
             entity = (T)_ctor!.Invoke(args);
+        }
+
+        if (_boxedSetters is { } boxedSetters)
+        {
+            // A setter called on a struct changes a copy: fill one boxed row and return it.
+            object box = entity!;
+            for (var i = 0; i < columns.Count; i++)
+            {
+                if (ordinals[i] < 0 || boxedSetters[i] is not { } set) continue;
+                if (!_parameterless && Array.IndexOf(_ctorColumns, i) >= 0) continue;
+                set(box, Read(reader, ordinals[i], columns[i]));
+            }
+            return (T)box;
         }
 
         for (var i = 0; i < columns.Count; i++)
@@ -167,6 +184,15 @@ internal sealed class ReflectionEntityAccessor<T> : IEntityAccessor<T>
         var entity = Expression.Parameter(typeof(T), "e");
         var body = Expression.Convert(Expression.Property(entity, property), typeof(object));
         return Expression.Lambda<Func<T, object?>>(body, entity).Compile();
+    }
+
+    [RequiresDynamicCode("Compiles expression trees.")]
+    private static Action<object, object?> CompileBoxedSetter(PropertyInfo property)
+    {
+        var entity = Expression.Parameter(typeof(object), "e");
+        var value = Expression.Parameter(typeof(object), "v");
+        var body = Expression.Assign(Expression.Property(Expression.Unbox(entity, typeof(T)), property), Expression.Convert(value, property.PropertyType));
+        return Expression.Lambda<Action<object, object?>>(body, entity, value).Compile();
     }
 
     [RequiresDynamicCode("Compiles expression trees.")]

@@ -90,6 +90,11 @@ Each entry in `controllers`:
 | `port` | `""` | Serial port: `COM3`, `/dev/ttyUSB0`, `/dev/serial/by-id/...`. |
 | `tcpHost`, `tcpPort` | `""`, 6638 | Serial-over-TCP bridge, used when `port` is empty. |
 | `interviewOnStart` | `true` | Interview new or unfinished nodes after start-up. |
+| `reinterviewOnStart` | `false` | Interview every node from scratch after start-up (slow; sleeping nodes wait for their wake-up). Replaces the refresh for that start. |
+| `skipSleepingOnStart` | `false` | Leave battery devices out of the start-up interview and re-interview, so nothing waits for them. |
+| `healthMinutes` | 60 | Ping a node that can be reached after this many silent minutes, so a dead node is noticed; 0 is off. See [Value state](#value-state). |
+| `polling`, `pollsPerMinute` | `false`, 6 | Read the values that device files list under `poll` at their interval, at most this many per minute. See [Value state](#value-state). |
+| `refreshOnConnect` | `true` | Read the changing values of every node after start-up and after a reconnect ([state](#value-state)). |
 | `useCache` | `true` | Keep interview results between restarts. |
 | `reportTimeoutMs` | 1000 | How long to wait for a node's report. |
 | `sendAttempts` | 3 | Attempts when a node does not acknowledge. |
@@ -151,7 +156,9 @@ information as .NET events (`ValueChanged`, `ValueNotification`, `NodeStatusChan
 | `ZWaveControllerLostEvent` | The connection broke; the library reconnects. |
 | `ZWaveNodeReadyEvent` | A node finished its interview. |
 | `ZWaveNodeStatusEvent` | A node became alive, dead, asleep or awake. |
-| `ZWaveValueChangedEvent` | A value changed (report, or an optimistic update after a successful set). |
+| `ZWaveValueChangedEvent` | A value changed (report, or an optimistic update after a successful set). `Source` says which. |
+| `ZWaveValueConfirmedEvent` | A value from the cache, or one set by a command, was reported with the same value: it is confirmed now. |
+| `ZWaveNodeRefreshedEvent` | A node's values were read again: after connect, at wake-up or on request. |
 | `ZWaveValueNotificationEvent` | A stateless event value, e.g. Central Scene key presses. |
 | `ZWaveNodeAddedEvent`, `ZWaveNodeRemovedEvent` | Inclusion or exclusion changed the network. |
 | `ZWaveFeatureEvent` | A [device-file feature](#features) reported something, e.g. `credentialRead` when a keypad read a tag. |
@@ -180,6 +187,53 @@ var current = node.GetValue(BinarySwitchCc.CurrentValue());
 - **No Supervision:** the value is updated optimistically, and the driver polls it back where the CC defines a poll.
 - **Sleeping nodes:** battery devices that are not listening get the command at their next wake-up. They are sent
   back to sleep when nothing more is queued.
+
+### Value state
+
+Every stored value knows how much to trust it: `node.GetState(valueId)` returns a `ValueState`.
+
+| Member | Meaning |
+|---|---|
+| `UpdatedAt` | When the value was last stored; `Age(now)` gives how old it is. Unknown for a cache written by an older version. |
+| `Source` | `Report` (the node sent it), `Poll`, `Refresh`, `Set` (stored when a command went out, before the node reported back) or `Cache` (from the last run). |
+| `Confirmed` | True once the node itself reported the value in this run. False for values from the cache and for values set by a command that the node has not reported back. |
+
+After a restart, a value is `Confirmed = false` until the node reports it. A report with the same value raises
+`ZWaveValueConfirmedEvent`; a different value raises `ZWaveValueChangedEvent`. The age is kept in the cache.
+
+**Refresh.** `RefreshAsync(nodeId?)` on a controller (or `ZWaveDriver.RefreshAsync`) reads the values that change by
+themselves again, as zwave-js `refreshValues` does: switch and sensor state, meters, thermostat state, locks, battery.
+The controller does this for every interviewed node after each connect (`refreshOnConnect`).
+
+- The reads go out at the lowest priority, so they never delay a command.
+- A sleeping node is read at its next wake-up (`IsRefreshPending(nodeId)`).
+- Settings and stored data (Configuration, associations, user codes) are not part of it: read those on request.
+- A node that does not answer is marked dead and not asked again in that round.
+
+A view widget's `BoundValue` carries the `ValueState` of its value as `State`, so a UI can show how old a value is and
+mark it unconfirmed, as the demo does.
+
+**Health.** A node that can be reached and was silent for `healthMinutes` gets a No Operation ping at the lowest
+priority. An answer keeps it alive; no answer marks it dead and its values become unconfirmed (`Confirmed = false`). A
+dead node is pinged again after 1, 2, 4 … minutes (never later than `healthMinutes`), and when it answers it is
+refreshed. Nodes that sleep are not pinged.
+
+**Sleeping nodes that never wake.** An interview waits for a sleeping node's wake-up for two of its wake-up intervals
+(24 hours while the interval is not known yet, for instance a node that was never interviewed). After that the node is
+marked dead, its values become unconfirmed and the interview stops waiting. The node is not given up: when it wakes
+later, it is alive again and its interview continues where it stopped. A node that was never interviewed starts its
+interview at its first wake-up, also when no interview was waiting.
+
+**Polling** is off by default. With `polling` on, the values a device file lists under `poll` are read at their interval
+(60 seconds at the least), at the lowest priority, within `pollsPerMinute`. A value that a report or an earlier poll
+updated within its interval is skipped, so devices that report are never polled. Devices that sleep and dead nodes are
+never polled.
+
+```csharp
+var r = await zwave.Controller()!.Value!.RefreshAsync();   // every node
+await garage.RefreshAsync(7);                              // one node
+var state = house.Driver!.Nodes[5].GetState(BinarySwitchCc.CurrentValue());
+```
 
 ## Security
 
@@ -231,6 +285,36 @@ await driver.EnableSmartStartAsync();
 
 When a provisioned device powers up, it is included and secured with the listed classes without any user action.
 `QrCode.Parse` reads the DSK and requested classes from the QR code on the device.
+
+## Mesh
+
+The library keeps what it learns about how nodes are reached, and can tell what is wrong and what would help.
+
+| What | Where |
+|---|---|
+| Route statistics | `node.Statistics`: frames sent, dropped and received, round trip, smoothed signal, the last working route (`Lwr`) and the one before (`Nlwr`) with repeaters, data rate and signal per hop. Filled from the transmit report of every frame. |
+| Neighbour tables | `node.Neighbors` and `NeighborsUpdatedAt`. `RefreshNeighborsAsync()` reads them from the controller; it sends nothing to the nodes (at most once a minute unless forced). Done after every connect when `refreshOnConnect` is on. |
+| Moved nodes | `node.MoveSuspicion`: set when a node's neighbours changed a lot, when a node that was reached directly now needs a repeater, or when its route changed together with a signal shift of 20 dB or more. `ZWaveNodeMovedEvent` is published. A successful `RebuildNodeRoutesAsync` clears it. |
+| Analysis | `AnalyzeMesh()` returns a score, hops per node, the links to draw and **findings** with a plain reason and a `SuggestedAction`. Rules: dead node, moved node, no neighbours, no direct link and one repeater (or none), single point of failure, weak signal, failed hop, backup route only, long route, battery node or dead node on a route, unreliable node, a battery node that stopped waking up, one-way links, repeater load, missing or old neighbour tables. Thresholds are in `MeshAnalyzerOptions`. `MeshAnalyzer.Analyze(snapshot)` is pure and works on any `MeshSnapshot`. |
+| Link test | `TestLinkAsync(nodeId, count)`: No Operation frames at the lowest priority; success rate, timing, route and signal. A node that sleeps must be awake. |
+| Healing | `HealNetworkAsync(options, progress, ct)` rebuilds the routes node by node, closest to the controller first. Battery nodes are done at their wake-up, each waiting on its own; a node that falls asleep half way continues where it stopped at its next wake-up (`WakeUpRounds`, default 4), and one whose neighbour update worked but not the rest is reported as `Partial`. Progress lists the nodes still waiting. One run at a time. **It writes to the controller and the nodes.** The library has no timer: an application decides when to run it. |
+
+All of it is saved in the network cache, so the view is not empty after a restart.
+
+```csharp
+var mesh = zwave.AnalyzeMesh().Value!;
+foreach (var f in mesh.Findings.Where(f => f.Severity >= FindingSeverity.Warning))
+    Console.WriteLine($"{f.Severity}: {f.Title} - {f.Why} ({f.Action})");
+
+var run = await zwave.HealNetworkAsync(new HealOptions { OnlyFlagged = true });   // when YOU decide
+```
+
+| Event | When |
+|---|---|
+| `ZWaveNodeRoutesChangedEvent` | A node's last working route changed (not for signal alone). |
+| `ZWaveNeighborsRefreshedEvent` | The neighbour tables were read; lists the nodes found to have moved. |
+| `ZWaveNodeMovedEvent` | A node is thought to have moved. |
+| `ZWaveHealProgressEvent` | A heal run made progress. |
 
 ## Network cache
 

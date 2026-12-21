@@ -15,6 +15,9 @@ public abstract class SqlParameterValue
     /// <summary>Creates the driver parameter through the provider's type mapper.</summary>
     public abstract DbParameter Create(ITypeMapper types, string name);
 
+    /// <summary>The value as the driver stores it (<see cref="DBNull.Value"/> for NULL), without creating a parameter where the provider can.</summary>
+    internal virtual object StoreValue(ITypeMapper types) => Create(types, "p").Value ?? DBNull.Value;
+
     /// <summary>Writes the value into a result-cache key (typed values without boxing).</summary>
     internal virtual void WriteKey(ref CL.Data.Caching.CacheKeyWriter writer) => writer.WriteObject(BoxedValue, 0);
 
@@ -38,6 +41,7 @@ public abstract class SqlParameterValue
     {
         public override object? BoxedValue => value;
         public override DbParameter Create(ITypeMapper types, string name) => types.CreateParameter(name, value, column);
+        internal override object StoreValue(ITypeMapper types) => types.GetStoreValue(value, column);
         internal override void WriteKey(ref CL.Data.Caching.CacheKeyWriter writer) => writer.WriteValue(value);
     }
 
@@ -64,15 +68,19 @@ public abstract class SqlParameterValue
     {
         public override object? BoxedValue => value;
         public override DbParameter Create(ITypeMapper types, string name) => types.CreateParameter(name, value, column);
+        internal override object StoreValue(ITypeMapper types) => types.GetStoreValue(value, column);
     }
 
     private sealed class Typed<T>(T value) : SqlParameterValue
     {
         public override object? BoxedValue => value;
-        public override DbParameter Create(ITypeMapper types, string name) =>
-            value is not null && ValueConverters.TryGet(typeof(T), out var converter)
-                ? types.CreateParameter(name, converter.ToStoreObject(value), null)
-                : types.CreateParameter(name, value, null);
+        public override DbParameter Create(ITypeMapper types, string name)
+        {
+            if (value is null) return types.CreateParameter(name, value, null);
+            if (ValueConverters.TryGet(typeof(T) == typeof(object) ? value.GetType() : typeof(T), out var converter)) return types.CreateParameter(name, converter.ToStoreObject(value), null);
+            // An enum without a converter is stored as its number, and not every driver accepts the enum itself.
+            return value is Enum ? ForColumn(value, null).Create(types, name) : types.CreateParameter(name, value, null);
+        }
         internal override void WriteKey(ref CL.Data.Caching.CacheKeyWriter writer) => writer.WriteValue(value);
     }
 }
@@ -96,12 +104,36 @@ public static class Sql
     /// <c>{Sql.Table("orders", "sales")}</c> becomes <c>"sales"."orders"</c>.
     /// </summary>
     public static SqlIdentifier Table(string name, string? schema) => new(name) { Schema = schema };
+
+    /// <summary>
+    /// A parenthesized list with one parameter per value, for <c>IN</c>:
+    /// <c>$"SELECT * FROM users WHERE id IN {Sql.In(ids)}"</c> becomes <c>id IN (@p0, @p1, @p2)</c>. An empty list
+    /// becomes <c>(NULL)</c>, so <c>IN</c> matches no row. <c>NOT IN</c> an empty list matches no row either (comparing
+    /// with NULL is unknown in SQL): leave the predicate out when the list is empty. The statement's parameter limit
+    /// still applies.
+    /// </summary>
+    public static SqlList In<T>(IEnumerable<T> values)
+    {
+        ArgumentNullException.ThrowIfNull(values);
+        List<SqlParameterValue> parameters = [];
+        foreach (var value in values) parameters.Add(SqlParameterValue.Of(value));
+        return new SqlList(parameters);
+    }
+}
+
+/// <summary>A list of values for <c>IN</c> (see <see cref="Sql.In"/>).</summary>
+public sealed class SqlList
+{
+    internal SqlList(List<SqlParameterValue> values) => Values = values;
+
+    internal List<SqlParameterValue> Values { get; }
 }
 
 /// <summary>
 /// Raw SQL with its parameters. Build it from an interpolated string: every hole becomes a bound parameter,
-/// except <see cref="SqlIdentifier"/> holes, which become quoted identifiers. Values are never spliced into
-/// the SQL text.
+/// except <see cref="SqlIdentifier"/> holes, which become quoted identifiers, <see cref="SqlList"/> holes
+/// (<see cref="Sql.In"/>), which become one parameter per value, and <see cref="SqlText"/> holes, whose text is spliced
+/// in with its own parameters. Values are never spliced into the SQL text.
 /// </summary>
 /// <example><c>db.SqlQueryAsync&lt;User&gt;($"SELECT * FROM users WHERE email = {email}")</c></example>
 [InterpolatedStringHandler]
@@ -144,6 +176,35 @@ public struct SqlText
             (_segments ??= []).Add(new Segment(null, -1, identifier.Name, identifier.Schema));
             return;
         }
+        if (value is SqlList list)
+        {
+            _segments ??= [];
+            if (list.Values.Count == 0)
+            {
+                _segments.Add(new Segment(null, -1, null, EmptyList: true));
+                return;
+            }
+            _parameters ??= [];
+            _segments.Add(new Segment("(", -1, null));
+            for (var i = 0; i < list.Values.Count; i++)
+            {
+                if (i > 0) _segments.Add(new Segment(", ", -1, null));
+                _parameters.Add(list.Values[i]);
+                _segments.Add(new Segment(null, _parameters.Count - 1, null));
+            }
+            _segments.Add(new Segment(")", -1, null));
+            return;
+        }
+        if (value is SqlText nested)
+        {
+            // A fragment built elsewhere: its text is spliced in and its values stay parameters, renumbered after ours.
+            if (nested._renderPrefix is not null) throw new NotSupportedException("A provider SQL template cannot be nested in another statement.");
+            var offset = _parameters?.Count ?? 0;
+            if (nested._parameters is { Count: > 0 }) (_parameters ??= []).AddRange(nested._parameters);
+            foreach (var segment in nested._segments ?? [])
+                (_segments ??= []).Add(segment.Parameter >= 0 ? segment with { Parameter = segment.Parameter + offset } : segment);
+            return;
+        }
         (_parameters ??= []).Add(SqlParameterValue.Of(value));
         (_segments ??= []).Add(new Segment(null, _parameters.Count - 1, null));
     }
@@ -165,6 +226,7 @@ public struct SqlText
         foreach (var segment in _segments)
         {
             if (segment.Literal is not null) sb.Append(segment.Literal);
+            else if (segment.EmptyList) sb.Append(dialect.EmptyListSql);
             else if (segment.Identifier is not null)
                 sb.Append(segment.Schema is null ? dialect.QuoteIdentifier(segment.Identifier) : dialect.QuoteTable(segment.Identifier, segment.Schema));
             else sb.Append(dialect.ParameterName(parameterOffset + segment.Parameter));
@@ -172,5 +234,5 @@ public struct SqlText
         return sb.ToString();
     }
 
-    private readonly record struct Segment(string? Literal, int Parameter, string? Identifier, string? Schema = null);
+    private readonly record struct Segment(string? Literal, int Parameter, string? Identifier, string? Schema = null, bool EmptyList = false);
 }

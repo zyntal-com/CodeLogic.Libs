@@ -37,6 +37,27 @@ public sealed record DatabaseOptions
 
     /// <summary>Receives CL.Data events (schema sync, drift, ...). <c>DataLibrary</c> forwards them to the CodeLogic event bus.</summary>
     public Action<CL.Data.Events.DataEvent>? Events { get; init; }
+
+    /// <summary>
+    /// Key for signing paging cursors (HMAC-SHA256). With a key, a cursor that was not issued by this application, or
+    /// was issued for another tenant, is refused with <c>data.invalid_cursor</c>; without one cursors are readable and
+    /// can be edited by the client (which only moves the position inside the query the server runs anyway). Every
+    /// instance that serves the same clients needs the same key. Wins over <c>DataConnectionConfig.CursorSigningKey</c>.
+    /// </summary>
+    public byte[]? CursorSigningKey { get; init; }
+
+    /// <summary>
+    /// Supplies the database password instead of the configuration: a vault, a rotated secret, or a cloud access token
+    /// used as the password (Amazon RDS IAM, Azure Database for PostgreSQL and MySQL with Entra). It is called before
+    /// the first connection, again once the password is older than <see cref="PasswordRefreshInterval"/>, and at once
+    /// when a new connection is refused. A changed password gets a fresh pool; open sessions keep running. The same
+    /// password is used for the primary, replicas and writer candidates. MySQL, PostgreSQL and SQL Server (which signs in
+    /// with Entra itself through its <c>Authentication</c> setting); <c>data.unsupported</c> on SQLite.
+    /// </summary>
+    public Func<CancellationToken, ValueTask<string>>? PasswordProvider { get; init; }
+
+    /// <summary>How long a password from <see cref="PasswordProvider"/> is used before it is asked for again. Default: five minutes.</summary>
+    public TimeSpan PasswordRefreshInterval { get; init; } = TimeSpan.FromMinutes(5);
 }
 
 /// <summary>
@@ -111,7 +132,8 @@ public sealed partial class Database : IAsyncDisposable
                 MaxDelay = TimeSpan.FromSeconds(5),
             }, time)
             : null;
-        return retry is null && config.CircuitBreakerThreshold == 0 ? null : new ResilienceMiddleware(retry, time);
+        return retry is null && config.CircuitBreakerThreshold == 0 ? null
+            : new ResilienceMiddleware(retry, time, config.RetryBudgetMs > 0 ? TimeSpan.FromMilliseconds(config.RetryBudgetMs) : null);
     }
 
     /// <summary>A view of <paramref name="parent"/> whose commands all run in <paramref name="transaction"/>.</summary>
@@ -162,9 +184,47 @@ public sealed partial class Database : IAsyncDisposable
         _pipeline = parent._pipeline;
         _routing = parent._routing;
         _readFrom = parent._readFrom;
+        _readAfter = parent._readAfter;
         _diagnostics = parent._diagnostics;
         _transaction = parent._transaction;
         _isView = true;
+    }
+
+    /// <summary>A view of <paramref name="parent"/> whose replica reads wait for <paramref name="token"/>.</summary>
+    private Database(Database parent, CL.Data.Routing.WriteToken token) : this(parent, parent.Options) => _readAfter = token.Position;
+
+    private readonly string? _readAfter;
+
+    /// <summary>The position set by <see cref="ReadAfter"/>, or null.</summary>
+    internal string? ReadAfterPosition => _readAfter;
+
+    /// <summary>
+    /// This database with reads that see the write <paramref name="token"/> stands for: a replica serves a read only
+    /// once it has replayed up to the token; until then the read goes to the primary (<c>PreferReplica</c>) or fails with
+    /// <c>data.no_healthy_node</c> (<c>ReplicaOnly</c>). Unlike <c>StickyAfterWriteMs</c> this holds across instances
+    /// and requests: carry the token with the client. Checking a replica costs one small query until it has caught up.
+    /// </summary>
+    public Database ReadAfter(CL.Data.Routing.WriteToken token)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(token.Position);
+        return new Database(this, token);
+    }
+
+    /// <summary>
+    /// Where the primary's stream of changes stands now: take it after a write (outside a transaction, so the write is
+    /// committed) and read with <see cref="ReadAfter"/>. PostgreSQL (WAL location) and MySQL with GTIDs on;
+    /// <c>data.unsupported</c> elsewhere.
+    /// </summary>
+    public async ValueTask<Result<CL.Data.Routing.WriteToken>> GetWriteTokenAsync(CancellationToken ct = default)
+    {
+        if (Provider.ReplicaProbe is not CL.Data.Routing.IReplicaPositionProbe probe)
+            return DataErrors.Unsupported($"{Provider.Name} has no replication position CL.Data can read.");
+        if (_transaction is not null) return DataErrors.Validation("Take the write token after the transaction has committed.");
+        var position = await SqlScalarAsync<string?>(SqlText.Raw(probe.PrimaryPositionSql), SqlIntent.ReadPrimary, ct).ConfigureAwait(false);
+        if (position.IsFailure) return position.Error!;
+        return string.IsNullOrWhiteSpace(position.Value)
+            ? DataErrors.Unsupported("The primary reports no replication position (MySQL: GTID mode is off).")
+            : new CL.Data.Routing.WriteToken(position.Value);
     }
 
     /// <summary>A view of <paramref name="parent"/> whose reads use <paramref name="preference"/>.</summary>
@@ -184,6 +244,10 @@ public sealed partial class Database : IAsyncDisposable
     /// <summary>The read preference set by <see cref="ReadFrom"/>, or null for the connection setting.</summary>
     public CL.Data.Routing.ReadPreference? ReadPreferenceOverride => _readFrom;
 
+    /// <summary>The key paging cursors are signed with, or null.</summary>
+    internal byte[]? CursorSigningKey =>
+        Options.CursorSigningKey ?? (string.IsNullOrEmpty(Config.CursorSigningKey) ? null : System.Text.Encoding.UTF8.GetBytes(Config.CursorSigningKey));
+
     /// <summary>
     /// This database scoped to <paramref name="tenant"/>: <c>[TenantKey]</c> entities are filtered and stamped with it. A cheap
     /// view that shares this database's connection pools (disposing it does nothing).
@@ -201,6 +265,20 @@ public sealed partial class Database : IAsyncDisposable
 
     /// <summary>Connection name.</summary>
     public string Name { get; }
+
+    // Tables on which the server refused to return columns from a write (SQL Server: triggers), kept on the root.
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> _readBack = new(StringComparer.Ordinal);
+
+    /// <summary>True when generated values of <paramref name="table"/> must be read with a query after the write.</summary>
+    internal bool ReadsBack(string table) => !Root._readBack.IsEmpty && Root._readBack.ContainsKey(table);
+
+    /// <summary>Remembers <paramref name="table"/> when <paramref name="error"/> is that refusal. The statement did not run.</summary>
+    internal bool NoteReadsBack(string table, CodeLogic.Core.Results.Error error)
+    {
+        if (error.Code != CL.Data.Errors.DataErrors.ReturningRefusedCode || !Provider.Dialect.CanReadBack) return false;
+        Root._readBack[table] = true;
+        return true;
+    }
 
     /// <summary>The provider.</summary>
     public DataProvider Provider { get; }
@@ -341,14 +419,17 @@ public sealed partial class Database : IAsyncDisposable
         List<DataNode> created = [];
         try
         {
-            var primary = CreateNode(name, provider, config, NodeEndpoint.Primary(config));
+            options ??= new DatabaseOptions();
+            if (options.PasswordProvider is not null && provider.WithPassword("", "x") is null)
+                return DataErrors.Unsupported($"Provider '{provider.Name}' takes no password; DatabaseOptions.PasswordProvider cannot be used with it.");
+            var primary = CreateNode(name, provider, config, NodeEndpoint.Primary(config), options);
             if (primary.IsFailure) return primary.Error!;
             created.Add(primary.Value!);
 
             List<DataNode> replicas = [];
             foreach (var replica in config.Replicas.Where(r => r.Enabled))
             {
-                var node = CreateNode(name, provider, config, NodeEndpoint.Replica(config, replica));
+                var node = CreateNode(name, provider, config, NodeEndpoint.Replica(config, replica), options);
                 if (node.IsFailure)
                 {
                     DisposeAll(created);
@@ -546,11 +627,15 @@ public sealed partial class Database : IAsyncDisposable
     }
 
     /// <summary>Builds the endpoint pool and wraps writer candidates with native session verification when configured.</summary>
-    private static Result<DataNode> CreateNode(string database, DataProvider provider, DataConnectionConfig config, NodeEndpoint endpoint)
+    private static Result<DataNode> CreateNode(string database, DataProvider provider, DataConnectionConfig config, NodeEndpoint endpoint, DatabaseOptions options)
     {
         var connectionString = provider.BuildConnectionString(config, endpoint);
         if (connectionString.IsFailure) return connectionString.Error!;
-        DbDataSource source = provider.CreateDataSource(config, endpoint, connectionString.Value!);
+        // With a password provider the driver's data source is made per password, behind one that asks for it.
+        DbDataSource Source(NodeEndpoint node, string cs) => options.PasswordProvider is { } password
+            ? new RotatingDataSource(cs, secret => provider.CreateDataSource(config, node, provider.WithPassword(cs, secret)!), password, options.PasswordRefreshInterval, options.Time)
+            : provider.CreateDataSource(config, node, cs);
+        DbDataSource source = Source(endpoint, connectionString.Value!);
         if (endpoint.IsPrimary && config.RequireSynchronousWriter && provider.ReplicaProbe is CL.Data.Routing.ISynchronousWriterProbe probe)
         {
             List<DbDataSource> candidates = [source];
@@ -562,7 +647,7 @@ public sealed partial class Database : IAsyncDisposable
                     var writer = endpoint with { ConnectionString = candidate, Host = null, Port = null, Username = null, Password = null };
                     var cs = provider.BuildConnectionString(config, writer);
                     if (cs.IsFailure) return cs.Error!;
-                    candidates.Add(provider.CreateDataSource(config, writer, cs.Value!));
+                    candidates.Add(Source(writer, cs.Value!));
                 }
                 source = new CL.Data.Routing.VerifiedWriterDataSource(candidates.ToArray(), probe, config.ExpectedClusterId!, config.CommandTimeoutSeconds);
                 candidates.Clear();

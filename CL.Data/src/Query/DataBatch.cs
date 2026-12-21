@@ -62,16 +62,22 @@ public sealed class DataBatch
     {
         var result = new BatchResult<List<T>>();
         if (Foreign(query.Database) is { } foreign) return Fail(result, foreign);
+        var tracker = query.Tracker;
+        if (tracker?.Ready() is { IsFailure: true } notReady) return Fail(result, notReady.Error!);
         var plan = query.PlanSelect();
         if (plan.IsFailure) return Fail(result, plan.Error!);
         var (select, accessor, _) = plan.Value!;
         _items.Add(new Item(select, null, async (reader, ct) =>
         {
             var rows = await RowReader.ReadAllAsync(reader, accessor, _db.NamingPolicy, ct).ConfigureAwait(false);
-            return () => result.Set(rows);
+            return () =>
+            {
+                tracker?.ResolveAll(rows);   // in place: a query of a unit of work returns tracked entities here too
+                result.Set(rows);
+            };
         }, result.Reset)
         {
-            Primary = query.Database.ReadPreferenceOverride == CL.Data.Routing.ReadPreference.Primary,
+            Primary = ReadsPrimary(query.Database),
             ReplicaOnly = query.Database.ReadPreferenceOverride == CL.Data.Routing.ReadPreference.ReplicaOnly,
         });
         return result;
@@ -94,7 +100,7 @@ public sealed class DataBatch
             return () => result.Set(rows);
         }, result.Reset)
         {
-            Primary = query.Database.ReadPreferenceOverride == CL.Data.Routing.ReadPreference.Primary,
+            Primary = ReadsPrimary(query.Database),
             ReplicaOnly = query.Database.ReadPreferenceOverride == CL.Data.Routing.ReadPreference.ReplicaOnly,
         });
         return result;
@@ -170,7 +176,8 @@ public sealed class DataBatch
         }
         if (primary && replicaOnly)
             return DataErrors.Validation("The batch holds a query that must read the primary and one that must read a replica; one round trip reaches one server.");
-        var combined = string.Join(";\n", parts);
+        // The line break before the separator ends a raw statement's trailing comment, which would otherwise hide the separator.
+        var combined = string.Join(";\n", parts.Select((part, i) => _items[i].Raw is not null && EndsInLineComment(part) ? part + "\n" : part));
 
         var context = new CommandContext(_db, new CommandSpec(combined, parameters), CommandKind.Query, ct)
         {
@@ -217,6 +224,13 @@ public sealed class DataBatch
         return result.ToResult();
     }
 
+    /// <summary>True when the last line may be in a line comment (<c>--</c>, MySQL <c>#</c>); a false alarm only adds a line break.</summary>
+    private static bool EndsInLineComment(string sql)
+    {
+        var last = sql.AsSpan(sql.LastIndexOf('\n') + 1);
+        return last.Contains("--", StringComparison.Ordinal) || last.Contains('#');
+    }
+
     private static async ValueTask ReadAllAsync(DbDataReader reader, List<Item> items, List<Action> staged, CancellationToken ct)
     {
         for (var i = 0; i < items.Count; i++)
@@ -226,6 +240,11 @@ public sealed class DataBatch
             staged.Add(await items[i].Read(reader, ct).ConfigureAwait(false));
         }
     }
+
+    // The batch checks replicas against its own view's write token only: a query with another token reads the primary.
+    private bool ReadsPrimary(Database source) =>
+        source.ReadPreferenceOverride == CL.Data.Routing.ReadPreference.Primary
+        || (source.ReadAfterPosition is { } position && position != _db.ReadAfterPosition);
 
     /// <summary>
     /// The error for a query built on another database, or on another transaction than the batch's: the batch would run

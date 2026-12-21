@@ -82,7 +82,7 @@ public class FirmwareUpdateTests
         public ushort WaitTime { get; init; }
 
         public FirmwareUpdateRequestGet? Request { get; private set; }
-        public List<FirmwareUpdateFragmentReport> Fragments { get; } = [];
+        public RecordedList<FirmwareUpdateFragmentReport> Fragments { get; } = [];
         public byte[] Image => [.. _image];
         public bool AllChecksumsValid => Fragments.All(f => f.IsChecksumValid == true);
 

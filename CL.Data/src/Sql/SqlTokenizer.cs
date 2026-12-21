@@ -67,8 +67,13 @@ internal ref struct SqlTokenizer(ReadOnlySpan<char> sql, SqlLexicon lexicon)
                     && (!_lexicon.DashCommentNeedsSpace || i + 2 >= span.Length || char.IsWhiteSpace(span[i + 2]) || char.IsControl(span[i + 2])))
                 || (c == '#' && _lexicon.HashComments))
             {
-                // Line comment.
-                while (i < span.Length && span[i] != '\n') i++;
+                // Line comment. A carriage return on its own ends it on SQL Server and PostgreSQL but not on MySQL and SQLite,
+                // so what follows may be code the server runs: not trusted.
+                while (i < span.Length && span[i] != '\n')
+                {
+                    if (span[i] == '\r' && i + 1 < span.Length && span[i + 1] != '\n') return Emit(SqlTokenKind.Invalid, i, span.Length);
+                    i++;
+                }
                 continue;
             }
             if (c == '/' && i + 1 < span.Length && span[i + 1] == '*')
@@ -100,7 +105,7 @@ internal ref struct SqlTokenizer(ReadOnlySpan<char> sql, SqlLexicon lexicon)
                 }
                 return Emit(SqlTokenKind.Quoted, start, i);
             }
-            if (_lexicon.DollarQuotes && c == '$' && i + 1 < span.Length && (span[i + 1] == '$' || char.IsLetter(span[i + 1])))
+            if (_lexicon.DollarQuotes && c == '$' && i + 1 < span.Length && (span[i + 1] is '$' or '_' || char.IsLetter(span[i + 1])))
             {
                 // PostgreSQL dollar quoting ($$...$$ or $tag$...$tag$); $1 placeholders fall through to a symbol.
                 var tagEnd = span[(i + 1)..].IndexOf('$');
@@ -162,8 +167,25 @@ internal ref struct SqlTokenizer(ReadOnlySpan<char> sql, SqlLexicon lexicon)
         Kind = kind;
         Start = start;
         Text = _sql[start..end];
-        AfterDot = start > 0 && _sql[start - 1] == '.';
+        AfterDot = start > 0 && _sql[start - 1] == '.' && QualifierEndsAt(start - 1);
         _pos = kind == SqlTokenKind.Invalid ? _sql.Length : end;
         return true;
+    }
+
+    // True when the dot at <paramref name="dot"/> follows a name (t.col, [t].col, "t".col): the word after it is then a
+    // member, not a keyword. A dot that ends a number (SELECT 1.INTO x) or follows nothing qualifies nothing.
+    private bool QualifierEndsAt(int dot)
+    {
+        if (dot == 0) return false;
+        var c = _sql[dot - 1];
+        if (c is ']' or '"' or '`') return true;
+        var i = dot - 1;
+        var digitsOnly = true;
+        while (i >= 0 && (char.IsLetterOrDigit(_sql[i]) || _sql[i] is '_' or '$' or '@' or '#'))
+        {
+            if (!char.IsAsciiDigit(_sql[i])) digitsOnly = false;
+            i--;
+        }
+        return i < dot - 1 && !digitsOnly;
     }
 }

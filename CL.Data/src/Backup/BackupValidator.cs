@@ -41,6 +41,14 @@ internal static partial class BackupValidator
         "clock_timestamp",
     };
 
+    // SQL Server writes the type of CONVERT([bit],(0)) in brackets; any other bracketed name is an identifier.
+    private static readonly HashSet<string> BracketedTypes = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "bit", "tinyint", "smallint", "int", "bigint", "decimal", "numeric", "money", "smallmoney", "float", "real", "date", "time",
+        "datetime", "datetime2", "smalldatetime", "datetimeoffset", "char", "varchar", "nchar", "nvarchar", "text", "ntext",
+        "binary", "varbinary", "image", "uniqueidentifier", "xml", "sql_variant", "sysname",
+    };
+
     // Words that may follow the first word of a type (character varying, timestamp with time zone, int unsigned): never
     // NOT NULL, DEFAULT, REFERENCES, CHECK or other clauses.
     private static readonly HashSet<string> TypeContinuations = new(StringComparer.OrdinalIgnoreCase)
@@ -56,9 +64,21 @@ internal static partial class BackupValidator
         var prefix = Path.EndsInDirectorySeparator(root) ? root : root + Path.DirectorySeparatorChar;
         HashSet<(string? Schema, string Table)> targets = [];
         HashSet<string> files = new(StringComparer.OrdinalIgnoreCase);
+        // A hand-edited manifest can carry JSON null anywhere the model expects a value.
+        if (manifest.Provider is null || manifest.Tables is null) return DataErrors.Validation("The backup manifest names no provider or no tables.");
         foreach (var entry in manifest.Tables)
         {
+            if (entry is null || string.IsNullOrEmpty(entry.Table)) return DataErrors.Validation("The backup manifest has a table entry without a name.");
             if (entry.Definition is null) return Invalid(entry.Table, "the table definition is missing");
+            var d = entry.Definition;
+            if (d.Columns is null || d.PrimaryKey is null || d.Indexes is null || d.ForeignKeys is null || d.Options is null
+                || d.Columns.Any(c => c is null || string.IsNullOrEmpty(c.Name) || string.IsNullOrEmpty(c.StoreType))
+                || d.PrimaryKey.Any(string.IsNullOrEmpty)
+                || d.Indexes.Any(i => i is null || string.IsNullOrEmpty(i.Name) || i.Columns is null || i.Columns.Any(string.IsNullOrEmpty) || i.Include is null || i.Descending is null || i.NullableColumns is null)
+                || d.ForeignKeys.Any(f => f is null || string.IsNullOrEmpty(f.Name) || string.IsNullOrEmpty(f.ReferencedTable) || f.Columns is null || f.ReferencedColumns is null
+                    || f.Columns.Any(string.IsNullOrEmpty) || f.ReferencedColumns.Any(string.IsNullOrEmpty))
+                || d.Options.Any(o => o.Value is null))
+                return Invalid(entry.Table, "the table definition is incomplete (a required value is null or empty)");
             // Drop and insert use the entry's name, create uses the definition's: one table, named once.
             if (!string.Equals(entry.Table, entry.Definition.Name, StringComparison.Ordinal)
                 || !string.Equals(entry.Schema, entry.Definition.Schema, StringComparison.Ordinal))
@@ -138,6 +158,8 @@ internal static partial class BackupValidator
             if (char.IsWhiteSpace(c)) { i++; continue; }
             if (c == '(') { depth++; i++; continue; }
             if (c == ')') { if (--depth < 0) return false; i++; continue; }
+            if (c == ',' && depth == 0) return false;   // would start another column
+            if (c == '.' && (i + 1 >= s.Length || !char.IsAsciiDigit(s[i + 1]))) return false;   // a qualified name
             if (c is ',' or '+' or '.') { i++; continue; }
             if (c == '-')
             {
@@ -188,7 +210,7 @@ internal static partial class BackupValidator
             {
                 var close = s[i..].IndexOf(']');
                 if (close < 2) return false;
-                foreach (var ch in s.Slice(i + 1, close - 1)) if (!char.IsAsciiLetterOrDigit(ch) && ch != '_') return false;
+                if (!BracketedTypes.Contains(s.Slice(i + 1, close - 1).ToString())) return false;   // [dbo].[f]() calls a function
                 i += close + 1;
                 continue;
             }

@@ -88,6 +88,27 @@ public sealed class EntityGeneratorTests
     }
 
     [Fact]
+    public void Keyword_properties_and_lookalike_names_compile()
+    {
+        const string source = """
+            using CL.Data;
+            namespace A
+            {
+                [Table] public sealed class K_B { [Column(Primary = true)] public int Id { get; set; } public string? @class { get; set; } public required int @event { get; init; } }
+                public static class K { [Table] public sealed class B { [Column(Primary = true)] public int Id { get; set; } } }
+                [Table] public sealed class Item { [Column(Primary = true)] public int Id { get; set; } }
+                [Table] public sealed class ITEM { [Column(Primary = true)] public int Id { get; set; } }
+            }
+            """;
+        var (driver, _, errors) = Run(source);
+        Assert.Empty(errors);
+        var files = Generated(driver);
+        Assert.Equal(5, files.Length);
+        Assert.Equal(5, files.Distinct(StringComparer.OrdinalIgnoreCase).Count());
+        Assert.Contains(driver.GetRunResult().GeneratedTrees, t => t.ToString().Contains("entity.@class"));
+    }
+
+    [Fact]
     public void Unrelated_edits_reuse_the_generated_output()
     {
         var (driver, output, _) = Run(Entities);
@@ -95,6 +116,7 @@ public sealed class EntityGeneratorTests
             new CSharpParseOptions(LanguageVersion.Latest)));
         driver = driver.RunGenerators(edited);
         var outputs = driver.GetRunResult().Results.Single().TrackedOutputSteps.SelectMany(s => s.Value).SelectMany(v => v.Outputs);
-        Assert.All(outputs, o => Assert.True(o.Reason is IncrementalStepRunReason.Cached or IncrementalStepRunReason.Unchanged, o.Reason.ToString()));
+        // Cached, not just equal: the files are not written again.
+        Assert.All(outputs, o => Assert.Equal(IncrementalStepRunReason.Cached, o.Reason));
     }
 }

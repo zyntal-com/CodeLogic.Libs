@@ -17,7 +17,23 @@ namespace CL.Data.SqlServer;
 public sealed class SqlServerSqlDialect : SqlDialect
 {
     /// <inheritdoc />
+    public override int PackedListThreshold => 1000;   // a statement carries 2100 parameters at most
+
+    /// <inheritdoc />
+    public override (string Open, string Close)? PackedList(PackedListKind kind, bool negated)
+    {
+        var type = kind switch { PackedListKind.Integer => "bigint", PackedListKind.Guid => "uniqueidentifier", _ => "nvarchar(max)" };
+        return ((negated ? " NOT IN" : " IN") + " (SELECT v FROM OPENJSON(", $") WITH (v {type} '$'))");
+    }
+
+    /// <inheritdoc />
+    public override bool RewritesModulo(bool floating) => floating;
+
+    /// <inheritdoc />
     protected override string LongCountPrefix => "COUNT_BIG(";
+
+    /// <inheritdoc />
+    public override bool CanReadBack => true;
 
     private const string ExcludedAlias = "excluded";
 
@@ -32,6 +48,9 @@ public sealed class SqlServerSqlDialect : SqlDialect
 
     /// <inheritdoc />
     public override bool UpsertRequiresTransaction => true;
+
+    /// <inheritdoc />
+    public override bool UpsertRejectsDuplicateKeys => true;   // the second INSERT ... SELECT inserts both rows
 
     /// <inheritdoc />
     public override int UpsertParameterMultiplier => 2;
@@ -94,6 +113,7 @@ public sealed class SqlServerSqlDialect : SqlDialect
         switch (function.Function)
         {
             // LEN ignores trailing spaces; .NET Length counts UTF-16 code units, which is what nvarchar stores.
+            case SqlFunction.IndexOf: w.Append("(CHARINDEX(").Expr(a[1]).Append(", ").Expr(a[0]).Append(") - 1)"); break;
             case SqlFunction.Length: w.Append("CAST(DATALENGTH(CAST(").Expr(a[0]).Append(" AS nvarchar(max))) / 2 AS int)"); break;
             case SqlFunction.CastDouble: w.Append("CAST(").Expr(a[0]).Append(" AS float)"); break;
             case SqlFunction.Year: Call(w, "YEAR", a); break;
@@ -152,15 +172,21 @@ public sealed class SqlServerSqlDialect : SqlDialect
             w.Expr(args[0]);
             return;
         }
-        // Fold pairwise: f(a, b, c) = f(f(a, b), c).
-        SqlExpr folded = args[0];
-        for (var i = 1; i < args.Count; i++)
+        // One flat CASE: a value wins when it beats every later one (an earlier one that lost was beaten by one of them).
+        // NULLs are skipped, as LEAST/GREATEST do on SQL Server 2022. Nesting the pairs would double the SQL per argument.
+        var comparison = op == "<=" ? SqlBinaryOperator.LessThanOrEqual : SqlBinaryOperator.GreaterThanOrEqual;
+        var whens = new CaseWhen[args.Count - 1];
+        for (var i = 0; i < whens.Length; i++)
         {
-            var next = args[i];
-            folded = new CaseExpr([new CaseWhen(new BinaryExpr(op == "<=" ? SqlBinaryOperator.LessThanOrEqual : SqlBinaryOperator.GreaterThanOrEqual,
-                folded, next), folded)], next);
+            SqlExpr? wins = null;
+            for (var j = i + 1; j < args.Count; j++)
+            {
+                var beats = new BinaryExpr(SqlBinaryOperator.Or, new BinaryExpr(comparison, args[i], args[j]), new IsNullExpr(args[j]));
+                wins = wins is null ? beats : new BinaryExpr(SqlBinaryOperator.And, wins, beats);
+            }
+            whens[i] = new CaseWhen(wins!, args[i]);
         }
-        w.Expr(folded);
+        w.Expr(new CaseExpr(whens, args[^1]));
     }
 
     /// <inheritdoc />
@@ -174,14 +200,15 @@ public sealed class SqlServerSqlDialect : SqlDialect
             {
                 if (insert.Rows.Count != 1)
                     throw new SqlRenderException("SQL Server requires one DEFAULT VALUES insert per row.");
-                Output(w, insert.Returning);
+                if (!insert.ReadBack) Output(w, insert.Returning);
                 w.Append(" DEFAULT VALUES");
                 return;
             }
             w.Append(" (").Identifiers(insert.Columns).Append(')');
-            Output(w, insert.Returning);
+            if (!insert.ReadBack) Output(w, insert.Returning);
             RenderInsertValues(w, insert);
         });
+        if (insert.ReadBack) ReadBack(w, target, insert.Returning, insert.ReadBackWhere, updated: false);
     }
 
     /// <summary>
@@ -205,9 +232,23 @@ public sealed class SqlServerSqlDialect : SqlDialect
     public override void RenderUpdate(SqlWriter w, UpdateStatement update)
     {
         w.Append("UPDATE ").Table(update.Table, withAlias: false).Append(" SET ");
-        w.List(update.Set, static (writer, s) => writer.Identifier(s.Column).Append(" = ").Expr(s.Value));
-        Output(w, update.Returning);
+        w.List(update.Set, static (writer, s) => writer.Identifier(s.Column).Append(" = ").Value(s.Value));
+        if (update.ReadBackWhere is null) Output(w, update.Returning);
         if (update.Where is not null) w.Append(" WHERE ").Predicate(update.Where);
+        if (update.ReadBackWhere is { } row) ReadBack(w, update.Table, update.Returning, row, updated: true);
+    }
+
+    /// <summary>
+    /// The returned columns by a query after the statement: OUTPUT without INTO fails on a table with triggers (error 334).
+    /// An update that matched no row returns none (<c>@@ROWCOUNT</c>), as OUTPUT would. <c>SCOPE_IDENTITY()</c> is not
+    /// affected by what a trigger inserts.
+    /// </summary>
+    private static void ReadBack(SqlWriter w, TableRef table, IReadOnlyList<string> columns, SqlExpr? row, bool updated)
+    {
+        w.Append(";\nSELECT ").Identifiers(columns).Append(" FROM ").Table(table, withAlias: false).Append(" WHERE ");
+        if (row is null) w.Append("$IDENTITY = SCOPE_IDENTITY()");
+        else w.Predicate(row);
+        if (updated) w.Append(" AND @@ROWCOUNT > 0");
     }
 
     /// <inheritdoc />
@@ -263,14 +304,16 @@ public sealed class SqlServerSqlDialect : SqlDialect
     {
         var insert = upsert.Insert;
         var target = insert.Table with { Alias = null };
-        var name = target.Name;
+        // The incoming rows are called 'excluded'; a table of that name gets an alias.
+        var existing = target.Name.Equals(ExcludedAlias, StringComparison.OrdinalIgnoreCase) ? target with { Alias = "upsert_target" } : target;
+        var name = existing.Alias ?? target.Name;
 
         if (!upsert.IgnoreOnConflict && upsert.UpdateSet.Count > 0)
         {
             w.Append("UPDATE ").Identifier(name).Append(" SET ");
             w.List(upsert.UpdateSet, (writer, s) => writer.Identifier(name).Append('.').Identifier(s.Column).Append(" = ")
                 .Expr(QualifyColumns(s.Value, name)));
-            w.Append(" FROM ").Table(target).Append(" WITH (UPDLOCK, SERIALIZABLE) INNER JOIN ");
+            w.Append(" FROM ").Table(existing).Append(" WITH (UPDLOCK, SERIALIZABLE) INNER JOIN ");
             Source(w, insert);
             w.Append(" ON ");
             KeyMatch(w, upsert.ConflictColumns, name);
@@ -287,7 +330,7 @@ public sealed class SqlServerSqlDialect : SqlDialect
             w.List(insert.Columns, static (writer, c) => writer.Identifier(ExcludedAlias).Append('.').Identifier(c));
             w.Append(" FROM ");
             Source(w, insert);
-            w.Append(" WHERE NOT EXISTS (SELECT 1 FROM ").Table(target).Append(" WITH (UPDLOCK, SERIALIZABLE) WHERE ");
+            w.Append(" WHERE NOT EXISTS (SELECT 1 FROM ").Table(existing).Append(" WITH (UPDLOCK, SERIALIZABLE) WHERE ");
             KeyMatch(w, upsert.ConflictColumns, name);
             w.Append(')');
         });

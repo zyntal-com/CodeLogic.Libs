@@ -59,7 +59,13 @@ public static class MailErrorCodes
     /// </summary>
     public const string SmtpRejected = "mail.smtp_rejected";
 
-    /// <summary>A general SMTP protocol error. Kind: <see cref="InternalError"/>.</summary>
+    /// <summary>
+    /// The SMTP server answered with a temporary (4xx) failure such as greylisting or a full queue; sending again later
+    /// can succeed. Kind: <see cref="UnavailableError"/>; <see cref="Error.Details"/> carries the SMTP status code.
+    /// </summary>
+    public const string SmtpTemporaryFailure = "mail.smtp_temporary_failure";
+
+    /// <summary>Not returned any more: a broken SMTP conversation is <see cref="SmtpConnectionFailed"/>.</summary>
     public const string SmtpError = "mail.smtp_error";
 
     /// <summary>An attachment file does not exist on disk. Kind: <see cref="NotFoundError"/>.</summary>
@@ -101,6 +107,48 @@ public static class MailErrorCodes
     /// <summary>The requested IMAP message (by UID) does not exist. Kind: <see cref="NotFoundError"/>.</summary>
     public const string MessageNotFound = "mail.message_not_found";
 
+    /// <summary>No OAuth 2.0 access token could be obtained. Kind: <see cref="UnauthorizedError"/>.</summary>
+    public const string OAuth2Failed = "mail.oauth2_failed";
+
+    /// <summary>The token endpoint could not be reached or failed. Kind: <see cref="UnavailableError"/>.</summary>
+    public const string OAuth2Unavailable = "mail.oauth2_unavailable";
+
+    /// <summary>The folder's UIDVALIDITY changed: stored UIDs no longer identify messages. Kind: <see cref="ConflictError"/>.</summary>
+    public const string UidValidityChanged = "mail.uid_validity_changed";
+
+    /// <summary>A message is larger than the configured limit. Kind: <see cref="ValidationError"/>.</summary>
+    public const string MessageTooLarge = "mail.message_too_large";
+
+    /// <summary>Bytes could not be parsed as a mail message. Kind: <see cref="ValidationError"/>.</summary>
+    public const string InvalidMessage = "mail.invalid_message";
+
+    /// <summary>The message is not a delivery status notification. Kind: <see cref="NotFoundError"/>.</summary>
+    public const string NotABounce = "mail.not_a_bounce";
+
+    /// <summary>A calendar invitation is incomplete or cannot be parsed. Kind: <see cref="ValidationError"/>.</summary>
+    public const string InvalidCalendar = "mail.invalid_calendar";
+
+    /// <summary>Signing, encryption or decryption failed. Kind: <see cref="ValidationError"/>.</summary>
+    public const string ProtectionFailed = "mail.protection_failed";
+
+    /// <summary>The POP3 configuration is incomplete or invalid. Kind: <see cref="ValidationError"/>.</summary>
+    public const string Pop3ConfigInvalid = "mail.pop3_config_invalid";
+
+    /// <summary>The POP3 server rejected the credentials. Kind: <see cref="UnauthorizedError"/>.</summary>
+    public const string Pop3AuthenticationFailed = "mail.pop3_authentication_failed";
+
+    /// <summary>The POP3 operation timed out. Kind: <see cref="TimeoutError"/>.</summary>
+    public const string Pop3Timeout = "mail.pop3_timeout";
+
+    /// <summary>The POP3 server could not be reached. Kind: <see cref="UnavailableError"/>.</summary>
+    public const string Pop3ConnectionFailed = "mail.pop3_connection_failed";
+
+    /// <summary>The POP3 server refused a command. Kind: <see cref="ValidationError"/>.</summary>
+    public const string Pop3Rejected = "mail.pop3_rejected";
+
+    /// <summary>A general POP3 error. Kind: <see cref="InternalError"/>.</summary>
+    public const string Pop3Error = "mail.pop3_error";
+
     /// <summary>The operation was cancelled by the caller. Kind: <see cref="UnavailableError"/>.</summary>
     public const string Cancelled = "mail.cancelled";
 
@@ -125,6 +173,8 @@ internal static class MailErrors
 
     public static Error Unavailable(string code, string message, Exception? ex = null) =>
         Error.Unavailable(code, message, ex?.Message);
+
+    public static Error Conflict(string code, string message, string? details = null) => Error.Conflict(code, message, details);
 
     public static Error Cancelled() => Error.Unavailable(MailErrorCodes.Cancelled, "Operation cancelled");
 

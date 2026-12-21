@@ -85,7 +85,9 @@ dotnet test tests/Storage.Tests -c Release -p:CodeLogicFromNuGet=true           
   - **Storage:** `docker compose -f tests/Storage.Integration.Tests/docker-compose.yml up -d --build`,
     then the `CL_STORAGE_TEST_*` variables listed in `.github/workflows/ci-tests.yml` (job
     `storage-integration`).
-  - **Mail:** `CL_MAIL_TEST_SMTP_*`; `CL_MAIL_TEST_SMTP_SECURITY=None` for a local Mailpit.
+  - **Mail:** `docker compose -f tests/Mail.Tests/docker-compose.yml up -d`, then the `CL_MAIL_TEST_IMAP_*` and
+    `CL_MAIL_TEST_GREENMAIL_*` variables listed in `.github/workflows/ci-tests.yml` (job `mail-integration`).
+    One send to a real provider: `CL_MAIL_TEST_SMTP_*`; `CL_MAIL_TEST_SMTP_SECURITY=None` for a local Mailpit.
   - **Git:** `CL_GIT_TEST_REMOTE` (any public repository URL).
 - **CI** (`ci-tests.yml`) is the reference for the exact images, ports and variables.
 

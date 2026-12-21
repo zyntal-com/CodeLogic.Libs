@@ -62,6 +62,8 @@
       items:
         - name: Queries & Writes (all APIs)
           href: data/queries.md
+        - name: Locked-in Decisions & Limitations
+          href: data/decisions-limitations.md
 
 - name: Communication
 - name: CL.Mail
@@ -88,6 +90,8 @@
       href: storage/transfers.md
     - name: Files & Attributes
       href: storage/files.md
+    - name: Public Object URLs
+      href: storage/public-urls.md
     - name: Errors & Events
       href: storage/errors-events.md
 

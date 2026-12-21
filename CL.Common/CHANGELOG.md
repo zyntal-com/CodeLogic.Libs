@@ -3,6 +3,10 @@
 All notable changes to **CodeLogic.Common** are documented here. Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## 5.0 dependency updates (December 2026)
+
+- Upgrade K4os.Compression.LZ4.Streams from 1.3.8 to 1.3.10 and System.IO.Hashing from 11.0.0 to 11.0.1.
+
 ## 5.0 cache engine
 
 ### Changed

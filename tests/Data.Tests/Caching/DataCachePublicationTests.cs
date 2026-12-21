@@ -41,6 +41,27 @@ public sealed class DataCachePublicationTests
     }
 
     [Fact]
+    public async Task One_failed_bus_delivery_does_not_skip_other_nodes()
+    {
+        var channel = Guid.NewGuid().ToString();
+        await using var sender = new InProcessCacheBus(channel);
+        await using var first = new InProcessCacheBus(channel);
+        await using var second = new InProcessCacheBus(channel);
+        using var cache = new DataCache();
+        cache.UseBus(sender);
+        int deliveries = 0;
+        void Fail(IReadOnlyList<string> tags)
+        {
+            deliveries++;
+            throw new InvalidOperationException();
+        }
+        first.Subscribe(Fail);
+        second.Subscribe(Fail);
+        cache.Invalidate([Tag]);
+        Assert.Equal(2, deliveries);
+    }
+
+    [Fact]
     public void A_throwing_subscriber_does_not_fail_the_invalidation_or_silence_the_others()
     {
         var cache = new DataCache();

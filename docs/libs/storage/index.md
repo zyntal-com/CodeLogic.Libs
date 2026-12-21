@@ -10,11 +10,11 @@
 | **Library class** | `CL.Storage.StorageLibrary` |
 | **Config files** | `config.storage.json` · `config.storage.<provider>.json` |
 | **Target** | .NET 11 / CodeLogic 5 |
-| **Updated provider dependencies** | AWSSDK.S3 4.1.3 · Azure.Storage.Blobs 12.30.2 · SSH.NET 2026.0.1 |
+| **Updated provider dependencies** | AWSSDK.S3 4.1.100 · Google.Cloud.Storage.V1 5.1.0 · Azure.Storage.Blobs 12.30.2 · SSH.NET 2026.0.1 |
 | **Result model** | `Result` and `Result<T>`; connection calls throw `OperationCanceledException` on cancel, while `StorageLibrary.CopyAsync`/`MoveAsync` and an applying sync report it |
 
 This overview covers loading, the mount model, configuration, and the everyday API. The rest lives on
-four sub-pages:
+five sub-pages:
 
 - **[Connections](connections.md)** — SFTP authentication, host keys, and jump hosts; FTP/FTPS and
   WebDAV options; proxies; session pools shared across registrations, retries, and keep-alive; runtime
@@ -25,6 +25,8 @@ four sub-pages:
   changes, and links in transfers.
 - **[Files & Attributes](files.md)** — permissions, ownership, timestamps, links, server-side
   checksums, metadata/tags/versions/signed URLs, raw commands, and free space.
+- **[Public Object URLs](public-urls.md)** — public addresses with signed, expiring tokens, the
+  Cloudflare WAF and Cache Rules, the Worker for the Free plan, verifying in your own host, and key rotation.
 - **[Errors & Events](errors-events.md)** — the `storage.*` error codes, transient-failure helpers,
   and every event the library publishes.
 

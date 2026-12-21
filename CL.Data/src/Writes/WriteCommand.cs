@@ -26,7 +26,7 @@ public enum RowCheck
     /// (<c>data.concurrency</c> when the entity has a token, <c>data.not_found</c> otherwise).
     /// </summary>
     ExactlyOne,
-    /// <summary>A guard query: it must return no rows (an upsert conflict row owned by another tenant, <c>data.conflict</c>).</summary>
+    /// <summary>A guard query: it must return no rows (an upsert conflict row of another tenant or another type of a hierarchy, <c>data.conflict</c>).</summary>
     Empty,
 }
 
@@ -38,8 +38,17 @@ public enum RowCheck
 /// <param name="Tags">Cache tags the write invalidates.</param>
 public sealed record WriteCommand(SqlStatement Statement, WriteKind Kind, string Table, int Rows, IReadOnlyList<string> Tags)
 {
+    /// <summary>
+    /// True when running the command again after a deadlock cannot apply anything twice: it is atomic, or it writes one row
+    /// and only sets values. Ignored inside a transaction.
+    /// </summary>
+    public bool RepeatOnDeadlock { get; init; }
+
     /// <summary>Affected-row check.</summary>
     public RowCheck Check { get; init; } = RowCheck.None;
+
+    /// <summary>The error message when a <see cref="RowCheck.Empty"/> guard finds a row; null: the row belongs to another tenant.</summary>
+    internal string? ConflictMessage { get; init; }
 
     /// <summary>
     /// A <c>SELECT 1 ... LIMIT 1</c> with the statement's WHERE. When the provider counts only changed rows

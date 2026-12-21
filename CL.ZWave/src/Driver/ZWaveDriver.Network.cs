@@ -89,6 +89,11 @@ public sealed partial class ZWaveDriver
             return Error.Conflict(ZWaveErrors.NeighborUpdateFailed, $"Node {nodeId} could not update its neighbor list.");
         if (r.IsFailure) return r.Error!;
         _log.Info($"Z-Wave: node {nodeId} updated its neighbor list");
+        if (_nodes.TryGetValue(nodeId, out var updated))
+        {
+            updated.RoutesChangedByUsAt = DateTimeOffset.UtcNow;
+            updated.MoveSuspicion = null;
+        }
         return Result.Success();
     }
 
@@ -324,8 +329,20 @@ public sealed partial class ZWaveDriver
     /// and skipped. A node known to be dead is pinged first. zwave-js also waits for sleeping nodes to wake up; here the
     /// caller does that (<see cref="WaitForWakeUpAsync"/>).
     /// </remarks>
-    public async Task<Result> RebuildNodeRoutesAsync(ushort nodeId, IEnumerable<ushort>? associatedNodeIds = null,
-        CancellationToken cancellationToken = default)
+    public Task<Result> RebuildNodeRoutesAsync(ushort nodeId, IEnumerable<ushort>? associatedNodeIds = null,
+        CancellationToken cancellationToken = default) =>
+        RebuildNodeRoutesResumableAsync(nodeId, associatedNodeIds, new RebuildState(), cancellationToken);
+
+    /// <summary>How far a route rebuild got, so a node that fell asleep half way can continue at its next wake-up.</summary>
+    internal sealed class RebuildState
+    {
+        /// <summary>0 nothing done, 1 neighbours updated, 2 SUC return routes assigned, 3 return routes deleted.</summary>
+        public int Stage { get; set; }
+    }
+
+    /// <summary>The rebuild of <see cref="RebuildNodeRoutesAsync"/>, skipping the steps <paramref name="state"/> says are done.</summary>
+    internal async Task<Result> RebuildNodeRoutesResumableAsync(ushort nodeId, IEnumerable<ushort>? associatedNodeIds, RebuildState state,
+        CancellationToken cancellationToken)
     {
         if (nodeId == Context.OwnNodeId)
             return Error.Validation(ZWaveErrors.ArgumentInvalid, "Rebuilding routes for the controller itself is not possible.");
@@ -339,10 +356,10 @@ public sealed partial class ZWaveDriver
             _log.Info($"Z-Wave: rebuilding the routes of node {nodeId}");
 
             // 1. The node refreshes its neighbor list.
-            for (var attempt = 1; ; attempt++)
+            for (var attempt = 1; state.Stage < 1; attempt++)
             {
                 var update = await RequestNodeNeighborUpdateCoreAsync(nodeId, cancellationToken).ConfigureAwait(false);
-                if (update.IsSuccess) break;
+                if (update.IsSuccess) { state.Stage = 1; break; }
                 if (cancellationToken.IsCancellationRequested) return Cancelled();
                 _log.Debug($"Z-Wave: neighbor update of node {nodeId} failed (attempt {attempt}): {update.Error!.Message}");
                 if (attempt == RebuildAttempts)
@@ -351,14 +368,18 @@ public sealed partial class ZWaveDriver
             }
 
             // 2. Fresh return routes to the SUC, just in case (the result does not decide the outcome).
-            var suc = await AssignSucReturnRoutesCoreAsync(nodeId, cancellationToken).ConfigureAwait(false);
-            if (suc.IsFailure) _log.Debug($"Z-Wave: SUC return routes for node {nodeId} not assigned: {suc.Error!.Message}");
+            if (state.Stage < 2)
+            {
+                var suc = await AssignSucReturnRoutesCoreAsync(nodeId, cancellationToken).ConfigureAwait(false);
+                if (suc.IsFailure) _log.Debug($"Z-Wave: SUC return routes for node {nodeId} not assigned: {suc.Error!.Message}");
+                state.Stage = 2;
+            }
 
             // 3. Delete all return routes, to get rid of priority return routes.
-            for (var attempt = 1; ; attempt++)
+            for (var attempt = 1; state.Stage < 3; attempt++)
             {
                 if (cancellationToken.IsCancellationRequested) return Cancelled();
-                if ((await DeleteReturnRoutesCoreAsync(nodeId, cancellationToken).ConfigureAwait(false)).IsSuccess) break;
+                if ((await DeleteReturnRoutesCoreAsync(nodeId, cancellationToken).ConfigureAwait(false)).IsSuccess) { state.Stage = 3; break; }
                 if (attempt == RebuildAttempts)
                     return Error.Conflict(ZWaveErrors.RebuildRoutesFailed,
                         $"Rebuilding the routes of node {nodeId} failed: return routes not deleted after {RebuildAttempts} attempts.");
@@ -379,6 +400,11 @@ public sealed partial class ZWaveDriver
                 }
             }
             _log.Info($"Z-Wave: rebuilt the routes of node {nodeId}");
+            if (node is not null)
+            {
+                node.MoveSuspicion = null; // the routes are new, so what looked like a move is dealt with
+                node.RoutesChangedByUsAt = DateTimeOffset.UtcNow;
+            }
             return Result.Success();
         }
         finally

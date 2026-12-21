@@ -30,15 +30,12 @@ public sealed partial class ImapService
 
             var query = BuildQuery(criteria);
             var uids = await imapFolder.SearchAsync(query, cancellationToken).ConfigureAwait(false);
-            var limited = uids.Reverse().Take(maxResults).ToList();
+            var limited = uids.OrderByDescending(uid => uid.Id).Skip(Math.Max(0, criteria.Skip)).Take(maxResults).ToList();
 
             if (limited.Count == 0)
                 return Result<IReadOnlyList<ReceivedMessage>>.Success(Array.Empty<ReceivedMessage>());
 
-            var items = MessageSummaryItems.UniqueId | MessageSummaryItems.Envelope | MessageSummaryItems.Flags;
-            if (includeBody) items |= MessageSummaryItems.BodyStructure;
-
-            var summaries = await imapFolder.FetchAsync(limited, items, cancellationToken).ConfigureAwait(false);
+            var summaries = await imapFolder.FetchAsync(limited, ImapMessageReader.SummaryRequest(includeBody), cancellationToken).ConfigureAwait(false);
             var messages = new List<ReceivedMessage>();
 
             foreach (var summary in summaries.Reverse())
@@ -54,7 +51,16 @@ public sealed partial class ImapService
 
     private static SearchQuery BuildQuery(ImapSearchCriteria c)
     {
-        var q = c.IncludeDeleted ? SearchQuery.All : SearchQuery.NotDeleted;
+        var wantsDeleted = c.IncludeDeleted || c.HasFlags?.HasFlag(ModelMsgFlags.Deleted) == true;
+        SearchQuery q = wantsDeleted ? SearchQuery.All : SearchQuery.NotDeleted;
+        if (c.HasFlags?.HasFlag(ModelMsgFlags.Deleted) == true) q = q.And(SearchQuery.Deleted);
+        if (c.NotFlags?.HasFlag(ModelMsgFlags.Deleted) == true) q = q.And(SearchQuery.NotDeleted);
+
+        if (!string.IsNullOrWhiteSpace(c.MessageId))
+            q = q.And(SearchQuery.HeaderContains("Message-Id", c.MessageId.Trim().Trim('<', '>')));
+        foreach (var (name, value) in c.Headers)
+            if (!string.IsNullOrWhiteSpace(name))
+                q = q.And(SearchQuery.HeaderContains(name, value ?? ""));
 
         if (!string.IsNullOrWhiteSpace(c.Subject)) q = q.And(SearchQuery.SubjectContains(c.Subject));
         if (!string.IsNullOrWhiteSpace(c.From))    q = q.And(SearchQuery.FromContains(c.From));

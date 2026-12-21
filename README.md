@@ -11,9 +11,9 @@
 </p>
 
 <p align="center">
-  Twelve .NET 11 libraries for
+  Thirteen .NET 11 libraries for
   <a href="https://github.com/zyntal-com/CodeLogic">CodeLogic 5</a>,
-  published as sixteen packages (CL.Data has four provider packages).
+  published as nineteen packages (CL.Data adds four provider packages and two design-time packages).
   Each is a self-contained <code>ILibrary</code> with auto-generated configuration,
   lifecycle management, and health checks.
 </p>
@@ -24,7 +24,7 @@
 |---------|---------|-------------|
 | [CodeLogic.Common](CL.Common/) | [![NuGet](https://img.shields.io/nuget/v/CodeLogic.Common?label=)](https://www.nuget.org/packages/CodeLogic.Common) | Utility toolkit — encryption, hashing, ID/password generation, JSON, cron, networking |
 | [CodeLogic.Data](CL.Data/) | [![NuGet](https://img.shields.io/nuget/v/CodeLogic.Data?label=)](https://www.nuget.org/packages/CodeLogic.Data) | Database framework: typed LINQ, repositories, joins, schema sync and migrations, unified caching, read replicas, resilience, OpenTelemetry, bulk copy; providers `CodeLogic.Data.MySql`, `CodeLogic.Data.PostgreSql`, `CodeLogic.Data.SqlServer` and `CodeLogic.Data.Sqlite` |
-| [CodeLogic.Mail](CL.Mail/) | [![NuGet](https://img.shields.io/nuget/v/CodeLogic.Mail?label=)](https://www.nuget.org/packages/CodeLogic.Mail) | SMTP send, IMAP read + IDLE, and a lightweight template engine |
+| [CodeLogic.Mail](CL.Mail/) | [![NuGet](https://img.shields.io/nuget/v/CodeLogic.Mail?label=)](https://www.nuget.org/packages/CodeLogic.Mail) | SMTP send, IMAP and POP3 read with IDLE, OAuth2, DKIM, S/MIME and PGP, and a lightweight template engine |
 | [CodeLogic.Mqtt](CL.Mqtt/) | [![NuGet](https://img.shields.io/nuget/v/CodeLogic.Mqtt?label=)](https://www.nuget.org/packages/CodeLogic.Mqtt) | MQTT clients with automatic reconnect and resubscribe, plus an embedded broker with users, topic permissions and persistent retained messages |
 | [CodeLogic.ZWave](CL.ZWave/) | [![NuGet](https://img.shields.io/nuget/v/CodeLogic.ZWave?label=)](https://www.nuget.org/packages/CodeLogic.ZWave) | Z-Wave controller (500/700/800 sticks, serial or TCP): Security S2 and S0, node interview, values and events, inclusion with PIN and SmartStart; ported from zwave-js |
 | [CodeLogic.Storage](CL.Storage/) | [![NuGet](https://img.shields.io/nuget/v/CodeLogic.Storage?label=)](https://www.nuget.org/packages/CodeLogic.Storage) | Safe mounted local, S3, FTP/SFTP, WebDAV, Azure, GCS, and Swift storage, with verified and resumable transfers, a durable transfer queue, three-way sync, and change watching |

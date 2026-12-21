@@ -137,10 +137,80 @@ public static class NetworkCache
             if (id.PropertyKey is not null) v["key"] = id.PropertyKey;
             v["type"] = encoded.Type;
             v["value"] = encoded.Value;
+            if (node.GetState(id) is { } state && state.UpdatedAt != DateTimeOffset.MinValue)
+                v["updatedAt"] = state.UpdatedAt.ToString("O", System.Globalization.CultureInfo.InvariantCulture);
             values.Add(v);
         }
         o["values"] = values;
+        WriteMesh(node, o);
         return o;
+    }
+
+    // Statistics, neighbour table and move mark: what the mesh view and the move detector compare against after a restart.
+    private static void WriteMesh(ZWaveNode node, JsonObject o)
+    {
+        if (node.Neighbors is { } neighbors)
+        {
+            o["neighbors"] = new JsonArray([.. neighbors.Select(n => (JsonNode)(int)n)]);
+            if (node.NeighborsUpdatedAt is { } at) o["neighborsAt"] = at.ToString("O", System.Globalization.CultureInfo.InvariantCulture);
+        }
+        var s = node.Statistics;
+        if (s.UpdatedAt is not null || s.CommandsTx + s.CommandsDroppedTx + s.CommandsRx > 0)
+        {
+            var st = new JsonObject { ["tx"] = s.CommandsTx, ["dropped"] = s.CommandsDroppedTx, ["rx"] = s.CommandsRx };
+            if (s.RoundTripMs is { } rtt) st["rtt"] = rtt;
+            if (s.Rssi is { } rssi) st["rssi"] = (int)rssi;
+            if (s.UpdatedAt is { } up) st["at"] = up.ToString("O", System.Globalization.CultureInfo.InvariantCulture);
+            if (s.Lwr is { } lwr) st["lwr"] = RouteToJson(lwr);
+            if (s.Nlwr is { } nlwr) st["nlwr"] = RouteToJson(nlwr);
+            o["statistics"] = st;
+        }
+        if (node.MoveSuspicion is { } m)
+            o["moved"] = new JsonObject
+            {
+                ["at"] = m.At.ToString("O", System.Globalization.CultureInfo.InvariantCulture),
+                ["reasons"] = new JsonArray([.. m.Reasons.Select(r => (JsonNode)r)]),
+            };
+    }
+
+    private static JsonObject RouteToJson(RouteStatistics r)
+    {
+        var o = new JsonObject
+        {
+            ["repeaters"] = new JsonArray([.. r.Repeaters.Select(x => (JsonNode)(int)x)]),
+            ["rate"] = (int)r.DataRate,
+        };
+        if (r.Rssi is { } rssi) o["rssi"] = (int)rssi;
+        if (r.RepeaterRssi.Count > 0) o["repeaterRssi"] = new JsonArray([.. r.RepeaterRssi.Select(x => (JsonNode)(int)x)]);
+        if (r.FailedBetween is { } f) o["failed"] = new JsonArray((int)f.From, (int)f.To);
+        return o;
+    }
+
+    private static RouteStatistics RouteFromJson(JsonObject o) => new(
+        [.. (o["repeaters"]?.AsArray() ?? []).Select(x => (byte)(int)x!)],
+        (byte)(int)o["rate"]!,
+        o["rssi"] is { } rssi ? (sbyte)(int)rssi : null,
+        [.. (o["repeaterRssi"]?.AsArray() ?? []).Select(x => (sbyte)(int)x!)],
+        o["failed"] is JsonArray f && f.Count == 2 ? ((byte)(int)f[0]!, (byte)(int)f[1]!) : null);
+
+    private static void ReadMesh(ZWaveNode node, JsonObject o)
+    {
+        if (o["neighbors"] is JsonArray nb)
+        {
+            node.Neighbors = [.. nb.Select(x => (ushort)(int)x!)];
+            if (DateTimeOffset.TryParse((string?)o["neighborsAt"], System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.RoundtripKind, out var at))
+                node.NeighborsUpdatedAt = at;
+        }
+        if (o["statistics"] is JsonObject st)
+        {
+            DateTimeOffset? updated = DateTimeOffset.TryParse((string?)st["at"], System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.RoundtripKind, out var up) ? up : null;
+            var stats = new NodeStatistics((int)(st["tx"] ?? 0), (int)(st["dropped"] ?? 0), (int)(st["rx"] ?? 0),
+                st["rtt"] is { } rtt ? (int)rtt : null, st["rssi"] is { } rssi ? (sbyte)(int)rssi : null,
+                st["lwr"] is JsonObject lwr ? RouteFromJson(lwr) : null, st["nlwr"] is JsonObject nlwr ? RouteFromJson(nlwr) : null, updated);
+            node.UpdateStatistics(_ => stats);
+        }
+        if (o["moved"] is JsonObject m && DateTimeOffset.TryParse((string?)m["at"], System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.RoundtripKind, out var movedAt))
+            node.MoveSuspicion = new MoveSuspicion(movedAt, [.. (m["reasons"]?.AsArray() ?? []).Select(x => (string)x!)]);
     }
 
     private static ZWaveNode DeserializeNode(JsonObject o)
@@ -179,8 +249,12 @@ public static class NetworkCache
         {
             if (item is not JsonObject v) continue;
             var id = new ValueId((CommandClasses)(ushort)v["cc"]!, (byte)v["ep"]!, (string)v["property"]!, (string?)v["key"]);
-            node.SetValue(id, DecodeValue((string)v["type"]!, v["value"]));
+            // From the cache: not seen on the network in this run, so not confirmed until the node reports it.
+            var updatedAt = DateTimeOffset.TryParse((string?)v["updatedAt"], System.Globalization.CultureInfo.InvariantCulture,
+                System.Globalization.DateTimeStyles.RoundtripKind, out var t) ? t : DateTimeOffset.MinValue;
+            node.SetValue(id, DecodeValue((string)v["type"]!, v["value"]), new ValueState(updatedAt, ValueSource.Cache, false));
         }
+        ReadMesh(node, o);
         // A restored node is not known to be alive yet; sleeping nodes are assumed asleep.
         node.Status = node.IsSleeping ? NodeStatus.Asleep : NodeStatus.Unknown;
         return node;
@@ -201,7 +275,7 @@ public static class NetworkCache
         double d => ("f64", d),
         string s => ("str", s),
         byte[] bytes => ("bytes", Convert.ToHexString(bytes)),
-        int[] ints => ("i32[]", new JsonArray([.. ints.Select(i => (JsonNode)i)])),
+        IReadOnlyList<int> ints => ("i32[]", new JsonArray([.. ints.Select(i => (JsonNode)i)])), // int[] and List<int>: the CCs keep supported types and scales as lists
         CommandClasses[] ccs => ("cc[]", new JsonArray([.. ccs.Select(c => (JsonNode)(ushort)c)])),
         DeviceClass dc => ("deviceClass", new JsonArray(dc.Basic, dc.Generic, dc.Specific)),
         _ => null,

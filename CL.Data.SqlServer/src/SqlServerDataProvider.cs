@@ -33,6 +33,8 @@ public sealed class SqlServerDataProvider : DataProvider
     /// <inheritdoc />
     public override ProviderCapabilities Capabilities { get; } = new()
     {
+        DeadlockEndsTransaction = true,
+        RowVersion = true,
         ParameterLimit = 2098,          // 2100 minus headroom for parameters added by the provider
         MaxInsertRows = 1000,           // INSERT ... VALUES has a 1000-row limit
         MaxIdentifierLength = 128,
@@ -63,6 +65,19 @@ public sealed class SqlServerDataProvider : DataProvider
     public override ITypeMapper Types { get; } = new SqlServerTypeMapper();
 
     /// <inheritdoc/>
+    public override async ValueTask<DbTransaction?> BeginSnapshotAsync(DbConnection connection, CancellationToken ct)
+    {
+        // REPEATABLE READ would hold locks that block writers, and still see rows inserted meanwhile.
+        var command = connection.CreateCommand();
+        await using (command.ConfigureAwait(false))
+        {
+            command.CommandText = "SELECT snapshot_isolation_state FROM sys.databases WHERE database_id = DB_ID()";
+            if (await command.ExecuteScalarAsync(ct).ConfigureAwait(false) is not (byte)1) return null;
+        }
+        return await connection.BeginTransactionAsync(System.Data.IsolationLevel.Snapshot, ct).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
     public override string? GetColumnCollation(ColumnMap column) => column.Hint<SqlServerColumnAttribute>()?.Collation;
 
     /// <inheritdoc />
@@ -95,12 +110,15 @@ public sealed class SqlServerDataProvider : DataProvider
     /// <inheritdoc />
     public override CL.Data.Admin.DatabaseAdmin DatabaseAdmin { get; } = new SqlServerDatabaseAdmin();
 
-    /// <inheritdoc />
-    public override CL.Data.Sql.SqlText TryLockSql(string name) =>
-        $"DECLARE @r int; EXEC @r = sp_getapplock @Resource = {name}, @LockMode = 'Exclusive', @LockOwner = 'Session', @LockTimeout = 0; SELECT CASE WHEN @r >= 0 THEN 1 ELSE 0 END";
+    // SQL Server cuts a lock name off after 255 characters, which would make two long names the same lock.
+    private static string LockName(string name) => name.Length <= 255 ? name : CL.Data.Schema.SchemaBuilder.Identifier(name, 255);
 
     /// <inheritdoc />
-    public override CL.Data.Sql.SqlText UnlockSql(string name) => $"EXEC sp_releaseapplock @Resource = {name}, @LockOwner = 'Session'";
+    public override CL.Data.Sql.SqlText TryLockSql(string name) =>
+        $"DECLARE @r int; EXEC @r = sp_getapplock @Resource = {LockName(name)}, @LockMode = 'Exclusive', @LockOwner = 'Session', @LockTimeout = 0; SELECT CASE WHEN @r >= 0 THEN 1 ELSE 0 END";
+
+    /// <inheritdoc />
+    public override CL.Data.Sql.SqlText UnlockSql(string name) => $"EXEC sp_releaseapplock @Resource = {LockName(name)}, @LockOwner = 'Session'";
 
     /// <inheritdoc />
     public override string NormalizeStoreType(string storeType) => CL.Data.Schema.StoreTypeNormalizer.SqlServer(base.NormalizeStoreType(storeType));
@@ -129,8 +147,8 @@ public sealed class SqlServerDataProvider : DataProvider
         switch (options.Authentication)
         {
             case SqlServerAuthentication.SqlPassword:
-                if (node.Username is not null) builder.UserID = node.Username;
-                if (node.Password is not null) builder.Password = node.Password;
+                if (!string.IsNullOrEmpty(node.Username)) builder.UserID = node.Username;
+                if (!string.IsNullOrEmpty(node.Password)) builder.Password = node.Password;
                 break;
             case SqlServerAuthentication.Integrated:
                 builder.IntegratedSecurity = true;
@@ -140,12 +158,12 @@ public sealed class SqlServerDataProvider : DataProvider
                 break;
             case SqlServerAuthentication.EntraManagedIdentity:
                 builder.Authentication = SqlAuthenticationMethod.ActiveDirectoryManagedIdentity;
-                if (node.Username is not null) builder.UserID = node.Username;   // client id of a user-assigned identity
+                if (!string.IsNullOrEmpty(node.Username)) builder.UserID = node.Username;   // client id of a user-assigned identity
                 break;
             case SqlServerAuthentication.EntraServicePrincipal:
                 builder.Authentication = SqlAuthenticationMethod.ActiveDirectoryServicePrincipal;
-                if (node.Username is not null) builder.UserID = node.Username;
-                if (node.Password is not null) builder.Password = node.Password;
+                if (!string.IsNullOrEmpty(node.Username)) builder.UserID = node.Username;
+                if (!string.IsNullOrEmpty(node.Password)) builder.Password = node.Password;
                 break;
         }
 
@@ -179,6 +197,10 @@ public sealed class SqlServerDataProvider : DataProvider
         }
         return builder.ConnectionString;
     }
+
+    /// <inheritdoc />
+    public override string? WithPassword(string connectionString, string password) =>
+        new SqlConnectionStringBuilder(connectionString) { Password = password }.ConnectionString;
 
     /// <inheritdoc />
     public override DbDataSource CreateDataSource(DataConnectionConfig config, NodeEndpoint node, string connectionString) =>
@@ -250,6 +272,9 @@ public sealed class SqlServerTypeMapper : ITypeMapper
     {
         switch (value)
         {
+            // An untyped NULL is sent as nvarchar, which varbinary columns refuse.
+            case null when typeof(TValue) == typeof(byte[]) || column?.ValueType == typeof(byte[]):
+                return new SqlParameter(name, SqlDbType.VarBinary, -1) { Value = DBNull.Value };
             case null:
                 return new SqlParameter(name, DBNull.Value);
             case string s:
@@ -263,14 +288,46 @@ public sealed class SqlServerTypeMapper : ITypeMapper
                 return new SqlParameter(name, SqlDbType.DateTimeOffset) { Value = dto.ToUniversalTime() };
             case byte[] bytes:
                 return new SqlParameter(name, SqlDbType.VarBinary, bytes.Length <= 8000 ? 8000 : -1) { Value = bytes };
+            // A value the column cannot hold exactly keeps its own digits: rounding it to the column's scale first would
+            // change what a comparison matches. A write is rounded by the server when it is stored.
+            case decimal m when column is { Precision: > 0 } && !Fits(m, column):
+                return new SqlParameter(name, SqlDbType.Decimal) { Value = m, Precision = 38, Scale = m.Scale };
             case decimal m when column is { Precision: > 0 }:
                 return new SqlParameter(name, SqlDbType.Decimal)
                 {
                     Value = m, Precision = (byte)column.Precision, Scale = (byte)Math.Max(0, column.Scale),
                 };
+            case uint or ushort or sbyte or ulong:
+                return new SqlParameter(name, GetStoreValue(value, column));
             default:
                 return new SqlParameter(name, value);
         }
+    }
+
+    /// <inheritdoc />
+    public object GetStoreValue<TValue>(TValue value, ColumnMap? column) => value switch
+    {
+        null => DBNull.Value,
+        DateTime { Kind: DateTimeKind.Local } dt => dt.ToUniversalTime(),
+        DateTimeOffset dto => dto.ToUniversalTime(),
+        // SQL Server has no such types and the client refuses them: send the next wider signed one.
+        uint u => (long)u,
+        ushort u => (int)u,
+        sbyte s => (short)s,
+        ulong u and <= long.MaxValue => (long)u,
+        ulong u => (decimal)u,
+        _ => value,
+    };
+
+    private static bool Fits(decimal value, ColumnMap column)
+    {
+        var scale = Math.Max(0, column.Scale);
+        if (value.Scale > scale && decimal.Round(value, Math.Min(scale, 28)) != value) return false;
+        var integerDigits = column.Precision - scale;
+        if (integerDigits >= 29) return true;
+        var limit = 1m;
+        for (var i = 0; i < integerDigits; i++) limit *= 10m;
+        return Math.Abs(decimal.Truncate(value)) < limit;
     }
 }
 
@@ -280,9 +337,41 @@ public sealed class SqlServerErrorClassifier : IErrorClassifier
     // Connection and Azure SQL errors that a retry can fix.
     private static readonly HashSet<int> Transient =
     [
-        -2, 20, 64, 121, 233, 1205, 4060, 4221, 10053, 10054, 10060, 10928, 10929, 40143, 40197, 40501, 40540, 40613,
+        -2, 20, 64, 121, 233, 258, 1205, 4060, 4221, 10053, 10054, 10060, 10061, 10928, 10929, 40143, 40197, 40501, 40540, 40613,
         42108, 42109, 49918, 49919, 49920,
     ];
+
+    /// <inheritdoc />
+    /// <remarks>SqlClient reports a cancelled command as error 0, class 11 ("Operation cancelled by user").</remarks>
+    public bool IsCancellation(Exception exception) => exception is SqlException { Number: 0, Class: 11 };
+
+    // The constraint, index, table or column name from the server's message: only the quoted name after a fixed phrase,
+    // never the duplicate key value that follows it.
+    private static string WithConstraint(string details, SqlException sql)
+    {
+        static string? After(string message, string phrase, char close)
+        {
+            var at = message.IndexOf(phrase, StringComparison.Ordinal);
+            if (at < 0) return null;
+            var start = at + phrase.Length;
+            var end = message.IndexOf(close, start);
+            return end > start ? message[start..end] : null;
+        }
+        static string? Table(string? qualified) => qualified is null ? null : qualified[(qualified.LastIndexOf('.') + 1)..];
+        var message = sql.Message;
+        return sql.Number switch
+        {
+            // Violation of UNIQUE KEY constraint 'uq'. Cannot insert duplicate key in object 'dbo.users'. ...
+            2627 => DataErrors.WithConstraint(details, After(message, "constraint '", '\''), Table(After(message, "in object '", '\''))),
+            // Cannot insert duplicate key row in object 'dbo.users' with unique index 'ix'. ...
+            2601 => DataErrors.WithConstraint(details, After(message, "unique index '", '\''), Table(After(message, "in object '", '\''))),
+            // The INSERT statement conflicted with the FOREIGN KEY constraint "fk". The conflict occurred in database "d", table "dbo.t", column 'c'.
+            547 => DataErrors.WithConstraint(details, After(message, "constraint \"", '"'), null),
+            // Cannot insert the value NULL into column 'c', table 'd.dbo.t'; ...
+            515 => DataErrors.WithConstraint(details, null, Table(After(message, "table '", '\'')), After(message, "column '", '\'') is { } column ? [column] : null),
+            _ => details,
+        };
+    }
 
     /// <inheritdoc />
     public ErrorClassification Classify(Exception exception)
@@ -291,13 +380,19 @@ public sealed class SqlServerErrorClassifier : IErrorClassifier
             return new(DataErrors.FromDriverException(exception), exception is TimeoutException);
 
         // Driver text can include duplicate key values, truncated column data, or login details.
-        var details = $"SQL Server error {sql.Number}, state {sql.State}, class {sql.Class}";
+        var details = WithConstraint($"SQL Server error {sql.Number}, state {sql.State}, class {sql.Class}", sql);
         return sql.Number switch
         {
             2627 or 2601 => new(DataErrors.DuplicateKey("A row with the same key already exists.", details), false),
+            // The message names the constraint kind before the (user-chosen) constraint name: a CHECK constraint called
+            // "ck_reference" is not a foreign key.
+            547 when sql.Message.Contains("the CHECK constraint", StringComparison.OrdinalIgnoreCase)
+                => new(DataErrors.ConstraintViolation("A constraint rejected the change.", details), false),
             547 when sql.Message.Contains("FOREIGN KEY", StringComparison.OrdinalIgnoreCase) || sql.Message.Contains("REFERENCE", StringComparison.OrdinalIgnoreCase)
                 => new(DataErrors.ForeignKeyViolation("A foreign key constraint rejected the change.", details), false),
             547 or 515 => new(DataErrors.ConstraintViolation("A constraint rejected the change.", details), false),
+            2628 or 8152 or 8115 or 220 or 232 or 242 => new(DataErrors.ValueOutOfRange(details), false),
+            334 => new(DataErrors.ReturningRefused("The table has triggers, so OUTPUT needs an INTO clause.", details), false),
             1205 or 3960 => new(DataErrors.Deadlock(details), true),
             1222 => new(DataErrors.LockNotAcquired("A requested row is locked by another transaction.", details), false),
             -2 => new(DataErrors.Timeout("The SQL Server command timed out.", details), true),

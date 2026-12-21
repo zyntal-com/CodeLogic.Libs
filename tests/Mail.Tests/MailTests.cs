@@ -414,6 +414,35 @@ public sealed class MailErrorTests
     private static SmtpService Smtp(string host = "127.0.0.1", int port = 1) =>
         new(new SmtpConfig { Host = host, Port = port, SecurityMode = MailSecurityMode.None, TimeoutSeconds = 5 });
 
+    [Theory]
+    [InlineData("<ticket-1@example.com>")]
+    [InlineData("ticket-1@example.com")]
+    public void A_caller_chosen_message_id_is_used_with_or_without_angle_brackets(string id)
+    {
+        var message = Message() with { MessageId = id };
+        var mime = (MimeKit.MimeMessage)typeof(SmtpService).GetMethod("BuildMimeMessage", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!.Invoke(null, [message])!;
+        Assert.Equal("ticket-1@example.com", mime.MessageId);
+    }
+
+    [Theory]
+    [InlineData("no-at-sign")]
+    [InlineData("a b@example.com")]
+    [InlineData("a@b@example.com")]
+    [InlineData("<a@example.com>\r\nBcc: x@y.z")]
+    public async Task An_invalid_message_id_is_refused(string id)
+    {
+        var error = await SendFailure(Message() with { MessageId = id });
+        Assert.Equal(MailErrorCodes.InvalidHeader, error.Code);
+    }
+
+    [Fact]
+    public void The_builder_passes_the_message_id_on()
+    {
+        var message = new MailBuilder("from@example.com").To("to@example.com").Subject("s").TextBody("b").MessageId("<x@example.com>").Build();
+        Assert.Equal("<x@example.com>", message.MessageId);
+        Assert.Null(new MailBuilder("from@example.com").To("to@example.com").Subject("s").TextBody("b").Build().MessageId);
+    }
+
     private static MailMessage Message(
         string from = "sender@example.com",
         string[]? to = null,

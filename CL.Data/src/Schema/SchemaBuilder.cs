@@ -14,6 +14,7 @@ public static class SchemaBuilder
     /// <summary>The table <paramref name="map"/> should have on <paramref name="provider"/>.</summary>
     public static Result<TableSchema> FromMap(EntityMap map, DataProvider provider, DataConnectionConfig config)
     {
+        map = map.HierarchyRoot ?? map;   // a derived type's table is its base type's, with every type's columns
         if (!map.IsTable) return DataErrors.Unsupported($"'{map.ClrType.Name}' is a [DataRow] type and has no table.");
         var names = map.GetNames(config.NamingPolicy);
         var schema = provider.Capabilities.Schemas ? map.Schema ?? provider.GetDefaultSchema(config) : null;
@@ -30,6 +31,7 @@ public static class SchemaBuilder
             Comment = c.Comment,
             Json = c.DataType == DataType.Json,
             IsGuid = c.DataType == DataType.Guid,
+            TimeType = c.DataType is DataType.Date or DataType.Time or DataType.DateTime or DataType.DateTimeOffset or DataType.Interval ? c.DataType : null,
             Collation = provider.GetColumnCollation(c),
             CharacterSet = provider.GetColumnCharacterSet(c),
             Sparse = provider.GetColumnSparse(c),
@@ -60,6 +62,8 @@ public static class SchemaBuilder
                     Descending = descending.Any(d => d) ? descending.ToArray() : [],
                     Include = include,
                     NullableColumns = i.Columns.Where(c => c.Column.IsNullable).Select(c => names.Of(c.Column)).ToArray(),
+                    Filter = string.IsNullOrWhiteSpace(i.Filter) ? null : i.Filter,
+                    FullText = i.FullText,
                 };
             })
             .ToArray();
@@ -150,6 +154,7 @@ public static class SchemaBuilder
         {
             sb.Append(c.Name).Append(':').Append(c.StoreType).Append(c.Nullable ? "?" : "!").Append(c.Identity ? "+" : "").Append('=').Append(c.DefaultSql);
             if (c.CharacterSet is not null) sb.Append("/charset:").Append(c.CharacterSet).Append('/').Append(c.Collation);
+            else if (c.Collation is not null) sb.Append("/collation:").Append(c.Collation);
             if (c.Sparse is { } sparse) sb.Append("/sparse:").Append(sparse);
             sb.Append(';');
         }

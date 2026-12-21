@@ -16,7 +16,15 @@ namespace CL.ZWave.Driver;
 /// <param name="Id">The value.</param>
 /// <param name="PreviousValue">Value before.</param>
 /// <param name="Value">Value now.</param>
-public sealed record ValueChangedEventArgs(ZWaveNode Node, ValueId Id, object? PreviousValue, object? Value);
+/// <param name="Source">Where the new value came from.</param>
+public sealed record ValueChangedEventArgs(ZWaveNode Node, ValueId Id, object? PreviousValue, object? Value, ValueSource Source = ValueSource.Report);
+
+/// <summary>A value that was not confirmed (from the cache, or set by a command) was reported with the same value.</summary>
+/// <param name="Node">The node.</param>
+/// <param name="Id">The value.</param>
+/// <param name="Value">The value.</param>
+/// <param name="Source">What confirmed it.</param>
+public sealed record ValueConfirmedEventArgs(ZWaveNode Node, ValueId Id, object? Value, ValueSource Source);
 
 /// <summary>A stateless event value (Central Scene, Notification events, ...).</summary>
 /// <param name="Node">The node.</param>
@@ -37,6 +45,12 @@ public sealed partial class ZWaveDriver
 
     /// <summary>A node sent a stateless event value.</summary>
     public event Action<ValueNotificationEventArgs>? ValueNotification;
+
+    /// <summary>
+    /// A value from the cache, or one set by a command, was reported by the node with the same value, so it is
+    /// confirmed now. (A different value raises <see cref="ValueChanged"/> instead.)
+    /// </summary>
+    public event Action<ValueConfirmedEventArgs>? ValueConfirmed;
 
     /// <summary>A node became alive, dead, asleep or awake.</summary>
     public event Action<ZWaveNode, NodeStatus>? NodeStatusChanged;
@@ -63,8 +77,12 @@ public sealed partial class ZWaveDriver
     public void SetStatus(ZWaveNode node, NodeStatus status)
     {
         if (node.Status == status) return;
+        var was = node.Status;
         node.Status = status;
         _log.Debug($"Z-Wave: node {node.Id} is now {status}");
+        if (status == NodeStatus.Dead) node.MarkValuesUnconfirmed(); // what we know may be out of date now
+        else if (was == NodeStatus.Dead && node.IsReady && !node.IsSleeping && _cts is { } rcts)
+            _ = Task.Run(() => RefreshNodeAsync(node, rcts.Token), CancellationToken.None); // back again: read it fresh
         NodeStatusChanged?.Invoke(node, status);
         if (status == NodeStatus.Awake)
         {
@@ -74,28 +92,62 @@ public sealed partial class ZWaveDriver
     }
 
     /// <summary>Waits until a sleeping node is awake (returns at once for nodes that do not sleep).</summary>
-    public async Task<Result> WaitForWakeUpAsync(ZWaveNode node, CancellationToken cancellationToken = default)
+    /// <param name="node">The node.</param>
+    /// <param name="cancellationToken">Stops the wait.</param>
+    /// <param name="timeout">How long to wait; null waits until the node wakes or the token is cancelled.</param>
+    public async Task<Result> WaitForWakeUpAsync(ZWaveNode node, CancellationToken cancellationToken = default, TimeSpan? timeout = null)
     {
         if (!node.IsSleeping || node.Status == NodeStatus.Awake) return Result.Success();
         var tcs = _wakeUps.GetOrAdd(node.Id, _ => new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously));
         if (node.Status == NodeStatus.Awake) return Result.Success();
-        _log.Debug($"Z-Wave: waiting for node {node.Id} to wake up");
+        _log.Info($"Z-Wave: waiting for node {node.Id} to wake up (battery device: wake it by hand to go faster)");
+        node.WaitingForWakeUp = true;
         try
         {
-            await tcs.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+            if (timeout is { } limit) await tcs.Task.WaitAsync(limit, cancellationToken).ConfigureAwait(false);
+            else await tcs.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
             return Result.Success();
+        }
+        catch (TimeoutException)
+        {
+            _wakeUps.TryRemove(node.Id, out _);
+            var waited = timeout?.TotalMinutes ?? 0;
+            _log.Info($"Z-Wave: node {node.Id} did not wake up within {waited:0.#} minutes; marking it dead until it does");
+            SetStatus(node, NodeStatus.Dead);
+            return Error.Timeout(ZWaveErrors.NodeTimeout, $"Node {node.Id} did not wake up within {waited:0.#} minutes.");
         }
         catch (OperationCanceledException)
         {
             return Error.Unavailable(ZWaveErrors.Cancelled, $"Stopped waiting for node {node.Id} to wake up.");
         }
+        finally
+        {
+            node.WaitingForWakeUp = false;
+        }
     }
+
+    /// <summary>How long to wait for a sleeping node: a few of its wake-up intervals, or the fallback while the interval is unknown.</summary>
+    /// <param name="node">The node.</param>
+    public TimeSpan WakeUpTimeout(ZWaveNode node) =>
+        node.GetValue(WakeUpCc.WakeUpInterval) is { } v && Cch.ToInt(v) is > 0 and var seconds
+            ? TimeSpan.FromSeconds((double)seconds * Math.Max(1, Options.WakeUpWaitIntervals))
+            : Options.WakeUpWaitFallback;
+
+    private readonly ConcurrentDictionary<ushort, byte> _interviewing = new();
+
+    internal bool TryBeginInterview(ushort nodeId) => _interviewing.TryAdd(nodeId, 0);
+
+    internal void EndInterview(ushort nodeId) => _interviewing.TryRemove(nodeId, out _);
 
     private void OnWakeUp(ZWaveNode node)
     {
         SetStatus(node, NodeStatus.Awake);
         _lastActivity[node.Id] = Environment.TickCount64;
         ScheduleSleep(node);
+        RefreshAfterWakeUp(node);
+        // A node that was never interviewed, or whose interview gave up waiting for it, continues now it is awake.
+        if (!node.IsReady && node.InterviewStage < InterviewStage.Complete && !_interviewing.ContainsKey(node.Id) && _cts is { } icts)
+            _ = Task.Run(() => new NodeInterview(this).InterviewAsync(node, icts.Token), CancellationToken.None);
         RunDeviceHook(node, d => d.OnWakeUp());
     }
 
@@ -261,7 +313,10 @@ public sealed partial class ZWaveDriver
     };
 
     /// <summary>Stores one value update and raises the matching event.</summary>
-    public void StoreValue(ZWaveNode node, ValueUpdate update)
+    /// <param name="node">The node.</param>
+    /// <param name="update">The update.</param>
+    /// <param name="source">Where it came from; a report, a poll or a refresh confirms the value.</param>
+    public void StoreValue(ZWaveNode node, ValueUpdate update, ValueSource source = ValueSource.Report)
     {
         if (update.Metadata is not null) node.SetMetadata(update.Id, update.Metadata);
         if (update.IsEvent || update.Metadata?.Stateless == true)
@@ -269,8 +324,13 @@ public sealed partial class ZWaveDriver
             ValueNotification?.Invoke(new ValueNotificationEventArgs(node, update.Id, update.Value));
             return;
         }
-        var previous = node.SetValue(update.Id, update.Value);
-        if (!ValuesEqual(previous, update.Value)) ValueChanged?.Invoke(new ValueChangedEventArgs(node, update.Id, previous, update.Value));
+        var before = node.GetState(update.Id);
+        var state = ValueState.From(source, Host.Time.GetUtcNow());
+        var previous = node.SetValue(update.Id, update.Value, state);
+        if (!ValuesEqual(previous, update.Value))
+            ValueChanged?.Invoke(new ValueChangedEventArgs(node, update.Id, previous, update.Value, source));
+        else if (state.Confirmed && before is { Confirmed: false })
+            ValueConfirmed?.Invoke(new ValueConfirmedEventArgs(node, update.Id, update.Value, source));
     }
 
     private static bool ValuesEqual(object? a, object? b)
@@ -307,9 +367,9 @@ public sealed partial class ZWaveDriver
         if (r.IsFailure) return r.Error!;
 
         // Optimistic update: the target is stored, and for split-state values also the current value.
-        StoreValue(node, new ValueUpdate(id, value));
+        StoreValue(node, new ValueUpdate(id, value), ValueSource.Set);
         if (definition.CurrentValueFor?.Invoke(id) is { } current && r.Value is null or SupervisionReport { Status: SupervisionStatus.Success })
-            StoreValue(node, new ValueUpdate(current, value));
+            StoreValue(node, new ValueUpdate(current, value), ValueSource.Set);
         return Result.Success();
     }
 
@@ -336,9 +396,15 @@ public sealed partial class ZWaveDriver
     /// Interviews every node that is not ready yet: nodes that can be reached first, one after the other, then the sleeping
     /// ones as they wake up (concurrently, each waits for its own Wake Up Notification).
     /// </summary>
-    public async Task InterviewAllAsync(CancellationToken cancellationToken = default)
+    /// <param name="cancellationToken">Cancels the interviews.</param>
+    /// <param name="reinterview">Start every node's interview over, also the ones that are ready (values stay until replaced).</param>
+    /// <param name="skipSleeping">Leave battery devices that sleep alone: they are not reset and not interviewed.</param>
+    public async Task InterviewAllAsync(CancellationToken cancellationToken = default, bool reinterview = false, bool skipSleeping = false)
     {
         var interview = new NodeInterview(this);
+        bool Skipped(ZWaveNode n) => skipSleeping && n.IsSleeping;
+        if (reinterview)
+            foreach (var n in _nodes.Values.Where(n => n.Id != Context.OwnNodeId && !Skipped(n))) n.InterviewStage = InterviewStage.None;
         var pending = _nodes.Values.Where(n => n.Id != Context.OwnNodeId && !n.IsReady).OrderBy(n => n.Id).ToList();
         var sleeping = new List<Task>();
         foreach (var node in pending)
@@ -348,6 +414,11 @@ public sealed partial class ZWaveDriver
             if (info.IsFailure)
             {
                 _log.Info($"Z-Wave: node {node.Id} interview stopped: {info.Error!.Message}");
+                continue;
+            }
+            if (Skipped(node))
+            {
+                _log.Info($"Z-Wave: node {node.Id} is a battery device; left out of the start-up interview");
                 continue;
             }
             if (!node.IsSleeping)

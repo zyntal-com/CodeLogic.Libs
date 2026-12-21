@@ -62,6 +62,7 @@ public sealed class SessionSqlRules
         if (string.IsNullOrEmpty(sql)) return false;
         var first = true;
         var ended = false;
+        var into = false;
         var tokens = new SqlTokenizer(sql, Lexicon);
         while (tokens.Next())
         {
@@ -81,9 +82,10 @@ public sealed class SessionSqlRules
                 case SqlTokenKind.Word:
                     // A qualified name (t.temporary) is a column, unless it is called.
                     if (_dirty.Contains(tokens.Text) && (!tokens.AfterDot || IsCall(tokens))) return true;
-                    break;
-                case SqlTokenKind.Quoted when IsQuotedIdentifier(tokens.Text) && IsCall(tokens):
-                    // A quoted function name (`GET_LOCK`(...), "GET_LOCK"(...) with ANSI_QUOTES, [GET_LOCK](...)).
+                    into = tokens.Text.Equals("INTO", StringComparison.OrdinalIgnoreCase);
+                    continue;
+                case SqlTokenKind.Quoted when IsQuotedIdentifier(tokens.Text) && (IsCall(tokens) || IsQualifier(tokens)):
+                    // A quoted function name (`GET_LOCK`(...), "GET_LOCK"(...) with ANSI_QUOTES, [GET_LOCK](...)) or schema ("pg_temp".t).
                     if (_dirty.Contains(tokens.Text[1..^1])) return true;
                     break;
                 case SqlTokenKind.Quoted when first:
@@ -91,9 +93,10 @@ public sealed class SessionSqlRules
                 case SqlTokenKind.Symbol when first && tokens.Text[0] != '(':
                     return true;
                 case SqlTokenKind.Symbol when tokens.Text[0] == '@' && _atIsVariable:
-                    if (IsParameter(ref tokens)) break;
+                    if (!into && IsParameter(ref tokens)) break;   // SELECT ... INTO @p0 assigns a user variable
                     return true;   // a user or system variable
             }
+            into = false;
         }
         return false;
     }
@@ -118,6 +121,10 @@ public sealed class SessionSqlRules
     private static bool IsCall(SqlTokenizer tokens) =>
         tokens.Next() && tokens.Kind == SqlTokenKind.Symbol && tokens.Text[0] == '(';
 
+    // True when the next token is the dot of a qualified name.
+    private static bool IsQualifier(SqlTokenizer tokens) =>
+        tokens.Next() && tokens.Kind == SqlTokenKind.Symbol && tokens.Text[0] == '.';
+
     private static bool IsQuotedIdentifier(ReadOnlySpan<char> text) => text.Length >= 2 && text[0] is '`' or '"' or '[';
 
     // A CL.Data parameter: the prefix, 'p', digits, then no further word character. Skips it when it is one.
@@ -130,6 +137,8 @@ public sealed class SessionSqlRules
         while (length < rest.Length && char.IsAsciiDigit(rest[length])) length++;
         if (length < rest.Length && (char.IsLetterOrDigit(rest[length]) || rest[length] is '_' or '$' or '.' or '@')) return false;
         tokens.Skip(length);
-        return true;
+        // @p0 := 1 assigns a MySQL user variable that happens to have a parameter's name.
+        var next = tokens;
+        return !(next.Next() && next.Kind == SqlTokenKind.Symbol && next.Text[0] == ':');
     }
 }

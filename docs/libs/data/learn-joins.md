@@ -20,7 +20,19 @@ For "rows without a match", `WhereNotExists` (below) is an alternative that need
 
 [!code-csharp[Four tables](../../../samples/Data.Tutorial/Joins.cs#multi-join)]
 
-A query joins up to five tables. `Join<T2, TKey>(left => left.Key, right => right.Key)` is a shorter form for joins on one key.
+A query joins up to eight tables. Past seven, the tuple from `ToListAsync` has an `Item8` like any C# tuple; a `Select` projection is usually easier to read. `Join<T2, TKey>(left => left.Key, right => right.Key)` is a shorter form for joins on one key.
+
+## Filter and sort what an include loads
+
+```csharp
+// Order.Lines is an [Ignore] List<OrderLine> property.
+var lines = new CollectionRelationship<Order, OrderLine, long>(o => o.Id, l => l.OrderId, (o, list) => o.Lines = list.ToList());
+var bulk = lines.Where(l => l.Quantity > 1).OrderByDescending(l => l.UnitPrice);
+var orders = await db.Query<Order>().Where(o => o.CustomerId == id).Include(bulk).ToListAsync();
+```
+
+`Where`, `OrderBy` and `OrderByDescending` return a new relationship; the declared one is unchanged. The filter runs in
+the database, and a parent without matching children gets an empty list.
 
 ## Group and aggregate
 
@@ -48,7 +60,7 @@ the provider:
 | Group | Functions |
 |---|---|
 | Dates (UTC) | `Year`, `Month`, `Day`, `Hour`, `Minute`, `DayOfWeek`, `Date`, `BucketUtc(value, seconds)`, `UtcNow()` |
-| Values | `Coalesce`, `IfNull`, `Least`, `Greatest` |
+| Values | `Coalesce`, `IfNull`, `Least`, `Greatest` (NULL arguments are skipped on PostgreSQL and SQL Server; on MySQL and SQLite one NULL makes the result NULL) |
 | Strings | `Lower`, `Upper`, `Trim`, `Length`, `Concat`, `Like(value, pattern)` |
 | Numbers | `Round(value, digits)`, `Floor`, `Ceiling`, `Abs` |
 | JSON | `SqlFn.Json.Value<T>(column, "$.a.b")`, `Exists`, `Contains` |

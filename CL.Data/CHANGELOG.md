@@ -1,6 +1,215 @@
 # Changelog
 
+## 5.0 audit round 8: honest commits, inheritance keys, unit of work
+
+### Fixed
+
+- **PostgreSQL: a commit no longer reports success after a failed stream, bulk copy or `WithConnectionAsync` call in the transaction.** The server had already discarded the transaction and answered the `COMMIT` with a rollback, so every write in it was lost without an error. These paths now mark the transaction like any failed statement: later statements and the commit return `data.transaction_aborted`. On MySQL and SQL Server the same applies after a deadlock there, where later statements ran outside the transaction. `InTransactionAsync` also runs the unit again when a bulk copy was the deadlock victim.
+- **Inheritance (`[Discriminator]`): work by key stays inside the repository's type.** `Repository<Dog>().DeleteByIdAsync(id)`, `DeleteAsync`, `UpdateAsync` and the counters changed or deleted a cat with that key, `GetByIdAsync` failed instead of returning null, and `Retention.PurgeAsync<Dog>()` purged every type's rows. The base type's repository still covers every row.
+- **An upsert through a derived type no longer overwrites a row of another type** with the same key; it returns `data.conflict`.
+- **A tenant upsert whose conflict key has a null part is no longer refused** because another tenant has a row without that value.
+- **Unit of work, tracked collections:**
+  - Children moved to another parent are no longer deleted when their old parent is removed in the same save, and are updated before it goes.
+  - A child whose foreign key was pointed at another parent before it was taken out of the list is moved, not deleted.
+  - A move taken back after a failed save is no longer saved, and a foreign key set after a saved move or `Relate` is no longer put back.
+  - Including a collection again keeps its unsaved changes; it used to replace them. An unchanged collection is refreshed as before.
+  - Removing a parent also deletes the children taken out of its list before (they were left behind, or blocked the delete).
+- **`DataBatch.Add` with a query of a unit of work returns tracked entities** (edits to them were not saved), and a query with a `ReadAfter` token of its own makes the batch read the primary.
+- **`ReadAfter` views no longer read from the result or entity cache**, which could return a result from before the write.
+- **`PasswordProvider`: every caller refused during a rotation goes on with the new password.** Only the first one did; the others failed with `data.access_denied`, or because the pool they were opening from had been closed.
+- **A restore compares each rows file with its recorded SHA-256 while it inserts the rows**, not only before: a file replaced in between passed a signed restore.
+
+### Performance
+
+- **`SaveChangesAsync` inserts new rows of one type together** instead of one statement each: 3,000 new children take about 60 ms instead of 2,300 ms on PostgreSQL and MySQL (local containers). A save interceptor may now see several entities in one `EntitySaveContext`.
+- **Planning a save no longer grows with the square of its rows**: deleting a parent with 3,000 children takes about 35 ms instead of 3 s on SQLite, and half as long on the server databases.
+
+## 5.0 MySQL upserts without gap locks
+
+### Fixed
+
+- **`InsertIgnoreAsync`, `UpsertAsync`, `UpsertManyAsync` and `UpsertWithIncrementsAsync` no longer deadlock on new keys on MySQL.** The statements looked for the key before inserting, which locks the gap a missing key falls into; concurrent calls with different new keys then deadlocked, and under load every retry could lose. MySQL upserts now insert first. See CodeLogic.Data.MySql for what stays as before (identities narrower than 64 bits).
+
+### Added
+
+- **`UpsertStatement.CheckBeforeInsert`** (for dialect authors): set by the planner when a duplicate would use up a value of a generated identity narrower than 64 bits.
+
+## 5.0 modelling: joins, tracking, lazy loading, inheritance
+
+### Added
+
+- **Automatic change tracking in a unit of work**: `work.Query<T>()` returns a query whose entities the scope tracks (lists, first/single rows, pages, streams, includes and joined entities), resolving each key to one instance; `SaveChangesAsync` writes the changed columns without `Attach`. `QueryBuilder.AsNoTracking()` and `IsTracking`, `DataUnitOfWork.HasChanges`.
+- **Tracked collections**: a collection loaded through a `HasMany` relationship by a tracked include is compared with the loaded children at save: new children are inserted and linked, moved ones relinked, removed ones deleted (or kept with `CollectionRelationship.OnOrphan(OrphanAction.Keep)`), and a removed parent takes its loaded children along.
+- **Lazy loading**: `LazyList<T>` and `LazyRef<T>` navigations declared with `NavigationMapping.HasMany(nav, parentKey, foreignKey)` / `HasOne(nav, foreignKey, targetKey)`. In a unit of work they load on `LoadAsync()` (or on first read with `DataUnitOfWork.LazyLoading = LazyLoadMode.Blocking`), for every tracked entity of the type at once. Both mappers skip such properties. No proxies or runtime code generation, so it works with trimming and Native AOT.
+- **Table-per-hierarchy inheritance from attributes**: `[Discriminator(nameof(Kind))]` and `[DerivedType<T>(value)]` on a `[Table]` base class. `Query<Base>()` returns each row as its listed type, `Query<Derived>()` reads that type and its listed subtypes (filtered on the discriminator everywhere a soft-delete filter applies), repositories of any type in the hierarchy write instances of the types they return and set the discriminator, and schema sync builds one table with every type's columns. The generator maps the listed types without a `[Table]` of their own; CLD001 is no longer reported for an abstract `[Discriminator]` base.
+- **Joins of up to eight tables** (was five): `JoinedQuery<T1, …, T8>` with the same `Join`, `LeftJoin`, `Where`, ordering, paging, `Select`, `ToListAsync` and `CountAsync`. The wrappers are written by `CL.Data/tools/New-JoinedQuery.ps1`.
+
+## 5.0 new features: safer writes, signed cursors, backup integrity
+
+Each tested on MySQL, PostgreSQL, SQL Server and SQLite.
+
+### Behaviour changes
+
+- **`Query<T>().UpdateAsync`, `UpdateAndGetAsync` and `DeleteAsync` without a filter need `.AllRows()`.** Without it they return `data.validation` instead of changing every row. A `Where`, or a `Take` on a delete, counts as a filter. Add `.AllRows()` where every row is meant.
+- **A `Contains` list too long for separate parameters is sent as one parameter**: an array on PostgreSQL (`= ANY(@p)`), a JSON document read back with `OPENJSON` (SQL Server), `json_each` (SQLite) or `JSON_TABLE` (MySQL, whole numbers only). It applies to lists of whole numbers, strings and (PostgreSQL, SQL Server) GUIDs longer than 1,000 values on SQL Server, 16,383 on SQLite and 32,767 on MySQL and PostgreSQL. Such a query used to fail with `data.parameter_limit`; lists of other types still do.
+- **Constraint errors carry the constraint.** `Details` of `data.duplicate_key`, `data.foreign_key_violation` and `data.constraint_violation` end with `[constraint: name; table: t; columns: a,b]` where the database reports them; read it with `DataErrors.ConstraintOf(error)`.
+- **The query analyzer no longer warns (CLD101) about `TrimStart()`, `TrimEnd()`, `IndexOf(string)` and `Enum.HasFlag`**, which now translate.
+- **Backups record a SHA-256 for every rows file** and a restore compares it before it changes anything. Older backups (no hash) restore as before.
+- **A MySQL restore loads into staging tables and swaps them in with one `RENAME TABLE`.** A restore that fails while loading rows used to leave the tables dropped or half filled; now they stay as they were. Staging tables are named `cl_restore_N` / `cl_retired_N`.
+- **Result-cache keys are seeded per process** (xxHash): a key cannot be predicted or made to collide from outside. A parameter of a type that cannot describe itself (it inherits `ToString`) is never served from the cache instead of sharing one entry with every other value of its type.
+- **A full connection pool is `data.pool_exhausted`** (kind Unavailable), not `data.unavailable`. It is not retried and does not count against the circuit breaker.
+
+### Added
+
+- **`QueryBuilder.AllRows()`**, **`SingleAsync` / `SingleOrDefaultAsync`** (none: `data.not_found`; several: `data.validation`).
+- **Signed cursors**: `DatabaseOptions.CursorSigningKey` / `DataConnectionConfig.CursorSigningKey`. With a key, an unsigned, changed or other tenant's cursor is `data.invalid_cursor`.
+- **Backward paging**: `ToCursorPageBeforeAsync`, `CursorPage.PreviousCursor` and `HasPrevious`.
+- **`Sql.In(list)`** in raw SQL (one parameter per value; an empty list matches nothing) and **`SqlText` fragments inside `SqlText`** (parameters are renumbered).
+- **`DataErrors.ConstraintOf(error)`** returns a `ConstraintInfo(Name, Table, Columns)`.
+- **Backup keys**: `BackupAsync(directory, new BackupOptions { SigningKey, EncryptionKey })` signs the manifest (HMAC-SHA256, `manifest.sig`) and encrypts the rows files (AES-256-GCM in chunks). `RestoreAsync(directory, options)` refuses an unsigned or changed backup when given the signing key.
+- **Partial and full-text indexes in the model**: `[Index(Filter = "...")]` (PostgreSQL, SQL Server, SQLite) and `[Index(FullText = true)]` (MySQL), also on `[CompositeIndex]`. They are created once and then recognised by name. **`SchemaPlan.UnmanagedIndexes`** lists the indexes on a table that sync leaves alone.
+- **`DataTransaction.StatementSavepoints`**: on PostgreSQL each statement runs in a savepoint, so one failed statement does not end the transaction. No effect elsewhere.
+- **`RetryBudgetMs`**: the most time a command or an `InTransactionAsync` unit spends on attempts and waits before retrying stops.
+- **Read-your-writes across instances**: `db.GetWriteTokenAsync()` after a write, `db.ReadAfter(token)` for the reads. A replica serves the read only once it has replayed up to the token (PostgreSQL WAL position, MySQL GTID set).
+- **Rotating credentials**: `DatabaseOptions.PasswordProvider` and `PasswordRefreshInterval`. The password is asked for again when it is due and at once when a new connection is refused; a changed password gets a fresh pool.
+- **Includes can filter and sort**: `relationship.Where(...)`, `.OrderBy(...)`, `.OrderByDescending(...)`.
+- **Translations**: `&` and `|` on whole numbers, `Enum.HasFlag`, `string.TrimStart()`, `TrimEnd()` and `IndexOf(string)`.
+- **`TimeSpanTicksConverter`** for durations beyond a day or below a microsecond.
+- **Cache**: `DataCacheConfig.MaxEntryKb` and `MaxWarmQueries`; instruments `cl.data.cache.evictions`, `cl.data.cache.refreshes`, `cl.data.cache.entries` and `cl.data.cache.size`.
+- **Provider SPI**: `SqlDialect.PackedListThreshold` / `PackedList` / `PackList`, `DdlGenerator.RenameTablesSql` / `ReferencingTablesSql`, `DataProvider.WithPassword`, `IReplicaPositionProbe`, `TableSchema.UnmanagedIndexes`.
+
+## 5.0 integrity and correctness fixes
+
+Found by running real scenarios against MySQL 8.4, PostgreSQL 18, SQL Server 2019 and SQLite. No SQL injection, tenant
+leak or cursor bypass was found; the locked-in design decisions and known limitations of a unified data library are now a documentation page
+(`docs/libs/data/decisions-limitations.md`).
+
+### Behaviour changes
+
+- **A PostgreSQL transaction whose statement failed can no longer be "committed".** PostgreSQL discards the transaction after any error and answers `ROLLBACK` to the `COMMIT`, which was reported as success: the writes before the error were silently lost. Later commands and the commit now return the new `data.transaction_aborted` (kind Conflict, `InnerError` is the first failure) and `tx.IsAborted` is true. Rolling back to a savepoint taken before the failure makes the transaction usable again. New `Capabilities.ErrorAbortsTransaction`.
+- **After a deadlock on MySQL and SQL Server the transaction is known to be gone** (`Capabilities.DeadlockEndsTransaction`): it reports `data.transaction_aborted` instead of sending more commands on a connection the server has already rolled back, and savepoint recovery no longer turns the deadlock into `data.rollback_failed`. `InTransactionAsync` still runs the block again, now with a randomised delay between attempts.
+- **A `byte[]` `[ConcurrencyToken]` works on every database.** It was compared but never changed, so two stale updates both succeeded (a lost update). CL.Data now writes eight random bytes on insert and on every update. `DataType.RowVersion` (server-maintained) is SQL Server only and returns `data.unsupported` elsewhere.
+- **`IncrementAsync` / `DecrementAsync` refuse key, identity, `[TenantKey]` and `[ConcurrencyToken]` columns** with `data.validation`. Incrementing the tenant column moved the row to another tenant.
+- **New error `data.value_out_of_range`** (kind Validation) for text or binary data longer than its column and numbers or dates outside its range. These were `data.provider_error` (kind Internal).
+- **Schema sync leaves indexes it cannot describe alone.** At `Additive` and `Full` it dropped full-text, prefix, partial, expression and non-B-tree indexes because they looked like undeclared plain indexes, and on PostgreSQL and SQL Server every sync failed once a table had a `UNIQUE` constraint the model did not declare (`DROP INDEX` is refused for it).
+- **Restore adds foreign keys after the rows.** A table that references itself, and tables that reference each other, could not be restored on MySQL, PostgreSQL and SQL Server (`data.unsupported`, or a foreign-key failure depending on row order).
+- **Backup files are created for their owner only** (0600, directory 0700 on Unix), including SQLite snapshots. They were world-readable.
+- **`x.Count / 7.0` divides as doubles.** With an integer column the database divided as decimals with four (MySQL) or six (SQL Server) digits.
+- **Raw SQL classified as a write in more cases:** Transact-SQL batches without semicolons (`SELECT 1 EXEC p`, `SELECT 1 DROP TABLE t`), locking table hints (`WITH (UPDLOCK)`), `NEXT VALUE FOR`, and `SELECT 1.INTO t`. They were treated as reads: possibly sent to a replica, retried and cached.
+
+### Fixed
+
+- **A captured value in a `GroupBy` key, or in a `Select(...).Distinct()` with paging,** failed on PostgreSQL and SQL Server ("must appear in the GROUP BY clause"): the value was sent as two parameters. One value is one parameter now.
+- **`WhereNotIn` returned no rows when the subquery produced a NULL.** NULL keys are ignored, as `!list.Contains(x)` does.
+- **A cached query plan could be reused for a different query** when one expression node captured a value that was used twice (expressions combined at run time): the second query then sent one value where it needed two.
+- **`(long)x.Quantity * x.Cents` and `Sum(x => (long)x.Quantity)` no longer overflow.** The cast was dropped, so the database multiplied or summed 32-bit integers.
+- **`%` on `decimal` and `double`** works on PostgreSQL, SQL Server and SQLite (it failed or truncated to integers).
+- **Boolean expressions as values on SQL Server:** `UpdateAsync(x => new T { Flag = !x.Flag })`, `Flag = x.Age > 18` and `OrderBy(x => x.Name == null)` failed with a syntax error.
+- **`UpsertManyAsync` of more than about a thousand `[TenantKey]` rows failed on SQLite** ("expression tree is too large").
+- **A forged cursor with a value of another type** returns `data.invalid_cursor` instead of a provider error.
+- **Two properties mapped to one column** (`UserId` and `[Column(Name = "UserId")]`) are a mapping error; they threw `ArgumentException` on first use.
+- **An empty `Username` or `Password` field no longer erases the credentials of the connection string.**
+- **A restore from a manifest with `null` where a value is required** returns `data.validation` instead of throwing.
+- Default values of `ushort` and `sbyte` keys are recognised as "not set".
+
+### Tests
+
+- New conformance suite `AuditRound7Conformance` (run by all four provider test projects) and `AuditRound7Tests`.
+## 5.0 upsert deadlocks, part 2
+
+### Fixed
+
+- **Every upsert runs again after a deadlock on MySQL,** also `UpsertWithIncrementsAsync`, rows with a concurrency token
+  and `UpsertManyAsync`. They were left out because a replay could count twice, but a MySQL upsert already runs in a
+  transaction of its own, so a deadlock victim has written nothing.
+- **A deadlocked upsert inside a transaction returns `data.deadlock`** on MySQL and SQL Server, so `InTransactionAsync`
+  runs the block again. It returned `data.rollback_failed`, because the database had already rolled back the savepoint
+  the upsert ran under.
+
+## 5.0 upsert deadlocks
+
+### Fixed
+
+- **`InsertIgnoreAsync` and `UpsertAsync` no longer fail with `data.deadlock` under concurrency on MySQL.** Since audit
+  round 5 writes are not repeated, and MySQL locks the gap a new key falls into, so concurrent new rows (even with
+  different keys) could deadlock. An upsert runs again after a deadlock when that cannot apply anything twice: it is
+  atomic, or it writes one row and only sets values. Increments, concurrency tokens and multi-row batches that are not
+  atomic still return `data.deadlock`.
+
+## 5.0 audit round 6
+
+### Behaviour changes
+
+- **`InTransactionAsync` also runs the block again when the commit is refused** with a deadlock, serialization failure or lock timeout (PostgreSQL reports serializable conflicts there). An unconfirmed commit is never retried. `RollbackAsync` after a refused commit succeeds instead of reporting an error.
+- **A replica whose replication has stopped is never used,** also with `maxReplicaLagMs: 0`, which turned that check off along with the lag limit.
+- **Schema sync on a database server needs `MaxPoolSize` 2 or more and says so.** With a pool of one it waited for its own connection until the timeout.
+- **A cancelled bulk insert returns `data.cancelled`** instead of `data.bulk_failed`.
+
+### Fixed
+
+- **`DecrementAsync` works on unsigned columns.** It added the negated value, which wraps for `uint` and the like.
+- **`DateTime` values are always UTC when read.** Drivers that return no kind (SQL Server) gave `Unspecified` for a plain `DateTime` property or projection, but `Utc` for `DateTime?`.
+- **Tables that reference each other can be created.** Schema sync and the schema script create the tables first and add the foreign key that closes the cycle afterwards.
+- **A nullable number can become a required text.** The replacement for NULL was written before the column had its new type. New required JSON columns get `{}` for existing rows.
+- **Several processes can start on an empty database at once.** The loser of the race to create a system table reported an error.
+- **`UpsertManyAsync` accepts the same key more than once** on PostgreSQL and SQL Server: the later row wins, as on the other databases. Upserts also work in a table named `excluded`.
+- **`ForUpdate()` with a join and `CountAsync`** works on PostgreSQL.
+- **A batch statement may end in a line comment.** It hid the separator and the next statement with it.
+- **`double.PositiveInfinity` and `NaN` in a filter** are sent as parameters instead of as a word in the SQL.
+- **Database cache bus:** a damaged row no longer blocks every later invalidation, and an invalidation with more tags than fit in a row reaches every connection and keeps the application's own tags. It kept only the first tag's connection.
+- **A lock timeout of `TimeSpan.MaxValue` waits** instead of giving up at once.
+- **A migration that throws an `OperationCanceledException` of its own** (an HTTP timeout) returns `data.migration_failed` instead of throwing.
+- **Missing configuration values are reported by validation** (`provider`, `defaultConnection`, a replica or connection that is null, a negative `connectionLifetimeSeconds`) instead of failing with an exception.
+- **A converted type passed as `object` to interpolated SQL** uses its converter.
+
+### Performance
+
+- The N+1 detector no longer takes every lock of its dictionary for each command.
+
+## 5.0 audit round 5
+
+### Behaviour changes
+
+- **Deleting a row whose nullable concurrency token is null checks the token.** `DeleteAsync` left it out of the `WHERE`, so it deleted any version. It now requires the stored token to be NULL as well, like an update does, and returns `data.concurrency` otherwise. To delete without a check use `DeleteByIdAsync`.
+- **Raw SQL containing an executable comment (`/*! ... */`) is not treated as a plain read.** It runs as a write on the primary and is not cached or retried; `SqlIntent.Read` still overrides this.
+- **Cached result readers throw `InvalidCastException` for NULL** in `GetInt32`, `GetString`, `GetFieldValue<int>` and the other typed getters, as a driver's reader does. They returned 0, false or an empty text.
+- **A failed seed keeps the error code of what went wrong** (`data.duplicate_key`, `data.commit_unconfirmed`, ...) instead of always `data.validation`. A seed that throws is still `data.validation`.
+
+### Fixed
+
+- **`Contains` on something that is not a collection is refused** with `data.translation_failed`. A `range.Contains(x.Value)` of a type of your own was translated as an empty list, so `Where` matched nothing and `!Contains` in a delete matched every row.
+- **A unit of work links an existing child to a new parent** whose key the database generates. The link was dropped without an error and the child kept its old foreign key. The key of an added entity can also be changed until it is saved.
+- **A unit of work can save again after a commit the database refused** (a deferred constraint) or that was cancelled before it was sent. Only `data.commit_unconfirmed` still needs a new scope.
+- **`[DataRow]` structs with settable properties are filled.** The reflection path set the values on a copy, so every row came back as `default`.
+- **Partial updates and upserts with `UpdateProperties` keep `[UpdatedBy]` when there is no current user.** They overwrote it with the value of the entity passed in, often null. Setting `[UpdatedBy]` in `UpdateAsync(x => new T { ... })` no longer writes the column twice, which PostgreSQL and SQL Server refuse.
+- **Bulk inserts report `data.commit_unconfirmed`** instead of hiding it in a `data.bulk_failed`, so a caller does not insert the rows twice.
+- **Session state changes hidden from the raw SQL check are found:** after a line comment ended by a bare carriage return, in PostgreSQL tags such as `$_$`, in `"pg_temp"` with quotes, and in assignments to `@p0`.
+- **`ForUpdate()` with `CountAsync`, an aggregate or `Distinct`** works on PostgreSQL, and `Skip(...).Select(...).Distinct()` without an order works on PostgreSQL and SQL Server.
+- **Enums in interpolated SQL** are sent as their number. PostgreSQL refused them.
+- **An exception during the trial call of a half-open circuit breaker** no longer leaves the breaker rejecting every later command. A stream that fails while opening always returns its connection.
+- **Logical backups read all tables from one snapshot,** so rows committed while the backup runs cannot be in one table and missing in another. Writers are not blocked. SQL Server needs `ALLOW_SNAPSHOT_ISOLATION ON` for this; without it tables are read one after the other, as before.
+- **A seed that throws `OperationCanceledException`** returns an error instead of throwing: `data.cancelled` when the caller cancelled.
+- **A changed `Collation` without a character set is a schema difference** (Full level) where the catalog's collation is read: MySQL and SQL Server. The schema fingerprint of tables that declare one changes, so they are compared once more at the next sync.
+- **Column defaults in a backup manifest are checked more strictly.** Calls of bracketed names (`[dbo].[f]()`), qualified names and a comma outside parentheses are refused.
+- **Source generator:** properties and parameters named with a keyword (`@class`) compile, and types whose generated file names were the same (`A.K_B` and the nested `A.K.B`, or names that differ only by case) no longer stop the generator.
+
+### Performance
+
+- Bulk inserts allocate 57% less on SQL Server (3,000 to 1,280 bytes per row of 10 columns) and 74% less on PostgreSQL (2,740 to 710). The time is unchanged.
+- One statement plan serves every tenant, unless a registered filter applies to the entity. With more than 8 active tenants no plan was reused; a query now allocates 4.5 KB instead of 6.2 KB there.
+- Replicas are probed at the same time, so one that does not answer does not delay the others.
+- The source generator does not write its files again after an edit that changes no entity.
+
+### Added
+
+- For provider authors: `DataProvider.BeginSnapshotAsync`, `ITypeMapper.GetStoreValue`, `IErrorClassifier.IsCancellation`, `SqlDialect.LocksComputedRows` and `SqlDialect.CanReadBack`, all with defaults. `data.returning_refused` is the error for raw SQL that uses `OUTPUT` on a SQL Server table with triggers.
+
 ## 5.0 result caching and data integrity
+
+- Writes retry only connection opens. Transaction callbacks retry contention failures only after successful rollback. Commit attempts are never replayed. An uncertain commit returns `data.commit_unconfirmed` with the underlying error when available.
+- Failed savepoint recovery blocks further work and commit. Tracked saves report `data.rollback_failed` with both causes. Joined tracking scopes reject use after the transaction ends.
+- SQLite rechecks migration history under the writer lock. Cancelled migration delegates return `data.cancelled`. Failed nontransactional migrations invalidate potentially stale cached results.
+- Cache delivery and cleanup failures have a diagnostic counter. The database cache bus retries failed deliveries on the next poll.
 
 - Compiled queries can opt into scalar argument keys to defer SQL parameter binding until a miss.
 - Query cache policies can select XXH128, verified XXH3-64, SHA-256 or experimental MeowHash128.

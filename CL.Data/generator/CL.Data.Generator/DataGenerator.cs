@@ -20,6 +20,7 @@ public sealed class DataGenerator : IIncrementalGenerator
 {
     internal const string TableAttribute = "CL.Data.TableAttribute";
     internal const string DataRowAttribute = "CL.Data.DataRowAttribute";
+    internal const string DiscriminatorAttribute = "CL.Data.DiscriminatorAttribute";
 
     /// <inheritdoc />
     public void Initialize(IncrementalGeneratorInitializationContext context)
@@ -29,20 +30,32 @@ public sealed class DataGenerator : IIncrementalGenerator
         var rows = context.SyntaxProvider.ForAttributeWithMetadataName(DataRowAttribute,
             static (node, _) => node is TypeDeclarationSyntax, static (ctx, ct) => EntityEmitter.Emit((INamedTypeSymbol)ctx.TargetSymbol, ct));
 
-        var entities = tables.Collect().Combine(rows.Collect())
-            .Select(static (pair, _) => pair.Left.AddRange(pair.Right)
+        // The concrete types of a table-per-hierarchy mapping are listed on the base class ([DerivedType<T>]) and need no
+        // [Table] of their own: each gets an accessor, which the runtime combines with the others.
+        var derived = context.SyntaxProvider.ForAttributeWithMetadataName(DiscriminatorAttribute,
+            static (node, _) => node is TypeDeclarationSyntax, static (ctx, ct) => EntityShape.DerivedTypes((INamedTypeSymbol)ctx.TargetSymbol)
+                .Select(t => EntityEmitter.Emit(t, ct)).ToImmutableArray())
+            .SelectMany(static (list, _) => list);
+
+        var entities = tables.Collect().Combine(rows.Collect()).Combine(derived.Collect())
+            .Select(static (pair, _) => pair.Left.Left.AddRange(pair.Left.Right).AddRange(pair.Right)
                 .Where(e => e.Source is not null)
                 .GroupBy(e => e.HintName).Select(g => g.First())   // a type with both attributes is emitted once
                 .OrderBy(e => e.HintName, System.StringComparer.Ordinal)
-                .ToImmutableArray());
+                .ToImmutableArray())
+            .WithComparer(EmittedEntitiesComparer.Instance);   // an edit that changes no entity writes nothing
 
         context.RegisterSourceOutput(entities, static (spc, list) =>
         {
             if (list.IsDefaultOrEmpty) return;
             var registrations = new StringBuilder();
+            var files = new HashSet<string>(System.StringComparer.OrdinalIgnoreCase);
             foreach (var entity in list)
             {
-                spc.AddSource(entity.HintName + ".g.cs", entity.Source!);
+                // File names ignore case, type names do not.
+                var file = entity.HintName;
+                for (var n = 2; !files.Add(file); n++) file = entity.HintName + "_" + n;
+                spc.AddSource(file + ".g.cs", entity.Source!);
                 registrations.Append("        ").Append(entity.Registration).Append('\n');
             }
             spc.AddSource("CLDataAccessorRegistration.g.cs",
@@ -72,6 +85,21 @@ internal readonly struct EmittedEntity : System.IEquatable<EmittedEntity>
     public bool Equals(EmittedEntity other) => HintName == other.HintName && Source == other.Source && Registration == other.Registration;
     public override bool Equals(object? obj) => obj is EmittedEntity other && Equals(other);
     public override int GetHashCode() => (HintName?.GetHashCode() ?? 0) ^ (Source?.GetHashCode() ?? 0);
+}
+
+/// <summary>Compares the collected entities by content: <see cref="ImmutableArray{T}"/> compares its backing array by reference.</summary>
+internal sealed class EmittedEntitiesComparer : IEqualityComparer<ImmutableArray<EmittedEntity>>
+{
+    public static readonly EmittedEntitiesComparer Instance = new();
+
+    public bool Equals(ImmutableArray<EmittedEntity> x, ImmutableArray<EmittedEntity> y) => x.SequenceEqual(y);
+
+    public int GetHashCode(ImmutableArray<EmittedEntity> list)
+    {
+        var hash = 17;
+        foreach (var entity in list) hash = unchecked(hash * 31 + entity.GetHashCode());
+        return hash;
+    }
 }
 
 internal static class EntityEmitter
@@ -119,7 +147,7 @@ internal static class EntityEmitter
         var initializers = setsRequired ? [] : mapped.Where(p => p.Required && p.CtorParameter < 0).ToList();
         sb.Append("        var entity = new ").Append(typeName).Append('(').Append(string.Join(", ", args)).Append(')');
         if (initializers.Count > 0)
-            sb.Append(" { ").Append(string.Join(", ", initializers.Select(p => p.Name + " = " + Read(p, mapped.IndexOf(p), p.TypeName)))).Append(" }");
+            sb.Append(" { ").Append(string.Join(", ", initializers.Select(p => p.Identifier + " = " + Read(p, mapped.IndexOf(p), p.TypeName)))).Append(" }");
         sb.Append(";\n");
         for (var i = 0; i < mapped.Count; i++)
         {
@@ -127,7 +155,7 @@ internal static class EntityEmitter
             if (p.CtorParameter >= 0 || initializers.Contains(p) || p.Setter == SetterKind.None) continue;
             var value = "global::CL.Data.Mapping.GeneratedMapping.Read<" + p.TypeName + ">(reader, ordinals[" + i + "], columns[" + i + "])";
             sb.Append("        if (ordinals[").Append(i).Append("] >= 0) ")
-              .Append(p.Setter == SetterKind.Init ? "Set_" + p.Name + "(entity, " + value + ")" : "entity." + p.Name + " = " + value).Append(";\n");
+              .Append(p.Setter == SetterKind.Init ? "Set_" + p.Name + "(entity, " + value + ")" : "entity." + p.Identifier + " = " + value).Append(";\n");
         }
         sb.Append("        return entity;\n    }\n\n");
 
@@ -135,12 +163,12 @@ internal static class EntityEmitter
         sb.Append("    public void WriteColumn(").Append(typeName).Append(" entity, int column, global::CL.Data.Mapping.IColumnValueWriter writer)\n    {\n");
         sb.Append("        var columns = Map.Columns;\n        switch (column)\n        {\n");
         for (var i = 0; i < mapped.Count; i++)
-            sb.Append("            case ").Append(i).Append(": writer.Write(columns[").Append(i).Append("], entity.").Append(mapped[i].Name).Append("); return;\n");
+            sb.Append("            case ").Append(i).Append(": writer.Write(columns[").Append(i).Append("], entity.").Append(mapped[i].Identifier).Append("); return;\n");
         sb.Append("            default: throw new global::System.ArgumentOutOfRangeException(nameof(column));\n        }\n    }\n\n");
 
         // GetValue.
         sb.Append("    public object? GetValue(").Append(typeName).Append(" entity, int column) => column switch\n    {\n");
-        for (var i = 0; i < mapped.Count; i++) sb.Append("        ").Append(i).Append(" => entity.").Append(mapped[i].Name).Append(",\n");
+        for (var i = 0; i < mapped.Count; i++) sb.Append("        ").Append(i).Append(" => entity.").Append(mapped[i].Identifier).Append(",\n");
         sb.Append("        _ => throw new global::System.ArgumentOutOfRangeException(nameof(column)),\n    };\n\n");
 
         // SetValue.
@@ -153,7 +181,7 @@ internal static class EntityEmitter
             sb.Append("            case ").Append(i).Append(": ");
             sb.Append(p.Setter switch
             {
-                SetterKind.Set => "entity." + p.Name + " = " + converted + "; return;",
+                SetterKind.Set => "entity." + p.Identifier + " = " + converted + "; return;",
                 SetterKind.Init => "Set_" + p.Name + "(entity, " + converted + "); return;",
                 _ => "throw global::CL.Data.Mapping.GeneratedMapping.NotSettable(typeof(" + typeName + "), columns[" + i + "]);",
             }).Append('\n');
@@ -181,7 +209,7 @@ internal static class EntityEmitter
         sb.Append("            _columns = columns;\n");
         for (var i = 0; i < mapped.Count; i++)
         {
-            var name = mapped[i].Name;
+            var name = mapped[i].Identifier;
             sb.Append("            if (columns[").Append(i).Append("].Converter is null) _v").Append(i).Append(" = global::CL.Data.Mapping.GeneratedMapping.Copy(entity.")
               .Append(name).Append("); else _s").Append(i).Append(" = global::CL.Data.Mapping.GeneratedMapping.Store(entity.").Append(name)
               .Append(", columns[").Append(i).Append("]);\n");
@@ -190,7 +218,7 @@ internal static class EntityEmitter
         sb.Append("        public override bool IsChanged(").Append(typeName).Append(" entity, int column) => column switch\n        {\n");
         for (var i = 0; i < mapped.Count; i++)
         {
-            var name = mapped[i].Name;
+            var name = mapped[i].Identifier;
             sb.Append("            ").Append(i).Append(" => _columns[").Append(i).Append("].Converter is null\n");
             sb.Append("                ? !global::CL.Data.Mapping.GeneratedMapping.Same(_v").Append(i).Append(", entity.").Append(name).Append(")\n");
             sb.Append("                : !global::CL.Data.Mapping.GeneratedMapping.SameStore(_s").Append(i).Append(", global::CL.Data.Mapping.GeneratedMapping.Store(entity.")
@@ -260,6 +288,13 @@ internal static class EntityEmitter
         var name = type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat).Replace("global::", "");
         var sb = new StringBuilder();
         foreach (var ch in name) sb.Append(char.IsLetterOrDigit(ch) ? ch : '_');
+        // 'A.K_B' and the nested 'A.K.B' would share a name: an underscore of the type's own adds a hash of the full name.
+        if (name.IndexOf('_') >= 0)
+        {
+            var hash = 2166136261u;
+            foreach (var ch in name) hash = unchecked((hash ^ ch) * 16777619u);
+            sb.Append('_').Append(hash.ToString("x8", System.Globalization.CultureInfo.InvariantCulture));
+        }
         return sb.Append("_DataAccessor").ToString();
     }
 }

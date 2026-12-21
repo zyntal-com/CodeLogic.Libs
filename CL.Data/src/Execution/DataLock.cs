@@ -40,7 +40,10 @@ public sealed class DataLock : IAsyncDisposable
         var session = opened.Value!;
 
         var time = db.Options.Time;
-        var deadline = time.GetTimestamp() + (long)(timeout.TotalSeconds * time.TimestampFrequency);
+        // Saturated: a very long timeout (TimeSpan.MaxValue) must not wrap into the past.
+        var started = time.GetTimestamp();
+        var wait = timeout.TotalSeconds * time.TimestampFrequency;
+        var deadline = wait >= long.MaxValue - started ? long.MaxValue : started + (long)wait;
         var delay = TimeSpan.FromMilliseconds(50);
         while (true)
         {

@@ -43,6 +43,15 @@ public sealed record ProviderCapabilities
     public bool MultipleResultSets { get; init; } = true;
     /// <summary>Savepoints inside transactions.</summary>
     public bool Savepoints { get; init; } = true;
+    /// <summary>
+    /// Any failed statement leaves the transaction aborted: the server refuses every later statement and answers
+    /// <c>COMMIT</c> with a rollback, until a rollback to a savepoint (PostgreSQL).
+    /// </summary>
+    public bool ErrorAbortsTransaction { get; init; }
+    /// <summary>A deadlock ends the whole transaction on the server, not only the statement (MySQL, SQL Server).</summary>
+    public bool DeadlockEndsTransaction { get; init; }
+    /// <summary>A row-version column the server changes on every write (SQL Server <c>rowversion</c>).</summary>
+    public bool RowVersion { get; init; }
     /// <summary>DDL can run inside a transaction and roll back.</summary>
     public bool TransactionalDdl { get; init; }
     /// <summary>Read replicas.</summary>
@@ -115,6 +124,12 @@ public interface IErrorClassifier
     /// <summary>Classifies <paramref name="exception"/>. Messages must not contain parameter values or secrets.</summary>
     ErrorClassification Classify(Exception exception);
 
+    /// <summary>
+    /// True when the driver reports a command cancelled through its token as this ordinary error instead of an
+    /// <see cref="OperationCanceledException"/>. Asked only when the caller's token was cancelled.
+    /// </summary>
+    bool IsCancellation(Exception exception) => false;
+
     /// <summary>Classifies an exception, optionally including sensitive raw driver diagnostics in its details.</summary>
     ErrorClassification Classify(Exception exception, bool includeSensitiveDetails)
     {
@@ -131,6 +146,12 @@ public interface ITypeMapper
 
     /// <summary>Creates a parameter for <paramref name="value"/>. Providers may return a generic typed parameter to avoid boxing.</summary>
     DbParameter CreateParameter<TValue>(string name, TValue value, ColumnMap? column);
+
+    /// <summary>
+    /// The value <see cref="CreateParameter"/> would bind (<see cref="DBNull.Value"/> for null). Bulk copies read every cell
+    /// through it; providers override it to skip the parameter.
+    /// </summary>
+    object GetStoreValue<TValue>(TValue value, ColumnMap? column) => CreateParameter("p", value, column).Value ?? DBNull.Value;
 }
 
 /// <summary>
@@ -197,6 +218,12 @@ public abstract class DataProvider
     /// </summary>
     public abstract Result<string> BuildConnectionString(DataConnectionConfig config, NodeEndpoint node);
 
+    /// <summary>
+    /// <paramref name="connectionString"/> with <paramref name="password"/> as its password, for
+    /// <c>DatabaseOptions.PasswordProvider</c>. Null (the default) when the provider's connections take no password.
+    /// </summary>
+    public virtual string? WithPassword(string connectionString, string password) => null;
+
     /// <summary>Creates the pooled data source for <paramref name="node"/>, from the connection string <see cref="BuildConnectionString"/> produced.</summary>
     public abstract DbDataSource CreateDataSource(DataConnectionConfig config, NodeEndpoint node, string connectionString);
 
@@ -231,6 +258,14 @@ public abstract class DataProvider
     /// <see cref="ResetsDirtySessions"/>). The default is true: any raw SQL counts. Providers narrow it with <see cref="SessionSqlRules"/>.
     /// </summary>
     public virtual bool MayChangeSession(string sql) => true;
+
+    /// <summary>
+    /// Starts a transaction for reading in which every query sees the database as of one moment (a logical backup reads all
+    /// its tables in one), or null when the server cannot give one without blocking writers; the tables are then read one
+    /// after the other. The default is <c>REPEATABLE READ</c>, a snapshot on MySQL and PostgreSQL.
+    /// </summary>
+    public virtual async ValueTask<DbTransaction?> BeginSnapshotAsync(DbConnection connection, CancellationToken ct) =>
+        await connection.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead, ct).ConfigureAwait(false);
 
     /// <summary>Provider-specific configuration checks; add problems to <paramref name="errors"/> under <paramref name="path"/>.</summary>
     public virtual void Validate(DataConnectionConfig config, string path, List<ConfigFieldError> errors) { }

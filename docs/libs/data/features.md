@@ -38,22 +38,22 @@ provider options.
 | Area | What you get | Learn it |
 |---|---|---|
 | **Entities** | `[Table]`/`[Column]` attributes, composite keys, indexes, foreign keys, enums, nullable columns, value converters, provider-specific column hints; mapping generated at build time; build-time analyzers for mistakes | [Entities & tables](learn-entities.md) |
-| **Queries** | Typed LINQ: `Where`, `OrderBy`, `Skip`/`Take`, `First`, `Any`, `Count`, `Sum`/`Min`/`Max`/`Average`, projections, `Distinct`, string and list filters, null semantics that follow SQL | [Simple queries](learn-queries.md) |
-| **Writes** | Insert (generated keys filled in), multi-row inserts, update (all, listed or changed columns only), soft and hard delete, set-based `UPDATE`/`DELETE`, upserts, insert-ignore, atomic counters, job-queue claims with `SKIP LOCKED` | [Insert, update & delete](learn-writes.md) |
-| **Transactions** | `InTransactionAsync` (retries the block on a deadlock), explicit transactions, savepoints, row locks (`ForUpdate`/`ForShare`, `NoWait`, `SkipLocked`), named advisory locks | [Transactions & errors](learn-transactions.md) |
+| **Queries** | Typed LINQ: `Where`, `OrderBy`, `Skip`/`Take`, `First`, `Single`, `Any`, `Count`, `Sum`/`Min`/`Max`/`Average`, projections, `Distinct`, string, list and bit-mask filters (long lists travel as one parameter), null semantics that follow SQL | [Simple queries](learn-queries.md) |
+| **Writes** | Insert (generated keys filled in), multi-row inserts, update (all, listed or changed columns only), soft and hard delete, set-based `UPDATE`/`DELETE` (an unfiltered one needs `AllRows()`), upserts, insert-ignore, atomic counters, job-queue claims with `SKIP LOCKED` | [Insert, update & delete](learn-writes.md) |
+| **Transactions** | `InTransactionAsync` (retries the block on a deadlock), explicit transactions, savepoints (optionally one per statement), row locks (`ForUpdate`/`ForShare`, `NoWait`, `SkipLocked`), named advisory locks | [Transactions & errors](learn-transactions.md) |
 | **Errors** | Every expected failure is a `Result` with a stable `data.*` code and an error kind (`ConflictError`, `TimeoutError`, ...); exceptions only for bugs | [Transactions & errors](learn-transactions.md#handle-errors) |
-| **Joins & grouping** | Inner and left joins of up to five tables, `GroupBy` with `Having`, composite group keys, `IN`/`EXISTS` sub-queries, `CASE`, date, string, math, JSON and full-text functions | [Joins, grouping & functions](learn-joins.md) |
-| **Large results** | Offset paging with optional totals, keyset (cursor) paging, streaming with `IAsyncEnumerable`, several queries in one round trip | [Paging, batches & compiled queries](learn-paging.md) |
+| **Joins & grouping** | Inner and left joins of up to eight tables, `GroupBy` with `Having`, composite group keys, `IN`/`EXISTS` sub-queries, `CASE`, date, string, math, JSON and full-text functions | [Joins, grouping & functions](learn-joins.md) |
+| **Large results** | Offset paging with optional totals, keyset (cursor) paging in both directions with optional signed cursors, streaming with `IAsyncEnumerable`, several queries in one round trip | [Paging, batches & compiled queries](learn-paging.md) |
 | **Speed** | Plan cache, compiled queries, source-generated readers, multi-row batches, native bulk copy (`COPY`, `SqlBulkCopy`, `MySqlBulkCopy`) | [Performance](performance.md) |
 | **Caching** | Result cache with TTL, sliding expiry, tags and background refresh; entity cache; dropped on write, with cross-node invalidation | [Caching](caching.md) |
 | **Built-in behaviour** | Audit columns (`[CreatedAt]`, `[UpdatedBy]`, ...), optimistic concurrency, soft delete, multi-tenancy, global filters, interceptors | [Auditing, tenancy & filters](learn-behaviours.md) |
 | **Raw SQL** | Interpolated SQL with automatic parameters, typed raw queries, intent-aware routing, the driver connection when you need it | [Raw SQL & bulk copy](learn-raw-sql.md) |
-| **Schema** | Table sync from entities (`Developer`, `Production`, `Migration` modes), DDL scripts, versioned migrations, seeding, backup, retention | [Schema & migrations](schema-migrations.md) |
+| **Schema** | Table sync from entities (`Developer`, `Production`, `Migration` modes), DDL scripts, versioned migrations, seeding, backups with file hashes and optional signing and encryption, partial and full-text indexes, retention | [Schema & migrations](schema-migrations.md) |
 | **Design-time tools** | Scaffold entities from a database, generate migrations from model snapshots (`dotnet cl-data`) | [Design-time tools](design-tools.md) |
-| **Object graphs (opt-in)** | Explicit `Include`/`ThenInclude`, many-to-many, units of work that save a graph in one transaction and propagate generated keys | [Related rows & graphs](graph-persistence.md) |
-| **Mapping (opt-in)** | Fluent mappings, flattened value objects, discriminators, joined and concrete-table inheritance | [Mappings & inheritance](mapping-models.md) |
+| **Object graphs (opt-in)** | Explicit `Include`/`ThenInclude` (filtered and ordered), many-to-many, units of work that save a graph in one transaction and propagate generated keys | [Related rows & graphs](graph-persistence.md) |
+| **Mapping (opt-in)** | Fluent mappings, flattened value objects, table-per-hierarchy inheritance from attributes or fluent discriminators, joined and concrete-table inheritance | [Mappings & inheritance](mapping-models.md) |
 | **IQueryable (opt-in)** | `db.AsQueryable<T>()` for code that expects standard LINQ operators and set operations | [IQueryable / LINQ](standard-linq.md) |
-| **Replicas & resilience** | Read routing (`Primary`, `PreferReplica`, `ReplicaOnly`), lag probes, reads-your-writes, retries, circuit breakers, failover hosts | [Replicas & resilience](replicas.md) |
+| **Replicas & resilience** | Read routing (`Primary`, `PreferReplica`, `ReplicaOnly`), lag probes, reads-your-writes (sticky or by write token), retries with a time budget, circuit breakers, failover hosts, rotating passwords | [Replicas & resilience](replicas.md) |
 | **High availability** | Verified synchronous writers and replica recovery gates for InnoDB Cluster, Patroni and Availability Groups | [Failover & replica recovery](cluster-recovery.md) |
 | **Observability** | OpenTelemetry spans and metrics, slow-query plans, N+1 detection, events, health checks | [Telemetry](telemetry.md) |
 
@@ -69,8 +69,8 @@ This is an overview of built-in features, not a ranking. All three libraries are
 | **Parameters** | Always: captured values and interpolated raw SQL | LINQ values; `FromSql` interpolation | Anonymous objects |
 | **Untranslatable expression** | `data.translation_failed`, never client-side | Throws (client evaluation only in the final projection) | n/a |
 | **Expected failures** | `Result` / `Result<T>` with stable error codes | Exceptions | Driver exceptions |
-| **Change tracking** | Explicit unit of work (opt-in) | Automatic | None |
-| **Related data** | Explicit `Include` with relationship objects | Navigations, `Include`, lazy loading | Multi-mapping by hand |
+| **Change tracking** | Automatic inside a unit of work (`work.Query<T>()`); plain queries are untracked | Automatic | None |
+| **Related data** | `Include` with relationship objects; lazy `LazyList`/`LazyRef` navigations in a unit of work | Navigations, `Include`, lazy loading | Multi-mapping by hand |
 | **Schema from code** | Sync (additive or full) and versioned migrations | Generated code-first migrations | Add-on |
 | **Upsert / insert-ignore** | Built in, every provider | Add-on | Your SQL |
 | **Set-based update/delete** | Built in | `ExecuteUpdate`/`ExecuteDelete` | Your SQL |
@@ -89,7 +89,7 @@ This is an overview of built-in features, not a ranking. All three libraries are
 **When to pick which:**
 - **CL.Data:** you want typed queries on one or more of the four databases, near-ADO.NET speed and errors as values. It suits
   you best when you also need the operational parts (replicas, caching, retries, telemetry, schema sync).
-- **EF Core:** you want a rich domain model with automatic change tracking, lazy loading, or a database provider CL.Data lacks.
+- **EF Core:** you want a rich domain model with navigations discovered by convention, proxies that load on any property read, or a database provider CL.Data lacks.
 - **Dapper:** you want to write all the SQL yourself, with the thinnest possible layer.
 
 ## Limitations
@@ -102,8 +102,8 @@ What CL.Data does not do, or does differently, so you can plan around it:
 | **Platform** | Needs .NET 11, C# 15 and CodeLogic 5. | Stay on the 4.x database libraries on .NET 10. |
 | **Translation** | No client-side evaluation. A method CL.Data cannot translate fails with `data.translation_failed` (and a CLD101–CLD103 build warning). | Use `SqlFn`, compute the value before the query, or write raw SQL. |
 | **Paging** | `Take`/`Skip` before `Join`, `GroupBy` or an aggregate returns `data.validation`. | Page the final query, or use a sub-query (`WhereIn`). |
-| **Joins** | Up to five tables per query. | Split larger reports, or use raw SQL. |
-| **Related data** | No lazy loading, and no automatic change tracking. Navigations are loaded with explicit relationships. | Use `Include` with relationship objects and a unit of work ([guide](graph-persistence.md)). |
+| **Joins** | Up to eight tables per query. | Split larger reports, use a sub-query (`WhereIn`, `WhereExists`), or raw SQL. |
+| **Related data** | Navigations are declared (`NavigationMapping`), not discovered. Tracking and lazy loading work inside a unit of work (`work.Query<T>()`); `db.Query<T>()` returns detached rows. Lazy navigations load with `await LoadAsync()` unless the unit of work blocks (`LazyLoadMode.Blocking`). | Use `Include` with relationship objects and a unit of work ([guide](graph-persistence.md)). |
 | **IQueryable adapter** | `Join` must be the last operator; a navigation `Any` must be the whole `Where`; aggregate terminals are not supported. | Use `db.Query<T>()` for those shapes ([guide](standard-linq.md)). |
 | **Bulk copy** | Doesn't read back generated keys or run entity save hooks. MySQL's native path needs `mySql.allowLoadLocalInfile` and the server's `local_infile`; otherwise CL.Data falls back to batched inserts. | Use `InsertManyAsync` when you need the keys. |
 | **Generated migrations** | Table renames or drops, and changes to keys, identity, defaults, comments or collations, fail with `data.unsupported`. | Write those migrations by hand ([guide](design-tools.md)). |
@@ -113,16 +113,6 @@ What CL.Data does not do, or does differently, so you can plan around it:
 
 ## Learning path
 
-Each page builds on the one before. Every example comes from `samples/Data.Tutorial`, which CI runs against SQLite, so
-the code on these pages compiles and returns what the comments say.
-
-1. **Getting started:** [Overview and quick tour](index.md), then [your first application](order-walkthrough.md).
-2. **Basics:** [Entities & tables](learn-entities.md) → [Simple queries](learn-queries.md) →
-   [Insert, update & delete](learn-writes.md) → [Transactions & errors](learn-transactions.md).
-3. **Intermediate:** [Joins, grouping & functions](learn-joins.md) → [Paging, batches & compiled queries](learn-paging.md) →
-   [Auditing, tenancy & filters](learn-behaviours.md) → [Raw SQL & bulk copy](learn-raw-sql.md).
-4. **Advanced:** [Caching](caching.md), [Schema & migrations](schema-migrations.md), [Design-time tools](design-tools.md),
-   [Related rows & graphs](graph-persistence.md), [Mappings & inheritance](mapping-models.md), [IQueryable / LINQ](standard-linq.md).
-5. **Operations:** [Providers](providers.md), [Replicas & resilience](replicas.md),
-   [Failover & replica recovery](cluster-recovery.md), [Telemetry](telemetry.md), [Performance](performance.md).
-6. **Reference:** [Queries & writes](queries.md) lists every query and write API on one page.
+The pages are meant to be read in order, from the quick tour to operations: see the
+[learning path on the overview](index.md#learning-path). Every example comes from `samples/Data.Tutorial`, which CI runs
+against SQLite, so the code on those pages compiles and returns what the comments say.

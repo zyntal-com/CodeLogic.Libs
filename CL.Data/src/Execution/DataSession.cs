@@ -88,17 +88,13 @@ internal sealed class DataSession : IAsyncDisposable
         if (_transaction is not { } tx) return Result.Success();
         try
         {
-            await tx.CommitAsync(ct).ConfigureAwait(false);
-            _db.Primary.ConfirmResult(_connection, true);
-            return Result.Success();
-        }
-        catch (Exception ex)
-        {
-            return _db.Executor.Map(ex, ct);
+            var result = await _db.Executor.CommitAsync(_db.Primary, _connection, tx, ct).ConfigureAwait(false);
+            if (result.IsFailure) _dirty = true;
+            return result;
         }
         finally
         {
-            await tx.DisposeAsync().ConfigureAwait(false);
+            if (!await DataNode.DisposeTransactionAsync(tx).ConfigureAwait(false)) _dirty = true;
             _transaction = null;
         }
     }
@@ -111,7 +107,7 @@ internal sealed class DataSession : IAsyncDisposable
         catch { _dirty = true; /* the connection may already be broken */ }
         finally
         {
-            await tx.DisposeAsync().ConfigureAwait(false);
+            if (!await DataNode.DisposeTransactionAsync(tx).ConfigureAwait(false)) _dirty = true;
             _transaction = null;
         }
     }

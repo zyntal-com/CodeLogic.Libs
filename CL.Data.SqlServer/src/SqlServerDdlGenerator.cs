@@ -91,7 +91,17 @@ public sealed class SqlServerDdlGenerator(SqlDialect dialect) : DdlGenerator(dia
 
     /// <inheritdoc />
     protected override string ImplicitDefault(ColumnSchema column) =>
-        column.StoreType.StartsWith("bool", StringComparison.Ordinal) ? "0" : base.ImplicitDefault(column);
+        column.StoreType.StartsWith("bool", StringComparison.Ordinal) ? "0"
+        : IsBinary(column) ? "0x"   // there is no implicit conversion from text (error 257)
+        : base.ImplicitDefault(column);
+
+    private static bool IsBinary(ColumnSchema column) =>
+        column.StoreType.StartsWith("varbinary", StringComparison.OrdinalIgnoreCase) || column.StoreType.StartsWith("binary", StringComparison.OrdinalIgnoreCase)
+        || column.StoreType.Equals("image", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>A NULL is bound as text, which a binary column refuses (error 257) unless it is converted explicitly.</summary>
+    public override string RestoreValue(ColumnSchema column, string parameter) =>
+        IsBinary(column) ? $"CAST({parameter} AS varbinary(max))" : parameter;
 
     /// <inheritdoc />
     protected override IReadOnlyList<string> AlterColumn(AlterColumnChange change)
@@ -178,9 +188,9 @@ public sealed class SqlServerDdlGenerator(SqlDialect dialect) : DdlGenerator(dia
     {
         if (index.UniqueConstraint) return $"ALTER TABLE {Table(table, schema)} ADD CONSTRAINT {Q(index.Name)} UNIQUE ({IndexKey(index)})";
         var sql = base.CreateIndex(table, schema, index);
-        return index.Unique && index.NullableColumns.Count > 0
-            ? sql + " WHERE " + string.Join(" AND ", index.NullableColumns.Select(c => Q(c) + " IS NOT NULL"))
-            : sql;
+        if (!index.Unique || index.NullableColumns.Count == 0) return sql;
+        // A declared filter comes first (the base wrote it); the NULL filter is added to it.
+        return sql + (index.Filter is null ? " WHERE " : " AND ") + string.Join(" AND ", index.NullableColumns.Select(c => Q(c) + " IS NOT NULL"));
     }
 
     /// <inheritdoc/>

@@ -46,8 +46,11 @@ public sealed record DataModelSnapshot(string Provider, IReadOnlyList<TableSchem
         if (previous.Tables.Any(old => !Tables.Any(t => t.Name == old.Name && t.Schema == old.Schema)))
             return DataErrors.Unsupported("Removing or renaming a table requires an explicit migration.");
         var tables = new List<SchemaScriptTable>();
+        var closing = new List<SchemaScriptTable>();
+        var later = Tables.Select(t => (t.Schema, t.Name)).ToHashSet();
         foreach (var table in Tables)
         {
+            later.Remove((table.Schema, table.Name));
             var before = previous.Tables.FirstOrDefault(t => t.Name == table.Name && t.Schema == table.Schema);
             if (before is not null && RequiresExplicitMigration(table, before))
                 return DataErrors.Unsupported($"Table '{table.Name}' has a key, identity, default or storage change that requires an explicit migration.");
@@ -60,10 +63,16 @@ public sealed record DataModelSnapshot(string Provider, IReadOnlyList<TableSchem
             if (plan.Apply.Any(provider.Ddl.RequiresLiveSchema))
                 return DataErrors.Unsupported($"Changes on '{table.Name}' require live catalog metadata. Use live schema scripting or an explicit migration.");
             var name = table.Schema is null ? table.Name : $"{table.Schema}.{table.Name}";
-            try { tables.Add(new(name, plan.Apply, plan.Pending, provider.Ddl.GenerateAll(plan.Apply, before))); }
+            // Keys between tables that reference each other are added once all of them exist.
+            var (now, deferred) = SchemaSync.SplitForwardKeys(provider.Ddl, plan.Apply, later);
+            try
+            {
+                if (now.Count > 0) tables.Add(new(name, now, plan.Pending, provider.Ddl.GenerateAll(now, before)));
+                if (deferred.Count > 0) closing.Add(new(name, deferred, [], provider.Ddl.GenerateAll(deferred)));
+            }
             catch (SqlRenderException ex) { return DataErrors.Unsupported(ex.Message); }
         }
-        return new SchemaScript(Provider, SchemaSyncLevel.Full, provider.Ddl.SessionSetup, provider.Ddl.SessionTeardown, tables);
+        return new SchemaScript(Provider, SchemaSyncLevel.Full, provider.Ddl.SessionSetup, provider.Ddl.SessionTeardown, [.. tables, .. closing]);
     }
 
     /// <summary>Detects changes to keys, defaults or physical storage that the offline migration cannot safely generate.</summary>

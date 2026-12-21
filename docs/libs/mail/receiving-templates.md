@@ -1,6 +1,6 @@
 # Receiving & Templates
 
-> IMAP mailbox access — folders, fetch, search, manipulate, flags, and RFC 2177 IDLE — plus the JSON template engine and templated send.
+> IMAP mailbox access — folders, fetch, sync, search, storage, flags, and RFC 2177 IDLE — POP3, raw messages, and the JSON template engine.
 
 This page covers the IMAP side of `CL.Mail` and its template system. For loading, sending, and the `Result` / `MailErrorCodes` model, see the **[Overview & Sending](index.md)** page.
 
@@ -35,6 +35,8 @@ await mail.Imap.RenameFolderAsync("Projects", "Active Projects");
 await mail.Imap.DeleteFolderAsync("Active Projects");
 ```
 
+`ListFoldersAsync` returns every folder of the account, at any depth, whether or not it is subscribed; `FullName` is the path to pass to the other calls. A folder that only holds folders has `CanSelect = false`. Shared and public folders are not listed. It asks the server for each folder's counters, one round trip per folder.
+
 ### Fetch & page messages
 
 `FetchMessagesAsync` returns a page of messages **newest first**. Pass `includeBody: false` (the default) for fast envelope-only listing; set it to `true` to pull bodies. `GetMessageAsync` retrieves a single message by UID with full body and attachment content.
@@ -61,6 +63,14 @@ if (one.IsSuccess)
 ```
 
 `GetMessageAsync` fetches individual MIME sections, never the complete message. `Imap.MaxAttachmentBytes` limits each decoded attachment (25 MiB by default), `MaxBodyBytes` limits each text/HTML body (1 MiB), `MaxMessageBytes` limits their combined decoded bytes (32 MiB), and `MaxAttachments` limits returned descriptors (100). Wire reads are limited independently, even if BODYSTRUCTURE lies about the size. Oversized content is omitted with `TooLarge = true`; `ContentTruncated` on the message also reports omitted bodies/descriptors. `Size` is zero when decoding was skipped and otherwise the decoded size observed; `EncodedSize` is the server's untrusted encoded length. `FetchMessagesAsync` / `SearchAsync` fetch bodies only when requested and return attachment descriptors without fetching their content.
+
+### Threading and automatic mail
+
+Every fetched or found message carries `InReplyTo`, `References` and `Headers`, also without its body. The server is asked for those header fields only, not the whole header block.
+
+`Headers` holds `Auto-Submitted`, `Precedence`, `X-Auto-Response-Suppress`, `Authentication-Results`, `List-Id` and `Return-Path` when the message has them, under those names (lookups ignore case). A repeated header gives its first (topmost) value; values are unfolded, trimmed and cut to 2000 characters. `InReplyTo` is the first ID of the In-Reply-To header, read from the header itself when the server leaves it out of the IMAP envelope. `References` above 8000 characters keeps the thread root and the latest IDs.
+
+A sender can write any of these headers. Trust `Authentication-Results` only when your receiving server adds it: check that the value starts with that server's name.
 
 ### Fetch one attachment on demand
 
@@ -94,13 +104,63 @@ var hits = await mail.Imap.SearchAsync(
     maxResults: 50);
 ```
 
+Further criteria: `MessageId` (find a message by its ID), `Headers` (a header contains a text) and `Skip` (skip the newest matches, for paging).
+
+```csharp
+var page2 = await mail.Imap.SearchAsync("INBOX", new ImapSearchCriteria
+{
+    Headers = { ["X-Ticket"] = "4711" },
+    Skip = 50
+});
+```
+
 ### Manipulate
 
 ```csharp
 await mail.Imap.MoveMessageAsync("INBOX", uid, "INBOX/Archive");
 await mail.Imap.CopyMessageAsync("INBOX", uid, "INBOX/Backup");
-await mail.Imap.DeleteMessageAsync("INBOX", uid);   // marks \Deleted and expunges
+await mail.Imap.DeleteMessageAsync("INBOX", uid);   // permanent; other messages marked \Deleted stay
+
+// Several at once, in one command each:
+var moved = await mail.Imap.MoveMessagesAsync("INBOX", uids, "Archive");   // old UID -> new UID
+await mail.Imap.CopyMessagesAsync("INBOX", uids, "Backup");
+await mail.Imap.SetMessagesFlagsAsync("INBOX", uids, MessageFlags.Seen);
+await mail.Imap.DeleteMessagesAsync("INBOX", uids);
 ```
+
+The UID maps are empty when the server has no UIDPLUS extension.
+
+### Sync by UID
+
+A UID stays with its message while the folder's `UidValidity` is unchanged, so storing both lets a poller read each message once:
+
+```csharp
+var page = await mail.Imap.FetchMessagesAfterAsync("INBOX", lastUid, uidValidity, maxCount: 100, includeBody: true);
+if (page.Error?.Code == MailErrorCodes.UidValidityChanged)
+    (lastUid, uidValidity) = (0, null);              // the folder was recreated: start over
+else if (page.IsSuccess)
+{
+    foreach (var message in page.Value!.Messages) { /* oldest first */ }
+    (lastUid, uidValidity) = (page.Value.LastUid, page.Value.UidValidity);
+    // page.Value.HasMore: call again
+}
+```
+
+`GetFolderStatusAsync(folder)` returns `UidValidity`, `UidNext` and the message and unread counts.
+
+### Raw messages, Sent and Drafts
+
+```csharp
+await using (var file = File.Create(path))
+    await mail.Imap.DownloadMessageAsync("INBOX", uid, file);          // .eml, stays unread
+
+var sent = await mail.Imap.GetSpecialFolderAsync(MailSpecialFolder.Sent);
+await mail.Imap.AppendAsync(sent.Value!.FullName, message);             // a composed message
+await mail.Imap.AppendAsync("Drafts", draft, MessageFlags.Draft);       // may still lack recipients
+await mail.Imap.AppendRawAsync("Archive", emlStream);                   // a raw one
+```
+
+`GetSpecialFolderAsync` finds `Sent`, `Drafts`, `Trash`, `Junk` or `Archive`: the folder the server declares for it, else one with a usual name. `AppendAsync` builds a new message, with `MailMessage.MessageId` or else a new Message-ID; to file exactly what was sent, use [`SendAndSaveAsync`](index.md#many-messages-and-a-copy-in-sent).
 
 ### Flags
 
@@ -123,13 +183,18 @@ await mail.Imap.SetMessageFlagsAsync("INBOX", uid, MessageFlags.Seen, add: false
 When the server advertises IDLE, `StartIdleAsync` monitors a folder on a background loop and raises `NewMailReceived` when new messages arrive. The connection auto-refreshes every `IdleRefreshMinutes` (RFC 2177 recommends staying under 29). After a dropped connection the loop reconnects and re-opens the folder on the new connection, and messages that arrived meanwhile are reported. `NewMailReceived` is raised outside the connection lock, so a handler may call the service. IDLE also stops automatically when the library stops or the service is disposed.
 
 ```csharp
-mail.Imap.NewMailReceived += (_, e) =>
-    Console.WriteLine($"New mail in {e.FolderName} (now {e.MessageCount} messages)");
+mail.Imap.NewMailReceived += async (_, e) =>
+{
+    foreach (var uid in e.NewUids)
+        await mail.Imap.GetMessageAsync(e.FolderName, uid);
+};
 
 await mail.Imap.StartIdleAsync("INBOX");
 // ... later ...
 mail.Imap.StopIdle();
 ```
+
+Mail that arrives while nothing is connected is not reported after a restart: catch up with [`FetchMessagesAfterAsync`](#sync-by-uid) first.
 
 Set `Imap.EnableIdle` to `true` in configuration to allow IDLE: while it is `false`, `StartIdleAsync` fails with `MailErrorCodes.ImapConfigInvalid` (`ValidationError`). It returns `MailErrorCodes.ImapError` if the server does not advertise the capability.
 
@@ -139,11 +204,19 @@ Set `Imap.EnableIdle` to `true` in configuration to allow IDLE: while it is `fal
 public sealed record ReceivedMessage
 {
     public string? MessageId { get; init; }
+    public string? InReplyTo { get; init; }       // without angle brackets, like MessageId
+    public string? References { get; init; }      // "<a@x> <b@x>", oldest first
+    public IReadOnlyDictionary<string, string> Headers { get; init; }   // allow-list only, never null
     public uint Uid { get; init; }
     public string? From { get; init; }
     public string? FromName { get; init; }
     public IReadOnlyList<string> To { get; init; }
     public IReadOnlyList<string> Cc { get; init; }
+    public IReadOnlyList<MailContact> ToRecipients { get; init; }  // with display names
+    public IReadOnlyList<MailContact> CcRecipients { get; init; }
+    public IReadOnlyList<MailContact> ReplyTo { get; init; }
+    public uint UidValidity { get; init; }
+    public IReadOnlyList<ReceivedAttachment> InlineParts { get; init; }  // cid: images and other body parts
     public string? Subject { get; init; }
     public string? TextBody { get; init; }
     public string? HtmlBody { get; init; }
@@ -163,6 +236,8 @@ public sealed record ReceivedAttachment
     public bool TooLarge { get; init; }     // omitted due to a wire, attachment or aggregate budget
     public string? PartSpecifier { get; init; }
     public long EncodedSize { get; init; }
+    public string? ContentId { get; init; }  // without angle brackets
+    public bool IsInline { get; init; }
 }
 
 public sealed record MailFolder
@@ -172,6 +247,9 @@ public sealed record MailFolder
     public int MessageCount { get; init; }
     public int UnreadCount { get; init; }
     public bool CanSelect { get; init; }
+    public uint UidValidity { get; init; }
+    public uint UidNext { get; init; }
+    public MailSpecialFolder? SpecialUse { get; init; }
 }
 
 [Flags]
@@ -195,13 +273,16 @@ public sealed class ImapSearchCriteria
     public MessageFlags? HasFlags { get; set; }
     public MessageFlags? NotFlags { get; set; }
     public bool IncludeDeleted { get; set; } = false;
+    public string? MessageId { get; set; }
+    public Dictionary<string, string> Headers { get; set; }
+    public int Skip { get; set; }
 
     public static ImapSearchCriteria All();      // match everything
     public static ImapSearchCriteria Unread();   // NotFlags = Seen
 }
 ```
 
-`NewMailEventArgs` carries `FolderName` and `MessageCount`.
+`NewMailEventArgs` carries `FolderName`, `MessageCount`, `UidValidity` and `NewUids`.
 
 ### IMAP service methods
 
@@ -221,8 +302,64 @@ public sealed class ImapSearchCriteria
 | `CopyMessageAsync(source, uid, destination, ct)` | `Result` |
 | `DeleteMessageAsync(folder, uid, ct)` | `Result` |
 | `SetMessageFlagsAsync(folder, uid, flags, add = true, ct)` | `Result` |
+| `MoveMessagesAsync` / `CopyMessagesAsync(source, uids, destination, ct)` | `Result<IReadOnlyDictionary<uint, uint>>` |
+| `DeleteMessagesAsync(folder, uids, ct)` | `Result<int>` |
+| `SetMessagesFlagsAsync(folder, uids, flags, add = true, ct)` | `Result<int>` |
+| `GetFolderStatusAsync(folder, ct)` | `Result<MailFolderStatus>` |
+| `FetchMessagesAfterAsync(folder, afterUid, uidValidity, maxCount = 100, includeBody = false, ct)` | `Result<MailFolderPage>` |
+| `DownloadMessageAsync(folder, uid, destination, maxBytes, ct)` | `Result<long>` |
+| `AppendAsync(folder, message, flags = Seen, ct)` / `AppendRawAsync(folder, eml, flags, ct)` | `Result<MailAppendResult>` |
+| `GetSpecialFolderAsync(kind, ct)` | `Result<MailFolder>` |
 | `StartIdleAsync(folder, ct)` | `Result` |
 | `StopIdle()` | `void` |
+
+## POP3
+
+Add a `Pop3` section and use `mail.Pop3`, for servers without IMAP. POP3 has one mailbox, no folders or flags, and reading does not delete.
+
+```csharp
+var list = await mail.Pop3.ListMessagesAsync();            // Pop3MessageInfo: UniqueId (UIDL), Size
+foreach (var info in list.Value!.Where(i => !seen.Contains(i.UniqueId)))
+{
+    var message = await mail.Pop3.GetMessageAsync(info.UniqueId);
+    // message.Value! is a Pop3Message: UniqueId and a ReceivedMessage (Uid and Folder unused)
+}
+await mail.Pop3.DownloadMessageAsync(id, stream);          // raw .eml
+await mail.Pop3.DeleteMessagesAsync([id]);
+```
+
+Each call is its own session. `Pop3.MaxMessageBytes` (32 MiB) limits what is read. `DeleteMessagesAsync` succeeds only when the server confirms the deletions.
+
+## Raw messages
+
+```csharp
+Result<ReceivedMessage> parsed = await MailParser.ParseAsync(emlStream);   // any .eml
+
+Result<MailBounce> bounce = await MailBounceParser.ParseAsync(emlStream);
+if (bounce.IsSuccess)
+    foreach (var r in bounce.Value!.Recipients.Where(r => r.IsPermanent))
+        Disable(r.Address);                  // bounce.Value.OriginalMessageId names what bounced
+```
+
+Each `MailBounceRecipient` has `Address`, `Action`, `Status` and `Diagnostic`. `MailBounceParser` reads standard delivery status notifications (RFC 3464); other messages, including free-text bounces, give `mail.not_a_bounce`. Anyone can send a message that looks like a bounce: check `OriginalMessageId` against mail you sent before acting on it. `MailReadLimits` bounds what parsing keeps.
+
+## Secured mail
+
+```csharp
+using var raw = new MemoryStream();
+await mail.Imap.DownloadMessageAsync("INBOX", uid, raw);
+raw.Position = 0;
+
+var opened = await SecureMailReader.OpenAsync(raw, new MailOpenOptions
+{
+    DecryptionCertificates = [myCertificate],          // S/MIME, with private key
+    TrustedCertificates = [theirRoot],
+    PgpSecretKeys = [(mySecretKey, passphrase)],
+    PgpPublicKeys = [senderPublicKey]
+});
+```
+
+The result (`OpenedMail`) holds the readable `Message` and `WasEncrypted`, `WasSigned`, `SignatureValid`, `SignerTrusted` and `SignerAddresses`. A valid signature says who signed, not that the signer is the sender: compare `SignerAddresses` with `message.From`. Decrypted PGP content over twice `Limits.MaxMessageBytes` gives `mail.message_too_large`, so a compressed message cannot exhaust memory. Certificate revocation is not checked, and only a signature around the whole content is verified (PGP/MIME and S/MIME, not inline PGP in the text).
 
 ## Templates
 
@@ -371,6 +508,7 @@ Add the `Imap` section to `config.mail.json` to enable reading. Omit it entirely
 | `Imap.MaxMessageBytes` | `int` | `33554432` (32 MiB) | Combined decoded body/attachment budget; 1 to 134217728. |
 | `Imap.MaxBodyBytes` | `int` | `1048576` (1 MiB) | Per-body decoded budget; 1 to 16777216. |
 | `Imap.MaxAttachments` | `int` | `100` | Maximum returned descriptors; 1 to 1000. |
+| `Imap.Authentication` / `Imap.OAuth2` / `Imap.Tls` | | `Password` / `null` / verify | As for SMTP; see [Signing in with OAuth2](index.md#signing-in-with-oauth2). |
 | `Imap.MaxAttachmentBytes` | `long` | `26214400` (25 MiB, `ImapConfig.DefaultMaxAttachmentBytes`) | Largest attachment `GetMessageAsync` loads into memory; a bigger one is returned with `TooLarge` and no content. Must be at least 1. |
 
 ## See also

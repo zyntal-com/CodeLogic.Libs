@@ -70,6 +70,8 @@ public sealed partial class StorageLibrary
                     backend.Provider,
                     backend.Root,
                     Enabled: true);
+                // A custom backend has no PublicUrl settings; one that implements IStoragePublicUrlService serves its own.
+                _publicUrls.TryRemove(id, out _);
             }
         }
         finally

@@ -95,6 +95,31 @@ public sealed class InheritedMemberTests
     }
 
     [Fact]
+    public void Lazy_navigations_are_never_columns()
+    {
+        var generated = Generate("""
+            using CL.Data;
+            using CL.Data.Query;
+            namespace Shop;
+
+            [Table] public sealed class Order
+            {
+                [Column(Primary = true)] public long Id { get; set; }
+                public LazyList<Line> Lines { get; set; } = new();
+            }
+            [Table] public sealed class Line
+            {
+                [Column(Primary = true)] public long Id { get; set; }
+                public long OrderId { get; set; }
+                public LazyRef<Order> Order { get; } = new();
+            }
+            """);
+        Assert.DoesNotContain("Lines", generated["Shop_Order_DataAccessor.g.cs"]);
+        Assert.DoesNotContain("\"Order\"", generated["Shop_Line_DataAccessor.g.cs"]);
+        Assert.Contains("\"OrderId\"", generated["Shop_Line_DataAccessor.g.cs"]);
+    }
+
+    [Fact]
     public void An_init_only_setter_in_a_generic_base_type_falls_back_to_reflection()
     {
         var generated = Generate(Model);

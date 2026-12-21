@@ -174,6 +174,10 @@ public sealed class SqliteDataProvider : DataProvider
     public override bool MayChangeSession(string sql) => SessionRules.MayChangeSession(sql);
 
     /// <inheritdoc />
+    public override ValueTask<DbTransaction?> BeginSnapshotAsync(DbConnection connection, CancellationToken ct) =>
+        ValueTask.FromResult<DbTransaction?>(((SqliteConnection)connection).BeginTransaction(deferred: true));   // reads a snapshot (WAL), never takes the writer lock
+
+    /// <inheritdoc />
     /// <remarks>Retire the pool after a potentially stateful operation; SQLite does not have a driver reset that clears every kind of session state.</remarks>
     public override Task ResetSessionAsync(DbConnection connection, DataConnectionConfig config, bool handedToUser, CancellationToken ct)
     {

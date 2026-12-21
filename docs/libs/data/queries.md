@@ -15,7 +15,7 @@ and cache invalidation are applied on every write path.
 var repo = db.Repository<Product>();
 
 var p = (await repo.InsertAsync(new Product { Sku = "A-1", Price = 10m })).ValueOrThrow();   // Id filled in
-await repo.InsertManyAsync(batch);                    // multi-row batches; bulk copy above BulkThreshold when nothing is read back
+await repo.InsertManyAsync(batch);                    // multi-row batches; bulk copy from BulkThreshold rows when nothing is read back
 var one = (await repo.GetByIdAsync(p.Id)).ValueOrThrow();
 var key = await repo.GetByKeyAsync(EntityKey.Of(orderId, lineNo));   // composite keys
 
@@ -67,10 +67,21 @@ var max = await db.Query<Product>().Where(p => p.Price > min).MaxAsync(p => p.Pr
 - **Same results as .NET:** integer division discards the fraction and `x.Stock / 2.0` keeps it, `(int)x.Price` truncates, `Math.Round` rounds midpoints to even (`MidpointRounding.AwayFromZero` and `SqlFn.Round` use SQL `ROUND`), and date parts are UTC whatever the session time zone.
 - **NULL follows SQL:** `x.A != x.B`, `!list.Contains(x.A)` and `WhereNotIn` skip rows where the column is NULL, and two NULL columns are not equal. Add `|| x.A == null` where you want those rows.
 - **Paging belongs to the final query:** `Take`/`Skip` before `Join`, `GroupBy`, `SumAsync`, `MinAsync`, `MaxAsync` or `AverageAsync` return `data.validation` (they cannot limit rows before a join or aggregate). `CountAsync` ignores them.
-- **Supported:** comparisons, arithmetic, `Contains` (strings and collections, including C# 14 span calls), `StartsWith`/`EndsWith`, null checks, `Math`, CASE expressions and the `SqlFn` functions (JSON, full-text and more).
+- **Supported:** comparisons, arithmetic, `Contains` (strings and collections, including C# 14 span calls), `StartsWith`/`EndsWith`, the string and bitwise operations above, null checks, `Math`, CASE expressions and the `SqlFn` functions (JSON, full-text and more).
 - **Unsupported calls fail:** anything else is a build warning (CLD101–CLD103) and returns `data.translation_failed`. CL.Data never evaluates part of a query on the client.
 
 **Other filters:** `WhereIn`/`WhereNotIn` (sub-queries; for a list use `list.Contains(p.Column)`), `WhereExists`/`WhereNotExists`, `Exclude(p => p.Body)` (skip large columns), `IncludeDeleted()` and `IgnoreFilters()`.
+
+`SingleAsync` expects exactly one row (`data.not_found` for none, `data.validation` for several); `SingleOrDefaultAsync`
+allows none.
+
+**Long lists.** `ids.Contains(x.Id)` sends one parameter per value. A list too long for that (more than 1,000 values
+on SQL Server, 16,383 on SQLite, 32,767 on MySQL and PostgreSQL) travels as one parameter instead: an array on
+PostgreSQL, a JSON document on the others. That covers whole numbers and strings (MySQL: whole numbers only) and, on
+PostgreSQL and SQL Server, GUIDs. Lists of other types still fail with `data.parameter_limit` past the provider's limit.
+
+**Bit masks and more string methods.** `(x.Flags & 4) != 0`, `x.Permissions.HasFlag(Permission.Write)`, `x.Bits | 1`,
+`x.Name.TrimStart()`, `TrimEnd()` and `x.Name.IndexOf("-")` run in the database.
 
 ## Projections, joins, grouping
 
@@ -80,7 +91,7 @@ var rows = await db.Query<Product>()
     .ToListAsync();
 
 var lines = await db.Query<Order>()
-    .Join<Customer>((o, c) => o.CustomerId == c.Id)               // LeftJoin, and up to 5 tables
+    .Join<Customer>((o, c) => o.CustomerId == c.Id)               // LeftJoin, and up to 8 tables
     .Select((o, c) => new { o.Id, c.Name, o.Total })
     .ToListAsync();
 
@@ -117,7 +128,8 @@ var job = await db.Query<Job>().Where(j => j.State == JobState.Pending).OrderBy(
     .UpdateAndGetAsync(j => new Job { State = JobState.Running });
 ```
 
-Set-based updates refuse key and tenant columns (`data.validation`).
+Set-based updates refuse key and tenant columns (`data.validation`). A set-based write without a `Where` (or a `Take` on
+`DeleteAsync` and `UpdateAndGetAsync`) is refused too; `.AllRows()` states that every row is meant.
 
 ## Transactions, locks, batches
 
@@ -130,7 +142,7 @@ await using (tx)
     (await tx.CommitAsync()).ThrowIfFailure();        // disposing without commit rolls back
 }
 
-// Retries the whole block on deadlock (maxAttempts).
+// Retries the whole block on a deadlock or lock timeout, also when the commit reports it (maxAttempts).
 await db.InTransactionAsync(async (tx, ct) => await Transfer(tx, from, to, amount, ct));
 
 await using var lease = (await db.AcquireLockAsync("nightly-import", TimeSpan.FromSeconds(10))).ValueOrThrow();   // advisory lock
@@ -261,7 +273,7 @@ work.Relate(order, line, lines).ThrowIfFailure();
 var changed = await work.SaveChangesAsync();
 ```
 
-Use one unit of work per operation. A successful commit accepts snapshots. After an ambiguous commit, check the outcome using an application identifier before starting a fresh unit of work.
+Use one unit of work per operation. A successful commit accepts snapshots. After a commit the database refused, the changes are still pending: correct the cause and save again. After an ambiguous commit (`data.commit_unconfirmed`), check the outcome using an application identifier before starting a fresh unit of work.
 
 ## Explicit mappings and LINQ
 

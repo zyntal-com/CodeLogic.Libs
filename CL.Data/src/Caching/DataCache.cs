@@ -198,7 +198,7 @@ public sealed class DataCache : IDisposable
     private static async Task PublishSafelyAsync(ICacheInvalidationBus bus, IReadOnlyList<string> tags)
     {
         try { await bus.PublishAsync(tags).ConfigureAwait(false); }
-        catch { /* other nodes fall back to their TTL; the local write already succeeded */ }
+        catch { Telemetry.DataTelemetry.RecoveryFailed("cache.publish"); }
     }
 
     /// <summary>Drops every result carrying any of <paramref name="tags"/>.</summary>
@@ -225,7 +225,7 @@ public sealed class DataCache : IDisposable
         foreach (var handler in Delegate.EnumerateInvocationList(handlers))
         {
             try { handler(tags); }
-            catch { /* the subscriber's own failure */ }
+            catch { Telemetry.DataTelemetry.RecoveryFailed("cache.subscriber"); }
         }
     }
 
@@ -445,6 +445,11 @@ public sealed class DataCache : IDisposable
         Func<CancellationToken, ValueTask<Result<(object Value, long Size, IReadOnlyList<string> Tags)>>> load, CancellationToken ct, Action<bool>? hit = null,
         bool lookedUp = false)
     {
+        // The warm set is bounded: past the limit a new warm query is an ordinary cached read (kept for its TTL, dropped
+        // by writes), which is always correct.
+        if ((policy.Refresh is not null || !policy.InvalidateOnWrite) && Config.MaxWarmQueries > 0
+            && !_warm.ContainsKey(key) && _warm.Count >= Config.MaxWarmQueries)
+            policy = policy with { Refresh = null, InvalidateOnWrite = true };
         if (policy.Refresh is not null || !policy.InvalidateOnWrite)
         {
             var warm = _warm.GetOrAdd(key, _ => new WarmEntry(policy, load)
@@ -548,6 +553,7 @@ public sealed class DataCache : IDisposable
     /// </summary>
     private bool Store(ResultCacheKey key, CachePolicy policy, IReadOnlyList<string> tags, object value, long size, CacheLoad? token = null)
     {
+        if (Config.MaxEntryKb > 0 && size > Config.MaxEntryKb * 1024L) return false;   // too large to be worth its room
         var ttl = policy.Ttl ?? TimeSpan.FromSeconds(Config.DefaultTtlSeconds);
         if (policy.Refresh is { } refresh && refresh * 2 > ttl) ttl = refresh * 2;   // a warm entry outlives its refresh period
         IReadOnlyList<string> allTags = [.. tags, .. policy.Tags];
@@ -652,12 +658,23 @@ public sealed class DataCache : IDisposable
     private sealed class Observed(DataCache cache)
     {
         public readonly WeakReference<DataCache> Cache = new(cache);
-        public long Hits, Misses;
+        public long Hits, Misses, Evictions, Refreshes;
     }
 
     private static readonly Lock RegistrySync = new();
     private static readonly List<Observed> Registry = [];
-    private static long _retiredHits, _retiredMisses;
+    private static long _retiredHits, _retiredMisses, _retiredEvictions, _retiredRefreshes;
+    private static long _allEntries, _allBytes, _allEvictions, _allRefreshes;
+
+    /// <summary>What every cache of the process holds now, and what they have evicted and refreshed so far.</summary>
+    internal static (long Entries, long Bytes, long Evictions, long Refreshes) Usage()
+    {
+        lock (RegistrySync)
+        {
+            Observe();
+            return (_allEntries, _allBytes, _allEvictions, _allRefreshes);
+        }
+    }
     private static int _registeredSincePrune;
 
     private static void Register(DataCache cache)
@@ -679,22 +696,30 @@ public sealed class DataCache : IDisposable
     private static (long Hits, long Misses) Observe()
     {
         _registeredSincePrune = 0;
-        long hits = 0, misses = 0;
+        long hits = 0, misses = 0, evictions = 0, refreshes = 0, entries = 0, bytes = 0;
         for (var i = Registry.Count - 1; i >= 0; i--)
         {
             var observed = Registry[i];
             if (observed.Cache.TryGetTarget(out var cache))
             {
+                var statistics = cache.Statistics;
                 hits += observed.Hits = cache.Hits;
                 misses += observed.Misses = cache.Misses;
+                evictions += observed.Evictions = statistics.Evictions;
+                refreshes += observed.Refreshes = cache.Refreshes;
+                entries += statistics.Count;
+                bytes += statistics.Size;
             }
             else
             {
                 _retiredHits += observed.Hits;
                 _retiredMisses += observed.Misses;
+                _retiredEvictions += observed.Evictions;
+                _retiredRefreshes += observed.Refreshes;
                 Registry.RemoveAt(i);
             }
         }
+        (_allEntries, _allBytes, _allEvictions, _allRefreshes) = (entries, bytes, evictions + _retiredEvictions, refreshes + _retiredRefreshes);
         return (hits + _retiredHits, misses + _retiredMisses);
     }
 }

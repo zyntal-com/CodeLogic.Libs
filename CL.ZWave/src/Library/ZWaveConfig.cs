@@ -111,6 +111,30 @@ public sealed class ZWaveControllerConfig
     [ConfigField(Label = "Interview on start", Description = "Interview new or unfinished nodes after start-up.", Group = "Behaviour", Order = 20)]
     public bool InterviewOnStart { get; set; } = true;
 
+    /// <summary>Interview every node again after each start, not only new or unfinished ones.</summary>
+    [ConfigField(Label = "Re-interview on start", Description = "Interview every node from scratch after start-up, so supported CCs, versions and capabilities are read again. Slow, and sleeping nodes wait for their wake-up. Replaces the refresh after connect.", Group = "Behaviour", Order = 23)]
+    public bool ReinterviewOnStart { get; set; }
+
+    /// <summary>Leave battery devices out of the interview and re-interview at start-up.</summary>
+    [ConfigField(Label = "Skip battery devices on start", Description = "The start-up interview and re-interview leave out battery devices that sleep, so nothing waits for them to wake up. Interview them later by hand.", Group = "Behaviour", Order = 24)]
+    public bool SkipSleepingOnStart { get; set; }
+
+    /// <summary>Ping nodes that were silent this many minutes (0 turns health checks off).</summary>
+    [ConfigField(Label = "Health check minutes", Description = "Ping a node that can be reached when nothing was heard from it for this long, so a dead node is noticed. 0 turns it off. Dead nodes are pinged again with back-off.", Group = "Behaviour", Order = 27)]
+    public int HealthMinutes { get; set; } = 60;
+
+    /// <summary>Read values at the intervals device files ask for (the <c>poll</c> list), for devices that do not report them.</summary>
+    [ConfigField(Label = "Polling", Description = "Read the values that device files list under 'poll' at their interval. Values that were updated within the interval are skipped, and battery devices are never polled.", Group = "Behaviour", Order = 25)]
+    public bool Polling { get; set; }
+
+    /// <summary>The most values read per minute by polling.</summary>
+    [ConfigField(Label = "Polls per minute", Description = "The most values polling reads per minute, to protect the radio.", Group = "Behaviour", Order = 26)]
+    public int PollsPerMinute { get; set; } = 6;
+
+    /// <summary>Read the values of the nodes again after every connect, so cached or stale values are confirmed.</summary>
+    [ConfigField(Label = "Refresh on connect", Description = "Read the changing values of every node after start-up and after the stick was reconnected. Sleeping nodes are read when they wake up.", Group = "Behaviour", Order = 22)]
+    public bool RefreshOnConnect { get; set; } = true;
+
     /// <summary>Keep the interview results in the data directory so restarts do not re-interview the network.</summary>
     [ConfigField(Label = "Network cache", Description = "Store interview results between restarts.", Group = "Behaviour", Order = 21)]
     public bool UseCache { get; set; } = true;

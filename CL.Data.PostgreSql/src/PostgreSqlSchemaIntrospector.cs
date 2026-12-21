@@ -52,15 +52,28 @@ public sealed class PostgreSqlSchemaIntrospector : SchemaIntrospector
         if (columns.Value!.Count == 0) return (TableSchema?)null;
 
         var indexes = await db.SqlReadAsync(
-            $"SELECT i.relname, ix.indisunique, ix.indisprimary, k.ord, a.attname, COALESCE(ix.indoption[(k.ord - 1)::int] & 1, 0), k.ord > ix.indnkeyatts " +
+            $"SELECT i.relname, ix.indisunique, ix.indisprimary, k.ord, a.attname, COALESCE(ix.indoption[(k.ord - 1)::int] & 1, 0), k.ord > ix.indnkeyatts, " +
+            $"EXISTS (SELECT 1 FROM pg_constraint c WHERE c.conindid = ix.indexrelid AND c.contype IN ('u', 'x')) " +
             $"FROM pg_index ix JOIN pg_class t ON t.oid = ix.indrelid JOIN pg_namespace n ON n.oid = t.relnamespace " +
             $"JOIN pg_class i ON i.oid = ix.indexrelid " +
             $"CROSS JOIN LATERAL unnest(ix.indkey::int2[]) WITH ORDINALITY AS k(attnum, ord) " +
             $"JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum = k.attnum " +
-            $"WHERE n.nspname = {ns} AND t.relname = {table} ORDER BY i.relname, k.ord",
-            r => (Primary: Number(r, 2) != 0,
+            // Only what the model can describe: a plain b-tree over columns. A partial, expression, GIN/GiST/BRIN/hash or
+            // invalid index is left out, so table sync neither drops it nor mistakes it for a declared index.
+            $"WHERE n.nspname = {ns} AND t.relname = {table} AND ix.indpred IS NULL AND ix.indexprs IS NULL AND ix.indisvalid " +
+            $"AND i.relam = (SELECT oid FROM pg_am WHERE amname = 'btree') ORDER BY i.relname, k.ord",
+            r => (Primary: Number(r, 2) != 0, Constraint: Number(r, 7) != 0,
                 Row: new IndexColumnRow(Text(r, 0)!, Number(r, 1) != 0, (int)Number(r, 3), Text(r, 4)!, Number(r, 5) != 0, Number(r, 6) != 0)), SqlIntent.ReadPrimary, ct).ConfigureAwait(false);
         if (indexes.IsFailure) return indexes.Error!;
+        var constraints = indexes.Value!.Where(i => i.Constraint).Select(i => i.Row.Index).ToHashSet(StringComparer.Ordinal);
+
+        var unmanaged = await db.SqlReadAsync(
+            $"SELECT i.relname, CASE WHEN NOT ix.indisvalid THEN 'invalid' WHEN ix.indpred IS NOT NULL THEN 'partial' WHEN ix.indexprs IS NOT NULL THEN 'expression' ELSE am.amname::text END " +
+            $"FROM pg_index ix JOIN pg_class t ON t.oid = ix.indrelid JOIN pg_namespace n ON n.oid = t.relnamespace " +
+            $"JOIN pg_class i ON i.oid = ix.indexrelid JOIN pg_am am ON am.oid = i.relam " +
+            $"WHERE n.nspname = {ns} AND t.relname = {table} AND (ix.indpred IS NOT NULL OR ix.indexprs IS NOT NULL OR NOT ix.indisvalid OR am.amname <> 'btree') ORDER BY i.relname",
+            r => new UnmanagedIndex(Text(r, 0)!, Text(r, 1)!), SqlIntent.ReadPrimary, ct).ConfigureAwait(false);
+        if (unmanaged.IsFailure) return unmanaged.Error!;
 
         var foreignKeys = await db.SqlReadAsync(
             $"SELECT con.conname, k.ord, a.attname, rt.relname, rn.nspname, ra.attname, con.confdeltype::text, con.confupdtype::text " +
@@ -77,7 +90,9 @@ public sealed class PostgreSqlSchemaIntrospector : SchemaIntrospector
         return new TableSchema(table, ns, columns.Value!.Where(c => c.Column is not null).Select(c => c.Column!).ToArray(),
             indexes.Value!.Where(i => i.Primary && !i.Row.Included).OrderBy(i => i.Row.Ordinal).Select(i => i.Row.Column).ToArray())
         {
-            Indexes = BuildIndexes(indexes.Value!.Where(i => !i.Primary).Select(i => i.Row)),
+            Indexes = BuildIndexes(indexes.Value!.Where(i => !i.Primary).Select(i => i.Row))
+                .Select(i => constraints.Contains(i.Name) ? i with { UniqueConstraint = true } : i).ToArray(),
+            UnmanagedIndexes = unmanaged.Value!,
             ForeignKeys = BuildForeignKeys(foreignKeys.Value!),
             Comment = columns.Value![0].Comment,
             Options = options,

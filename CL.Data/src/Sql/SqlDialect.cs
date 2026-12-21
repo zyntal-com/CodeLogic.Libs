@@ -71,6 +71,41 @@ public abstract class SqlDialect
     public virtual string QuoteTable(string table, string? schema) =>
         schema is null ? QuoteIdentifier(table) : QuoteIdentifier(schema) + "." + QuoteIdentifier(table);
 
+    /// <summary>
+    /// A <c>Contains</c> list with more values than this is sent as one parameter, where <see cref="PackedList"/> can
+    /// (it then never meets the provider's parameter limit). Default: never.
+    /// </summary>
+    public virtual int PackedListThreshold => int.MaxValue;
+
+    /// <summary>
+    /// The SQL around a list sent as one parameter: <c>operand + Open + parameter + Close</c>
+    /// (PostgreSQL <c> = ANY(@p)</c>, SQLite <c> IN (SELECT value FROM json_each(@p))</c>). Null (the default) when the
+    /// database cannot take values of <paramref name="kind"/> that way.
+    /// </summary>
+    public virtual (string Open, string Close)? PackedList(PackedListKind kind, bool negated) => null;
+
+    /// <summary>Packs <paramref name="values"/> (long, string or Guid, by <paramref name="kind"/>) into the one parameter <see cref="PackedList"/> reads. Default: a JSON array.</summary>
+    public virtual SqlParameterValue PackList(PackedListKind kind, IReadOnlyList<object> values)
+    {
+        using var buffer = new MemoryStream();
+        using (var json = new System.Text.Json.Utf8JsonWriter(buffer))
+        {
+            json.WriteStartArray();
+            foreach (var value in values)
+                switch (value)
+                {
+                    case long number: json.WriteNumberValue(number); break;
+                    case Guid guid: json.WriteStringValue(guid); break;
+                    default: json.WriteStringValue((string)value); break;
+                }
+            json.WriteEndArray();
+        }
+        return SqlParameterValue.Of(System.Text.Encoding.UTF8.GetString(buffer.GetBuffer(), 0, (int)buffer.Length));
+    }
+
+    /// <summary>What an empty <see cref="Sql.In"/> list renders as: a list that equals nothing.</summary>
+    public virtual string EmptyListSql => "(NULL)";
+
     /// <summary>Placeholder for the parameter at <paramref name="index"/> (<c>@p0</c>).</summary>
     public virtual string ParameterName(int index)
     {
@@ -159,6 +194,18 @@ public abstract class SqlDialect
         if (select.Offset is not null) w.Append(" OFFSET ").Expr(select.Offset);
     }
 
+    /// <summary>
+    /// True when the dialect can render <see cref="InsertStatement.ReadBack"/> and <see cref="UpdateStatement.ReadBackWhere"/>, for
+    /// tables on which the server refuses to return columns from the statement itself (SQL Server: tables with triggers).
+    /// </summary>
+    public virtual bool CanReadBack => false;
+
+    /// <summary>
+    /// True when a locking read may also aggregate, group or remove duplicates. Where it may not (PostgreSQL), the rows are
+    /// locked in a derived table and the outer query computes over them.
+    /// </summary>
+    public virtual bool LocksComputedRows => true;
+
     /// <summary>Writes a locking clause. Default: <c>FOR UPDATE</c>/<c>FOR SHARE</c> with <c>NOWAIT</c>/<c>SKIP LOCKED</c>.</summary>
     public virtual void RenderLock(SqlWriter w, LockClause clause)
     {
@@ -182,6 +229,12 @@ public abstract class SqlDialect
     /// each column). Fractional division then always converts an operand first.
     /// </summary>
     public virtual bool IntegralDecimalsAreIntegers => false;
+
+    /// <summary>
+    /// True when <c>%</c> cannot take these operands, so the translator writes the remainder as <c>a - trunc(a / b) * b</c>:
+    /// <paramref name="floating"/> for double and float operands, otherwise decimal. Default: <c>%</c> takes both.
+    /// </summary>
+    public virtual bool RewritesModulo(bool floating) => false;
 
     /// <summary>Writes string concatenation. Default: <c>||</c>.</summary>
     public virtual void RenderConcat(SqlWriter w, SqlExpr left, SqlExpr right) =>
@@ -231,6 +284,12 @@ public abstract class SqlDialect
             case SqlFunction.Lower: Call(w, "LOWER", a); break;
             case SqlFunction.Upper: Call(w, "UPPER", a); break;
             case SqlFunction.Trim: Call(w, "TRIM", a); break;
+            case SqlFunction.TrimStart: Call(w, "LTRIM", a); break;
+            case SqlFunction.TrimEnd: Call(w, "RTRIM", a); break;
+            case SqlFunction.IndexOf: w.Append("(POSITION(").Expr(a[1]).Append(" IN ").Expr(a[0]).Append(") - 1)"); break;
+            // In brackets: where & and | sit among the other operators differs from database to database.
+            case SqlFunction.BitAnd: w.Append('(').Operand(a[0]).Append(" & ").Operand(a[1]).Append(')'); break;
+            case SqlFunction.BitOr: w.Append('(').Operand(a[0]).Append(" | ").Operand(a[1]).Append(')'); break;
             case SqlFunction.Length: Call(w, "CHAR_LENGTH", a); break;
             case SqlFunction.Substring: Call(w, "SUBSTRING", a); break;
             case SqlFunction.Replace: Call(w, "REPLACE", a); break;
@@ -253,7 +312,7 @@ public abstract class SqlDialect
             case SqlFunction.CastBigInteger: w.Append("CAST(").Expr(a[0]).Append(" AS BIGINT)"); break;
             case SqlFunction.CastDouble: w.Append("CAST(").Expr(a[0]).Append(" AS DOUBLE PRECISION)"); break;
             case SqlFunction.CastDecimal: w.Append("CAST(").Expr(a[0]).Append(" AS DECIMAL(29, 10))"); break;
-            case SqlFunction.UtcOffset: w.Expr(a[0]); break;
+            case SqlFunction.UtcOffset or SqlFunction.IntervalOrder: w.Expr(a[0]); break;
             case SqlFunction.DayOfWeek:
             case SqlFunction.BucketUtc:
             case SqlFunction.JsonValue:
@@ -295,11 +354,29 @@ public abstract class SqlDialect
     /// </summary>
     public virtual bool UpsertRequiresTransaction => false;
 
+    /// <summary>
+    /// True when an upsert of <paramref name="rows"/> rows commits or fails as a whole (one statement, or one the executor
+    /// wraps in a transaction), so it can run again after a deadlock.
+    /// </summary>
+    public virtual bool UpsertIsAtomic(int rows, bool ignoreOnConflict) => true;
+
     /// <summary>How many times an upsert binds each row's parameters (SQL Server's two-statement upsert binds them twice).</summary>
     public virtual int UpsertParameterMultiplier => 1;
 
     /// <summary>Whether a conflict target must be declared in the entity's key or unique indexes.</summary>
     public virtual bool UpsertRequiresMappedConflictKey => false;
+
+    /// <summary>
+    /// Whether one upsert statement fails when two of its rows have the same conflict key (PostgreSQL, SQL Server). Such rows
+    /// are then written by separate statements, in order.
+    /// </summary>
+    public virtual bool UpsertRejectsDuplicateKeys => false;
+
+    /// <summary>
+    /// Whether <see cref="TimeSpan"/> columns are stored in a form whose own order is not the order of the durations. Their
+    /// columns are then wrapped in <see cref="SqlFunction.IntervalOrder"/> where values are ordered or compared by size.
+    /// </summary>
+    public virtual bool IntervalsNeedOrdering => false;
 
     /// <summary>Whether ascending ORDER BY puts NULL before every non-null value.</summary>
     public virtual bool NullsFirstAscending => true;
@@ -360,7 +437,7 @@ public abstract class SqlDialect
     public virtual void RenderUpdate(SqlWriter w, UpdateStatement update)
     {
         w.Append("UPDATE ").Table(update.Table, withAlias: false).Append(" SET ");
-        w.List(update.Set, static (writer, s) => writer.Identifier(s.Column).Append(" = ").Expr(s.Value));
+        w.List(update.Set, static (writer, s) => writer.Identifier(s.Column).Append(" = ").Value(s.Value));
         if (update.Where is not null) w.Append(" WHERE ").Predicate(update.Where);
         if (update.Returning.Count > 0) RenderReturning(w, update.Returning);
     }
@@ -399,14 +476,17 @@ public abstract class SqlDialect
     public virtual void RenderUpsert(SqlWriter w, UpsertStatement upsert)
     {
         var insert = upsert.Insert;
-        w.Append("INSERT INTO ").Table(insert.Table, withAlias: false).Append(" (").Identifiers(insert.Columns).Append(')');
+        // A table named 'excluded' needs another name here: EXCLUDED is the incoming row.
+        var table = insert.Table.Name.Equals("excluded", StringComparison.OrdinalIgnoreCase) ? "upsert_target" : insert.Table.Name;
+        w.Append("INSERT INTO ").Table(insert.Table, withAlias: false);
+        if (table != insert.Table.Name) w.Append(" AS ").Identifier(table);
+        w.Append(" (").Identifiers(insert.Columns).Append(')');
         RenderInsertValues(w, insert);
         w.Append(" ON CONFLICT (").Identifiers(upsert.ConflictColumns).Append(')');
         if (upsert.IgnoreOnConflict || upsert.UpdateSet.Count == 0) w.Append(" DO NOTHING");
         else
         {
             // Target columns in the expressions are qualified: PostgreSQL treats a bare name as ambiguous with EXCLUDED.
-            var table = insert.Table.Name;
             w.Append(" DO UPDATE SET ");
             w.List(upsert.UpdateSet, (writer, s) => writer.Identifier(s.Column).Append(" = ").Expr(QualifyColumns(s.Value, table)));
             if (upsert.GuardColumn is { } guard)

@@ -117,7 +117,8 @@ internal sealed partial class MockNetwork
             c.SendRequest(FunctionType.SendData, callbackId, 0x01); // NoAck
             return Task.CompletedTask;
         }
-        c.SendRequest(FunctionType.SendData, callbackId, 0x00);
+        if (node.Route is { } route) c.SendRequest(FunctionType.SendData, [callbackId, 0x00, .. route.ToTxReport()]);
+        else c.SendRequest(FunctionType.SendData, callbackId, 0x00);
         node.Receive(bytes);
         return Task.CompletedTask;
     }
@@ -235,6 +236,9 @@ internal sealed class MockNode
     public CcContext Context { get; }
     public MockNetwork Network { get; set; } = null!;
 
+    /// <summary>The route the controller reports for frames to this node; null sends no transmit report.</summary>
+    public MockRoute? Route { get; set; }
+
     /// <summary>Whether the node ACKs frames.</summary>
     public bool Acks { get; set; } = true;
 
@@ -245,10 +249,10 @@ internal sealed class MockNode
     public Func<CommandClass, IEnumerable<CommandClass>> Handler { get; set; } = _ => [];
 
     /// <summary>Everything the node decoded (innermost commands).</summary>
-    public List<CommandClass> Received { get; } = [];
+    public RecordedList<CommandClass> Received { get; } = [];
 
     /// <summary>Raw frames received.</summary>
-    public List<byte[]> Frames { get; } = [];
+    public RecordedList<byte[]> Frames { get; } = [];
 
     public void Receive(byte[] bytes)
     {
@@ -337,5 +341,31 @@ internal sealed class MockNode
         public override CommandClasses Cc => (CommandClasses)bytes[0];
         public override byte Command => bytes[1];
         public override byte[] Serialize(CcContext context) => bytes;
+    }
+}
+
+/// <summary>A route a mock node reports in the transmit report of a SendData callback.</summary>
+/// <param name="Repeaters">Repeater node IDs (at most four).</param>
+/// <param name="AckRssi">The acknowledgement's signal strength at the controller.</param>
+/// <param name="RepeaterRssi">The signal strength at each repeater.</param>
+/// <param name="Speed">The route speed byte (1 = 9.6k, 2 = 40k, 3 = 100k).</param>
+/// <param name="TxTicks">The transmit time in 10 ms ticks.</param>
+public sealed record MockRoute(byte[] Repeaters, sbyte AckRssi, sbyte[]? RepeaterRssi = null, byte Speed = 2, ushort TxTicks = 3)
+{
+    /// <summary>The 17-byte transmit report the serial API sends after the status byte.</summary>
+    public byte[] ToTxReport()
+    {
+        var b = new byte[17];
+        b[0] = (byte)(TxTicks >> 8);
+        b[1] = (byte)TxTicks;
+        b[2] = (byte)Repeaters.Length;
+        b[3] = (byte)AckRssi;
+        for (var i = 0; i < Math.Min(4, RepeaterRssi?.Length ?? 0); i++) b[4 + i] = (byte)RepeaterRssi![i];
+        b[9] = 0; // transmit channel
+        b[10] = 3; // LWR
+        for (var i = 0; i < Math.Min(4, Repeaters.Length); i++) b[11 + i] = Repeaters[i];
+        b[15] = Speed;
+        b[16] = 1;
+        return b;
     }
 }

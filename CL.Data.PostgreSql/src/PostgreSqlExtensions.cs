@@ -37,7 +37,8 @@ public readonly struct PostgresFeatures(Database db)
     /// <summary>
     /// Listens on <paramref name="channel"/> on a dedicated connection of the primary and calls <paramref name="handler"/> for
     /// every notification until the returned listener is disposed. Handler exceptions are swallowed so one bad message does
-    /// not stop the listener; a lost connection ends it (dispose and listen again).
+    /// not stop the listener; a lost connection ends it (dispose and listen again). The handler may dispose the listener:
+    /// that call returns at once, and the connection is released when the handler has finished.
     /// </summary>
     public ValueTask<Result<IAsyncDisposable>> ListenAsync(string channel, Func<PostgresNotification, ValueTask> handler, CancellationToken ct) =>
         ListenAsync(channel, handler, ct, null);
@@ -104,14 +105,19 @@ public readonly struct PostgresFeatures(Database db)
         private readonly Task _loop;
         private readonly Lock _disposeLock = new();
         private Task? _disposeTask;
+        // True in code the handler runs: the loop waits for it, so it must not wait for the loop.
+        private readonly AsyncLocal<bool> _inHandler = new();
 
         public Listener(NpgsqlConnection connection, Func<PostgresNotification, ValueTask> handler, Func<Exception, ValueTask>? onConnectionLost)
         {
             _connection = connection;
             connection.Notification += (_, e) =>
             {
+                if (_stop.IsCancellationRequested) return;   // disposed while this one was waiting
+                _inHandler.Value = true;
                 try { handler(new PostgresNotification(e.Channel, e.Payload, e.PID)).AsTask().GetAwaiter().GetResult(); }
                 catch { /* a failing handler must not stop the listener */ }
+                finally { _inHandler.Value = false; }
             };
             _loop = Task.Run(async () =>
             {
@@ -139,7 +145,10 @@ public readonly struct PostgresFeatures(Database db)
         public ValueTask DisposeAsync()
         {
             lock (_disposeLock)
-                return new ValueTask(_disposeTask ??= DisposeCoreAsync());
+            {
+                _disposeTask ??= DisposeCoreAsync();
+                return _inHandler.Value ? ValueTask.CompletedTask : new ValueTask(_disposeTask);
+            }
         }
 
         private async Task DisposeCoreAsync()

@@ -53,10 +53,10 @@ internal sealed class FakeNvm
     public (uint HomeId, byte NodeId) ControllerId { get; set; } = (0xC0FFEE01, 1);
 
     /// <summary>Handled commands, in order ("RF off", "Open", "Read 0+255", "Write 0+100", "Close", "SoftReset", ...).</summary>
-    public List<string> Log { get; } = [];
+    public RecordedList<string> Log { get; } = [];
 
     /// <summary>Lengths requested by read commands.</summary>
-    public List<int> ReadLengths { get; } = [];
+    public RecordedList<int> ReadLengths { get; } = [];
 
     public bool IsOpen
     {

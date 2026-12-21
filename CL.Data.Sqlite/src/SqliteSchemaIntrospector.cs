@@ -51,6 +51,7 @@ public sealed partial class SqliteSchemaIntrospector : SchemaIntrospector
             LEFT JOIN main.sqlite_master s ON s.type = 'index' AND s.name = il.name
             WHERE il.origin <> 'pk' AND ii."key" = 1
             """, r => (Row: new IndexColumnRow(Text(r, 0)!, Number(r, 1) != 0, (int)Number(r, 2), Text(r, 3) ?? "", Number(r, 4) != 0, false),
+                Partial: Number(r, 6) != 0, Expression: Number(r, 5) < 0,
                 Advanced: Number(r, 5) < 0 || Number(r, 6) != 0 ||
                     (!string.Equals(Text(r, 7), "BINARY", StringComparison.OrdinalIgnoreCase) && Text(r, 8) is { } indexSql && IndexCollation().IsMatch(indexSql)),
                 Sql: Text(r, 8)),
@@ -107,6 +108,8 @@ public sealed partial class SqliteSchemaIntrospector : SchemaIntrospector
             pk)
         {
             Indexes = BuildIndexes(indexes.Value!.Where(i => !advancedNames.Contains(i.Row.Index)).Select(i => i.Row)),
+            UnmanagedIndexes = advanced.Select(g => new UnmanagedIndex(g.Key,
+                g.Any(i => i.Partial) ? "partial" : g.Any(i => i.Expression || generated.Contains(i.Row.Column)) ? "expression" : "collated")).ToArray(),
             ForeignKeys = keys,
             Options = Options(sql),
         };

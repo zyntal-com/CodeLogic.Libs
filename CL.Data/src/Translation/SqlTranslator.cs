@@ -47,6 +47,29 @@ public static class SqlTranslator
     /// </summary>
     [ThreadStatic] internal static PlanRecorder? Compiling;
 
+    /// <summary>
+    /// <paramref name="expression"/> where it is ordered or compared by size. Durations get
+    /// <see cref="SqlFunction.IntervalOrder"/> on dialects whose stored form sorts differently (SQLite).
+    /// </summary>
+    internal static SqlExpr Ordered(SqlExpr expression, Type type, SqlDialect dialect) =>
+        dialect.IntervalsNeedOrdering && (Nullable.GetUnderlyingType(type) ?? type) == typeof(TimeSpan)
+            ? new FunctionExpr(SqlFunction.IntervalOrder, [expression])
+            : expression;
+
+    /// <summary>Translates an ORDER BY key or the operand of MIN and MAX (see <see cref="Ordered"/>).</summary>
+    internal static Result<SqlExpr> TranslateOrdered(LambdaExpression lambda, TranslationScope scope)
+    {
+        var value = TranslateValue(lambda, scope);
+        return value.IsFailure ? value : Ordered(value.Value!, Unconverted(lambda.Body).Type, scope.Dialect);
+    }
+
+    // x => (object)x.Duration: the type the column has, not the one the key was boxed to.
+    private static Expression Unconverted(Expression body)
+    {
+        while (body is UnaryExpression { NodeType: ExpressionType.Convert or ExpressionType.ConvertChecked } convert) body = convert.Operand;
+        return body;
+    }
+
     internal static Result<SqlExpr> TranslateAssignment(Expression body, TranslationScope scope, ColumnMap target) =>
         Run(body, scope, ValueMode, target);
 
@@ -181,7 +204,8 @@ internal sealed partial class ExpressionTranslator(TranslationScope scope)
     }
 
     private static bool IsInlineLiteral(object value) =>
-        value is bool or int or long or short or byte or sbyte or uint or ulong or ushort or decimal or double or float;
+        value is bool or int or long or short or byte or sbyte or uint or ulong or ushort or decimal
+        || (value is double d && double.IsFinite(d)) || (value is float f && float.IsFinite(f));   // SQL has no literal for infinity or NaN
 
     private SqlExpr Member(MemberExpression member)
     {
@@ -253,6 +277,13 @@ internal sealed partial class ExpressionTranslator(TranslationScope scope)
 
     private ColumnMap? ContextColumn(Expression expression) => ColumnOf(expression)?.Column;
 
+    private static bool IsWholeNumber(Type type)
+    {
+        type = NonNullable(type);
+        return type.IsEnum || type == typeof(int) || type == typeof(long) || type == typeof(short) || type == typeof(byte)
+            || type == typeof(sbyte) || type == typeof(ushort) || type == typeof(uint);
+    }
+
     /// <summary>The first key column of the row bound to <paramref name="expression"/> when it is a table parameter, or null.</summary>
     private ColumnExpr? RowKey(Expression expression)
     {
@@ -285,6 +316,12 @@ internal sealed partial class ExpressionTranslator(TranslationScope scope)
                 var context = ContextColumn(left) ?? ContextColumn(right);
                 return new FunctionExpr(SqlFunction.Coalesce, [Value(left, context), Value(right, context)]);
             }
+            case ExpressionType.And or ExpressionType.Or when IsWholeNumber(left.Type) && IsWholeNumber(right.Type):
+            {
+                // (x.Flags & 4) != 0: flags and bit masks.
+                var context = ContextColumn(left) ?? ContextColumn(right);
+                return new FunctionExpr(binary.NodeType == ExpressionType.And ? SqlFunction.BitAnd : SqlFunction.BitOr, [Value(left, context), Value(right, context)]);
+            }
             case ExpressionType.Equal or ExpressionType.NotEqual:
                 return Equality(left, right, binary.NodeType == ExpressionType.NotEqual);
             case ExpressionType.Divide when Division(binary) is { } division:
@@ -307,8 +344,29 @@ internal sealed partial class ExpressionTranslator(TranslationScope scope)
         };
 
         var ctx = ContextColumn(left) ?? ContextColumn(right);
+        if (op is SqlBinaryOperator.Add or SqlBinaryOperator.Subtract or SqlBinaryOperator.Multiply && NonNullable(binary.Type) is { } wide
+            && (wide == typeof(long) || wide == typeof(ulong)))
+        {
+            // (long)x.Quantity * x.Cents: without the cast the database multiplies two 32-bit integers and overflows.
+            // An operand that is 64-bit in the database (a long column, a bound long) already widens the operation; a
+            // literal does not (1000 is a 32-bit integer in SQL).
+            static bool Wide(Expression e, SqlExpr sql) =>
+                sql is ParameterExpr || (sql is not LiteralExpr && e is not UnaryExpression { NodeType: ExpressionType.Convert or ExpressionType.ConvertChecked });
+            var (l, r) = (Value(left, ctx), Value(right, ctx));
+            return Wide(left, l) || Wide(right, r) ? new BinaryExpr(op, l, r) : new BinaryExpr(op, WidenInteger(left, l), WidenInteger(right, r));
+        }
+        if (op == SqlBinaryOperator.Modulo && IsFractional(NonNullable(binary.Type))
+            && scope.Dialect.RewritesModulo(NonNullable(binary.Type) != typeof(decimal)))
+        {
+            // The remainder as .NET computes it, for databases whose % takes integers only: a - trunc(a / b) * b.
+            var (a, b) = (Value(left, ctx), Value(right, ctx));
+            var quotient = new FunctionExpr(SqlFunction.CastBigInteger, [new BinaryExpr(SqlBinaryOperator.Divide,
+                new FunctionExpr(NonNullable(binary.Type) == typeof(decimal) ? SqlFunction.CastDecimal : SqlFunction.CastDouble, [a]), b)]);
+            return new BinaryExpr(SqlBinaryOperator.Subtract, a, new BinaryExpr(SqlBinaryOperator.Multiply, quotient, b));
+        }
         if (op == SqlBinaryOperator.Concat) return new BinaryExpr(op, ConcatOperand(Value(left, ctx)), ConcatOperand(Value(right, ctx)));
-        return new BinaryExpr(op, Value(left, ctx), Value(right, ctx));
+        var size = op is SqlBinaryOperator.LessThan or SqlBinaryOperator.LessThanOrEqual or SqlBinaryOperator.GreaterThan or SqlBinaryOperator.GreaterThanOrEqual;
+        return new BinaryExpr(op, size ? SqlTranslator.Ordered(Value(left, ctx), left.Type, scope.Dialect) : Value(left, ctx), Value(right, ctx));
     }
 
     // In .NET a null string concatenates as "": in SQL a NULL operand makes the whole result NULL (|| and MySQL's CONCAT).
@@ -392,17 +450,35 @@ internal sealed partial class ExpressionTranslator(TranslationScope scope)
         left = FractionalLiteral(left);
         right = FractionalLiteral(right);
         var dynamic = scope.Dialect.IntegralDecimalsAreIntegers;
-        if (IsIntegerSql(left, binary.Left, dynamic) && IsIntegerSql(right, binary.Right, dynamic))
+        // A double literal is written as a decimal number (7.0), so with an integer on the other side the database would
+        // divide as decimals, with a few digits of scale (MySQL four, SQL Server six).
+        var floating = type != typeof(decimal);
+        if (IsIntegerSql(left, binary.Left, dynamic, floating) && IsIntegerSql(right, binary.Right, dynamic, floating))
             left = new FunctionExpr(type == typeof(decimal) ? SqlFunction.CastDecimal : SqlFunction.CastDouble, [left]);
         return new BinaryExpr(SqlBinaryOperator.Divide, left, right);
+    }
+
+    /// <summary>
+    /// <paramref name="sql"/> as a 64-bit integer when <paramref name="expression"/> is a cast of a smaller integer to
+    /// <c>long</c>: other casts are not written into the SQL, but this one decides whether arithmetic and SUM overflow.
+    /// </summary>
+    internal static SqlExpr WidenInteger(Expression expression, SqlExpr sql)
+    {
+        if (expression is not UnaryExpression { NodeType: ExpressionType.Convert or ExpressionType.ConvertChecked } cast) return sql;
+        if (sql is ParameterExpr or LiteralExpr or NullExpr) return sql;
+        var to = NonNullable(cast.Type);
+        var from = NonNullable(cast.Operand.Type);
+        if (to != typeof(long) && to != typeof(ulong)) return sql;
+        var small = from == typeof(int) || from == typeof(short) || from == typeof(byte) || from == typeof(sbyte) || from == typeof(ushort) || from == typeof(uint);
+        return small ? new FunctionExpr(SqlFunction.CastBigInteger, [sql]) : sql;
     }
 
     /// <summary>A whole decimal literal (<c>2m</c> is written <c>2</c>, an integer in SQL) with a fraction digit: <c>2.0</c>.</summary>
     private static SqlExpr FractionalLiteral(SqlExpr expression) =>
         expression is LiteralExpr { Value: decimal { Scale: 0 } value } ? new LiteralExpr(value + 0.0m) : expression;
 
-    private bool IsIntegerSql(SqlExpr sql, Expression expression, bool dynamicDecimals) =>
-        sql is LiteralExpr literal ? literal.Value is not (double or float or decimal) : MayBeIntegerSql(expression, dynamicDecimals);
+    private bool IsIntegerSql(SqlExpr sql, Expression expression, bool dynamicDecimals, bool floatingResult = false) =>
+        sql is LiteralExpr literal ? floatingResult || literal.Value is not (double or float or decimal) : MayBeIntegerSql(expression, dynamicDecimals);
 
     /// <summary>
     /// True when the SQL of <paramref name="expression"/> can be an integer although its .NET type may be fractional:
@@ -428,7 +504,7 @@ internal sealed partial class ExpressionTranslator(TranslationScope scope)
                 return false;
             case BinaryExpression { NodeType: ExpressionType.Add or ExpressionType.AddChecked or ExpressionType.Subtract
                 or ExpressionType.SubtractChecked or ExpressionType.Multiply or ExpressionType.MultiplyChecked
-                or ExpressionType.Modulo or ExpressionType.Coalesce } binary:
+                or ExpressionType.Modulo or ExpressionType.Coalesce or ExpressionType.And or ExpressionType.Or } binary:
                 return May(binary.Left) && May(binary.Right);
             case ConditionalExpression conditional:
                 return May(conditional.IfTrue) && May(conditional.IfFalse);

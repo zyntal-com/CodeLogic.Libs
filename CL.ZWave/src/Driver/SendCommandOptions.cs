@@ -72,6 +72,12 @@ public sealed record ZWaveDriverOptions
     /// <summary>How long a sleeping node must be idle after waking before it is sent back to sleep.</summary>
     public TimeSpan SleepAfterIdle { get; init; } = TimeSpan.FromSeconds(1);
 
+    /// <summary>How long an interview waits for a sleeping node when its wake-up interval is not known.</summary>
+    public TimeSpan WakeUpWaitFallback { get; init; } = TimeSpan.FromHours(24);
+
+    /// <summary>An interview waits this many wake-up intervals for a sleeping node before it marks the node dead.</summary>
+    public int WakeUpWaitIntervals { get; init; } = 2;
+
     /// <summary>Extra time a Working Supervision report may take beyond its announced duration.</summary>
     public TimeSpan SupervisionGrace { get; init; } = TimeSpan.FromSeconds(5);
 

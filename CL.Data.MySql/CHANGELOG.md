@@ -1,5 +1,49 @@
 # Changelog
 
+## 5.0 upserts without gap locks
+
+### Fixed
+
+- **`InsertIgnoreAsync` and the upserts no longer deadlock on new keys.** They looked for the key first (`UPDATE`, `SELECT ... FOR UPDATE`), and InnoDB locks the gap a missing key would go into. Two transactions adding different keys to the same gap then deadlocked when they inserted, and under load all three attempts could lose (`data.deadlock`). Each row is now inserted first with a no-op `ON DUPLICATE KEY UPDATE`, which locks no gap; the row with the planned key is updated only when that insert wrote nothing. A collision on another unique index still fails with `data.duplicate_key`.
+- **Kept as before:** an upsert into a table whose generated identity is narrower than 64 bits (`int`, `short`) still looks for the row first, because an attempted insert uses up an identity value also when it ends as a duplicate. Such upserts can still deadlock on new keys and run again. Use a `long` identity, or a key without a generated identity, where many new keys arrive at once.
+
+### Behaviour changes
+
+- With a `long` identity, an upsert or insert-ignore that finds its row skips one identity value, as `ON DUPLICATE KEY UPDATE` does.
+- Insert and update triggers both run for a row that already exists (the update sets a column to itself).
+- An upsert binds each row three times (was twice), so `UpsertManyAsync` puts fewer rows into one statement.
+
+## 5.0 new features: safer writes, signed cursors, backup integrity
+
+- **Restore loads into staging tables and swaps them in atomically** (`RENAME TABLE`): a restore that fails while loading leaves the live tables untouched.
+- **`[Index(FullText = true)]`** creates a `FULLTEXT` index; `[Index(Filter = ...)]` is `data.unsupported` (MySQL has no partial indexes).
+- **A `Contains` list of more than 32,767 whole numbers** is sent as one JSON parameter (`JSON_TABLE`).
+- **Constraint errors name the constraint and columns** (1062, 1451, 1452, 3819, 1048, 1364).
+- **`data.pool_exhausted`** when no pooled connection comes free.
+- **Write tokens** (`GetWriteTokenAsync` / `ReadAfter`) use the GTID set; with GTID mode off they are `data.unsupported`.
+- **`DatabaseOptions.PasswordProvider`** is supported.
+
+## 5.0 integrity and correctness fixes
+
+- **Schema sync no longer drops FULLTEXT, SPATIAL, prefix and expression indexes.** They are not part of the model, so sync at `Additive` or `Full` removed them as undeclared indexes.
+- **`data.value_out_of_range`** for errors 1406, 1264, 1265 and 1690 (strict mode); MariaDB check constraints (4025) are `data.constraint_violation`; `max_execution_time` (3024, MariaDB 1969) is `data.timeout`; a read-only server (1836) is `data.unavailable`.
+- **A deadlock ends the transaction:** later commands return `data.transaction_aborted` instead of failing on the rolled-back connection.
+- **An empty user name or password field no longer erases the connection string's.**
+- Self-referencing tables in restores, captured group keys and other fixes: see CodeLogic.Data.
+
+## 5.0 audit round 6
+
+- **A `byte` is stored as `TINYINT UNSIGNED`.** It was a signed `TINYINT`, so values above 127 failed. This also applies to enums based on `byte`. Existing columns show up as a difference: schema sync changes them at the Full level and reports them as pending below it. To do it yourself: `ALTER TABLE t MODIFY COLUMN c TINYINT UNSIGNED NOT NULL`.
+- Foreign-key cycles between new tables, retyped required columns and other fixes: see CodeLogic.Data.
+
+## 5.0 audit round 5
+
+- **Schema sync keeps a column's default and comment when it changes the column.** `MODIFY COLUMN` restates the whole definition, so widening a column dropped a `DEFAULT` or `COMMENT` that only the database declares. A default is kept when it is still valid for the new type.
+- **`[Column(Comment = ...)]` is written** when sync creates, adds or changes a column, and a restored backup has its column comments again. Comments alone are not compared, so existing columns are not altered for them.
+- **ENUM and SET members keep their case and spaces.** `enum('Active','On Hold')` was created as `enum('active','onhold')`. Columns created this way show up as a difference, because their members differ.
+- **`WithConnectionAsync` with `prepareStatements` takes 3.2 ms instead of 6.5 ms.** The connection pool is cleared afterwards only when the callback prepared a statement.
+- A changed collation, consistent backups and other fixes: see CodeLogic.Data.
+
 ## 5.0 MySQL index and schema checks
 
 - Logical backup and restore require ordinary B-tree indexes. Tables with FULLTEXT, SPATIAL or other unsupported index types require a native backup. Changes in numeric signedness require Full schema sync.

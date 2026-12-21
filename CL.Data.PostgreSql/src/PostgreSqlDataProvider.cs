@@ -33,6 +33,7 @@ public sealed class PostgreSqlDataProvider : DataProvider
     /// <inheritdoc />
     public override ProviderCapabilities Capabilities { get; } = new()
     {
+        ErrorAbortsTransaction = true,
         ParameterLimit = 65535,
         MaxIdentifierLength = 63,
         Returning = true,
@@ -151,8 +152,8 @@ public sealed class PostgreSqlDataProvider : DataProvider
         }
         if (node.Port is { } port) builder.Port = port;
         if (!string.IsNullOrWhiteSpace(config.Database)) builder.Database = config.Database;
-        if (node.Username is not null) builder.Username = node.Username;
-        if (node.Password is not null) builder.Password = node.Password;
+        if (!string.IsNullOrEmpty(node.Username)) builder.Username = node.Username;
+        if (!string.IsNullOrEmpty(node.Password)) builder.Password = node.Password;
 
         builder.Pooling = config.Pooling;
         builder.MinPoolSize = config.MinPoolSize;
@@ -178,6 +179,10 @@ public sealed class PostgreSqlDataProvider : DataProvider
         if (!string.IsNullOrWhiteSpace(config.SslCaCertificatePath)) builder.RootCertificate = config.SslCaCertificatePath;
         return builder.ConnectionString;
     }
+
+    /// <inheritdoc />
+    public override string? WithPassword(string connectionString, string password) =>
+        new NpgsqlConnectionStringBuilder(connectionString) { Password = password }.ConnectionString;
 
     /// <inheritdoc />
     public override DbDataSource CreateDataSource(DataConnectionConfig config, NodeEndpoint node, string connectionString)
@@ -325,9 +330,16 @@ public sealed class PostgreSqlTypeMapper : ITypeMapper
     /// <inheritdoc />
     public DbParameter CreateParameter<TValue>(string name, TValue value, ColumnMap? column)
     {
+        var plainTimestamp = IsPlainTimestamp(column);
         var parameter = value switch
         {
             null => new NpgsqlParameter(name, DBNull.Value),
+            // Without a time zone the column stores the UTC wall clock. Sent as timestamptz, the server would shift the
+            // value by the session's time zone.
+            DateTime or DateTimeOffset when plainTimestamp => new NpgsqlParameter<DateTime>(name, NpgsqlDbType.Timestamp)
+            {
+                TypedValue = (DateTime)GetStoreValue(value, column),
+            },
             DateTimeOffset dto => new NpgsqlParameter<DateTimeOffset>(name, dto.ToUniversalTime()),
             DateTime dt => new NpgsqlParameter<DateTime>(name, dt.Kind switch
             {
@@ -335,11 +347,42 @@ public sealed class PostgreSqlTypeMapper : ITypeMapper
                 DateTimeKind.Local => dt.ToUniversalTime(),
                 _ => DateTime.SpecifyKind(dt, DateTimeKind.Utc),
             }),
+            // PostgreSQL has no unsigned types and Npgsql does not accept them: send the next wider signed one.
+            uint u => new NpgsqlParameter<long>(name, u),
+            ushort u => new NpgsqlParameter<int>(name, u),
+            sbyte s => new NpgsqlParameter<short>(name, s),
+            ulong u and <= long.MaxValue => new NpgsqlParameter<long>(name, (long)u),
+            ulong u => new NpgsqlParameter<decimal>(name, u),
             _ => new NpgsqlParameter<TValue>(name, value),
         };
         if (column?.DataType == DataType.Json) parameter.NpgsqlDbType = NpgsqlDbType.Jsonb;
+        else if (column is not null && (column.DataType == DataType.Xml || "xml".Equals(DeclaredType(column), StringComparison.OrdinalIgnoreCase))) parameter.NpgsqlDbType = NpgsqlDbType.Xml;
         return parameter;
     }
+
+    /// <inheritdoc />
+    public object GetStoreValue<TValue>(TValue value, ColumnMap? column) => value switch
+    {
+        null => DBNull.Value,
+        DateTimeOffset dto when IsPlainTimestamp(column) => dto.DateTime - dto.Offset,
+        DateTimeOffset dto => dto.ToUniversalTime(),
+        DateTime dt => DateTime.SpecifyKind(dt.Kind == DateTimeKind.Local ? dt.ToUniversalTime() : dt,
+            IsPlainTimestamp(column) ? DateTimeKind.Unspecified : DateTimeKind.Utc),
+        uint u => (long)u,
+        ushort u => (int)u,
+        sbyte s => (short)s,
+        ulong u and <= long.MaxValue => (long)u,
+        ulong u => (decimal)u,
+        _ => value,
+    };
+
+    private static string? DeclaredType(ColumnMap column) => column.Hint<PostgresColumnAttribute>()?.Type ?? column.NativeType;
+
+    /// <summary>True for a column declared as <c>timestamp</c> (without time zone) through its native type.</summary>
+    private static bool IsPlainTimestamp(ColumnMap? column) =>
+        column is not null && DeclaredType(column) is { } type &&
+        type.TrimStart().StartsWith("timestamp", StringComparison.OrdinalIgnoreCase) &&
+        !type.Contains("timestamptz", StringComparison.OrdinalIgnoreCase) && !type.Contains("with time zone", StringComparison.OrdinalIgnoreCase);
 }
 
 /// <summary>Maps PostgreSQL SQLSTATE codes to CL.Data errors.</summary>
@@ -351,11 +394,14 @@ public sealed class PostgreSqlErrorClassifier : IErrorClassifier
         if (exception is PostgresException pg)
         {
             var details = $"PostgreSQL SQLSTATE {pg.SqlState}." + (pg.ConstraintName is null ? "" : $" Constraint: {pg.ConstraintName}.");
+            if (pg.SqlState.StartsWith("23", StringComparison.Ordinal))
+                details = DataErrors.WithConstraint(details, pg.ConstraintName, pg.TableName, pg.ColumnName is null ? null : [pg.ColumnName]);
             return pg.SqlState switch
             {
                 "23505" => new(DataErrors.DuplicateKey("A row with the same key already exists.", details), false),
-                "23503" => new(DataErrors.ForeignKeyViolation("A foreign key constraint rejected the change.", details), false),
+                "23503" or "23001" => new(DataErrors.ForeignKeyViolation("A foreign key constraint rejected the change.", details), false),
                 "23502" or "23514" or "23P01" => new(DataErrors.ConstraintViolation("A constraint rejected the change.", details), false),
+                "22001" or "22003" or "22008" => new(DataErrors.ValueOutOfRange(details), false),
                 // A serialization failure is retried like a deadlock: the transaction can succeed on a new attempt.
                 "40P01" or "40001" => new(DataErrors.Deadlock(details), true),
                 "55P03" => new(DataErrors.LockNotAcquired("A requested row is locked by another transaction.", details), false),
@@ -363,6 +409,7 @@ public sealed class PostgreSqlErrorClassifier : IErrorClassifier
                 "28000" or "28P01" or "42501" => new(DataErrors.AccessDenied("The database refused the credentials or permission.", details), false),
                 "25006" => new(DataErrors.Unavailable("The PostgreSQL server is read-only (a standby or failover in progress).", details), true),
                 "57P01" or "57P02" or "57P03" or "53300" => new(DataErrors.Unavailable("The PostgreSQL server is not accepting connections.", details), true),
+                _ when pg.SqlState.StartsWith("23", StringComparison.Ordinal) => new(DataErrors.ConstraintViolation("A constraint rejected the change.", details), false),
                 _ when pg.SqlState.StartsWith("08", StringComparison.Ordinal) =>
                     new(DataErrors.Unavailable("The PostgreSQL server could not be reached.", details), true),
                 _ => new(DataErrors.ProviderError("The PostgreSQL operation failed.", details), pg.IsTransient),
@@ -430,8 +477,16 @@ public sealed class PostgreSqlDataLibrary : ILibrary
 /// by design and is measured by the age of its last replayed transaction. The receiver's <c>status</c> is only visible to
 /// members of <c>pg_read_all_stats</c>; other users see whether a receiver process exists, which is what is used then.
 /// </remarks>
-public sealed class PostgreSqlReplicaProbe : CL.Data.Routing.ReplicaProbe, CL.Data.Routing.IReplicaRecoveryProbe, CL.Data.Routing.ISynchronousWriterProbe
+public sealed class PostgreSqlReplicaProbe : CL.Data.Routing.ReplicaProbe, CL.Data.Routing.IReplicaRecoveryProbe, CL.Data.Routing.ISynchronousWriterProbe,
+    CL.Data.Routing.IReplicaPositionProbe
 {
+    /// <inheritdoc />
+    public string PrimaryPositionSql => "SELECT CAST(CASE WHEN pg_is_in_recovery() THEN pg_last_wal_replay_lsn() ELSE pg_current_wal_lsn() END AS text)";
+
+    /// <inheritdoc />
+    public string ReachedSql(string parameter) =>
+        $"SELECT CASE WHEN NOT pg_is_in_recovery() OR pg_last_wal_replay_lsn() >= CAST({parameter} AS pg_lsn) THEN 1 ELSE 0 END";
+
     /// <inheritdoc />
     public void ObserveCommitWarnings(DbConnection connection)
     {
@@ -602,6 +657,9 @@ public sealed class PostgreSqlBulkCopier : CL.Data.Bulk.BulkCopier
             for (var c = 0; c < typeNames.Length; c++)
             {
                 var value = request.StoreValue(row, c);
+                // The table decides here: COPY refuses a UTC value for a column without a time zone and the reverse.
+                if (value is DateTime time && typeNames[c] is "timestamp without time zone") value = DateTime.SpecifyKind(time, DateTimeKind.Unspecified);
+                else if (value is DateTimeOffset offset && typeNames[c] is "timestamp without time zone") value = offset.DateTime - offset.Offset;
                 if (value is DBNull) await writer.WriteNullAsync(ct).ConfigureAwait(false);
                 else if (typeNames[c] is { } typeName) await writer.WriteAsync(value, typeName, ct).ConfigureAwait(false);
                 else await writer.WriteAsync(value, ct).ConfigureAwait(false);

@@ -36,6 +36,15 @@ public static class DataTelemetry
         "Duration of database client operations.",
         advice: new InstrumentAdvice<double> { HistogramBucketBoundaries = [0.001, 0.005, 0.01, 0.05, 0.1, 0.5, 1, 5, 10] });
 
+    private static readonly Counter<long> RecoveryFailures = Meter.CreateCounter<long>("cl.data.recovery.failures",
+        "{failure}", "Cache invalidation and driver cleanup failures.");
+
+    internal static void RecoveryFailed(string operation)
+    {
+        try { RecoveryFailures.Add(1, new KeyValuePair<string, object?>("operation", operation)); }
+        catch { /* a faulty metrics listener must not change the database outcome */ }
+    }
+
     internal static readonly Counter<long> Rows = Meter.CreateCounter<long>("cl.data.rows", "{row}", "Rows read or affected.");
     internal static readonly Counter<long> Retries = Meter.CreateCounter<long>("cl.data.retries", "{retry}", "Commands retried after a transient failure.");
     // Observed from the caches' own counters, so a cache hit does not also update an instrument.
@@ -43,6 +52,14 @@ public static class DataTelemetry
         static () => CL.Data.Caching.DataCache.Totals().Hits, "{hit}", "Reads answered from the result cache.");
     internal static readonly ObservableCounter<long> CacheMisses = Meter.CreateObservableCounter("cl.data.cache.misses",
         static () => CL.Data.Caching.DataCache.Totals().Misses, "{miss}", "Cached reads that went to the database.");
+    internal static readonly ObservableCounter<long> CacheEvictions = Meter.CreateObservableCounter("cl.data.cache.evictions",
+        static () => CL.Data.Caching.DataCache.Usage().Evictions, "{entry}", "Cached results pushed out by the entry or memory limit.");
+    internal static readonly ObservableCounter<long> CacheRefreshes = Meter.CreateObservableCounter("cl.data.cache.refreshes",
+        static () => CL.Data.Caching.DataCache.Usage().Refreshes, "{refresh}", "Warm queries reloaded in the background.");
+    internal static readonly ObservableGauge<long> CacheEntries = Meter.CreateObservableGauge("cl.data.cache.entries",
+        static () => CL.Data.Caching.DataCache.Usage().Entries, "{entry}", "Results in the cache now.");
+    internal static readonly ObservableGauge<long> CacheSize = Meter.CreateObservableGauge("cl.data.cache.size",
+        static () => CL.Data.Caching.DataCache.Usage().Bytes, "By", "Approximate memory the cached results take.");
     internal static readonly Counter<long> CircuitOpened = Meter.CreateCounter<long>("cl.data.circuit.opened", "{event}", "Node circuits that opened.");
     internal static readonly Counter<long> SessionResets = Meter.CreateCounter<long>("cl.data.session.resets", "{reset}", "Pooled connections reset by CL.Data before returning to the pool (session state may have changed).");
     internal static readonly Counter<long> SessionResetFailures = Meter.CreateCounter<long>("cl.data.session.reset_failures", "{failure}", "Session resets that failed; the idle sessions of that pool were discarded.");

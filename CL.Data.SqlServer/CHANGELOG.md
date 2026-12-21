@@ -1,5 +1,45 @@
 # Changelog
 
+## 5.0 new features: safer writes, signed cursors, backup integrity
+
+- **A `Contains` list of more than 1,000 whole numbers, strings or GUIDs** is sent as one JSON parameter (`OPENJSON`), so the 2,100-parameter limit no longer applies to it. Needs compatibility level 130 or higher.
+- **`[Index(Filter = ...)]`** creates a filtered index; `FullText = true` is `data.unsupported`.
+- **Constraint errors name the constraint and table** (2627, 2601, 547, 515).
+- **`data.pool_exhausted`** and **`DatabaseOptions.PasswordProvider`** are supported. Write tokens are `data.unsupported`.
+
+## 5.0 integrity and correctness fixes
+
+- **Schema sync no longer fails or drops things on indexes it cannot describe:** filtered indexes (other than CL.Data's own NULL filter), columnstore, XML and spatial indexes are ignored, and the index of a `UNIQUE` constraint is never dropped (error 3723 on every start).
+- **Boolean expressions can be assigned and sorted on:** `Flag = !x.Flag`, `Flag = x.Age > 18`, `OrderBy(x => x.Name == null)`.
+- **`data.value_out_of_range`** for errors 2628, 8152, 8115, 220, 232 and 242.
+- **A CHECK constraint whose name contains "reference" is `data.constraint_violation`,** not a foreign-key violation.
+- **Raw SQL batches without semicolons are writes** (`SELECT 1 EXEC p`), as are selects with `UPDLOCK`, `XLOCK` or `TABLOCKX` and `NEXT VALUE FOR`.
+- **A deadlock ends the transaction:** later commands return `data.transaction_aborted`. Errors 258 and 10061 are transient.
+- **`[ConcurrencyToken] byte[]` without `DataType.RowVersion`** is maintained by CL.Data.
+- A captured value in a `GroupBy` key, `%` on `double`, self-referencing tables in restores and other fixes: see CodeLogic.Data.
+
+## 5.0 audit round 6
+
+- **Restoring a backup with NULL in a binary column works.** SQL Server refused it with error 257.
+- **`uint`, `ushort`, `ulong` and `sbyte` values can be written,** also in bulk. SqlClient refuses these types. Columns keep their signed types, so `uint` values above 2,147,483,647 need `[Column(DataType = DataType.BigInt)]`. `sbyte` is stored in `tinyint`, which holds 0 to 255.
+- **New required binary and JSON columns** get a valid value for existing rows.
+- **Lock names longer than 255 characters** are shortened with a hash. SQL Server cut them off, so two long names could be the same lock.
+- `DateTime` kinds, repeated keys in `UpsertManyAsync`, foreign-key cycles and other fixes: see CodeLogic.Data.
+
+## 5.0 dependency updates (December 2026)
+
+- **Security:** use Microsoft.Bcl.Cryptography 11.0.1. Microsoft.Data.SqlClient 8.0.0 brings in 10.0.15, which has a known high-severity vulnerability ([GHSA-jhxf-6qff-p2jg](https://github.com/advisories/GHSA-jhxf-6qff-p2jg)).
+- Upgrade System.Security.Cryptography.Pkcs from 11.0.0 to 11.0.1.
+
+## 5.0 audit round 5
+
+- **Entities can be saved to tables with triggers.** SQL Server refuses `OUTPUT` without `INTO` on such a table (error 334), so inserts with an identity and updates with a `rowversion` failed. The first refusal is remembered for the table, and the generated values are then read with a query after the statement, in the same round trip. Raw SQL gets `data.returning_refused`.
+- **Decimal values in filters are not rounded to the column's scale.** `Where(p => p.Price > 10.005m)` on a `decimal(10,2)` compared with 10.01 (or 10.00), and a value too large for the column failed.
+- **A cancelled command returns `data.cancelled`** instead of `data.provider_error`.
+- A null `byte[]` is sent as `varbinary`.
+- `SqlFn.Least` and `SqlFn.Greatest` grow linearly with the number of arguments; the SQL doubled with each one. NULL arguments are skipped, as on PostgreSQL.
+- Logical backups read one snapshot when the database has `ALLOW_SNAPSHOT_ISOLATION ON`. Bulk inserts allocate 57% less. See CodeLogic.Data.
+
 ## 5.0 SQL Server identity and constraint restore
 
 - Logical restores preserve identity seeds, increments and the next generated value, including after rows were deleted. UNIQUE constraints keep their original SQL Server NULL semantics.

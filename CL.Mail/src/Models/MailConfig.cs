@@ -28,6 +28,12 @@ public sealed class MailConfig : ConfigModelBase
     /// </summary>
     public ImapConfig? Imap { get; set; }
 
+    /// <summary>POP3 server settings. Null disables POP3 support.</summary>
+    public Pop3Config? Pop3 { get; set; }
+
+    /// <summary>Further named accounts. The settings above are the default account.</summary>
+    public Dictionary<string, MailAccountConfig> Accounts { get; set; } = [];
+
     /// <summary>
     /// Default sender e-mail address used when a message does not specify one explicitly: the builders returned by
     /// <c>MailLibrary.CreateMessage()</c> and used by <c>SendTemplatedAsync</c> fall back to it in
@@ -59,45 +65,90 @@ public sealed class MailConfig : ConfigModelBase
 
         if (!Enabled) return ConfigValidationResult.Valid();
 
-        if (string.IsNullOrWhiteSpace(Smtp.Host))
-            errors.Add("Smtp.Host is required.");
+        ValidateSmtp(Smtp, "Smtp", errors);
+        ValidateDefaultSender(DefaultFromEmail, DefaultFromName, "", errors);
+        if (Imap is not null) ValidateImap(Imap, "Imap", errors);
+        if (Pop3 is not null) ValidatePop3(Pop3, "Pop3", errors);
 
-        if (Smtp.Port is < 1 or > 65535)
-            errors.Add("Smtp.Port must be between 1 and 65535.");
-
-        if (!Enum.IsDefined(Smtp.SecurityMode))
-            errors.Add($"Smtp.SecurityMode '{Smtp.SecurityMode}' is not a known security mode.");
-
-        if (!string.IsNullOrWhiteSpace(Smtp.AttachmentBaseDirectory) && !Path.IsPathFullyQualified(Smtp.AttachmentBaseDirectory))
-            errors.Add("Smtp.AttachmentBaseDirectory must be a fully qualified path.");
-
-        if (!string.IsNullOrWhiteSpace(DefaultFromEmail) && !Services.SmtpService.IsValidAddress(DefaultFromEmail))
-            errors.Add("DefaultFromEmail is not a valid e-mail address.");
-
-        if (DefaultFromName is not null && DefaultFromName.AsSpan().IndexOfAny('\r', '\n') >= 0)
-            errors.Add("DefaultFromName cannot contain a line break.");
-
-        if (Imap is not null)
+        foreach (var (name, account) in Accounts ?? [])
         {
-            if (Imap.MaxMessageBytes is < 1 or > 134_217_728) errors.Add("Imap.MaxMessageBytes must be between 1 and 134217728.");
-            if (Imap.MaxBodyBytes is < 1 or > 16_777_216) errors.Add("Imap.MaxBodyBytes must be between 1 and 16777216.");
-            if (Imap.MaxAttachments is < 1 or > 1000) errors.Add("Imap.MaxAttachments must be between 1 and 1000.");
-            if (string.IsNullOrWhiteSpace(Imap.Host))
-                errors.Add("Imap.Host is required.");
-
-            if (Imap.Port is < 1 or > 65535)
-                errors.Add("Imap.Port must be between 1 and 65535.");
-
-            if (!Enum.IsDefined(Imap.SecurityMode))
-                errors.Add($"Imap.SecurityMode '{Imap.SecurityMode}' is not a known security mode.");
-
-            if (Imap.MaxAttachmentBytes < 1)
-                errors.Add("Imap.MaxAttachmentBytes must be at least 1.");
+            var prefix = $"Accounts.{name}";
+            if (string.IsNullOrWhiteSpace(name)) errors.Add("Accounts cannot have an empty name.");
+            if (account is null || (account.Smtp is null && account.Imap is null && account.Pop3 is null))
+            {
+                errors.Add($"{prefix} needs Smtp, Imap or Pop3 settings.");
+                continue;
+            }
+            if (account.Smtp is not null) ValidateSmtp(account.Smtp, $"{prefix}.Smtp", errors);
+            if (account.Imap is not null) ValidateImap(account.Imap, $"{prefix}.Imap", errors);
+            if (account.Pop3 is not null) ValidatePop3(account.Pop3, $"{prefix}.Pop3", errors);
+            ValidateDefaultSender(account.DefaultFromEmail, account.DefaultFromName, prefix + ".", errors);
         }
 
         return errors.Count > 0
             ? ConfigValidationResult.Invalid(errors)
             : ConfigValidationResult.Valid();
+    }
+
+    private static void ValidateSmtp(SmtpConfig smtp, string name, List<string> errors)
+    {
+        ValidateEndpoint(smtp.Host, smtp.Port, smtp.SecurityMode, name, errors);
+        ValidateSignIn(smtp.Authentication, smtp.Username, smtp.OAuth2, smtp.Tls, name, errors);
+
+        if (!string.IsNullOrWhiteSpace(smtp.AttachmentBaseDirectory) && !Path.IsPathFullyQualified(smtp.AttachmentBaseDirectory))
+            errors.Add($"{name}.AttachmentBaseDirectory must be a fully qualified path.");
+
+        if (smtp.Dkim is { } dkim && (string.IsNullOrWhiteSpace(dkim.Domain) || string.IsNullOrWhiteSpace(dkim.Selector)
+            || string.IsNullOrWhiteSpace(dkim.PrivateKeyPath) || !Path.IsPathFullyQualified(dkim.PrivateKeyPath)))
+            errors.Add($"{name}.Dkim needs Domain, Selector and a fully qualified PrivateKeyPath.");
+    }
+
+    private static void ValidateImap(ImapConfig imap, string name, List<string> errors)
+    {
+        ValidateEndpoint(imap.Host, imap.Port, imap.SecurityMode, name, errors);
+        ValidateSignIn(imap.Authentication, imap.Username, imap.OAuth2, imap.Tls, name, errors);
+        if (imap.MaxMessageBytes is < 1 or > 134_217_728) errors.Add($"{name}.MaxMessageBytes must be between 1 and 134217728.");
+        if (imap.MaxBodyBytes is < 1 or > 16_777_216) errors.Add($"{name}.MaxBodyBytes must be between 1 and 16777216.");
+        if (imap.MaxAttachments is < 1 or > 1000) errors.Add($"{name}.MaxAttachments must be between 1 and 1000.");
+        if (imap.MaxAttachmentBytes < 1) errors.Add($"{name}.MaxAttachmentBytes must be at least 1.");
+    }
+
+    private static void ValidatePop3(Pop3Config pop3, string name, List<string> errors)
+    {
+        ValidateEndpoint(pop3.Host, pop3.Port, pop3.SecurityMode, name, errors);
+        ValidateSignIn(pop3.Authentication, pop3.Username, pop3.OAuth2, pop3.Tls, name, errors);
+        if (pop3.MaxMessageBytes is < 1 or > 134_217_728) errors.Add($"{name}.MaxMessageBytes must be between 1 and 134217728.");
+    }
+
+    private static void ValidateEndpoint(string host, int port, MailSecurityMode mode, string name, List<string> errors)
+    {
+        if (string.IsNullOrWhiteSpace(host)) errors.Add($"{name}.Host is required.");
+        if (port is < 1 or > 65535) errors.Add($"{name}.Port must be between 1 and 65535.");
+        if (!Enum.IsDefined(mode)) errors.Add($"{name}.SecurityMode '{mode}' is not a known security mode.");
+    }
+
+    // OAuth2 settings may be absent: an application can supply its own token provider.
+    private static void ValidateSignIn(MailAuthentication authentication, string username, MailOAuth2Config? oauth,
+        MailTlsConfig? tls, string name, List<string> errors)
+    {
+        if (!Enum.IsDefined(authentication)) errors.Add($"{name}.Authentication '{authentication}' is not a known method.");
+        if (authentication == MailAuthentication.OAuth2)
+        {
+            if (string.IsNullOrWhiteSpace(username)) errors.Add($"{name}.Username is required for OAuth2.");
+            if (oauth is not null && !string.IsNullOrWhiteSpace(oauth.TokenEndpoint)
+                && !Services.OAuth2TokenProvider.IsAllowedEndpoint(oauth.TokenEndpoint))
+                errors.Add($"{name}.OAuth2.TokenEndpoint must be an HTTPS URL.");
+        }
+        if (tls?.PinnedCertificateSha256?.Any(pin => !Services.MailConnection.IsFingerprint(pin)) == true)
+            errors.Add($"{name}.Tls.PinnedCertificateSha256 entries must be 64 hexadecimal digits.");
+    }
+
+    private static void ValidateDefaultSender(string? email, string? displayName, string prefix, List<string> errors)
+    {
+        if (!string.IsNullOrWhiteSpace(email) && !Services.SmtpService.IsValidAddress(email))
+            errors.Add($"{prefix}DefaultFromEmail is not a valid e-mail address.");
+        if (displayName is not null && displayName.AsSpan().IndexOfAny('\r', '\n') >= 0)
+            errors.Add($"{prefix}DefaultFromName cannot contain a line break.");
     }
 }
 
@@ -124,7 +175,7 @@ public sealed class SmtpConfig
 
     /// <summary>SMTP authentication password or App Password.</summary>
     [ConfigField(Label = "SMTP Password", InputType = ConfigInputType.Password, Secret = true,
-        Description = "Use an app password for Gmail/Office365 accounts with 2FA.",
+        Description = "Use an app password for Gmail accounts with 2FA. Microsoft 365 needs OAuth2 authentication.",
         Group = "SMTP", Order = 23)]
     public string Password { get; set; } = "";
 
@@ -147,6 +198,19 @@ public sealed class SmtpConfig
         Description = "If set, attachments must be files inside this directory.",
         Group = "SMTP", Order = 26, Collapsed = true)]
     public string? AttachmentBaseDirectory { get; set; }
+
+    /// <summary>Sign-in method. <see cref="MailAuthentication.OAuth2"/> needs a <see cref="Username"/> (the mailbox).</summary>
+    [ConfigField(Label = "SMTP Authentication", Group = "SMTP", Order = 27, Collapsed = true)]
+    public MailAuthentication Authentication { get; set; } = MailAuthentication.Password;
+
+    /// <summary>Token settings for <see cref="MailAuthentication.OAuth2"/>.</summary>
+    public MailOAuth2Config? OAuth2 { get; set; }
+
+    /// <summary>Certificate settings.</summary>
+    public MailTlsConfig Tls { get; set; } = new();
+
+    /// <summary>DKIM signing of outgoing mail; <c>null</c> sends unsigned.</summary>
+    public MailDkimConfig? Dkim { get; set; }
 }
 
 /// <summary>
@@ -233,6 +297,16 @@ public sealed class ImapConfig
     [Range(1, 1000)]
     [ConfigField(Label = "Max attachments", Min = 1, Max = 1000, Group = "IMAP", Order = 41)]
     public int MaxAttachments { get; set; } = 100;
+
+    /// <summary>Sign-in method. <see cref="MailAuthentication.OAuth2"/> needs a <see cref="Username"/> (the mailbox).</summary>
+    [ConfigField(Label = "IMAP Authentication", Group = "IMAP", Order = 42, Collapsed = true)]
+    public MailAuthentication Authentication { get; set; } = MailAuthentication.Password;
+
+    /// <summary>Token settings for <see cref="MailAuthentication.OAuth2"/>.</summary>
+    public MailOAuth2Config? OAuth2 { get; set; }
+
+    /// <summary>Certificate settings.</summary>
+    public MailTlsConfig Tls { get; set; } = new();
 }
 
 /// <summary>

@@ -175,6 +175,8 @@ public static class WritePlanner
                 || column.Has(ColumnRoles.CreatedBy) || column.Has(ColumnRoles.TenantKey) || column.Has(ColumnRoles.ConcurrencyToken))
                 continue;
             var forced = column.Has(ColumnRoles.UpdatedAt) || column.Has(ColumnRoles.UpdatedBy);
+            // Without a current user the entity's UpdatedBy is whatever the caller left there: a partial update does not write it.
+            if (column.Has(ColumnRoles.UpdatedBy) && ctx.User is null) forced = false;
             if (onlyProperties is not null && !forced && !onlyProperties.Contains(column.PropertyName)) continue;
             set.Add(new SetItem(names.Of(column), Value(accessor, entity, column, collector)));
         }
@@ -182,18 +184,28 @@ public static class WritePlanner
         var key = accessor.GetKey(entity);
         var tenantScope = TenantPredicate(map, names, ctx);
         if (tenantScope.IsFailure) return tenantScope.Error!;
-        var where = KeyPredicate(map, names, key);
-        where = And(where, tenantScope.Value);
+        var where = And(And(KeyPredicate(map, names, key), tenantScope.Value), TypeScope(map, names))!;
 
         Action? onSuccess = null;
         ColumnMap[] returned = [];
         if (map.ConcurrencyToken is { } token)
         {
             var current = accessor.GetValue(entity, token.Ordinal);
-            if (token.DataType == DataType.RowVersion || token.ValueType == typeof(byte[]))
+            if (token.DataType == DataType.RowVersion)
             {
+                // The server writes a new value itself. Without a native row version nothing would ever change the token.
+                if (!ctx.Capabilities.RowVersion)
+                    return DataErrors.Unsupported($"'{map.ClrType.Name}.{token.PropertyName}' is a row version, which this database does not generate. Use an int, long or plain byte[] [ConcurrencyToken].");
                 where = And(where, Equal(names.Of(token), current, token));
-                if (map.Columns.Any(c => c.DataType == DataType.RowVersion) && ctx.Capabilities.Returning) returned = [token];
+                if (ctx.Capabilities.Returning) returned = [token];
+            }
+            else if (token.ValueType == typeof(byte[]))
+            {
+                // A binary token the database does not generate: every update writes a new random one.
+                var next = NewBinaryToken();
+                set.Add(new SetItem(names.Of(token), new ParameterExpr(SqlParameterValue.ForColumn(next, token))));
+                where = And(where, Equal(names.Of(token), current, token));
+                onSuccess = () => accessor.SetValue(entity, token.Ordinal, next);
             }
             else
             {
@@ -232,7 +244,7 @@ public static class WritePlanner
         if (map.Key.IsEmpty) return DataErrors.NoPrimaryKey(map.ClrType.Name);
         var names = map.GetNames(ctx.Policy);
         object? token = map.ConcurrencyToken is { } t ? accessor.GetValue(entity, t.Ordinal) : null;
-        var planned = DeleteCore(map, names, accessor.GetKey(entity), ctx, hard, token);
+        var planned = DeleteCore(map, names, accessor.GetKey(entity), ctx, hard, token, checkToken: true);
         if (planned.IsFailure) return planned;
 
         var command = planned.Value!;
@@ -261,12 +273,14 @@ public static class WritePlanner
         return DeleteCore(map, map.GetNames(ctx.Policy), key, ctx, hard, token: null);
     }
 
-    private static Result<WriteCommand> DeleteCore(EntityMap map, EntityNames names, EntityKey key, WriteContext ctx, bool hard, object? token)
+    private static Result<WriteCommand> DeleteCore(EntityMap map, EntityNames names, EntityKey key, WriteContext ctx, bool hard, object? token,
+        bool checkToken = false)
     {
         var tenantScope = TenantPredicate(map, names, ctx);
         if (tenantScope.IsFailure) return tenantScope.Error!;
-        var where = And(KeyPredicate(map, names, key), tenantScope.Value);
-        if (token is not null && map.ConcurrencyToken is { } t) where = And(where, Equal(names.Of(t), token, t));
+        var where = And(And(KeyPredicate(map, names, key), tenantScope.Value), TypeScope(map, names));
+        // A null token is checked like any other value (IS NULL), as an update does: skipping it would delete an unseen version.
+        if (checkToken && map.ConcurrencyToken is { } t) where = And(where, Equal(names.Of(t), token, t));
         var table = TableOf(map, names, ctx);
 
         if (!hard && map.SoftDelete is { } soft)
@@ -379,12 +393,12 @@ public static class WritePlanner
                     || column.Has(ColumnRoles.CreatedBy) || column.Has(ColumnRoles.TenantKey) || column.Has(ColumnRoles.Identity))
                     continue;
                 var name = names.Of(column);
-                if (column.Has(ColumnRoles.ConcurrencyToken) && column.ValueType != typeof(byte[]))
-                    updateSet.Add(new SetItem(name, new BinaryExpr(SqlBinaryOperator.Add, new ColumnExpr(name), new LiteralExpr(1))));
+                if (column.Has(ColumnRoles.ConcurrencyToken) && TokenBump(column, name) is { } bump)
+                    updateSet.Add(bump);
                 else if (options.IncrementProperties.Contains(column.PropertyName))
                     updateSet.Add(new SetItem(name, new BinaryExpr(SqlBinaryOperator.Add, new ColumnExpr(name), new ExcludedExpr(name))));
                 else if (options.UpdateProperties is null || options.UpdateProperties.Contains(column.PropertyName)
-                         || column.Has(ColumnRoles.UpdatedAt) || column.Has(ColumnRoles.UpdatedBy))
+                         || column.Has(ColumnRoles.UpdatedAt) || (column.Has(ColumnRoles.UpdatedBy) && ctx.User is not null))
                     updateSet.Add(new SetItem(name, new ExcludedExpr(name)));
             }
         }
@@ -394,7 +408,11 @@ public static class WritePlanner
         List<WriteCommand> commands = [];
         var first = 0;
         var collector = new ValueCollector();
-        foreach (var chunk in entities.Chunk(perStatement))
+        // A key that appears twice goes into a later statement, so it updates the row the earlier one wrote.
+        var chunks = ctx.Dialect.UpsertRejectsDuplicateKeys && entities.Count > 1
+            ? ChunkByDistinctKey(accessor, entities, conflict, perStatement)
+            : entities.Chunk(perStatement);
+        foreach (var chunk in chunks)
         {
             var values = new IReadOnlyList<SqlExpr>[chunk.Length];
             for (var r = 0; r < chunk.Length; r++)
@@ -408,39 +426,94 @@ public static class WritePlanner
                 ExplicitIdentity = map.Identity is { } identityColumn && columns.Contains(identityColumn),
             };
             var ignore = options.IgnoreOnConflict || updateSet.Count == 0;
+            // An added value (a counter, a concurrency token) must not be replayed unless nothing was committed.
+            var adds = !ignore && updateSet.Exists(item => item.Value is BinaryExpr);
             var statement = new UpsertStatement(insert, conflict.Select(names.Of).ToArray())
             {
                 UpdateSet = updateSet,
                 IgnoreOnConflict = ignore,
                 // The conflict update only touches a row of the same tenant (enforced in SQL by every dialect).
                 GuardColumn = !ignore && map.TenantKey is { } guardTenant ? names.Of(guardTenant) : null,
+                // Duplicates must not eat into the range of an int identity; a 64-bit one has values to spare.
+                CheckBeforeInsert = identityGenerated && map.Identity!.ValueType != typeof(long) && map.Identity.ValueType != typeof(ulong),
             };
+            // Fail before writing when a conflicting row belongs to another tenant or, through a derived type of a hierarchy,
+            // to another type, so the caller gets an error rather than a silent no-op or an overwritten row. For tenants the
+            // SQL guard above still protects against a row inserted in between.
             if (!ignore && map.TenantKey is { } tenantColumn)
+                AddConflictCheck(entity => new BinaryExpr(SqlBinaryOperator.NotEqual, new ColumnExpr(names.Of(tenantColumn)),
+                    new ParameterExpr(SqlParameterValue.ForColumn(accessor.GetValue(entity, tenantColumn.Ordinal), tenantColumn))), null, null);
+            if (!ignore && map is { HierarchyRoot: not null, TypeFilter: { } types })
+                AddConflictCheck(null, new InListExpr(new ColumnExpr(names.Of(types.Column)),
+                    types.Values.Select(v => (SqlExpr)new ParameterExpr(SqlParameterValue.ForColumn(v, types.Column))).ToArray(), Negated: true),
+                    $"A row in '{names.Table}' with the same key is not a {map.ClrType.Name}.");
+
+            void AddConflictCheck(Func<T, SqlExpr>? perRow, SqlExpr? common, string? message)
             {
-                // Fail before writing when a conflicting row belongs to another tenant, so the caller gets an error rather
-                // than a silent no-op. The SQL guard above still protects against a row inserted in between.
-                SqlExpr? foreign = null;
+                List<SqlExpr> matches = new(chunk.Length);
                 foreach (var entity in chunk)
                 {
                     SqlExpr? match = null;
+                    var complete = true;
                     foreach (var column in conflict)
-                        match = And(match, Equal(names.Of(column), accessor.GetValue(entity, column.Ordinal), column));
-                    var owner = accessor.GetValue(entity, tenantColumn.Ordinal);
-                    match = And(match, new BinaryExpr(SqlBinaryOperator.NotEqual, new ColumnExpr(names.Of(tenantColumn)),
-                        new ParameterExpr(SqlParameterValue.ForColumn(owner, tenantColumn))));
-                    foreign = foreign is null ? match : new BinaryExpr(SqlBinaryOperator.Or, foreign, match!);
+                    {
+                        var value = accessor.GetValue(entity, column.Ordinal);
+                        complete &= value is not null;
+                        match = And(match, Equal(names.Of(column), value, column));
+                    }
+                    if (complete) matches.Add(And(match, perRow?.Invoke(entity))!);   // a key with a null part never conflicts
                 }
-                var check = new SelectStatement(table) { Projection = [new ProjectionItem(new LiteralExpr(1))], Where = foreign, Limit = new LiteralExpr(1) };
-                commands.Add(new WriteCommand(check, WriteKind.Upsert, names.Table, 0, []) { Check = RowCheck.Empty });
+                if (matches.Count == 0) return;
+                // Joined as a balanced tree: a chain of a thousand ORs is deeper than SQLite's expression limit.
+                while (matches.Count > 1)
+                {
+                    List<SqlExpr> pairs = new((matches.Count + 1) / 2);
+                    for (var m = 0; m < matches.Count; m += 2)
+                        pairs.Add(m + 1 < matches.Count ? new BinaryExpr(SqlBinaryOperator.Or, matches[m], matches[m + 1]) : matches[m]);
+                    matches = pairs;
+                }
+                var check = new SelectStatement(table) { Projection = [new ProjectionItem(new LiteralExpr(1))], Where = And(matches[0], common), Limit = new LiteralExpr(1) };
+                commands.Add(new WriteCommand(check, WriteKind.Upsert, names.Table, 0, []) { Check = RowCheck.Empty, ConflictMessage = message });
             }
             commands.Add(new WriteCommand(statement, WriteKind.Upsert, names.Table, chunk.Length, DataTags.TableOnly(names.Table))
             {
                 FirstRow = first,
                 RequiresTransaction = ctx.Dialect.UpsertRequiresTransaction,
+                RepeatOnDeadlock = ctx.Dialect.UpsertIsAtomic(chunk.Length, ignore) || (chunk.Length == 1 && !adds),
             });
             first += chunk.Length;
         }
         return commands;
+    }
+
+    /// <summary>
+    /// Splits <paramref name="entities"/>, in order, into chunks of at most <paramref name="size"/> rows in which no conflict
+    /// key appears twice. A key with a null part never conflicts.
+    /// </summary>
+    private static IEnumerable<T[]> ChunkByDistinctKey<T>(IEntityAccessor<T> accessor, IReadOnlyList<T> entities, ColumnMap[] conflict, int size)
+    {
+        List<T> chunk = [];
+        HashSet<EntityKey> keys = [];
+        foreach (var entity in entities)
+        {
+            var parts = new object[conflict.Length];
+            var complete = true;
+            for (var i = 0; i < parts.Length; i++)
+            {
+                if (accessor.GetValue(entity, conflict[i].Ordinal) is { } part) parts[i] = part;
+                else complete = false;
+            }
+            var key = complete ? EntityKey.Of(parts) : default;
+            if (chunk.Count == size || (complete && keys.Contains(key)))
+            {
+                yield return chunk.ToArray();
+                chunk.Clear();
+                keys.Clear();
+            }
+            chunk.Add(entity);
+            if (complete) keys.Add(key);
+        }
+        if (chunk.Count > 0) yield return chunk.ToArray();
     }
 
     // ── Counters ────────────────────────────────────────────────────────────
@@ -449,28 +522,37 @@ public static class WritePlanner
     /// Plans an atomic <c>col = col + delta</c> on the row with <paramref name="key"/>, also writing <c>[UpdatedAt]</c>,
     /// <c>[UpdatedBy]</c> and bumping an integer concurrency token. Soft-deleted rows are left alone.
     /// </summary>
-    public static Result<WriteCommand> Adjust(EntityMap map, EntityKey key, ColumnMap column, object delta, WriteContext ctx)
+    public static Result<WriteCommand> Adjust(EntityMap map, EntityKey key, ColumnMap column, object delta, WriteContext ctx) =>
+        Adjust(map, key, column, delta, ctx, subtract: false);
+
+    /// <summary>Plans <c>col = col - delta</c> when <paramref name="subtract"/> is set (an unsigned delta cannot be negated).</summary>
+    internal static Result<WriteCommand> Adjust(EntityMap map, EntityKey key, ColumnMap column, object delta, WriteContext ctx, bool subtract)
     {
         if (map.Key.IsEmpty) return DataErrors.NoPrimaryKey(map.ClrType.Name);
         if (key.Count != map.Key.Columns.Count)
             return DataErrors.Validation($"'{map.ClrType.Name}' has a key of {map.Key.Columns.Count} column(s); {key.Count} value(s) were given.");
         if (!IsNumeric(column.ValueType))
             return DataErrors.Validation($"'{map.ClrType.Name}.{column.PropertyName}' is not numeric.");
+        // The same columns a set-based update refuses: a counter call must not move a row to another key or tenant,
+        // or step over the concurrency check.
+        const ColumnRoles guarded = ColumnRoles.Key | ColumnRoles.Identity | ColumnRoles.TenantKey | ColumnRoles.ConcurrencyToken;
+        if ((column.Roles & guarded) != 0)
+            return DataErrors.Validation($"'{map.ClrType.Name}.{column.PropertyName}' is a key, tenant or concurrency column and cannot be adjusted.");
 
         var names = map.GetNames(ctx.Policy);
         var name = names.Of(column);
         var now = ctx.Time.GetUtcNow();
-        List<SetItem> set = [new SetItem(name, new BinaryExpr(SqlBinaryOperator.Add, new ColumnExpr(name),
+        List<SetItem> set = [new SetItem(name, new BinaryExpr(subtract ? SqlBinaryOperator.Subtract : SqlBinaryOperator.Add, new ColumnExpr(name),
             new ParameterExpr(SqlParameterValue.ForColumn(delta, column))))];
         if (map.UpdatedAt is { } updatedAt && updatedAt != column) set.Add(new SetItem(names.Of(updatedAt), TimeValue(updatedAt, now)));
         if (map.UpdatedBy is { } updatedBy && ctx.User is not null)
             set.Add(new SetItem(names.Of(updatedBy), new ParameterExpr(SqlParameterValue.ForColumn(ctx.User, updatedBy))));
-        if (map.ConcurrencyToken is { } token && token.ValueType != typeof(byte[]) && token != column)
-            set.Add(new SetItem(names.Of(token), new BinaryExpr(SqlBinaryOperator.Add, new ColumnExpr(names.Of(token)), new LiteralExpr(1))));
+        if (map.ConcurrencyToken is { } token && TokenBump(token, names.Of(token)) is { } bump)
+            set.Add(bump);
 
         var tenantScope = TenantPredicate(map, names, ctx);
         if (tenantScope.IsFailure) return tenantScope.Error!;
-        var where = And(KeyPredicate(map, names, key), tenantScope.Value);
+        var where = And(And(KeyPredicate(map, names, key), tenantScope.Value), TypeScope(map, names));
         if (map.SoftDelete is { } soft) where = And(where, new IsNullExpr(new ColumnExpr(names.Of(soft))));
         return new WriteCommand(new UpdateStatement(TableOf(map, names, ctx), set) { Where = where }, WriteKind.Update, names.Table, 1,
             Tags(names.Table, key));
@@ -497,7 +579,13 @@ public static class WritePlanner
         return where!;
     }
 
-    /// <summary><c>tenant = @tenant</c> when the entity is tenant-scoped and a tenant is set.</summary>
+    /// <summary>
+    /// Keeps a write by key through a derived type of an inheritance hierarchy to that type's rows: the types share one table
+    /// and one key space, so the key alone may name a row of another type. The base type covers every row.
+    /// </summary>
+    private static SqlExpr? TypeScope(EntityMap map, EntityNames names) =>
+        map.HierarchyRoot is null ? null : CL.Data.Query.ReadPlanner.TypeCondition(map, names);
+
     /// <summary>
     /// The tenant condition for an update, delete or counter change of <paramref name="map"/>: null for entities without
     /// <c>[TenantKey]</c>, <c>data.tenant_missing</c> when the entity has one but no tenant is set. Writes are scoped exactly
@@ -532,8 +620,8 @@ public static class WritePlanner
                 return DataErrors.Validation($"'{map.ClrType.Name}' belongs to another tenant.");
         }
 
-        if (insert && map.ConcurrencyToken is { } token && token.ValueType != typeof(byte[]) && IsDefault(accessor.GetValue(entity, token.Ordinal)))
-            accessor.SetValue(entity, token.Ordinal, token.ValueType == typeof(long) ? 1L : 1);
+        if (insert && map.ConcurrencyToken is { } token && IsWritable(token) && IsDefault(accessor.GetValue(entity, token.Ordinal)))
+            accessor.SetValue<object>(entity, token.Ordinal, token.ValueType == typeof(byte[]) ? NewBinaryToken() : token.ValueType == typeof(long) ? 1L : 1);
         return null;
     }
 
@@ -545,9 +633,17 @@ public static class WritePlanner
 
     internal static void AddVersionIncrement(EntityMap map, EntityNames names, List<SetItem> set)
     {
-        if (map.ConcurrencyToken is { } token && token.ValueType != typeof(byte[]) && set.All(s => s.Column != names.Of(token)))
-            set.Add(new SetItem(names.Of(token), new BinaryExpr(SqlBinaryOperator.Add, new ColumnExpr(names.Of(token)), new LiteralExpr(1))));
+        if (map.ConcurrencyToken is { } token && set.All(s => s.Column != names.Of(token)) && TokenBump(token, names.Of(token)) is { } bump)
+            set.Add(bump);
     }
+
+    /// <summary>What a write does to the concurrency token: integers go up by one, a binary token gets a new random value, a row version is the server's.</summary>
+    private static SetItem? TokenBump(ColumnMap token, string name) =>
+        !IsWritable(token) ? null
+        : token.ValueType == typeof(byte[]) ? new SetItem(name, new ParameterExpr(SqlParameterValue.ForColumn(NewBinaryToken(), token)))
+        : new SetItem(name, new BinaryExpr(SqlBinaryOperator.Add, new ColumnExpr(name), new LiteralExpr(1)));
+
+    private static byte[] NewBinaryToken() => System.Security.Cryptography.RandomNumberGenerator.GetBytes(8);
 
     private static bool IsWritable(ColumnMap column) => column.DataType != DataType.RowVersion;
 
@@ -566,11 +662,11 @@ public static class WritePlanner
     /// One bulk-copy row: stamps <paramref name="entity"/> like an insert (audit, tenant, concurrency token) and returns the
     /// stored values of <paramref name="columns"/> (null = SQL NULL).
     /// </summary>
-    internal static Result<SqlParameterValue?[]> BulkRow<T>(IEntityAccessor<T> accessor, T entity, ColumnMap[] columns, WriteContext ctx)
+    internal static Result<SqlParameterValue?[]> BulkRow<T>(IEntityAccessor<T> accessor, T entity, ColumnMap[] columns, WriteContext ctx,
+        ValueCollector collector)
     {
         if (Stamp(accessor, entity, ctx, ctx.Time.GetUtcNow(), insert: true) is { } error) return error;
         var row = new SqlParameterValue?[columns.Length];
-        var collector = new ValueCollector();
         for (var c = 0; c < columns.Length; c++)
         {
             collector.Result = null;
@@ -598,6 +694,26 @@ public static class WritePlanner
     private static IReadOnlyList<string> Tags(string table, EntityKey key) => [DataTags.Table(table), DataTags.Entity(table, key)];
 
 
+    /// <summary>
+    /// <paramref name="command"/> without RETURNING: the statement, then a query for the generated values of its row by key
+    /// (SQL Server refuses OUTPUT on a table with triggers). Only for single-row commands.
+    /// </summary>
+    internal static SqlStatement ReadBack<T>(WriteCommand command, IEntityAccessor<T> accessor, T entity, WriteContext ctx)
+    {
+        var names = accessor.Map.GetNames(ctx.Policy);
+        return command.Statement switch
+        {
+            InsertStatement insert => insert with
+            {
+                // An identity is known only to the server: null lets the dialect use its last identity of this scope.
+                ReadBackWhere = command.ReturnedColumns.Any(c => c.Has(ColumnRoles.Identity)) ? null : KeyPredicate(accessor.Map, names, accessor.GetKey(entity)),
+                ReadBack = true,
+            },
+            UpdateStatement update => update with { ReadBackWhere = KeyPredicate(accessor.Map, names, accessor.GetKey(entity)) },
+            _ => command.Statement,
+        };
+    }
+
     private static int RowsPerStatement(int columns, WriteContext ctx, int multiplier)
     {
         var byParameters = ctx.Capabilities.ParameterLimit / Math.Max(1, columns * Math.Max(1, multiplier));
@@ -610,6 +726,8 @@ public static class WritePlanner
         int i => i == 0,
         long l => l == 0,
         short s => s == 0,
+        ushort us => us == 0,
+        sbyte sb => sb == 0,
         byte b => b == 0,
         uint ui => ui == 0,
         ulong ul => ul == 0,
@@ -623,7 +741,7 @@ public static class WritePlanner
         _ => false,
     };
 
-    private sealed class ValueCollector : IColumnValueWriter
+    internal sealed class ValueCollector : IColumnValueWriter
     {
         public SqlParameterValue? Result;
 

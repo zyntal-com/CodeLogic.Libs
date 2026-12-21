@@ -122,6 +122,21 @@ public enum SqlFunction
     JsonContains,
     /// <summary>Full-text match (column, search terms).</summary>
     FullTextMatch,
+
+    /// <summary>Bitwise AND of two whole numbers.</summary>
+    BitAnd,
+
+    /// <summary>Bitwise OR of two whole numbers.</summary>
+    BitOr,
+
+    /// <summary>A string without its leading spaces.</summary>
+    TrimStart,
+
+    /// <summary>A string without its trailing spaces.</summary>
+    TrimEnd,
+
+    /// <summary>Zero-based position of the second string in the first; -1 when it is not there.</summary>
+    IndexOf,
     /// <summary>Native array contains an element (array, value).</summary>
     ArrayContains,
     /// <summary>Native array contains all elements (array, array).</summary>
@@ -164,6 +179,11 @@ public enum SqlFunction
     /// look different from their DateTime values render anything (SQLite appends <c>+00:00</c>).
     /// </summary>
     UtcOffset,
+    /// <summary>
+    /// A <see cref="System.TimeSpan"/> column that compares and sorts by duration. Only written for dialects with
+    /// <see cref="SqlDialect.IntervalsNeedOrdering"/> (SQLite, where durations are text).
+    /// </summary>
+    IntervalOrder,
 }
 
 /// <summary>Join kinds.</summary>
@@ -228,7 +248,27 @@ public sealed record UnaryExpr(SqlUnaryOperator Operator, SqlExpr Operand) : Sql
 public sealed record IsNullExpr(SqlExpr Operand, bool Negated = false) : SqlExpr;
 
 /// <summary><c>IN (...)</c>. An empty list renders as always false (or always true when negated).</summary>
-public sealed record InListExpr(SqlExpr Operand, IReadOnlyList<SqlExpr> Values, bool Negated = false) : SqlExpr;
+public sealed record InListExpr(SqlExpr Operand, IReadOnlyList<SqlExpr> Values, bool Negated = false) : SqlExpr
+{
+    /// <summary>
+    /// Set when the whole list travels as one parameter (<see cref="SqlDialect.PackedList"/>): <see cref="Values"/> then
+    /// holds that single parameter, and the list no longer counts against the provider's parameter limit.
+    /// </summary>
+    public PackedListKind? Packed { get; init; }
+}
+
+/// <summary>What a list sent as one parameter holds.</summary>
+public enum PackedListKind
+{
+    /// <summary>Whole numbers that fit a 64-bit signed integer.</summary>
+    Integer,
+
+    /// <summary>Strings.</summary>
+    Text,
+
+    /// <summary>GUIDs.</summary>
+    Guid,
+}
 
 /// <summary><c>IN (SELECT ...)</c>.</summary>
 public sealed record InSubqueryExpr(SqlExpr Operand, SelectStatement Subquery, bool Negated = false) : SqlExpr;
@@ -320,6 +360,12 @@ public sealed record InsertStatement(TableRef Table, IReadOnlyList<string> Colum
 
     /// <summary>True when the rows bring their own values for the table's identity column (SQL Server needs IDENTITY_INSERT).</summary>
     public bool ExplicitIdentity { get; init; }
+
+    /// <summary>Read the returned columns with a query after the insert instead of RETURNING/OUTPUT (single-row inserts).</summary>
+    public bool ReadBack { get; init; }
+
+    /// <summary>With <see cref="ReadBack"/>: the inserted row; null is the row with the identity just generated.</summary>
+    public SqlExpr? ReadBackWhere { get; init; }
 }
 
 /// <summary><c>UPDATE</c>.</summary>
@@ -329,6 +375,9 @@ public sealed record UpdateStatement(TableRef Table, IReadOnlyList<SetItem> Set)
     public SqlExpr? Where { get; init; }
     /// <summary>Columns to return from the updated rows.</summary>
     public IReadOnlyList<string> Returning { get; init; } = [];
+
+    /// <summary>When set, the returned columns are read by a query for this row after the update instead of RETURNING/OUTPUT.</summary>
+    public SqlExpr? ReadBackWhere { get; init; }
 }
 
 /// <summary><c>DELETE</c>.</summary>
@@ -360,4 +409,10 @@ public sealed record UpsertStatement(InsertStatement Insert, IReadOnlyList<strin
     /// (the tenant column): an upsert can never change another tenant's row.
     /// </summary>
     public string? GuardColumn { get; init; }
+
+    /// <summary>
+    /// Set when an insert that ends as a duplicate would still use up a value of a generated identity narrower than 64
+    /// bits. A dialect whose upsert attempts the insert first (MySQL) then looks for the row before it inserts.
+    /// </summary>
+    public bool CheckBeforeInsert { get; init; }
 }

@@ -18,7 +18,7 @@ A missing row is `null`, not an error. Errors are for failures: an unreachable s
 
 [!code-csharp[Where](../../../samples/Data.Tutorial/Queries.cs#where)]
 
-`maxPrice` is sent as a parameter (`@p0`, `$1`, ...), and the SQL text stays the same for every value. CL.Data
+`maxPrice` is sent as a parameter (`@p0`, `@p1`, ...), and the SQL text stays the same for every value. CL.Data
 caches the translated SQL by the query's shape, so running the query again skips the translation step.
 
 ## Strings
@@ -74,8 +74,8 @@ Every query returns a `Result<T>`. The examples call `ValueOrThrow()` to stay sh
 
 ## What translates
 
-- **Operators:** comparisons, `&&`, `||`, `!`, arithmetic, the conditional operator `?:` (as `CASE`), null checks.
-- **Strings:** `Contains`, `StartsWith`, `EndsWith`, `ToUpper`/`ToLower`, `Trim`, `Replace`, `Substring`,
+- **Operators:** comparisons, `&&`, `||`, `!`, arithmetic, the conditional operator `?:` (as `CASE`), null checks, bitwise `&` and `|`, `Enum.HasFlag`.
+- **Strings:** `Contains`, `StartsWith`, `EndsWith`, `ToUpper`/`ToLower`, `Trim`, `TrimStart`/`TrimEnd`, `IndexOf(string)`, `Replace`, `Substring`,
   `string.IsNullOrEmpty`/`IsNullOrWhiteSpace`, `string.Concat`.
 - **Math:** `Math.Abs`, `Round`, `Floor`, `Ceiling`, `Min`, `Max`. Integer division drops the fraction, as in C#.
 - **Collections:** `list.Contains(x.Column)` for arrays, lists and sets.

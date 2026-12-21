@@ -105,7 +105,7 @@ public sealed class DialectGoldenTests
         Golden(select,
             "SELECT YEAR(`At`), (DAYOFWEEK(`At`) - 1), CONCAT(`First`, `Last`), GREATEST(`A`, `B`) FROM `users`",
             "SELECT CAST(EXTRACT(YEAR FROM to_timestamp(floor(extract(epoch FROM \"At\"))) AT TIME ZONE 'UTC') AS integer), CAST(EXTRACT(DOW FROM to_timestamp(floor(extract(epoch FROM \"At\"))) AT TIME ZONE 'UTC') AS integer), (\"First\") || (\"Last\"), GREATEST(\"A\", \"B\") FROM \"users\"",
-            "SELECT YEAR([At]), ((DATEPART(weekday, [At]) + @@DATEFIRST - 1) % 7), CONCAT([First], [Last]), CASE WHEN [A] >= [B] THEN [A] ELSE [B] END FROM [users]",
+            "SELECT YEAR([At]), ((DATEPART(weekday, [At]) + @@DATEFIRST - 1) % 7), CONCAT([First], [Last]), CASE WHEN [A] >= [B] OR [B] IS NULL THEN [A] ELSE [B] END FROM [users]",
             "SELECT CAST(strftime('%Y', \"At\") AS INTEGER), CAST(strftime('%w', \"At\") AS INTEGER), (\"First\") || (\"Last\"), MAX(\"A\", \"B\") FROM \"users\"");
     }
 
@@ -138,10 +138,11 @@ public sealed class DialectGoldenTests
             UpdateSet = [new("Hits", B(SqlBinaryOperator.Add, C("Hits"), new ExcludedExpr("Hits")))],
         };
         Golden(upsert,
-            "UPDATE `counters` `cl_target` INNER JOIN (SELECT @p0 AS `Key`, @p1 AS `Hits`) AS `excluded` " +
-            "ON `cl_target`.`Key` = `excluded`.`Key` SET `cl_target`.`Hits` = `cl_target`.`Hits` + `excluded`.`Hits`;\n" +
+            "INSERT INTO `counters` (`Key`, `Hits`) VALUES (@p0, @p1) ON DUPLICATE KEY UPDATE `Key` = `Key`;\n" +
+            "UPDATE `counters` `cl_target` INNER JOIN (SELECT @p2 AS `Key`, @p3 AS `Hits`) AS `excluded` " +
+            "ON `cl_target`.`Key` = `excluded`.`Key` SET `cl_target`.`Hits` = `cl_target`.`Hits` + `excluded`.`Hits` WHERE ROW_COUNT() = 0;\n" +
             "INSERT INTO `counters` (`Key`, `Hits`) SELECT `excluded`.`Key`, `excluded`.`Hits` " +
-            "FROM (SELECT @p2 AS `Key`, @p3 AS `Hits`) AS `excluded` WHERE NOT EXISTS " +
+            "FROM (SELECT @p4 AS `Key`, @p5 AS `Hits`) AS `excluded` WHERE NOT EXISTS " +
             "(SELECT 1 FROM `counters` `cl_target` WHERE `cl_target`.`Key` = `excluded`.`Key` FOR UPDATE);\n",
             "INSERT INTO \"counters\" (\"Key\", \"Hits\") VALUES (@p0, @p1) ON CONFLICT (\"Key\") DO UPDATE SET \"Hits\" = \"counters\".\"Hits\" + EXCLUDED.\"Hits\"",
             "UPDATE [counters] SET [counters].[Hits] = [counters].[Hits] + [excluded].[Hits] FROM [counters] WITH (UPDLOCK, SERIALIZABLE) " +
@@ -151,9 +152,21 @@ public sealed class DialectGoldenTests
             "INSERT INTO \"counters\" (\"Key\", \"Hits\") VALUES (@p0, @p1) ON CONFLICT (\"Key\") DO UPDATE SET \"Hits\" = \"counters\".\"Hits\" + EXCLUDED.\"Hits\"");
 
         var ignore = upsert with { IgnoreOnConflict = true };
-        Assert.Equal("INSERT INTO `counters` (`Key`, `Hits`) SELECT `excluded`.`Key`, `excluded`.`Hits` FROM " +
-            "(SELECT @p0 AS `Key`, @p1 AS `Hits`) AS `excluded` WHERE NOT EXISTS " +
+        // MySQL inserts first: looking for a missing key would lock the gap it goes into.
+        Assert.Equal("INSERT INTO `counters` (`Key`, `Hits`) VALUES (@p0, @p1) ON DUPLICATE KEY UPDATE `Key` = `Key`;\n" +
+            "INSERT INTO `counters` (`Key`, `Hits`) SELECT `excluded`.`Key`, `excluded`.`Hits` FROM " +
+            "(SELECT @p2 AS `Key`, @p3 AS `Hits`) AS `excluded` WHERE ROW_COUNT() = 0 AND NOT EXISTS " +
             "(SELECT 1 FROM `counters` `cl_target` WHERE `cl_target`.`Key` = `excluded`.`Key` FOR UPDATE);\n", SqlWriter.Render(ignore, MySql).Text);
+        // An int identity would lose a value to every duplicate, so the row is looked for first.
+        Assert.Equal("UPDATE `counters` `cl_target` INNER JOIN (SELECT @p0 AS `Key`, @p1 AS `Hits`) AS `excluded` " +
+            "ON `cl_target`.`Key` = `excluded`.`Key` SET `cl_target`.`Hits` = `cl_target`.`Hits` + `excluded`.`Hits`;\n" +
+            "INSERT INTO `counters` (`Key`, `Hits`) SELECT `excluded`.`Key`, `excluded`.`Hits` " +
+            "FROM (SELECT @p2 AS `Key`, @p3 AS `Hits`) AS `excluded` WHERE NOT EXISTS " +
+            "(SELECT 1 FROM `counters` `cl_target` WHERE `cl_target`.`Key` = `excluded`.`Key` FOR UPDATE);\n",
+            SqlWriter.Render(upsert with { CheckBeforeInsert = true }, MySql).Text);
+        // A key with a NULL part matches no row.
+        var nullKey = upsert with { Insert = upsert.Insert with { Rows = [[NullExpr.Instance, P(1)]] } };
+        Assert.Equal("INSERT INTO `counters` (`Key`, `Hits`) VALUES (NULL, @p0);\n", SqlWriter.Render(nullKey, MySql).Text);
         Assert.StartsWith("INSERT INTO [counters]", SqlWriter.Render(ignore, Mssql).Text);
         Assert.Equal(2, SqlWriter.Render(ignore, Mssql).Parameters.Count);
     }

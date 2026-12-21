@@ -42,6 +42,28 @@ public abstract class ReplicaProbe
     }
 }
 
+/// <summary>
+/// A position in the primary's stream of changes (<see cref="Database.GetWriteTokenAsync"/>): hand it to the client after
+/// a write and read with <see cref="Database.ReadAfter"/>, on any instance, to see that write from a replica. The text is
+/// the database's own position (PostgreSQL: a WAL location; MySQL: a GTID set) and may be stored or sent anywhere; a
+/// token that was changed only makes the read go to the primary.
+/// </summary>
+/// <param name="Position">The position, in the database's notation.</param>
+public readonly record struct WriteToken(string Position);
+
+/// <summary>A replica probe that can also say where the primary's change stream stands and whether a node has replayed up to there.</summary>
+public interface IReplicaPositionProbe
+{
+    /// <summary>A query for the primary: its current position as one text value (NULL or empty when the server keeps none).</summary>
+    string PrimaryPositionSql { get; }
+
+    /// <summary>
+    /// A query for a replica that returns true (or 1) when it has replayed everything up to the position bound as
+    /// <paramref name="parameter"/>. A server that is no replica answers true.
+    /// </summary>
+    string ReachedSql(string parameter);
+}
+
 /// <summary>Probes the replicas of a database, updating <see cref="DataNode.LagMs"/> and feeding their circuit breakers.</summary>
 public static class ReplicaProbes
 {
@@ -54,49 +76,53 @@ public static class ReplicaProbes
     {
         ArgumentNullException.ThrowIfNull(db);
         if (db.Provider.ReplicaProbe is not { } probe) return 0;
-        var probed = 0;
-        foreach (var node in db.Replicas)
+        // At the same time: one replica that does not answer must not delay what is known about the others.
+        var probes = new Task<bool>[db.Replicas.Count];
+        for (var i = 0; i < probes.Length; i++) probes[i] = ProbeAsync(db, db.Replicas[i], probe, ct);
+        return (await Task.WhenAll(probes).ConfigureAwait(false)).Count(static reached => reached);
+    }
+
+    private static async Task<bool> ProbeAsync(Database db, DataNode node, ReplicaProbe probe, CancellationToken ct)
+    {
+        CL.Common.Resilience.CircuitLease lease = default;
+        if (node.Breaker is { } breaker && !breaker.TryAcquire(out lease)) return false;
+
+        var lag = await db.Executor.ExecuteAsync(node, new CommandSpec(probe.Sql, []), probe,
+            static async (cmd, p, token) =>
+            {
+                var reader = await cmd.ExecuteReaderAsync(token).ConfigureAwait(false);
+                await using var readerLifetime = reader.ConfigureAwait(false);
+                return await reader.ReadAsync(token).ConfigureAwait(false) ? await p.ReadSampleAsync(reader, token).ConfigureAwait(false) : default;
+            }, null, null, ct).ConfigureAwait(false);
+
+        if (lag.IsSuccess)
         {
-            CL.Common.Resilience.CircuitLease lease = default;
-            if (node.Breaker is { } breaker && !breaker.TryAcquire(out lease)) continue;
-
-            var lag = await db.Executor.ExecuteAsync(node, new CommandSpec(probe.Sql, []), probe,
-                static async (cmd, p, token) =>
-                {
-                    var reader = await cmd.ExecuteReaderAsync(token).ConfigureAwait(false);
-                    await using var readerLifetime = reader.ConfigureAwait(false);
-                    return await reader.ReadAsync(token).ConfigureAwait(false) ? await p.ReadSampleAsync(reader, token).ConfigureAwait(false) : default;
-                }, null, null, ct).ConfigureAwait(false);
-
-            if (lag.IsSuccess)
+            node.LagMs = lag.Value.LagMs;
+            if (db.Config.VerifyReplicaRecovery && probe is IReplicaRecoveryProbe recovery)
             {
-                node.LagMs = lag.Value.LagMs;
-                if (db.Config.VerifyReplicaRecovery && probe is IReplicaRecoveryProbe recovery)
-                {
-                    if (lag.Value.SourceHistoryMissing)
-                        node.InvalidateRecovery(db.Options.Time.GetUtcNow(), "source_history_missing");
-                    else if (lag.Value.LagMs == ReplicaProbe.Broken || (lag.Value.LagMs is null && db.Config.RequireKnownReplicaLag))
-                        node.InvalidateRecovery(db.Options.Time.GetUtcNow());
-                    else await ReplicaRecovery.VerifyAsync(db, node, recovery, ct).ConfigureAwait(false);
-                }
-                lease.Success();
-                probed++;
+                if (lag.Value.SourceHistoryMissing)
+                    node.InvalidateRecovery(db.Options.Time.GetUtcNow(), "source_history_missing");
+                else if (lag.Value.LagMs == ReplicaProbe.Broken || (lag.Value.LagMs is null && db.Config.RequireKnownReplicaLag))
+                    node.InvalidateRecovery(db.Options.Time.GetUtcNow());
+                else await ReplicaRecovery.VerifyAsync(db, node, recovery, ct).ConfigureAwait(false);
             }
-            else if (lag.Error!.Code == DataErrors.UnavailableCode)
-            {
-                node.LagMs = null;
-                if (db.Config.VerifyReplicaRecovery) node.InvalidateRecovery(db.Options.Time.GetUtcNow());
-                lease.Failure();
-            }
-            else
-            {
-                // Reachable, but the probe itself failed (missing privilege, unsupported view): say nothing about the lag.
-                node.LagMs = null;
-                if (db.Config.VerifyReplicaRecovery) node.InvalidateRecovery(db.Options.Time.GetUtcNow());
-                lease.Ignore();
-            }
+            lease.Success();
+            return true;
         }
-        return probed;
+        else if (lag.Error!.Code == DataErrors.UnavailableCode)
+        {
+            node.LagMs = null;
+            if (db.Config.VerifyReplicaRecovery) node.InvalidateRecovery(db.Options.Time.GetUtcNow());
+            lease.Failure();
+        }
+        else
+        {
+            // Reachable, but the probe itself failed (missing privilege, unsupported view): say nothing about the lag.
+            node.LagMs = null;
+            if (db.Config.VerifyReplicaRecovery) node.InvalidateRecovery(db.Options.Time.GetUtcNow());
+            lease.Ignore();
+        }
+        return false;
     }
 
     /// <summary>Probes the replicas on <paramref name="scheduler"/> every <c>ReplicaProbeIntervalSeconds</c>; no-op without replicas.</summary>

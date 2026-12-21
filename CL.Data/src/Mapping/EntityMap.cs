@@ -27,7 +27,14 @@ public readonly record struct IndexColumn(ColumnMap Column, SortOrder Direction)
 /// <param name="Unique">Unique index.</param>
 /// <param name="Columns">Key columns in order.</param>
 /// <param name="Include">Covering columns.</param>
-public sealed record IndexMap(string? Name, bool Unique, IReadOnlyList<IndexColumn> Columns, IReadOnlyList<ColumnMap> Include);
+public sealed record IndexMap(string? Name, bool Unique, IReadOnlyList<IndexColumn> Columns, IReadOnlyList<ColumnMap> Include)
+{
+    /// <summary>The condition of a partial index (SQL of the target database), or null.</summary>
+    public string? Filter { get; init; }
+
+    /// <summary>A full-text index.</summary>
+    public bool FullText { get; init; }
+}
 
 /// <summary>A foreign key of an entity.</summary>
 /// <param name="Column">Referencing column.</param>
@@ -91,7 +98,14 @@ public sealed class EntityNames
 /// <param name="Properties">Property names in order.</param>
 /// <param name="Unique">Unique index.</param>
 /// <param name="Include">Covering property names.</param>
-public sealed record CompositeIndexDefinition(string Name, IReadOnlyList<string> Properties, bool Unique, IReadOnlyList<string>? Include);
+public sealed record CompositeIndexDefinition(string Name, IReadOnlyList<string> Properties, bool Unique, IReadOnlyList<string>? Include)
+{
+    /// <summary>The condition of a partial index (SQL of the target database), or null.</summary>
+    public string? Filter { get; init; }
+
+    /// <summary>A full-text index.</summary>
+    public bool FullText { get; init; }
+}
 
 /// <summary>
 /// Everything CL.Data knows about a mapped type: table, columns, key, roles, indexes and foreign keys.
@@ -102,6 +116,15 @@ public sealed class EntityMap
 {
     private readonly FrozenDictionary<string, ColumnMap> _byProperty;
     internal bool CaseSensitiveColumnNames { get; init; }
+
+    /// <summary>For a type in an inheritance hierarchy: the type whose name the table is named after (the base).</summary>
+    internal Type? TableNameType { get; set; }
+
+    /// <summary>For a type in an inheritance hierarchy: the discriminator column and the values of the rows it reads.</summary>
+    internal (ColumnMap Column, object[] Values)? TypeFilter { get; set; }
+
+    /// <summary>For a derived type in an inheritance hierarchy: the base type's map, which owns the table's schema.</summary>
+    internal EntityMap? HierarchyRoot { get; set; }
     private readonly EntityNames?[] _names = new EntityNames?[3];   // one per NamingPolicy
 
     private EntityMap(Type clrType, string? tableName, string? schema, string? comment, bool isTable,
@@ -233,7 +256,7 @@ public sealed class EntityMap
 
         EntityNames Build()
         {
-            var table = ExplicitTableName ?? NameConverter.Convert(ClrType.Name, policy);
+            var table = ExplicitTableName ?? NameConverter.Convert((TableNameType ?? ClrType).Name, policy);
             var names = new string[Columns.Count];
             for (var i = 0; i < names.Length; i++)
                 names[i] = Columns[i].ExplicitName ?? NameConverter.Convert(Columns[i].PropertyName, policy);
@@ -272,6 +295,15 @@ public sealed class EntityMap
         foreach (var group in cols.Where(c => c.ExplicitName is not null)
                      .GroupBy(c => c.ExplicitName!, table?.CaseSensitiveColumnNames == true ? StringComparer.Ordinal : StringComparer.OrdinalIgnoreCase).Where(g => g.Count() > 1))
             problems.Add($"Column name '{group.Key}' is used by {string.Join(", ", group.Select(c => c.PropertyName))}.");
+        // A named column can also meet a column that takes its name from its property, under any naming policy.
+        if (problems.Count == 0)
+            foreach (var policy in Enum.GetValues<NamingPolicy>())
+                foreach (var group in cols.GroupBy(c => c.ExplicitName ?? NameConverter.Convert(c.PropertyName, policy),
+                             table?.CaseSensitiveColumnNames == true ? StringComparer.Ordinal : StringComparer.OrdinalIgnoreCase).Where(g => g.Count() > 1))
+                {
+                    var problem = $"Column name '{group.Key}' is used by {string.Join(", ", group.Select(c => c.PropertyName))}.";
+                    if (!problems.Contains(problem)) problems.Add(problem);
+                }
         foreach (var name in cols.Select(c => c.ExplicitName).Append(table?.Name).OfType<string>())
             if (!IsSafeIdentifier(name))
                 problems.Add($"Name '{name}' is empty or contains a quote, NUL or line break.");
@@ -312,7 +344,8 @@ public sealed class EntityMap
         foreach (var single in declared.Where(d => d.Attribute.Name is null))
             indexes.Add(new IndexMap(null, single.Attribute.Unique,
                 [new IndexColumn(single.Column, single.Attribute.Direction)],
-                ResolveProperties(single.Attribute.Include, $"index on {single.Column.PropertyName}")));
+                ResolveProperties(single.Attribute.Include, $"index on {single.Column.PropertyName}"))
+                { Filter = single.Attribute.Filter, FullText = single.Attribute.FullText });
         foreach (var group in declared.Where(d => d.Attribute.Name is not null)
                      .GroupBy(d => d.Attribute.Name!, StringComparer.OrdinalIgnoreCase))
         {
@@ -323,7 +356,10 @@ public sealed class EntityMap
                 problems.Add($"Index '{group.Key}' is declared both unique and non-unique.");
             indexes.Add(new IndexMap(group.Key, parts[0].Attribute.Unique,
                 parts.Select(p => new IndexColumn(p.Column, p.Attribute.Direction)).ToArray(),
-                ResolveProperties(parts.SelectMany(p => p.Attribute.Include ?? []).Distinct().ToArray(), $"index '{group.Key}'")));
+                ResolveProperties(parts.SelectMany(p => p.Attribute.Include ?? []).Distinct().ToArray(), $"index '{group.Key}'"))
+                { Filter = parts.Select(p => p.Attribute.Filter).FirstOrDefault(f => f is not null), FullText = parts.Any(p => p.Attribute.FullText) });
+            if (parts.Select(p => p.Attribute.Filter).Where(f => f is not null).Distinct(StringComparer.Ordinal).Count() > 1)
+                problems.Add($"Index '{group.Key}' is declared with different filters.");
         }
 
         foreach (var composite in compositeIndexes ?? [])
@@ -336,7 +372,8 @@ public sealed class EntityMap
             indexes.Add(new IndexMap(composite.Name, composite.Unique,
                 ResolveProperties(composite.Properties, $"composite index '{composite.Name}'")
                     .Select(c => new IndexColumn(c, SortOrder.Ascending)).ToArray(),
-                ResolveProperties(composite.Include, $"composite index '{composite.Name}'")));
+                ResolveProperties(composite.Include, $"composite index '{composite.Name}'"))
+                { Filter = composite.Filter, FullText = composite.FullText });
         }
 
         foreach (var group in indexes.Where(i => i.Name is not null).GroupBy(i => i.Name!, StringComparer.OrdinalIgnoreCase)

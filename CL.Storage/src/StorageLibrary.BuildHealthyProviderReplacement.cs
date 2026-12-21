@@ -253,6 +253,7 @@ public sealed partial class StorageLibrary
                 _connectionInfos.Remove(id);
                 _health.TryRemove(id, out _);
             }
+            _publicUrls.TryRemove(id, out _);
         }
         finally
         {

@@ -38,13 +38,15 @@ public sealed class DataConnectionConfig
     /// <summary>Provider name: <c>mysql</c>, <c>postgresql</c>, <c>sqlserver</c>, <c>sqlite</c>, or a third-party provider.</summary>
     [ConfigField(Label = "Provider", Required = true, InputType = ConfigInputType.Select,
         AllowedValues = "mysql,postgresql,sqlserver,sqlite", RequiresRestart = true, Group = "General", Order = 1)]
-    public string Provider { get; set; } = "";
+    public string Provider { get; set => field = value ?? ""; } = "";
 
     // ── Connection ──────────────────────────────────────────────────────────
 
     /// <summary>
-    /// Full driver connection string. When set, it is the base, and the discrete fields below only
-    /// override what they set explicitly.
+    /// Full driver connection string. When set, it is the base: host, port, database, user name and password replace its
+    /// values only when they are set (an empty user name or password counts as not set). Pooling, pool sizes, connection
+    /// lifetime and the connect and command timeouts always come from the fields below, whatever the string says, because
+    /// the library uses the same values for its own limits; set them there.
     /// </summary>
     [ConfigField(Label = "Connection String", InputType = ConfigInputType.Password, Secret = true,
         RequiresRestart = true, Group = "Connection", Order = 10)]
@@ -63,7 +65,7 @@ public sealed class DataConnectionConfig
     /// driver supports it (MySqlConnector, Npgsql; SQL Server uses <c>SqlServer.FailoverPartner</c>).
     /// </summary>
     [ConfigField(Label = "Failover Hosts", RequiresRestart = true, Group = "Connection", Order = 13, Collapsed = true)]
-    public List<string> FailoverHosts { get; set; } = [];
+    public List<string> FailoverHosts { get; set => field = value ?? []; } = [];
 
     /// <summary>Database (schema) name; for SQLite the database file path, or <c>:memory:</c>.</summary>
     [ConfigField(Label = "Database", RequiresRestart = true, Group = "Connection", Order = 14)]
@@ -187,6 +189,14 @@ public sealed class DataConnectionConfig
     [ConfigField(Label = "N+1 Threshold", Min = 0, Group = "Diagnostics", Order = 72)]
     public int NPlusOneThreshold { get; set; }
 
+    /// <summary>
+    /// Secret for signing paging cursors (HMAC-SHA256 over its UTF-8 bytes): cursors that this application did not issue
+    /// are refused with <c>data.invalid_cursor</c>. Use at least 32 random characters and the same value on every
+    /// instance. Empty: cursors are not signed.
+    /// </summary>
+    [ConfigField(Label = "Cursor Signing Key", InputType = ConfigInputType.Password, Secret = true, Group = "Diagnostics", Order = 73, Collapsed = true)]
+    public string? CursorSigningKey { get; set; }
+
     /// <summary>Include raw driver exception messages in error details. May expose confidential values; enable only for trusted diagnostics.</summary>
     [ConfigField(Label = "Include Sensitive Error Details", RequiresRestart = true, Group = "Diagnostics", Order = 74, Collapsed = true)]
     public bool IncludeSensitiveErrorDetails { get; set; }
@@ -205,6 +215,14 @@ public sealed class DataConnectionConfig
     [ConfigField(Label = "Retry Base Delay (ms)", Min = 0, Max = 10000, Group = "Resilience", Order = 81, Collapsed = true)]
     public int RetryBaseDelayMs { get; set; } = 50;
 
+    /// <summary>
+    /// Most time one command, or one <c>InTransactionAsync</c> unit, may spend on its attempts and the waits between
+    /// them before retrying stops and the last error is returned (0 = no budget; the retry count alone decides). An
+    /// attempt that is already running is not cut short: that is what the command timeout is for.
+    /// </summary>
+    [ConfigField(Label = "Retry Budget (ms)", Min = 0, Max = 3600000, Group = "Resilience", Order = 81, Collapsed = true)]
+    public int RetryBudgetMs { get; set; }
+
     /// <summary>Consecutive failures that open a node's circuit breaker (0 = no breaker).</summary>
     [ConfigField(Label = "Circuit Breaker Threshold", Min = 0, Group = "Resilience", Order = 82, Collapsed = true)]
     public int CircuitBreakerThreshold { get; set; } = 5;
@@ -217,7 +235,7 @@ public sealed class DataConnectionConfig
 
     /// <summary>Read replicas of this connection.</summary>
     [ConfigField(Label = "Replicas", Group = "Replicas", Order = 90)]
-    public List<ReplicaConfig> Replicas { get; set; } = [];
+    public List<ReplicaConfig> Replicas { get; set => field = value ?? []; } = [];
 
     /// <summary>Where reads go when replicas are configured.</summary>
     [ConfigField(Label = "Read Preference", Group = "Replicas", Order = 91)]
@@ -227,7 +245,8 @@ public sealed class DataConnectionConfig
     [ConfigField(Label = "Sticky After Write (ms)", Min = 0, Group = "Replicas", Order = 92)]
     public int StickyAfterWriteMs { get; set; } = 2000;
 
-    /// <summary>Replicas lagging more than this many milliseconds are skipped (0 = no lag check).</summary>
+    /// <summary>Replicas lagging more than this many milliseconds are skipped (0 = no limit). A replica whose
+    /// replication has stopped is always skipped.</summary>
     [ConfigField(Label = "Max Replica Lag (ms)", Min = 0, Group = "Replicas", Order = 93)]
     public int MaxReplicaLagMs { get; set; } = 5000;
 
@@ -249,7 +268,7 @@ public sealed class DataConnectionConfig
 
     /// <summary>Additional native cluster member connection strings to try when the first endpoint cannot verify writer authority.</summary>
     [ConfigField(Label = "Writer Connection Strings", Secret = true, Group = "Replicas", Order = 99)]
-    public List<string> WriterConnectionStrings { get; set; } = [];
+    public List<string> WriterConnectionStrings { get; set => field = value ?? []; } = [];
 
     /// <summary>Seconds between replica health and lag checks.</summary>
     [ConfigField(Label = "Replica Probe Interval (s)", Min = 1, Group = "Replicas", Order = 94, Collapsed = true)]
@@ -306,6 +325,8 @@ public sealed class DataConnectionConfig
             errors.Add(new($"{path}.minPoolSize", "Min pool size cannot be negative."));
         if (MaxPoolSize < 1 || MaxPoolSize < MinPoolSize)
             errors.Add(new($"{path}.maxPoolSize", "Max pool size must be at least 1 and not below the min pool size."));
+        if (ConnectionLifetimeSeconds < 0)
+            errors.Add(new($"{path}.connectionLifetimeSeconds", "Connection lifetime cannot be negative (0 = no limit)."));
         if (ConnectTimeoutSeconds < 1)
             errors.Add(new($"{path}.connectTimeoutSeconds", "Connect timeout must be at least 1 second."));
         if (CommandTimeoutSeconds < 1)
@@ -314,7 +335,7 @@ public sealed class DataConnectionConfig
             errors.Add(new($"{path}.maxBatchSize", "Max batch size must be at least 1."));
         if (DefaultStringSize < 1)
             errors.Add(new($"{path}.defaultStringSize", "Default string size must be at least 1."));
-        if (RetryCount < 0 || RetryBaseDelayMs < 0 || CircuitBreakerThreshold < 0 || CircuitBreakSeconds < 1)
+        if (RetryCount < 0 || RetryBaseDelayMs < 0 || RetryBudgetMs < 0 || CircuitBreakerThreshold < 0 || CircuitBreakSeconds < 1)
             errors.Add(new($"{path}.retryCount", "Retry and circuit breaker settings must not be negative."));
         // VerifyCA/VerifyFull without a CA path is allowed: the system trust store is used.
 
@@ -326,6 +347,11 @@ public sealed class DataConnectionConfig
         {
             var replica = Replicas[i];
             var rp = $"{path}.replicas[{i}]";
+            if (replica is null)
+            {
+                errors.Add(new(rp, "Replica settings are missing."));
+                continue;
+            }
             if (string.IsNullOrWhiteSpace(replica.Name))
                 errors.Add(new($"{rp}.name", "Replica name is required."));
             else if (string.Equals(replica.Name, "primary", StringComparison.OrdinalIgnoreCase))
@@ -340,7 +366,7 @@ public sealed class DataConnectionConfig
                 errors.Add(new($"{rp}.weight", "Weight must be at least 1."));
         }
 
-        if (ReadPreference == ReadPreference.ReplicaOnly && Replicas.Count(r => r.Enabled) == 0)
+        if (ReadPreference == ReadPreference.ReplicaOnly && !Replicas.Any(r => r is { Enabled: true }))
             errors.Add(new($"{path}.readPreference", "ReplicaOnly needs at least one enabled replica."));
     }
 }

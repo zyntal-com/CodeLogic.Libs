@@ -19,6 +19,7 @@ public sealed class ZWaveNode(ushort id)
     private readonly ConcurrentDictionary<SecurityClass, bool> _securityClasses = new();
     private readonly ConcurrentDictionary<ValueId, object?> _values = new();
     private readonly ConcurrentDictionary<ValueId, ValueMetadata> _metadata = new();
+    private readonly ConcurrentDictionary<ValueId, ValueState> _states = new();
 
     /// <summary>Node ID.</summary>
     public ushort Id => id;
@@ -66,6 +67,18 @@ public sealed class ZWaveNode(ushort id)
     /// Notification.
     /// </summary>
     public bool IsSleeping => Protocol is { IsListening: false, FrequentListening: FrequentListening.No };
+
+    /// <summary>When a frame last came from this node or a command to it was acknowledged; null when not seen in this run.</summary>
+    public DateTimeOffset? LastSeen { get; internal set; }
+
+    /// <summary>Marks every stored value as not confirmed (used when the node stops answering).</summary>
+    internal void MarkValuesUnconfirmed()
+    {
+        foreach (var (id, s) in _states) if (s.Confirmed) _states[id] = s with { Confirmed = false };
+    }
+
+    /// <summary>True while an interview or command waits for this sleeping node's next Wake Up Notification.</summary>
+    public bool WaitingForWakeUp { get; internal set; }
 
     /// <summary>Do not send the node back to sleep when its queue runs empty (zwave-js <c>keepAwake</c>).</summary>
     public bool KeepAwake { get; set; }
@@ -142,6 +155,39 @@ public sealed class ZWaveNode(ushort id)
     /// <summary>Whether the node uses S2 or S0.</summary>
     public bool UsesSecurity => HighestSecurityClass is { } c && c != SecurityClass.None;
 
+    // ── Mesh ────────────────────────────────────────────────────────────────
+
+    private NodeStatistics _statistics = NodeStatistics.Empty;
+
+    /// <summary>What the controller has learned about reaching this node: counters, signal strength and routes.</summary>
+    public NodeStatistics Statistics => Volatile.Read(ref _statistics);
+
+    internal void UpdateStatistics(Func<NodeStatistics, NodeStatistics> update)
+    {
+        NodeStatistics current, next;
+        do
+        {
+            current = Volatile.Read(ref _statistics);
+            next = update(current);
+        }
+        while (Interlocked.CompareExchange(ref _statistics, next, current) != current);
+    }
+
+    /// <summary>The neighbours the controller has stored for this node, or null until they were read.</summary>
+    public IReadOnlyList<ushort>? Neighbors { get; internal set; }
+
+    /// <summary>When <see cref="Neighbors"/> was read; null when it was not.</summary>
+    public DateTimeOffset? NeighborsUpdatedAt { get; internal set; }
+
+    /// <summary>Why the node is thought to have moved, or null. Cleared when its routes are rebuilt.</summary>
+    public MoveSuspicion? MoveSuspicion { get; internal set; }
+
+    /// <summary>
+    /// When we last changed the node's neighbours or routes ourselves (a neighbour update or route rebuild). Route and
+    /// neighbour changes shortly after are what we caused, not a sign that the node was moved.
+    /// </summary>
+    public DateTimeOffset? RoutesChangedByUsAt { get; internal set; }
+
     // ── Values ──────────────────────────────────────────────────────────────
 
     /// <summary>All stored values.</summary>
@@ -150,14 +196,23 @@ public sealed class ZWaveNode(ushort id)
     /// <summary>All stored metadata.</summary>
     public IReadOnlyDictionary<ValueId, ValueMetadata> Metadata => _metadata;
 
+    /// <summary>When each stored value was last set, where it came from and whether it is confirmed.</summary>
+    public IReadOnlyDictionary<ValueId, ValueState> States => _states;
+
+    /// <summary>The state of a stored value, or null when the value is not stored.</summary>
+    public ValueState? GetState(ValueId id) => _states.TryGetValue(id, out var s) ? s : null;
+
     /// <summary>A stored value.</summary>
     public object? GetValue(ValueId id) => _values.GetValueOrDefault(id);
 
     /// <summary>Whether a value is stored.</summary>
     public bool HasValue(ValueId id) => _values.ContainsKey(id);
 
-    /// <summary>Stores a value; returns the previous one.</summary>
-    public object? SetValue(ValueId id, object? value)
+    /// <summary>Stores a value reported just now; returns the previous one.</summary>
+    public object? SetValue(ValueId id, object? value) => SetValue(id, value, ValueState.From(ValueSource.Report, DateTimeOffset.UtcNow));
+
+    /// <summary>Stores a value with its state; returns the previous value.</summary>
+    public object? SetValue(ValueId id, object? value, ValueState state)
     {
         object? previous = null;
         _values.AddOrUpdate(id, value, (_, old) =>
@@ -165,6 +220,7 @@ public sealed class ZWaveNode(ushort id)
             previous = old;
             return value;
         });
+        _states[id] = state;
         return previous;
     }
 
@@ -173,6 +229,7 @@ public sealed class ZWaveNode(ushort id)
     {
         _values.TryRemove(id, out _);
         _metadata.TryRemove(id, out _);
+        _states.TryRemove(id, out _);
     }
 
     /// <summary>Metadata of a value, or null.</summary>

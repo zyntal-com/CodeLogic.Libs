@@ -38,6 +38,19 @@ public sealed class NodeInterview(ZWaveDriver driver)
     public async Task<Result> InterviewAsync(ZWaveNode node, CancellationToken cancellationToken = default)
     {
         if (node.Id == driver.Context.OwnNodeId) return Result.Success();
+        if (!driver.TryBeginInterview(node.Id)) return Result.Success(); // one is running already; it carries on
+        try
+        {
+            return await InterviewCoreAsync(node, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            driver.EndInterview(node.Id);
+        }
+    }
+
+    private async Task<Result> InterviewCoreAsync(ZWaveNode node, CancellationToken cancellationToken)
+    {
         Log.Info($"Z-Wave: interviewing node {node.Id} (stage {node.InterviewStage})");
         node.KeepAwake = true;
         try
@@ -103,7 +116,7 @@ public sealed class NodeInterview(ZWaveDriver driver)
 
     private async Task<Result> QueryNodeInfoAsync(ZWaveNode node, CancellationToken ct)
     {
-        var awake = await driver.WaitForWakeUpAsync(node, ct).ConfigureAwait(false);
+        var awake = await driver.WaitForWakeUpAsync(node, ct, driver.WakeUpTimeout(node)).ConfigureAwait(false);
         if (awake.IsFailure) return awake;
         var nif = await driver.Host.SendAsync(new RequestNodeInfoRequest(node.Id), ct).ConfigureAwait(false);
         if (nif.IsFailure) return nif.Error!;
@@ -277,7 +290,8 @@ public sealed class NodeInterview(ZWaveDriver driver)
 }
 
 /// <summary>Connects a CC interviewer to a node endpoint through the driver.</summary>
-internal sealed class NodeInterviewContext(ZWaveDriver driver, ZWaveNode node, byte endpoint, CommandClasses cc) : ICcInterviewContext
+internal sealed class NodeInterviewContext(ZWaveDriver driver, ZWaveNode node, byte endpoint, CommandClasses cc,
+    MessagePriority priority = MessagePriority.Normal, ValueSource source = ValueSource.Report) : ICcInterviewContext
 {
     public ushort NodeId => node.Id;
     public IDeviceInterviewOverrides? Device => node.Device;
@@ -304,7 +318,7 @@ internal sealed class NodeInterviewContext(ZWaveDriver driver, ZWaveNode node, b
     {
         command.NodeId = node.Id;
         command.EndpointIndex = endpoint;
-        var r = await driver.SendCommandAsync(command, new SendCommandOptions { NoReport = true }, cancellationToken).ConfigureAwait(false);
+        var r = await driver.SendCommandAsync(command, new SendCommandOptions { NoReport = true, Priority = priority }, cancellationToken).ConfigureAwait(false);
         return r.IsSuccess ? Result.Success() : r.Error!;
     }
 
@@ -312,11 +326,11 @@ internal sealed class NodeInterviewContext(ZWaveDriver driver, ZWaveNode node, b
     {
         get.NodeId = node.Id;
         get.EndpointIndex = endpoint;
-        return driver.GetAsync(get, null, cancellationToken);
+        return driver.GetAsync(get, priority == MessagePriority.Normal ? null : new SendCommandOptions { Priority = priority }, cancellationToken);
     }
 
     public object? GetValue(ValueId id) => node.GetValue(id);
-    public void SetValue(ValueId id, object? value) => driver.StoreValue(node, new ValueUpdate(id, value));
+    public void SetValue(ValueId id, object? value) => driver.StoreValue(node, new ValueUpdate(id, value), source);
     public void SetMetadata(ValueId id, ValueMetadata metadata) => node.SetMetadata(id, metadata);
     public void SetSupported(CommandClasses other, bool supported) => node.UpdateCc(other, s => s with { IsSupported = supported }, endpoint);
     public void SetVersion(CommandClasses other, byte version) => node.UpdateCc(other, s => s with { Version = version }, endpoint);

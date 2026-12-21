@@ -18,7 +18,7 @@ public class DdlGenerator(SqlDialect dialect)
         CreateTableChange c => CreateTable(c.Definition),
         PrimaryKeyDrift p => throw new SqlRenderException(p.Describe()),
         AddColumnChange a => [AddColumn(a)],
-        AlterColumnChange a => [.. BackfillNulls(a), .. AlterColumn(a)],
+        AlterColumnChange a => ChangeColumn(a),
         RenameColumnChange r => [RenameColumn(r)],
         DropColumnChange d => DropColumn(d),
         CreateIndexChange i => [CreateIndex(i.Table, i.Schema, i.Index)],
@@ -47,6 +47,16 @@ public class DdlGenerator(SqlDialect dialect)
 
     /// <summary>Statements run on the session after a table's changes (also after a failure).</summary>
     public virtual IReadOnlyList<string> SessionTeardown => [];
+
+    /// <summary>
+    /// One statement that renames every table of <paramref name="renames"/> atomically (MySQL <c>RENAME TABLE a TO b, c TO d</c>),
+    /// or null (the default). Where DDL is not transactional a restore uses it to fill staging tables first and swap them
+    /// in at once, so a restore that fails while loading leaves the tables as they were.
+    /// </summary>
+    public virtual string? RenameTablesSql(IReadOnlyList<(string From, string To)> renames, string? schema) => null;
+
+    /// <summary>A query that lists the tables with a foreign key to <paramref name="table"/> (one name per row), or null (the default).</summary>
+    public virtual SqlText? ReferencingTablesSql(string table, string? schema) => null;
 
     /// <summary>Whether logical restore defers foreign-key enforcement until all tables have been loaded.</summary>
     public virtual bool DeferredRestoreForeignKeys => false;
@@ -137,11 +147,14 @@ public class DdlGenerator(SqlDialect dialect)
     {
         var sb = new StringBuilder(Q(column.Name)).Append(' ').Append(ColumnType(column));
         if (column.Identity) sb.Append(IdentityClause(column));
-        if (column.Collation is { } collation) sb.Append(" COLLATE ").Append(collation);
+        if (column.Collation is { } collation) sb.Append(" COLLATE ").Append(CollationName(collation));
         sb.Append(column.Nullable ? " NULL" : " NOT NULL");
         if (column.DefaultSql is { } defaultSql) sb.Append(" DEFAULT ").Append(defaultSql);
         return sb.ToString();
     }
+
+    /// <summary>The collation as written after <c>COLLATE</c>. Default: as declared.</summary>
+    protected virtual string CollationName(string collation) => collation;
 
     /// <summary>The column's type in DDL. Default: the store type.</summary>
     protected virtual string ColumnType(ColumnSchema column) => column.StoreType;
@@ -157,7 +170,7 @@ public class DdlGenerator(SqlDialect dialect)
 
     /// <summary><paramref name="column"/> as added to a table that may have rows: NOT NULL without a default gets an implicit one.</summary>
     protected ColumnSchema ColumnToAdd(ColumnSchema column) =>
-        !column.Nullable && column.DefaultSql is null && !column.Identity ? column with { DefaultSql = ImplicitDefault(column) } : column;
+        !column.Nullable && column.DefaultSql is null && !column.Identity && Insertable(column) ? column with { DefaultSql = ImplicitDefault(column) } : column;
 
     /// <summary><c>ADD COLUMN</c> (<c>ADD</c> on SQL Server).</summary>
     protected virtual string AddColumnKeyword => "ADD COLUMN";
@@ -166,6 +179,7 @@ public class DdlGenerator(SqlDialect dialect)
     protected virtual string ImplicitDefault(ColumnSchema column)
     {
         var type = column.StoreType;
+        if (column.Json) return "'{}'";   // an empty text is not a JSON document
         if (type.StartsWith("bool", StringComparison.Ordinal)) return "FALSE";
         if (type is "bit" || type.StartsWith("tinyint(1)", StringComparison.Ordinal)) return "0";
         if (type.Contains("int", StringComparison.Ordinal) || type.StartsWith("decimal", StringComparison.Ordinal)
@@ -178,6 +192,27 @@ public class DdlGenerator(SqlDialect dialect)
         if (type.Contains("binary", StringComparison.Ordinal) || type.Contains("blob", StringComparison.Ordinal) || type == "bytea") return "''";
         return "''";
     }
+
+    /// <summary>
+    /// Changes a column: NULLs are replaced first when it becomes NOT NULL. With a new type as well, the replacement is a
+    /// value of the new type (an empty text does not fit the number the column was), so the type changes before it.
+    /// </summary>
+    private IReadOnlyList<string> ChangeColumn(AlterColumnChange change)
+    {
+        var backfill = BackfillNulls(change);
+        if (backfill.Count == 0 || !BackfillsAfterTypeChange(change)) return [.. backfill, .. AlterColumn(change)];
+        var retyped = change.To with { Nullable = true };
+        var current = change.From with
+        {
+            StoreType = change.To.StoreType, Nullable = true, Collation = change.To.Collation ?? change.From.Collation,
+            Sparse = change.To.Sparse ?? change.From.Sparse, Json = change.To.Json,
+        };
+        return [.. AlterColumn(change with { To = retyped }), .. backfill, .. AlterColumn(change with { From = current })];
+    }
+
+    /// <summary>Whether NULLs can only be replaced once the column has its new type. Default: when the type changes.</summary>
+    protected virtual bool BackfillsAfterTypeChange(AlterColumnChange change) =>
+        !string.Equals(change.From.StoreType, change.To.StoreType, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// Before a nullable column becomes NOT NULL: an UPDATE that replaces existing NULLs with the column's default (or an
@@ -215,10 +250,13 @@ public class DdlGenerator(SqlDialect dialect)
     /// <summary>CREATE [UNIQUE] INDEX, with covering columns where supported.</summary>
     protected virtual string CreateIndex(string table, string? schema, IndexSchema index)
     {
+        if (index.FullText)
+            throw new SqlRenderException($"Index '{index.Name}': this database's full-text indexes are not created by table sync; create it with SQL and leave FullText off.");
         var sb = new StringBuilder("CREATE ").Append(index.Unique ? "UNIQUE " : "").Append("INDEX ").Append(IfNotExists).Append(Q(index.Name))
             .Append(" ON ").Append(Table(table, schema)).Append(" (").Append(IndexKey(index)).Append(')');
         if (SupportsInclude && index.Include.Count > 0)
             sb.Append(" INCLUDE (").Append(string.Join(", ", index.Include.Select(Q))).Append(')');
+        if (index.Filter is not null) sb.Append(" WHERE (").Append(index.Filter).Append(')');
         return sb.ToString();
     }
 

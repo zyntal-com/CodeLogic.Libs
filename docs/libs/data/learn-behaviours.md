@@ -20,7 +20,12 @@ set-based writes, upserts and bulk copy.
 
 A `[ConcurrencyToken]` integer is part of every update's `WHERE` clause and goes up by one on success. When someone
 else saved first, the update matches no row and returns `data.concurrency`: reload the row and apply the change again.
-On SQL Server, a `rowversion` column works too.
+A `byte[]` token works on every database: CL.Data writes eight new random bytes on each insert and update. On SQL Server
+`[Column(DataType = DataType.RowVersion)]` lets the server maintain it instead; other databases have no such type and refuse
+that mapping with `data.unsupported`. `IncrementAsync` and `DecrementAsync` refuse key, identity, `[TenantKey]` and
+`[ConcurrencyToken]` columns with `data.validation`.
+`DeleteAsync(entity)` checks the token too. A null token only matches a row whose token is NULL; `DeleteByIdAsync` deletes
+without a check.
 
 ## Soft delete
 

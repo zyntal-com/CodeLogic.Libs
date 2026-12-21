@@ -1,5 +1,36 @@
 # Changelog
 
+## 5.0 new features: safer writes, signed cursors, backup integrity
+
+- **A `Contains` list of more than 16,383 whole numbers or strings** is sent as one JSON parameter (`json_each`).
+- **`[Index(Filter = ...)]`** creates a partial index; `FullText = true` is `data.unsupported`.
+- **Constraint errors name the columns** (and the CHECK constraint).
+- `DatabaseOptions.PasswordProvider` and write tokens are `data.unsupported`.
+
+## 5.0 integrity and correctness fixes
+
+- **A `ulong` above 9,223,372,036,854,775,807 is refused with `data.value_out_of_range`.** It was stored as a negative number and the row could not be read again.
+- **`UpsertManyAsync` of more than about a thousand `[TenantKey]` rows** works ("expression tree is too large").
+- **`%` on `decimal` and `double`** keeps the fraction.
+- **Snapshots are created for their owner only** (0600).
+- Other fixes (lost updates with `byte[]` tokens, `WhereNotIn`, wide integer arithmetic): see CodeLogic.Data.
+
+## 5.0 audit round 6
+
+- **`TimeSpan` columns sort and compare by duration.** They are stored as text, so `1.00:00:00` came before `12:00:00` in `OrderBy`, `<`, `>`, `MIN`, `MAX` and cursor paging. Stored values do not change. Queries use a collation that CL.Data registers on its connections; raw SQL can use it as `COLLATE cl_duration`.
+- **New required date, time and duration columns can be read for existing rows.** They got an empty text, which failed with a `FormatException`. Columns already added this way need their empty values replaced once.
+- **Schema sync can drop or rename a column that has a `COLLATE` clause.**
+- Other fixes (concurrent start, batches, unsigned decrements): see CodeLogic.Data.
+
+## 5.0 dependency updates (December 2026)
+
+- Upgrade Microsoft.Data.Sqlite from 11.0.0 to 11.0.1.
+
+## 5.0 audit round 5
+
+- **Logical backups read one snapshot** in a deferred transaction, which does not take the writer lock.
+- Other fixes (unit of work, deletes with a null concurrency token, seeds): see CodeLogic.Data.
+
 ## 5.0 SQLite seeding, foreign keys and JSON
 
 - Concurrent seed runners recheck the version inside the write transaction. Logical restores preserve independent foreign keys on the same column. JSON containment compares typed fragments, including arrays and object subsets.

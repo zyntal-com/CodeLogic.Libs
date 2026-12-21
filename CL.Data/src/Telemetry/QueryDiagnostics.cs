@@ -155,8 +155,13 @@ internal sealed class QueryDiagnostics(Database db)
     private void Repeated(CommandContext context, DataNode node, int threshold)
     {
         var now = db.Options.Time.GetUtcNow().UtcTicks;
-        if (_shapes.Count > 10_000) _shapes.Clear();   // bounded: shapes are SQL texts, which are few in a normal app
-        var window = _shapes.GetOrAdd(context.Spec.Sql, static _ => new Window());
+        if (!_shapes.TryGetValue(context.Spec.Sql, out var window))
+        {
+            // Bounded: shapes are SQL texts, which are few in a normal app. Count takes every lock of the dictionary, so it is
+            // only asked for when a shape is added.
+            if (_shapes.Count > 10_000) _shapes.Clear();
+            window = _shapes.GetOrAdd(context.Spec.Sql, static _ => new Window());
+        }
         int count;
         lock (window.Gate)
         {

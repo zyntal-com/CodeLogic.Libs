@@ -92,14 +92,38 @@ internal sealed class CommandExecutor(DataProvider provider, int defaultTimeoutS
         return error;
     }
 
+    /// <summary>Only a definite rejection proves a dispatched commit did not take effect.</summary>
+    internal async ValueTask<Result> CommitAsync(DataNode node, DbConnection connection, DbTransaction transaction, CancellationToken ct)
+    {
+        if (ct.IsCancellationRequested) return DataErrors.Cancelled();
+        try
+        {
+            await transaction.CommitAsync(ct).ConfigureAwait(false);
+            node.ConfirmResult(connection, true);
+            return Result.Success();
+        }
+        catch (Exception ex)
+        {
+            var error = Map(ex, ct);
+            if (error.Code is DataErrors.CommitUnconfirmedCode or DataErrors.DuplicateKeyCode or
+                DataErrors.ForeignKeyViolationCode or DataErrors.ConstraintViolationCode or DataErrors.DeadlockCode or
+                DataErrors.LockTimeoutCode or DataErrors.LockNotAcquiredCode or DataErrors.AccessDeniedCode)
+                return error;
+            return DataErrors.CommitUnconfirmed(error.Code) with { InnerError = error };
+        }
+    }
+
     /// <summary>Maps an exception to a CL.Data error (cancellation by <paramref name="ct"/> → <c>data.cancelled</c>).</summary>
     public Error Map(Exception exception, CancellationToken ct)
     {
         if (exception is DataNode.UnconfirmedCommitException) return DataErrors.CommitUnconfirmed();
         if (exception is CL.Data.Routing.UnverifiedWriterException unverified) return MapUnverified(unverified, ct);
         if (exception is OperationCanceledException && ct.IsCancellationRequested) return DataErrors.Cancelled();
+        // A full pool is the application's own queue, not a sick database: it has a code of its own.
+        if (DataErrors.IsPoolExhausted(exception)) return DataErrors.PoolExhausted(includeSensitiveErrorDetails ? exception.Message : null);
         try
         {
+            if (ct.IsCancellationRequested && Provider.Errors.IsCancellation(exception)) return DataErrors.Cancelled();
             return Provider.Errors.Classify(exception, includeSensitiveErrorDetails).Error;
         }
         catch

@@ -32,6 +32,7 @@ public sealed class MySqlDataProvider : DataProvider
     /// <inheritdoc />
     public override ProviderCapabilities Capabilities { get; } = new()
     {
+        DeadlockEndsTransaction = true,
         ParameterLimit = 65535,
         AffectedRowsCountChangesOnly = true,   // UseAffectedRows: insert-ignore needs it to tell duplicates apart
         MaxIdentifierLength = 64,
@@ -101,7 +102,24 @@ public sealed class MySqlDataProvider : DataProvider
     public override CL.Data.Sql.SqlText UnlockSql(string name) => $"SELECT RELEASE_LOCK({LockName(name)})";
 
     /// <inheritdoc />
-    public override string NormalizeStoreType(string storeType) => CL.Data.Schema.StoreTypeNormalizer.MySql(base.NormalizeStoreType(storeType));
+    public override string NormalizeStoreType(string storeType) => NormalizeMembers(storeType) ?? CL.Data.Schema.StoreTypeNormalizer.MySql(base.NormalizeStoreType(storeType));
+
+    // enum('Active','On hold'), set(...): the members are values, kept as they are; only the spaces around them go.
+    private static string? NormalizeMembers(string storeType)
+    {
+        var open = storeType.IndexOf('(', StringComparison.Ordinal);
+        if (open < 0) return null;
+        var keyword = storeType[..open].Trim().ToLowerInvariant();
+        if (keyword is not ("enum" or "set")) return null;
+        var result = new System.Text.StringBuilder(keyword, storeType.Length);
+        var quoted = false;
+        foreach (var c in storeType.AsSpan(open))
+        {
+            if (c == '\'') quoted = !quoted;   // a doubled quote toggles twice
+            if (quoted || !char.IsWhiteSpace(c)) result.Append(c);
+        }
+        return result.ToString();
+    }
 
     /// <inheritdoc />
     public override IReadOnlyDictionary<string, string> TableOptions(EntityMap map, DataConnectionConfig config) =>
@@ -134,8 +152,8 @@ public sealed class MySqlDataProvider : DataProvider
         }
         if (node.Port is { } port) builder.Port = (uint)port;
         if (!string.IsNullOrWhiteSpace(config.Database)) builder.Database = config.Database;
-        if (node.Username is not null) builder.UserID = node.Username;
-        if (node.Password is not null) builder.Password = node.Password;
+        if (!string.IsNullOrEmpty(node.Username)) builder.UserID = node.Username;
+        if (!string.IsNullOrEmpty(node.Password)) builder.Password = node.Password;
 
         builder.Pooling = config.Pooling;
         builder.MinimumPoolSize = (uint)config.MinPoolSize;
@@ -170,6 +188,10 @@ public sealed class MySqlDataProvider : DataProvider
     }
 
     /// <inheritdoc />
+    public override string? WithPassword(string connectionString, string password) =>
+        new MySqlConnectionStringBuilder(connectionString) { Password = password }.ConnectionString;
+
+    /// <inheritdoc />
     public override DbDataSource CreateDataSource(DataConnectionConfig config, NodeEndpoint node, string connectionString) =>
         new MySqlDataSource(connectionString);
 
@@ -200,7 +222,7 @@ public sealed class MySqlDataProvider : DataProvider
     public override async Task ResetSessionAsync(DbConnection connection, DataConnectionConfig config, bool handedToUser, CancellationToken ct)
     {
         var mysql = (MySqlConnection)connection;
-        if (handedToUser && config.PrepareStatements)
+        if (handedToUser && config.PrepareStatements && await HasPreparedAsync(mysql, ct).ConfigureAwait(false))
         {
             await MySqlConnection.ClearPoolAsync(mysql, ct).ConfigureAwait(false);
             return;
@@ -217,6 +239,18 @@ public sealed class MySqlDataProvider : DataProvider
         if (string.IsNullOrEmpty(database)) return;
         if (!string.Equals(current, database, StringComparison.Ordinal))
             await mysql.ChangeDatabaseAsync(database, ct).ConfigureAwait(false);
+    }
+
+    // The session's own count of prepares through the protocol (DbCommand.Prepare): the driver caches those handles per
+    // session and a reset invalidates them. CL.Data prepares nothing on MySQL, so any count is the caller's.
+    private static async Task<bool> HasPreparedAsync(MySqlConnection connection, CancellationToken ct)
+    {
+        var command = connection.CreateCommand();
+        await using var lifetime = command.ConfigureAwait(false);
+        command.CommandText = "SHOW SESSION STATUS LIKE 'Com_stmt_prepare'";
+        var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        await using var readerLifetime = reader.ConfigureAwait(false);
+        return !await reader.ReadAsync(ct).ConfigureAwait(false) || reader.GetString(1) != "0";   // unknown counts as prepared
     }
 
     /// <inheritdoc />
@@ -272,6 +306,8 @@ public sealed class MySqlTypeMapper : ITypeMapper
         return column.DataType switch
         {
             DataType.Boolean => "TINYINT(1)",
+            // A byte is 0 to 255; signed TINYINT stops at 127.
+            DataType.TinyInt when IsByte(column) => "TINYINT UNSIGNED",
             DataType.TinyInt => "TINYINT" + unsigned,
             DataType.SmallInt => "SMALLINT" + unsigned,
             DataType.Int => "INT" + unsigned,
@@ -300,20 +336,61 @@ public sealed class MySqlTypeMapper : ITypeMapper
         };
     }
 
+    private static bool IsByte(ColumnMap column) =>
+        column.Converter is null && (column.ValueType.IsEnum ? Enum.GetUnderlyingType(column.ValueType) : column.ValueType) == typeof(byte);
+
     /// <inheritdoc />
     public DbParameter CreateParameter<TValue>(string name, TValue value, ColumnMap? column) =>
-        new MySqlParameter(name, value switch
-        {
-            null => DBNull.Value,
-            DateTimeOffset dto => dto.UtcDateTime,
-            DateTime { Kind: DateTimeKind.Local } dt => dt.ToUniversalTime(),
-            _ => value,
-        });
+        new MySqlParameter(name, GetStoreValue(value, column));
+
+    /// <inheritdoc />
+    public object GetStoreValue<TValue>(TValue value, ColumnMap? column) => value switch
+    {
+        null => DBNull.Value,
+        DateTimeOffset dto => dto.UtcDateTime,
+        DateTime { Kind: DateTimeKind.Local } dt => dt.ToUniversalTime(),
+        _ => value,
+    };
 }
 
 /// <summary>Maps MySQL server error numbers to CL.Data errors.</summary>
 public sealed class MySqlErrorClassifier : IErrorClassifier
 {
+    // The name of the key, constraint or column from the server's message. Only the quoted name after a fixed phrase is
+    // taken; the duplicate value in the same message is not.
+    private static string WithConstraint(string details, MySqlException mysql)
+    {
+        static string? After(string message, string phrase, char close)
+        {
+            var at = message.LastIndexOf(phrase, StringComparison.Ordinal);
+            if (at < 0) return null;
+            var start = at + phrase.Length;
+            var end = message.IndexOf(close, start);
+            return end > start ? message[start..end] : null;
+        }
+        var message = mysql.Message;
+        switch (mysql.Number)
+        {
+            case 1062 or 1586:   // Duplicate entry '...' for key 'users.uq_email'
+                if (After(message, " for key '", '\'') is not { } key) return details;
+                var dot = key.IndexOf('.');
+                return dot > 0 ? DataErrors.WithConstraint(details, key[(dot + 1)..], key[..dot]) : DataErrors.WithConstraint(details, key);
+            case 1451 or 1452:   // ... CONSTRAINT `fk_name` FOREIGN KEY (`col`) REFERENCES ...
+                return DataErrors.WithConstraint(details, After(message, "CONSTRAINT `", '`'), null,
+                    After(message, "FOREIGN KEY (`", '`') is { } column ? [column] : null);
+            case 3819:           // Check constraint 'name' is violated.
+                return DataErrors.WithConstraint(details, After(message, "Check constraint '", '\''));
+            case 4025:           // CONSTRAINT `name` failed for `db`.`table`
+                return DataErrors.WithConstraint(details, After(message, "CONSTRAINT `", '`'));
+            case 1048:           // Column 'x' cannot be null
+                return DataErrors.WithConstraint(details, null, null, After(message, "Column '", '\'') is { } nullColumn ? [nullColumn] : null);
+            case 1364:           // Field 'x' doesn't have a default value
+                return DataErrors.WithConstraint(details, null, null, After(message, "Field '", '\'') is { } field ? [field] : null);
+            default:
+                return details;
+        }
+    }
+
     /// <inheritdoc />
     public ErrorClassification Classify(Exception exception)
     {
@@ -325,12 +402,17 @@ public sealed class MySqlErrorClassifier : IErrorClassifier
         var state = string.IsNullOrWhiteSpace(mysql.SqlState) ? "no SQLSTATE" : mysql.SqlState;
         var details = $"MySQL error {mysql.Number} ({state}; {mysql.ErrorCode}).";
         if (mysql.Number == 0) details += " Client-side failure without a server error code. Check connection settings, connectivity and TLS. " + DataErrors.DriverExceptionContext(mysql);
+        details = WithConstraint(details, mysql);
         return mysql.Number switch
         {
             1062 or 1586 => new(DataErrors.DuplicateKey("A row with the same key already exists.", details), false),
             1451 or 1452 or 1216 or 1217 => new(DataErrors.ForeignKeyViolation("A foreign key constraint rejected the change.", details), false),
-            1048 or 3819 or 1364 => new(DataErrors.ConstraintViolation("A constraint rejected the change.", details), false),
+            1048 or 3819 or 1364 or 4025 => new(DataErrors.ConstraintViolation("A constraint rejected the change.", details), false),
+            // Strict mode: data too long, out of range, truncated.
+            1406 or 1264 or 1690 or 1265 => new(DataErrors.ValueOutOfRange(details), false),
             1213 => new(DataErrors.Deadlock(details), true),
+            3024 or 1969 => new(DataErrors.Timeout("The MySQL statement exceeded its execution time limit.", details), true),
+            1836 => new(DataErrors.Unavailable("The MySQL server is read-only (a replica or failover in progress).", details), true),
             1205 => new(DataErrors.LockTimeout(details), true),
             3572 => new(DataErrors.LockNotAcquired("A requested row is locked by another transaction.", details), false),
             1044 or 1045 or 1142 or 1143 or 1227 => new(DataErrors.AccessDenied("The database refused the credentials or permission.", details), false),
@@ -398,8 +480,15 @@ public sealed class MySqlDataLibrary : ILibrary
 /// MariaDB reports <c>Seconds_Behind_Master</c>. Stopped or connecting threads and NULL lag count as broken;
 /// with more than one returned channel, the largest lag wins.
 /// </summary>
-public sealed class MySqlReplicaProbe : CL.Data.Routing.ReplicaProbe, CL.Data.Routing.IReplicaRecoveryProbe, CL.Data.Routing.ISynchronousWriterProbe
+public sealed class MySqlReplicaProbe : CL.Data.Routing.ReplicaProbe, CL.Data.Routing.IReplicaRecoveryProbe, CL.Data.Routing.ISynchronousWriterProbe,
+    CL.Data.Routing.IReplicaPositionProbe
 {
+    /// <inheritdoc />
+    public string PrimaryPositionSql => "SELECT @@GLOBAL.gtid_executed";   // empty while GTID mode is off
+
+    /// <inheritdoc />
+    public string ReachedSql(string parameter) => $"SELECT GTID_SUBSET({parameter}, @@GLOBAL.gtid_executed)";
+
     /// <inheritdoc />
     public string SynchronousWriterSql => """
         SELECT @@global.group_replication_group_name, @@server_uuid WHERE @@global.group_replication_single_primary_mode = 1

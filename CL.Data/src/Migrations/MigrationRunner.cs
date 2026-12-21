@@ -22,7 +22,7 @@ public sealed record PendingMigration(MigrationVersion Version, string Descripti
 /// <param name="Id">Version as stored (<c>1.2.0/003</c>).</param>
 /// <param name="Description">Description when applied.</param>
 /// <param name="AppliedAt">When it was applied.</param>
-/// <param name="ChecksumChanged">True when the registered migration's checksum differs from the recorded one (edited after release).</param>
+/// <param name="ChecksumChanged">True when the registered migration's checksum differs from the recorded one (version and description only).</param>
 /// <param name="Registered">False when no registered migration has this id.</param>
 public sealed record AppliedMigration(string Id, string Description, DateTimeOffset AppliedAt, bool ChecksumChanged, bool Registered);
 
@@ -118,6 +118,7 @@ public sealed class MigrationRunner
             var started = Stopwatch.GetTimestamp();
             var ran = await RunAsync(migration, up: true, ct).ConfigureAwait(false);
             if (ran.IsFailure) return ran.Error!;
+            if (!ran.Value) continue;
             applied.Add(migration.Version);
             _db.Publish(new MigrationAppliedEvent(_db.Name, _db.Provider.Name, _db.Options.Time.GetUtcNow(),
                 migration.Version.ToString(), migration.Description, false, Stopwatch.GetElapsedTime(started)));
@@ -151,6 +152,7 @@ public sealed class MigrationRunner
             var started = Stopwatch.GetTimestamp();
             var ran = await RunAsync(migration, up: false, ct).ConfigureAwait(false);
             if (ran.IsFailure) return ran.Error!;
+            if (!ran.Value) continue;
             reverted.Add(migration.Version);
             _db.Publish(new MigrationAppliedEvent(_db.Name, _db.Provider.Name, _db.Options.Time.GetUtcNow(),
                 migration.Version.ToString(), migration.Description, true, Stopwatch.GetElapsedTime(started)));
@@ -160,7 +162,29 @@ public sealed class MigrationRunner
 
     // ── Running one migration ───────────────────────────────────────────────
 
-    private async ValueTask<Result> RunAsync(IMigration migration, bool up, CancellationToken ct)
+    private async ValueTask<Result<bool>> RunAsync(IMigration migration, bool up, CancellationToken ct)
+    {
+        if (_db.Provider.Ddl.TransactionalDdl) return await RunStepAsync(migration, up, ct).ConfigureAwait(false);
+
+        // MySQL DDL can commit preceding writes even if the step later fails and history stays unchanged.
+        var succeeded = false;
+        try
+        {
+            var result = await RunStepAsync(migration, up, ct).ConfigureAwait(false);
+            succeeded = result.IsSuccess;
+            return result;
+        }
+        finally
+        {
+            if (!succeeded)
+            {
+                _db.NoteWrite();
+                _db.InvalidateCache(["*"]);
+            }
+        }
+    }
+
+    private async ValueTask<Result<bool>> RunStepAsync(IMigration migration, bool up, CancellationToken ct)
     {
         var id = migration.Version.ToString();
         var ddl = _db.Provider.Ddl;
@@ -168,6 +192,14 @@ public sealed class MigrationRunner
         if (begun.IsFailure) return DataErrors.MigrationFailed(id, "could not start the transaction", begun.Error);
         var tx = begun.Value!;
         await using var txLifetime = tx.ConfigureAwait(false);
+        // SQLite serializes writers at BEGIN. A peer may have completed this step since the initial history read.
+        if (!_db.Provider.Capabilities.AdvisoryLocks)
+        {
+            var current = await tx.Db.SqlScalarAsync<long>(
+                $"SELECT COUNT(*) FROM {History()} WHERE {SqlKit.Identifier("id")} = {id}", ct).ConfigureAwait(false);
+            if (current.IsFailure) return current.Error!;
+            if ((current.Value > 0) == up) return false;
+        }
         var context = new MigrationContext(tx.Db);
 
         Result outcome;
@@ -175,7 +207,11 @@ public sealed class MigrationRunner
         {
             outcome = up ? await migration.UpAsync(context, ct).ConfigureAwait(false) : await migration.DownAsync(context, ct).ConfigureAwait(false);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            return DataErrors.Cancelled();
+        }
+        catch (Exception ex)   // also a cancellation of the migration's own (an HttpClient timeout, for example)
         {
             return DataErrors.MigrationFailed(id, $"{ex.GetType().Name}: {ex.Message}");
         }
@@ -196,7 +232,7 @@ public sealed class MigrationRunner
         if (recorded.IsFailure) return DataErrors.MigrationFailed(id, "could not record the migration", recorded.Error);
 
         var committed = await tx.CommitAsync(ct).ConfigureAwait(false);
-        return committed.IsFailure ? DataErrors.MigrationFailed(id, "commit failed", committed.Error) : Result.Success();
+        return committed.IsFailure ? DataErrors.MigrationFailed(id, "commit failed", committed.Error) : true;
     }
 
     // ── History ─────────────────────────────────────────────────────────────

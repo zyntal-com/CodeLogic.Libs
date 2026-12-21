@@ -267,7 +267,7 @@ public static class ViewBuilder
     public static BoundValue Bind(ZWaveNode node, ValueId id)
     {
         ArgumentNullException.ThrowIfNull(node);
-        return new BoundValue(id, node.GetValue(id), node.GetMetadata(id));
+        return new BoundValue(id, node.GetValue(id), node.GetMetadata(id), node.GetState(id));
     }
 
     /// <summary>Whether the node has the value (a stored value or metadata).</summary>

@@ -2,6 +2,8 @@
 // app format has a renderer below; values and metadata come from /api/nodes/{controller}/{id}/views. Credential slot
 // widgets (keypads) also get a guided learn wizard that ends with a test scan.
 import { Dialog } from "./lib/bootstrap/bootstrap.bundle.min.js";
+import { initMesh, showMesh, meshEvent } from "./mesh.js";
+import { initBattery, showBattery, batteryEvent } from "./battery.js";
 
 const state = { info: null, nodes: [], current: null, view: null, tab: 0, activity: {}, scans: {} };
 const nodeKey = (controller, id) => `${controller}/${id}`;
@@ -75,6 +77,28 @@ const valueBlock = (bound, unit) =>
 const toolbar = (...items) => el("div", { class: "d-flex flex-wrap align-items-center gap-3" }, ...items);
 const hint = (text) => (text ? el("small", { class: "fg-3" }, text) : null);
 
+// How fresh a value is: "2 min ago" (kept current by a timer) and an "unconfirmed" mark for values the node has not
+// reported in this run (from the cache, or set by a command, or from a node that stopped answering).
+function ago(iso) {
+  const s = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 1000));
+  if (s < 60) return "just now";
+  if (s < 3600) return `${Math.floor(s / 60)} min ago`;
+  if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
+  return `${Math.floor(s / 86400)} d ago`;
+}
+
+function freshness(w) {
+  const states = [w.value, ...Object.values(w.bindings ?? {})].map((b) => b?.state).filter(Boolean);
+  if (!states.length) return null;
+  const known = states.filter((s) => s.updatedAt && !s.updatedAt.startsWith("0001"));
+  const newest = known.length ? known.map((s) => s.updatedAt).sort().at(-1) : null;
+  const unconfirmed = states.some((s) => !s.confirmed);
+  return el("small", { class: "d-flex flex-wrap align-items-center gap-2 fg-3" },
+    newest ? el("span", { class: "age", "data-updated": newest, title: `${new Date(newest).toLocaleString()} · ${states.at(-1).source}` }, ago(newest)) : el("span", {}, "age unknown"),
+    unconfirmed ? el("span", { class: "badge badge-subtle theme-warning", title: "The node has not reported this value in this run; it may be out of date." }, "unconfirmed") : null);
+}
+setInterval(() => { for (const e of document.querySelectorAll(".age")) e.textContent = ago(e.dataset.updated); }, 15000);
+
 // A widget card. Wide widgets (sections, optimized settings) take the whole row.
 function card(w, ...content) {
   const wide = w.type === "section" || w.type === "recommendations";
@@ -82,7 +106,8 @@ function card(w, ...content) {
     el("div", { class: "card-body" },
       el("h3", { class: "fs-sm fw-semibold fg-3 mb-0" }, w.label),
       ...content,
-      hint(w.text)));
+      hint(w.text),
+      w.type === "section" || w.type === "recommendations" ? null : freshness(w)));
 }
 
 // ── Actions ───────────────────────────────────────────────────────────────
@@ -596,6 +621,38 @@ $("#learn").addEventListener("close", () => { if (wiz) { cancelPending(); wiz = 
 
 // ── Pages ─────────────────────────────────────────────────────────────────
 
+async function refreshNode(ev) {
+  const n = state.current;
+  const button = ev.currentTarget;
+  button.disabled = true;
+  try {
+    await api(`/api/nodes/${encodeURIComponent(n.controller)}/${n.id}/refresh`, { method: "POST" });
+    toast(n.sleeping ? `${n.name}: sleeps, refreshed at its next wake-up` : `${n.name}: refreshed`);
+  } catch (e) {
+    toast(`${n.name}: ${e.message}`);
+  } finally {
+    button.disabled = false;
+    await loadView();
+  }
+}
+
+$("#refresh-all").addEventListener("click", async (ev) => {
+  const button = ev.currentTarget;
+  button.disabled = true;
+  button.textContent = "Refreshing…";
+  try {
+    await api("/api/refresh", { method: "POST" });
+    toast("Refreshed every node that can be reached; sleeping ones at their next wake-up");
+  } catch (e) {
+    toast(e.message);
+  } finally {
+    button.disabled = false;
+    button.textContent = "Refresh all";
+    await loadNodes();
+    await loadView();
+  }
+});
+
 function drawNodes() {
   $("#nodes").replaceChildren(...state.nodes.map((n) => {
     const active = state.current && state.current.id === n.id && state.current.controller === n.controller;
@@ -608,6 +665,7 @@ function drawNodes() {
     el("span", { class: "fw-semibold" }, `${n.id} · ${n.name}`),
     el("small", { class: "d-flex flex-wrap align-items-center gap-3" },
       el("span", { class: `badge badge-subtle ${n.status === "Dead" ? "theme-danger" : n.status === "Alive" || n.status === "Awake" ? "theme-success" : "theme-secondary"}` }, n.status.toLowerCase()),
+      n.waitingForWakeUp ? el("span", { class: "badge badge-subtle theme-warning" }, "waiting for wake-up") : null,
       el("span", {}, [n.ready ? "ready" : "not interviewed", n.deviceId ?? "no device file"].join(" · "))));
   }));
 }
@@ -634,7 +692,8 @@ function drawView() {
       el("div", { class: "d-flex flex-wrap align-items-center gap-3 fs-sm fg-3" },
         el("span", {}, v.deviceId ? `Device file ${v.deviceId}` : "No device file"),
         el("span", { class: "badge badge-outline theme-secondary" }, v.isGeneric ? "generic view" : "app file view"),
-        v.category ? el("span", {}, v.category) : null)),
+        v.category ? el("span", {}, v.category) : null,
+        el("button", { type: "button", class: "btn btn-sm btn-outline theme-secondary", onclick: refreshNode, title: "Read this node's changing values again" }, "Refresh"))),
     activityFeed(activityOpen),
     v.views.length > 1
       ? el("div", { class: "nav nav-underline", role: "tablist" }, v.views.map((view, i) => el("button", {
@@ -675,6 +734,7 @@ function describe(e) {
     case "value": return `${e.commandClass} · ${e.property}${e.key ? " · " + e.key : ""} = ${short(e.value)}`;
     case "status": return `status: ${e.status.toLowerCase()}`;
     case "ready": return "interview complete";
+    case "refreshed": return e.success ? "values refreshed" : `refresh incomplete: ${e.error}`;
     default: return null;
   }
 }
@@ -812,19 +872,23 @@ async function startSerial() {
   $("#serial-clear").onclick = () => { serial.lines = []; $("#serial-count").textContent = "0 lines"; redrawSerial(); };
 }
 
-function showPage(name) {
-  const serialPage = name === "serial";
-  $("#page-devices").hidden = serialPage;
-  $("#page-serial").hidden = !serialPage;
-  for (const [id, active] of [["#go-devices", !serialPage], ["#go-serial", serialPage]]) {
-    $(id).classList.toggle("active", active);
-    $(id).setAttribute("aria-selected", String(active));
+const PAGES = ["devices", "mesh", "battery", "serial"];
+function showPage(name, push = true) {
+  if (!PAGES.includes(name)) name = "devices";
+  for (const p of PAGES) {
+    $(`#page-${p}`).hidden = p !== name;
+    $(`#go-${p}`).classList.toggle("active", p === name);
+    $(`#go-${p}`).setAttribute("aria-selected", String(p === name));
   }
-  if (serialPage) redrawSerial();
+  if (push && location.hash !== `#${name}`) history.replaceState(null, "", `#${name}`);
+  document.title = `CL.ZWave · ${$(`#go-${name}`).textContent}`;
+  if (name === "serial") redrawSerial();
+  if (name === "mesh") showMesh().catch((e) => toast(e.message));
+  if (name === "battery") showBattery();
 }
 
-$("#go-devices").addEventListener("click", () => showPage("devices"));
-$("#go-serial").addEventListener("click", () => showPage("serial"));
+for (const p of PAGES) $(`#go-${p}`).addEventListener("click", () => showPage(p));
+addEventListener("hashchange", () => showPage(location.hash.slice(1), false));
 
 // ── Start ─────────────────────────────────────────────────────────────────
 
@@ -839,6 +903,9 @@ function scheduleRefresh(nodeChanged) {
 
 async function start() {
   state.info = await api("/api/info");
+  const shared = { api, el, ago, toast, state };
+  initMesh(shared);
+  initBattery(shared);
   const mode = $("#mode");
   mode.textContent = state.info.allowWrites ? "writes allowed" : "read-only";
   mode.className = `badge ${state.info.allowWrites ? "theme-warning" : "badge-subtle theme-secondary"}`;
@@ -855,13 +922,17 @@ async function start() {
   const stream = new EventSource("/api/stream");
   stream.addEventListener("log", (m) => addLog(JSON.parse(m.data)));
   stream.addEventListener("serial", (m) => addSerial(JSON.parse(m.data)));
+  stream.addEventListener("mesh", (m) => meshEvent("mesh", JSON.parse(m.data)));
+  stream.addEventListener("heal", (m) => meshEvent("heal", JSON.parse(m.data)));
   stream.addEventListener("event", (m) => {
+    batteryEvent();
     const e = JSON.parse(m.data);
     remember(e);
     const c = state.current;
     scheduleRefresh(c && e.controller === c.controller && e.nodeId === c.id);
   });
   addEventListener("pagehide", () => stream.close());
+  showPage(location.hash.slice(1), false);
 }
 
 start().catch((e) => toast(e.message));

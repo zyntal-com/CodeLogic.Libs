@@ -49,13 +49,31 @@ var reporting = db.ReadFrom(ReadPreference.ReplicaOnly);        // a cheap view 
 var stats = await reporting.Query<Order>().GroupBy(o => o.Status).Select(g => new { g.Key, N = g.Count() }).ToListAsync();
 ```
 
+### Reading your own write from a replica
+
+`stickyAfterWriteMs` keeps reads on the primary for a while after a write, on the instance that wrote. When the next
+request may land on another instance, carry the position instead:
+
+```csharp
+await db.Repository<Order>().InsertAsync(order);
+var token = (await db.GetWriteTokenAsync()).ValueOrThrow();   // token.Position: plain text, safe to send to the client
+
+// later, anywhere:
+var orders = await db.ReadAfter(token).Query<Order>().Where(o => o.CustomerId == id).ToListAsync();
+```
+
+A replica serves the read only once it has replayed up to the token; until then the read goes to the primary
+(`PreferReplica`) or fails with `data.no_healthy_node` (`ReplicaOnly`). The token is a PostgreSQL WAL position or a
+MySQL GTID set (GTID mode must be on); SQL Server and SQLite return `data.unsupported`. A token that was tampered with
+is never reached, so it is treated as above. Reads of a `ReadAfter` view are never served from the result or entity cache.
+
 ## Lag probes
 
 Each server provider measures lag on its replicas, and `DataLibrary` runs the probes every `replicaProbeIntervalSeconds`.
 Without the runtime, call `db.StartReplicaProbes(scheduler)`, or call `db.ProbeReplicasAsync()` yourself.
 
 **How lag is reported:**
-- `DataNode.LagMs` is 0 when the replica is caught up, the lag otherwise, and `ReplicaProbe.Broken` when replication is stopped (skipped when `maxReplicaLagMs > 0` or `requireKnownReplicaLag` is set).
+- `DataNode.LagMs` is 0 when the replica is caught up, the lag otherwise, and `ReplicaProbe.Broken` when replication is stopped. Such a replica is always skipped, also with `maxReplicaLagMs: 0` (no lag limit).
 - It's `null` when unknown: not a replica, or a missing probe privilege. An unknown lag counts as usable.
 - A probe that can't reach its replica counts as a failure for the replica's circuit breaker. A successful probe closes the circuit again, so a recovered replica returns to rotation.
 
@@ -75,11 +93,16 @@ Failover of the primary is left to the drivers, configured through CL.Data:
 
 **What is retried:**
 - **Reads** retry every transient failure.
-- **Writes** retry only when they certainly didn't take effect: the connection couldn't be opened, or the server rolled the statement back (deadlock, lock timeout).
+- **Writes** retry only connection opens, plus a deadlocked upsert that is safe to send again (one atomic statement or a single row). A deadlock or lock timeout in a later statement can leave earlier statements committed. Mark side-effecting functions with `SqlIntent.Write` or `SqlIntent.SideEffect`.
 - **Never retried:** a transient failure after a write was sent, and a failed commit, because the outcome is unknown.
-- **User transactions:** nothing inside them is retried, since the transaction can't be used after a failure. Wrap the block in `db.InTransactionAsync(..., maxAttempts: 3)` to retry it as a whole on deadlocks.
+- Individual commands inside a transaction never retry. Only use whole-block retries for replayable work confined to the transaction. See [transaction recovery](learn-transactions.md).
 
 After the last attempt you get the original error (`data.deadlock`, `data.unavailable`, ...), not a wrapper.
+
+`retryBudgetMs` (default 0 = off) limits the time spent on attempts and waits: no further attempt starts once it is used up. An attempt that is already running is not cut short (that is what the command timeout is for). A full connection pool is
+`data.pool_exhausted`: the wait for a free connection already took the whole connect timeout, so it is not retried, and
+it does not count against the circuit breaker (the database may be fine). Raise `maxPoolSize` or look for work that
+holds connections.
 
 ## Circuit breakers
 

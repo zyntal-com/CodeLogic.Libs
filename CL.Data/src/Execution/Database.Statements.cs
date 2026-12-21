@@ -72,7 +72,11 @@ public sealed partial class Database
         }
         catch (Exception ex)
         {
-            return Executor.Map(ex, ct);
+            var error = Executor.Map(ex, ct);
+            // A failed statement of the caller's ends the transaction on the server as one of CL.Data's own does. An
+            // exception that did not come from the driver says nothing about the transaction.
+            if (ex is DbException or OperationCanceledException or TimeoutException) _transaction?.NoteFailure(error);
+            return error;
         }
         finally
         {
@@ -106,7 +110,8 @@ public sealed partial class Database
 
     /// <summary>
     /// Runs <paramref name="work"/> in a transaction: commits when it succeeds, rolls back when it fails or throws, and
-    /// retries the whole unit (up to <paramref name="maxAttempts"/>) after a deadlock or lock timeout. Inside an existing
+    /// retries the whole unit (up to <paramref name="maxAttempts"/>) after a deadlock, serialization failure or lock timeout of the work or
+    /// of the commit (when the database definitely rejected it) and a successful rollback. Inside an existing
     /// transaction the work joins it instead.
     /// </summary>
     public async ValueTask<Result<TResult>> InTransactionAsync<TResult>(Func<DataTransaction, CancellationToken, ValueTask<Result<TResult>>> work,
@@ -115,6 +120,7 @@ public sealed partial class Database
         ArgumentNullException.ThrowIfNull(work);
         if (_transaction is not null) return await work(_transaction, ct).ConfigureAwait(false);
 
+        var unitStarted = Options.Time.GetTimestamp();
         for (var attempt = 1; ; attempt++)
         {
             var begun = await DataTransaction.BeginAsync(this, isolation, ct).ConfigureAwait(false);
@@ -133,23 +139,31 @@ public sealed partial class Database
                 throw;
             }
 
-            Error? failure;
+            Error failure;
             if (result.IsSuccess)
             {
+                if (transaction.Committed) return result;   // the work committed itself
                 var committed = await transaction.CommitAsync(ct).ConfigureAwait(false);
                 if (committed.IsSuccess) return result;
+                // Only a definite rejection can run again: an unconfirmed commit has its own code and may have taken effect.
                 failure = committed.Error!;
+                if (!IsRetryable(failure)) return failure;
             }
             else
             {
-                await transaction.RollbackAsync(CancellationToken.None).ConfigureAwait(false);
+                if (transaction.IsCompleted) return result;
                 failure = result.Error!;
             }
+            var rolledBack = await transaction.RollbackAsync(CancellationToken.None).ConfigureAwait(false);
+            if (rolledBack.IsFailure) return DataErrors.RollbackFailed(failure, rolledBack.Error!);
 
             if (attempt >= maxAttempts || !IsRetryable(failure)) return failure;
             try
             {
-                await Task.Delay(TimeSpan.FromMilliseconds(Math.Max(1, Config.RetryBaseDelayMs) * attempt), Options.Time, ct).ConfigureAwait(false);
+                // Jitter: units that deadlocked with each other must not come back at the same moment.
+                var delay = (double)Math.Max(1, Config.RetryBaseDelayMs) * attempt * (0.5 + Random.Shared.NextDouble());
+                if (Config.RetryBudgetMs > 0 && Options.Time.GetElapsedTime(unitStarted).TotalMilliseconds + delay >= Config.RetryBudgetMs) return failure;
+                await Task.Delay(TimeSpan.FromMilliseconds(delay), Options.Time, ct).ConfigureAwait(false);
             }
             catch (OperationCanceledException)
             {
@@ -171,8 +185,10 @@ public sealed partial class Database
         return result.ToResult();
     }
 
+    // An aborted transaction is as retryable as the statement that aborted it: everything was rolled back.
     private static bool IsRetryable(Error error) =>
-        error.Code is DataErrors.DeadlockCode or DataErrors.LockTimeoutCode;
+        error.Code is DataErrors.DeadlockCode or DataErrors.LockTimeoutCode
+        || (error.Code is DataErrors.TransactionAbortedCode or DataErrors.BulkFailedCode && error.InnerError is { } cause && IsRetryable(cause));
 
     // ── Statements ──────────────────────────────────────────────────────────
 
@@ -422,7 +438,8 @@ public sealed partial class Database
     /// middleware that must see every command.
     /// </summary>
     private DataCache? ReadCache =>
-        Options.Cache is not { } store || _transaction is not null
+        // A cached result says nothing about the position a ReadAfter view has to see.
+        Options.Cache is not { } store || _transaction is not null || _readAfter is not null
         || (Options.Interceptors.Count > 0 && Options.Interceptors.Any(static hook => !hook.AllowsCachedReads))
         || Options.Middleware.Count > 0 || Config.RequireSynchronousWriter || Config.VerifyReplicaRecovery
             ? null
@@ -703,7 +720,9 @@ public sealed partial class Database
         var total = 0;
         foreach (var command in commands)
         {
-            var rendered = Render(command.Statement);
+            var readBack = command is { Returns: true, Rows: 1 } && ReadsBack(command.Table);
+        retry:
+            var rendered = Render(readBack ? WritePlanner.ReadBack(command, accessor, entities[command.EntityIndex(0)], WriteContext) : command.Statement);
             if (rendered.IsFailure) return rendered.Error!;
 
             // Without RETURNING only the first identity of a multi-row INSERT is reported. Where the provider's identities
@@ -723,6 +742,7 @@ public sealed partial class Database
                 Table = command.Table,
                 IsWrite = true,
                 Tags = command.Tags,
+                RepeatOnDeadlock = command.RepeatOnDeadlock,
             };
 
             var transaction = command.RequiresTransaction ? _transaction : null;
@@ -792,14 +812,27 @@ public sealed partial class Database
             if (transaction is not null)
             {
                 if (result.IsFailure)
-                    await transaction.RollbackToSavepointAsync(savepoint, CancellationToken.None).ConfigureAwait(false);
+                {
+                    // The server ended the transaction (a deadlock): the savepoint went with it and there is nothing to recover.
+                    if (transaction.EndedByServer) return result.Error!;
+                    var recovered = await transaction.RollbackToSavepointAsync(savepoint, CancellationToken.None).ConfigureAwait(false);
+                    // A deadlock victim's whole transaction is already rolled back on MySQL and SQL Server, savepoint included.
+                    // Report the deadlock, so InTransactionAsync runs the block again; the transaction is rollback-only either way.
+                    if (recovered.IsFailure)
+                        return result.Error!.Code == DataErrors.DeadlockCode ? result.Error! : DataErrors.RollbackFailed(result.Error!, recovered.Error!);
+                }
                 var released = await transaction.ReleaseSavepointAsync(savepoint, CancellationToken.None).ConfigureAwait(false);
                 if (result.IsSuccess && released.IsFailure) return released.Error!;
             }
-            if (result.IsFailure) return result.Error!;
+            if (result.IsFailure)
+            {
+                if (readBack || command is not { Returns: true, Rows: 1 } || !NoteReadsBack(command.Table, result.Error!)) return result.Error!;
+                readBack = true;
+                goto retry;   // refused before it ran
+            }
             if (command.Check == RowCheck.Empty)
             {
-                if (result.Value != 0) return DataErrors.Conflict($"A row in '{command.Table}' with the same key belongs to another tenant.");
+                if (result.Value != 0) return DataErrors.Conflict(command.ConflictMessage ?? $"A row in '{command.Table}' with the same key belongs to another tenant.");
                 continue;
             }
             if (command.Check == RowCheck.ExactlyOne && result.Value == 0 && command.MatchCheck is { } match
@@ -854,7 +887,9 @@ public sealed partial class Database
             catch (Exception ex)
             {
                 stream.Dirty = true;
-                throw new DataQueryException(Executor.Map(ex, ct));
+                var error = Executor.Map(ex, ct);
+                _transaction?.NoteFailure(error);   // a stream reads outside DataTransaction.ExecuteAsync, which notes other failures
+                throw new DataQueryException(error);
             }
             yield return row;
         }
@@ -943,9 +978,15 @@ public sealed partial class Database
         catch (Exception ex)
         {
             var error = _executor.Fail(ctx, ex, opening, ct);
+            _transaction?.NoteFailure(error);
             if (node.TracksSessions && !opening && !CommandExecutor.IsStatementError(error)) dirty = true;
-            if (reader is not null) await reader.DisposeAsync().ConfigureAwait(false);
-            if (command is not null) await command.DisposeAsync().ConfigureAwait(false);
+            // Closing a broken reader can throw too: the first error is the one to report, and the connection still goes back.
+            try
+            {
+                if (reader is not null) await reader.DisposeAsync().ConfigureAwait(false);
+                if (command is not null) await command.DisposeAsync().ConfigureAwait(false);
+            }
+            catch { dirty = true; }
             if (owned is not null) await node.ReturnAsync(owned, dirty).ConfigureAwait(false);
             else if (dirty && _transaction is { } tx) SessionTracker.MarkDirty(tx.Handles.Connection);
             return error;
@@ -979,27 +1020,33 @@ public sealed partial class Database
                 return Executor.Map(ex, ctx.CancellationToken);
             }
 
-            await using (transaction.ConfigureAwait(false))
+            try
             {
                 var result = await Executor.ExecuteAsync(node, ctx.Spec, state, body, connection, transaction, ctx.CancellationToken, ctx).ConfigureAwait(false);
+                if (result.IsSuccess)
+                {
+                    var committed = await Executor.CommitAsync(node, connection, transaction, ctx.CancellationToken).ConfigureAwait(false);
+                    if (committed.IsSuccess) return result;
+                    dirty = true;
+                    ctx.FailedTransient = false;
+                    return committed.Error!;
+                }
                 try
                 {
-                    if (result.IsSuccess)
-                    {
-                        await transaction.CommitAsync(ctx.CancellationToken).ConfigureAwait(false);
-                        node.ConfirmResult(connection, true);
-                    }
-                    else await transaction.RollbackAsync(CancellationToken.None).ConfigureAwait(false);
+                    await transaction.RollbackAsync(CancellationToken.None).ConfigureAwait(false);
                 }
                 catch (Exception ex)
                 {
-                    // A failed commit leaves the outcome unknown: report it, but never retry it.
                     dirty = true;
                     var error = Executor.Map(ex, ctx.CancellationToken);
                     ctx.FailedTransient = false;
-                    return error;
+                    return DataErrors.RollbackFailed(result.Error!, error);
                 }
                 return result;
+            }
+            finally
+            {
+                if (!await DataNode.DisposeTransactionAsync(transaction).ConfigureAwait(false)) dirty = true;
             }
         }
         finally

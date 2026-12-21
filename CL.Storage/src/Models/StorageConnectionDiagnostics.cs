@@ -82,6 +82,8 @@ public sealed record StorageConnectionDiagnostics
     public StorageSessionPoolStats? Pool { get; init; }
     /// <summary>Gets the most recent health check, if one has run.</summary>
     public StorageConnectionHealth? LastHealth { get; init; }
+    /// <summary>Gets the connection's public URL settings (key IDs only, never secrets), when it has public URLs.</summary>
+    public StoragePublicUrlInfo? PublicUrl { get; init; }
 }
 
 /// <summary>One step of <see cref="StorageLibrary.TestConnectionAsync(Configuration.StorageConnectionConfigBase, CancellationToken)"/>.</summary>
