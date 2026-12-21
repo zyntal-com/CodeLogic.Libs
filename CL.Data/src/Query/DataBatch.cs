@@ -62,16 +62,22 @@ public sealed class DataBatch
     {
         var result = new BatchResult<List<T>>();
         if (Foreign(query.Database) is { } foreign) return Fail(result, foreign);
+        var tracker = query.Tracker;
+        if (tracker?.Ready() is { IsFailure: true } notReady) return Fail(result, notReady.Error!);
         var plan = query.PlanSelect();
         if (plan.IsFailure) return Fail(result, plan.Error!);
         var (select, accessor, _) = plan.Value!;
         _items.Add(new Item(select, null, async (reader, ct) =>
         {
             var rows = await RowReader.ReadAllAsync(reader, accessor, _db.NamingPolicy, ct).ConfigureAwait(false);
-            return () => result.Set(rows);
+            return () =>
+            {
+                tracker?.ResolveAll(rows);   // in place: a query of a unit of work returns tracked entities here too
+                result.Set(rows);
+            };
         }, result.Reset)
         {
-            Primary = query.Database.ReadPreferenceOverride == CL.Data.Routing.ReadPreference.Primary,
+            Primary = ReadsPrimary(query.Database),
             ReplicaOnly = query.Database.ReadPreferenceOverride == CL.Data.Routing.ReadPreference.ReplicaOnly,
         });
         return result;
@@ -94,7 +100,7 @@ public sealed class DataBatch
             return () => result.Set(rows);
         }, result.Reset)
         {
-            Primary = query.Database.ReadPreferenceOverride == CL.Data.Routing.ReadPreference.Primary,
+            Primary = ReadsPrimary(query.Database),
             ReplicaOnly = query.Database.ReadPreferenceOverride == CL.Data.Routing.ReadPreference.ReplicaOnly,
         });
         return result;
@@ -234,6 +240,11 @@ public sealed class DataBatch
             staged.Add(await items[i].Read(reader, ct).ConfigureAwait(false));
         }
     }
+
+    // The batch checks replicas against its own view's write token only: a query with another token reads the primary.
+    private bool ReadsPrimary(Database source) =>
+        source.ReadPreferenceOverride == CL.Data.Routing.ReadPreference.Primary
+        || (source.ReadAfterPosition is { } position && position != _db.ReadAfterPosition);
 
     /// <summary>
     /// The error for a query built on another database, or on another transaction than the batch's: the batch would run

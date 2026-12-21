@@ -9,8 +9,8 @@ namespace CL.Data.Query;
 /// <summary>
 /// The rendered SQL of a key lookup (<c>Repository.GetByKeyAsync</c>), built once per entity, dialect, naming policy and
 /// schema, so a lookup only binds its key (and the tenant) instead of building and rendering a statement every call. It
-/// renders exactly what <see cref="ReadPlanner.Select"/> builds: all columns, key equality, the soft-delete and tenant
-/// filters, <c>LIMIT 1</c>. Entities with user filters (<c>DatabaseOptions.Filters</c>) keep the general path, since a filter's
+/// renders exactly what <see cref="ReadPlanner.Select"/> builds: all columns, key equality, the soft-delete, tenant and
+/// type filters, <c>LIMIT 1</c>. Entities with user filters (<c>DatabaseOptions.Filters</c>) keep the general path, since a filter's
 /// SQL may depend on values captured when it runs.
 /// </summary>
 internal sealed class KeyLookupPlan
@@ -26,7 +26,7 @@ internal sealed class KeyLookupPlan
     private readonly string _sql;
     private readonly CL.Data.Caching.SqlKey _key;        // the SQL's hash for the result-cache key
     private readonly int[] _slots;                       // per parameter: key column index, TenantSlot or ConstantSlot
-    private readonly SqlParameterValue?[] _constants;    // the value of each ConstantSlot (the LIMIT)
+    private readonly SqlParameterValue?[] _constants;    // the value of each ConstantSlot (the LIMIT, discriminator values)
 
     private KeyLookupPlan(string sql, int[] slots, SqlParameterValue?[] constants)
     {
@@ -97,6 +97,16 @@ internal sealed class KeyLookupPlan
                 new BinaryExpr(SqlBinaryOperator.Equal, new ColumnExpr(names.Of(tenantColumn)), new ParameterExpr(tenantParameter)));
         }
 
+        // The discriminator values of a type in an inheritance hierarchy are the same on every call.
+        var types = ReadPlanner.TypeCondition(map, names);
+        filters = ReadPlanner.And(filters, types);
+        IReadOnlyList<SqlExpr> typeValues = types switch
+        {
+            BinaryExpr one => [one.Right],
+            InListExpr several => several.Values,
+            _ => [],
+        };
+
         var limit = SqlParameterValue.Of(1);
         var select = new SelectStatement(db.TableOf(map, names))
         {
@@ -123,10 +133,10 @@ internal sealed class KeyLookupPlan
             var keyIndex = Array.FindIndex(keyParameters, k => ReferenceEquals(k, value));
             if (keyIndex >= 0) slots[p] = keyIndex;
             else if (ReferenceEquals(value, tenantParameter)) slots[p] = TenantSlot;
-            else if (ReferenceEquals(value, limit))
+            else if (ReferenceEquals(value, limit) || typeValues.Any(t => t is ParameterExpr type && ReferenceEquals(type.Value, value)))
             {
                 slots[p] = ConstantSlot;
-                constants[p] = limit;
+                constants[p] = value;
             }
             else return null;
         }

@@ -162,6 +162,8 @@ public sealed class CollectionRelationship<TParent, TChild, TKey> : EntityRelati
             return DataErrors.Validation($"Reference target property '{_foreignKey}' matched multiple rows.");
         foreach (var parent in parents)
         {
+            // Children added to or taken out of a tracked collection and not saved yet stay as they are.
+            if (Track is not null && parent is not null && identities.Tracker?.HasUnsavedCollection(parent, Identity) == true) continue;
             var matched = byParent[_parentKey(parent)].ToArray();
             _assign(parent, matched);
             if (identities.Tracker is { } tracker && Track is not null && parent is not null)

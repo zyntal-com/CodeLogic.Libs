@@ -104,7 +104,7 @@ var pets = await db.Query<Pet>().ToListAsync();                      // Dog, Pup
 var dogs = await db.Query<Dog>().Where(d => d.Barks).ToListAsync();  // dogs and puppies only
 ```
 
-- `Query<Base>()` returns every listed type; `Query<Derived>()` returns that type and the listed types derived from it. The filter on the discriminator applies to reads, counts, joins, set-based updates and deletes, like a soft-delete filter.
+- `Query<Base>()` returns every listed type; `Query<Derived>()` returns that type and the listed types derived from it. The filter on the discriminator applies to reads, key lookups, counts, joins, set-based updates and deletes, and retention, like a soft-delete filter. Updates, deletes and counters by key through a derived type's repository only touch rows of that type: the key of another type's row gives `data.not_found` or `false`, and an upsert that meets one gives `data.conflict`.
 - Repositories of any type in the hierarchy insert, update and delete instances of the types they can return; an insert sets the discriminator property to the type's value.
 - The table has the columns of every listed type. A column that some listed types do not have allows NULL, whatever its CLR type. Syncing, planning or scripting any type of the hierarchy works on the base type's table.
 - The discriminator can be a string, a whole number or an enum (`[DerivedType<Dog>(PetKind.Dog)]`). A concrete base class that has rows of its own lists itself too.
