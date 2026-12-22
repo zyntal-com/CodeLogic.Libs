@@ -124,4 +124,16 @@ public class WindowCoveringCcTests
         Assert.Null(def.PollValue(WindowCoveringCc.LevelChangeUp(1)));
         Assert.Equal(WindowCoveringCc.CurrentValue(13, 2), def.CurrentValueFor!(WindowCoveringCc.TargetValue(13, 2)));
     }
+
+    [Fact]
+    public void Values_out_of_range_are_refused_and_only_positions_allow_manual_entry()
+    {
+        var def = CcRegistry.Get(CommandClasses.WindowCovering)!;
+        Assert.Throws<ArgumentException>(() => def.SetValue!(WindowCoveringCc.TargetValue(13), 256, ValueSetOptions.None));
+        Assert.Throws<ArgumentException>(() => def.SetValue!(WindowCoveringCc.TargetValue(13), -1, ValueSetOptions.None));
+        Assert.Throws<ArgumentException>(() => def.SetValue!(WindowCoveringCc.LevelChangeUp(24), true, ValueSetOptions.None));
+        Assert.Throws<ArgumentException>(() => def.PollValue!(WindowCoveringCc.CurrentValue(24)));
+        Assert.True(WindowCoveringCc.TargetValueMetadata(13).AllowManualEntry);
+        Assert.False(WindowCoveringCc.TargetValueMetadata(12).AllowManualEntry);
+    }
 }

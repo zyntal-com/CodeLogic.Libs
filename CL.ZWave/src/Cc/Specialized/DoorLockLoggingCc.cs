@@ -278,6 +278,18 @@ public sealed class DoorLockLoggingRecordReport(byte recordNumber, DoorLockLoggi
     /// <inheritdoc/>
     public override string ToString() => $"{base.ToString()}: record #{recordNumber}{(record is null ? " (empty)" : $" {record}")}";
 
+    /// <summary>
+    /// The date of a record, with out-of-range fields carried over like a JavaScript <c>Date</c> (zwave-js
+    /// <c>segmentsToDate</c>): a lock whose clock was never set sends zeros, and its records are still readable.
+    /// </summary>
+    private static DateTime ToTimestamp(int year, int month, int day, int hour, int minute, int second)
+    {
+        if (year < 100) year += 1900;
+        if (year > 9998) return DateTime.MaxValue; // DateTime ends at 9999; no lock clock is meant to be there
+        return new DateTime(year, 1, 1, 0, 0, 0, DateTimeKind.Unspecified)
+            .AddMonths(month - 1).AddDays(day - 1).AddHours(hour).AddMinutes(minute).AddSeconds(second);
+    }
+
     internal static DoorLockLoggingRecordReport Parse(CcFrame frame, CcContext context)
     {
         var p = frame.Payload.Span;
@@ -300,7 +312,7 @@ public sealed class DoorLockLoggingRecordReport(byte recordNumber, DoorLockLoggi
         var code = r.ReadBytes(codeLength);
         return new DoorLockLoggingRecordReport(recordNumber, new DoorLockLoggingRecord
         {
-            Timestamp = new DateTime(year, month, day, hour, minute, second, DateTimeKind.Unspecified),
+            Timestamp = ToTimestamp(year, month, day, hour, minute, second),
             EventType = eventType,
             UserId = userId,
             UserCode = code.IsEmpty ? null : UserCodes.Decode(code),

@@ -143,7 +143,7 @@ public class ScheduleEntryLockCcTests
         var set = ScheduleEntryLockCc.CachedValuesAfterSet(new ScheduleEntryLockWeekDayScheduleSet(4, 1, s) { EndpointIndex = 1 })
             .ToDictionary(v => v.Id, v => v.Value);
         Assert.Equal(true, set[ScheduleEntryLockCc.UserEnabled(4, 1)]);
-        Assert.Equal(ScheduleEntryLockScheduleKind.WeekDay, set[ScheduleEntryLockCc.ScheduleKind(4, 1)]);
+        Assert.Equal((int)ScheduleEntryLockScheduleKind.WeekDay, set[ScheduleEntryLockCc.ScheduleKind(4, 1)]);
         Assert.Equal(s, set[ScheduleEntryLockCc.Schedule(ScheduleEntryLockScheduleKind.WeekDay, 4, 1, 1)]);
 
         var erase = ScheduleEntryLockCc.CachedValuesAfterSet(new ScheduleEntryLockYearDayScheduleSet(4, 1, null)).ToList();

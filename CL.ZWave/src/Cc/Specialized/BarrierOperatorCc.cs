@@ -58,7 +58,7 @@ public static class BarrierOperatorCc
     /// <summary>Event Signaling Report.</summary>
     public const byte EventSignalingReport = 0x08;
 
-    /// <summary>"supportedSubsystemTypes" (internal).</summary>
+    /// <summary>"supportedSubsystemTypes" (internal, int[] of <see cref="SubsystemType"/>).</summary>
     public static ValueId SupportedSubsystemTypes(byte endpoint = 0) => new(CommandClasses.BarrierOperator, endpoint, "supportedSubsystemTypes");
     /// <summary>"position" (0–100 %).</summary>
     public static ValueId Position(byte endpoint = 0) => new(CommandClasses.BarrierOperator, endpoint, "position");
@@ -119,8 +119,7 @@ public static class BarrierOperatorCc
                 case "targetState":
                     return new BarrierOperatorSet(Cch.ToInt(value) == (int)BarrierState.Closed ? BarrierState.Closed : BarrierState.Open);
                 case "signalingState":
-                    if (id.KeyAsInt() is not { } type) throw new ArgumentException("Barrier Operator signalingState needs a subsystem type as property key.");
-                    return new BarrierOperatorEventSignalingSet((SubsystemType)type, (SubsystemState)Cch.ToInt(value));
+                    return new BarrierOperatorEventSignalingSet(Subsystem(id), Sg1.ToEnum<SubsystemState>(value, "signaling state"));
                 default:
                     return null;
             }
@@ -128,13 +127,15 @@ public static class BarrierOperatorCc
         PollValue = id => id.Property switch
         {
             "currentState" or "position" => new BarrierOperatorGet(),
-            "signalingState" => id.KeyAsInt() is { } type
-                ? new BarrierOperatorEventSignalingGet((SubsystemType)type)
-                : throw new ArgumentException("Barrier Operator signalingState needs a subsystem type as property key."),
+            "signalingState" => new BarrierOperatorEventSignalingGet(Subsystem(id)),
             _ => null,
         },
         CurrentValueFor = id => id.Property == "targetState" ? CurrentState(id.Endpoint) : null,
     };
+
+    private static SubsystemType Subsystem(ValueId id) => id.KeyAsInt() is { } type
+        ? Sg1.ToEnum<SubsystemType>(type, "subsystem type")
+        : throw new ArgumentException("Barrier Operator signalingState needs a subsystem type as property key.");
 
     private sealed class Interviewer : ICcInterviewer
     {
@@ -161,7 +162,7 @@ public static class BarrierOperatorCc
 
         public async Task<Result> RefreshValuesAsync(ICcInterviewContext ctx, CancellationToken ct)
         {
-            var types = ctx.GetValue(SupportedSubsystemTypes(ctx.EndpointIndex)) as IReadOnlyList<SubsystemType> ?? [];
+            var types = Sg1.Enums<SubsystemType>(ctx.GetValue(SupportedSubsystemTypes(ctx.EndpointIndex))) ?? [];
             foreach (var type in types)
             {
                 if (!Enum.IsDefined(type)) continue;
@@ -283,7 +284,7 @@ public sealed class BarrierOperatorSignalingCapabilitiesReport(IReadOnlyList<Sub
     /// <inheritdoc/>
     public override IEnumerable<ValueUpdate> GetValues()
     {
-        yield return new ValueUpdate(Value("supportedSubsystemTypes"), supportedSubsystemTypes);
+        yield return new ValueUpdate(Value("supportedSubsystemTypes"), Sg1.Ints(supportedSubsystemTypes));
     }
 
     internal static BarrierOperatorSignalingCapabilitiesReport Parse(CcFrame frame, CcContext context) =>

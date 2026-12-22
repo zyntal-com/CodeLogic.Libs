@@ -59,7 +59,7 @@ public class BarrierOperatorCcTests
         Assert.Equal([SubsystemType.Audible, SubsystemType.Visual], report.SupportedSubsystemTypes);
         Assert.True(get.IsExpectedReport(report));
         Assert.Equal("660503", CcTest.Hex(report));
-        Assert.Equal(report.SupportedSubsystemTypes, CcTest.Values(report)[BarrierOperatorCc.SupportedSubsystemTypes()]);
+        Assert.Equal(new[] { 1, 2 }, CcTest.Values(report)[BarrierOperatorCc.SupportedSubsystemTypes()]);
     }
 
     [Fact]
@@ -103,5 +103,25 @@ public class BarrierOperatorCcTests
         Assert.Equal(SubsystemType.Visual, Assert.IsType<BarrierOperatorEventSignalingGet>(def.PollValue(BarrierOperatorCc.SignalingState(SubsystemType.Visual))).SubsystemType);
         Assert.Null(def.PollValue(BarrierOperatorCc.TargetState()));
         Assert.Equal(BarrierOperatorCc.CurrentState(1), def.CurrentValueFor!(BarrierOperatorCc.TargetState(1)));
+    }
+
+    [Fact]
+    public void Signaling_state_only_takes_known_values()
+    {
+        var def = CcRegistry.Get(CommandClasses.BarrierOperator)!;
+        Assert.Throws<ArgumentException>(() => def.SetValue!(BarrierOperatorCc.SignalingState(SubsystemType.Visual), 256, ValueSetOptions.None));
+        Assert.Throws<ArgumentException>(() => def.SetValue!(BarrierOperatorCc.SignalingState(SubsystemType.Visual), 1, ValueSetOptions.None));
+        Assert.Throws<ArgumentException>(() => def.SetValue!(BarrierOperatorCc.SignalingState((SubsystemType)3), 0, ValueSetOptions.None));
+        Assert.Throws<ArgumentException>(() => def.PollValue!(BarrierOperatorCc.SignalingState((SubsystemType)3)));
+    }
+
+    [Fact]
+    public async Task Refresh_queries_the_subsystems_restored_from_the_cache()
+    {
+        var ctx = new SpecializedGroup1InterviewContext(CommandClasses.BarrierOperator, 1, _ => null);
+        ctx.Values[BarrierOperatorCc.SupportedSubsystemTypes()] = new[] { 1, 2, 5 }; // lists come back from the network cache as int[]
+        await CcRegistry.Get(CommandClasses.BarrierOperator)!.Interviewer!.RefreshValuesAsync(ctx, CancellationToken.None);
+        Assert.Equal([SubsystemType.Audible, SubsystemType.Visual], ctx.Sent.OfType<BarrierOperatorEventSignalingGet>().Select(g => g.SubsystemType));
+        Assert.IsType<BarrierOperatorGet>(ctx.Sent.Last());
     }
 }

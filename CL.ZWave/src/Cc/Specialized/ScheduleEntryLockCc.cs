@@ -56,7 +56,7 @@ public static class ScheduleEntryLockCc
     public static ValueId UserEnabled(int userId, byte endpoint = 0) =>
         new(CommandClasses.ScheduleEntryLock, endpoint, "userEnabled", Cch.Key(userId));
 
-    /// <summary>"scheduleKind"[userId] (internal): the schedule kind (most likely) active for a user.</summary>
+    /// <summary>"scheduleKind"[userId] (internal): the <see cref="ScheduleEntryLockScheduleKind"/> (as int, most likely) active for a user.</summary>
     public static ValueId ScheduleKind(int userId, byte endpoint = 0) =>
         new(CommandClasses.ScheduleEntryLock, endpoint, "scheduleKind", Cch.Key(userId));
 
@@ -127,7 +127,7 @@ public static class ScheduleEntryLockCc
         if (schedule is not null)
         {
             yield return new ValueUpdate(UserEnabled(userId, ep), true);
-            yield return new ValueUpdate(ScheduleKind(userId, ep), kind);
+            yield return new ValueUpdate(ScheduleKind(userId, ep), (int)kind);
         }
         yield return new ValueUpdate(Schedule(kind, userId, slotId, ep), schedule ?? false);
     }
