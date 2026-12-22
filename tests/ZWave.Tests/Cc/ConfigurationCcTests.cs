@@ -330,6 +330,7 @@ public class ConfigurationCcTests
         Assert.Null(level.Description);
         Assert.False(level.Writeable);
         Assert.Equal(200, level.Max);
+        Assert.True(level.AllowManualEntry);
         Assert.Equal(100L, level.Default);
         Assert.False(ctx.Metadata.ContainsKey(ConfigurationCc.ParamValue(3)));
 
@@ -437,5 +438,46 @@ public class ConfigurationCcTests
         public void SetSupported(CommandClasses cc, bool supported) { }
         public void SetVersion(CommandClasses cc, byte version) { }
         public void Log(string message) { }
+    }
+
+    [Fact]
+    public void Below_version_3_a_report_tells_the_value_size_for_the_next_set()
+    {
+        var stored = new Dictionary<ValueId, object?>();
+        void Store(ConfigurationReport report)
+        {
+            foreach (var v in report.GetValues(id => stored.GetValueOrDefault(id)).ToList()) stored[v.Id] = v.Value;
+        }
+
+        Store(CcTest.Parse<ConfigurationReport>("70060102000A", version: 1));
+        Store(CcTest.Parse<ConfigurationReport>("7006020405DC0000", version: 1));
+        Assert.Equal(10L, stored[ConfigurationCc.ParamValue(1)]);
+        var def = CcRegistry.Get(CommandClasses.Configuration)!;
+        var options = new ValueSetOptions { StoredValues = stored };
+        Assert.Equal("7004010200" + "05", CcTest.Hex(def.SetValue!(ConfigurationCc.ParamValue(1), 5, options)!)); // 2 bytes, not 1
+        Assert.Equal("70040204" + "00000005", CcTest.Hex(def.SetValue(ConfigurationCc.ParamValue(2), 5, options)!));
+
+        // From version 3 the interview knows the size; a report adds nothing. An unknown version counts as the latest one.
+        Assert.Single(CcTest.Parse<ConfigurationReport>("70060102000A", version: 3).GetValues(_ => null));
+        Assert.Null(Assert.Single(CcTest.Parse<ConfigurationReport>("70060102000A", version: 0).GetValues()).Metadata);
+    }
+
+    [Fact]
+    public void Bulk_reports_use_the_known_formats()
+    {
+        var stored = new Dictionary<ValueId, object?>
+        {
+            [ConfigurationCc.ParameterInfoValue()] = new Dictionary<int, ConfigurationParameterInfo>
+            {
+                [1] = new(1, 1, ConfigValueFormat.UnsignedInteger, null, null, null, []),
+                [2] = new(2, 1, ConfigValueFormat.BitField, null, null, null, [1, 4]),
+            },
+        };
+        var values = CcTest.Parse<ConfigurationBulkReport>("70090001030001C804FF").GetValues(id => stored.GetValueOrDefault(id)).ToDictionary(v => v.Id, v => v.Value);
+        Assert.Equal(200L, values[ConfigurationCc.ParamValue(1)]);
+        Assert.Equal(0L, values[ConfigurationCc.ParamValue(2, 1)]);
+        Assert.Equal(1L, values[ConfigurationCc.ParamValue(2, 4)]);
+        Assert.Equal(-1L, values[ConfigurationCc.ParamValue(3)]); // unknown format: signed
+        Assert.Equal(4, values.Count);
     }
 }

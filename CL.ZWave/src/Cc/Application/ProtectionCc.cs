@@ -49,7 +49,6 @@ public readonly record struct ProtectionTimeout
     /// <param name="unit">The unit.</param>
     public ProtectionTimeout(int value, ProtectionTimeoutUnit unit)
     {
-        // zwave-js also turns Timeout(0, "infinite") into "none", which makes 0xFF parse as no timeout; kept infinite here.
         if (value == 0 && unit != ProtectionTimeoutUnit.Infinite) unit = ProtectionTimeoutUnit.None;
         if (unit is ProtectionTimeoutUnit.None or ProtectionTimeoutUnit.Infinite) value = 0;
         Unit = unit;
@@ -68,22 +67,26 @@ public readonly record struct ProtectionTimeout
     /// <summary>Infinite timeout.</summary>
     public static ProtectionTimeout Infinite => new(0, ProtectionTimeoutUnit.Infinite);
 
-    /// <summary>Decodes a report byte: 0xFF infinite, bit 6 minutes (starting at 1 minute), else seconds.</summary>
-    public static ProtectionTimeout Parse(byte b)
+    /// <summary>
+    /// Decodes a timeout byte: 0x00 none, 0x01–0x3C seconds (1–60), 0x41–0xFE minutes (2–191), 0xFF infinite.
+    /// </summary>
+    /// <exception cref="ArgumentException">A reserved value (0x3D–0x40).</exception>
+    public static ProtectionTimeout Parse(byte b) => b switch
     {
-        if (b == 0xFF) return Infinite;
-        var isMinutes = (b & 0x40) != 0;
-        var value = (b & 0x3F) + (isMinutes ? 1 : 0);
-        return new ProtectionTimeout(value, isMinutes ? ProtectionTimeoutUnit.Minutes : ProtectionTimeoutUnit.Seconds);
-    }
+        0x00 => None,
+        <= 0x3C => new ProtectionTimeout(b, ProtectionTimeoutUnit.Seconds),
+        <= 0x40 => throw new ArgumentException($"Reserved Protection timeout value {Group1Helpers.Hex(b)}"),
+        0xFF => Infinite,
+        _ => new ProtectionTimeout(b - 0x3F, ProtectionTimeoutUnit.Minutes),
+    };
 
-    /// <summary>Encodes for a Set command (as zwave-js does).</summary>
+    /// <summary>Encodes for a Set command. Minutes start at 2, so 1 minute is sent as 60 seconds.</summary>
     public byte Encode() => Unit switch
     {
         ProtectionTimeoutUnit.Infinite => 0xFF,
         ProtectionTimeoutUnit.None => 0x00,
-        ProtectionTimeoutUnit.Minutes => (byte)(0x40 | (Value & 0x3F)),
-        _ => (byte)(Value & 0x3F),
+        ProtectionTimeoutUnit.Minutes => Value < 2 ? (byte)0x3C : (byte)(0x3F + Value),
+        _ => (byte)Value,
     };
 
     /// <inheritdoc/>
@@ -189,13 +192,15 @@ public static class ProtectionCc
     })
     {
         Interviewer = new Interview(),
-        // zwave-js reads the other half (local/rf) from the value DB; the setter has no value access here, so the
-        // other half is sent as Unprotected, as zwave-js does when it is unknown.
-        SetValue = (id, value, _) => id.Property switch
+        // Both halves are set together: the other one keeps its stored state (Unprotected when it is not known).
+        SetValue = (id, value, options) => id.Property switch
         {
-            "local" => new ProtectionSet((LocalProtectionState)Cch.ToInt(value)),
-            "rf" => new ProtectionSet(LocalProtectionState.Unprotected, (RfProtectionState)Cch.ToInt(value)),
-            "exclusiveControlNodeId" => new ProtectionExclusiveControlSet((byte)Cch.ToInt(value)),
+            "local" => new ProtectionSet((LocalProtectionState)Group1Helpers.ToByte(value),
+                options.Stored(RfProtectionStateValue(id.Endpoint)) is { } rf ? (RfProtectionState)Group1Helpers.ToByte(rf) : null),
+            "rf" => new ProtectionSet(
+                options.Stored(LocalProtectionStateValue(id.Endpoint)) is { } local ? (LocalProtectionState)Group1Helpers.ToByte(local) : LocalProtectionState.Unprotected,
+                (RfProtectionState)Group1Helpers.ToByte(value)),
+            "exclusiveControlNodeId" => new ProtectionExclusiveControlSet(Group1Helpers.ToByte(value)),
             _ => null,
         },
         PollValue = id => id.Property switch
@@ -323,10 +328,23 @@ public sealed class ProtectionReport(LocalProtectionState local, RfProtectionSta
     }
 
     /// <inheritdoc/>
-    public override IEnumerable<ValueUpdate> GetValues()
+    public override IEnumerable<ValueUpdate> GetValues() => GetValues(_ => null);
+
+    /// <summary>The values; their metadata names only the states the node is known to support.</summary>
+    /// <param name="storedValue">Reads a stored value of the node.</param>
+    public IEnumerable<ValueUpdate> GetValues(Func<ValueId, object?> storedValue)
     {
-        yield return new ValueUpdate(Value("local"), (int)local, ProtectionCc.LocalStateMetadata());
-        if (rf is { } r) yield return new ValueUpdate(Value("rf"), (int)r, ProtectionCc.RfStateMetadata());
+        ArgumentNullException.ThrowIfNull(storedValue);
+        return Values();
+
+        IEnumerable<ValueUpdate> Values()
+        {
+            yield return new ValueUpdate(Value("local"), (int)local,
+                ProtectionCc.LocalStateMetadata(Group1Helpers.IntList(storedValue(ProtectionCc.SupportedLocalStatesValue(EndpointIndex)))));
+            if (rf is { } r)
+                yield return new ValueUpdate(Value("rf"), (int)r,
+                    ProtectionCc.RfStateMetadata(Group1Helpers.IntList(storedValue(ProtectionCc.SupportedRfStatesValue(EndpointIndex)))));
+        }
     }
 
     internal static ProtectionReport Parse(CcFrame frame, CcContext context)

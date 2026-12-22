@@ -99,6 +99,7 @@ public class MultilevelSensorCcTests
     {
         var get = Assert.IsType<MultilevelSensorGet>(Def.PollValue!(MultilevelSensorCc.SensorValue(0x05)));
         Assert.Equal((byte)0x05, get.SensorType);
+        Assert.Equal((byte)0x7F, Assert.IsType<MultilevelSensorGet>(Def.PollValue(MultilevelSensorCc.SensorValue(0x7F))).SensorType);
         Assert.Null(Def.PollValue(MultilevelSensorCc.SupportedScales(5)));
         Assert.Null(Def.PollValue(MultilevelSensorCc.SupportedSensorTypes()));
         Assert.Null(Def.SetValue);

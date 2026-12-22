@@ -431,6 +431,7 @@ public sealed class NotificationReport : CommandClass
     {
         var updates = new List<ValueUpdate>();
         var ep = EndpointIndex;
+        if (ccVersion == 0) ccVersion = NotificationCc.Definition.ImplementedVersion; // unknown: zwave-js getEffectiveCCVersion
         int? alarmType = AlarmType, alarmLevel = AlarmLevel, type = NotificationType, ev = NotificationEvent;
         var parameters = EventParameters;
 
@@ -491,6 +492,13 @@ public sealed class NotificationReport : CommandClass
         }
 
         var config = notification.GetValue(value);
+        if (config is { IsState: true, Parameter: { Kind: NotificationParameterKind.Enum, EnumValues: { } known } }
+            && parameters is int reported && !known.ContainsKey(reported))
+        {
+            // An undefined enum value: where it stands for the state itself the report says nothing, else the state is still valid.
+            if (NotificationCc.GetEnumBehavior(notification, config) == NotificationCc.EnumBehavior.Replace) return updates;
+            parameters = null;
+        }
         HandleKnownNotification(updates, view, type.Value, value, parameters);
 
         if (config is { IsState: false })
@@ -536,6 +544,14 @@ public sealed class NotificationReport : CommandClass
             if (prev is null || NotificationCc.ToInt(current) == prev) updates.Add(new ValueUpdate(unknownVariable, 0));
         }
     }
+
+    /// <summary>
+    /// This report as the answer to a <see cref="NotificationGet"/>: there the event 0xFE ("unknown event") means that the
+    /// type is idle, so an idle report is returned (zwave-js <c>getInternal</c>). Any other report is returned as it is.
+    /// </summary>
+    public NotificationReport AsGetResponse() => NotificationEvent != 0xFE
+        ? this
+        : AddressedLike(new NotificationReport(AlarmType, AlarmLevel, NotificationType, 0, NotificationStatus, null, SequenceNumber));
 
     private void HandleKnownNotification(List<ValueUpdate> updates, INotificationValueView? view, int type, int value, object? parameters)
     {
@@ -588,7 +604,14 @@ public sealed class NotificationReport : CommandClass
                 // Some devices send (truncated) User Code reports; the user ID is the first payload byte.
                 if (raw.Length >= 3 && raw[0] == (byte)CommandClasses.UserCode && raw[1] == 0x03) return UserId(raw[2]);
                 if (context is null) return raw;
-                var cc = CcRegistry.Parse(raw, nodeId, context);
+                // The notification was already decrypted, so the nested command must not use any keys.
+                var cc = CcRegistry.Parse(raw, nodeId, new CcContext
+                {
+                    HomeId = context.HomeId,
+                    OwnNodeId = context.OwnNodeId,
+                    NodeIdType = context.NodeIdType,
+                    GetSupportedVersion = context.GetSupportedVersion,
+                });
                 return cc is UnknownCommand ? raw : cc;
             case NotificationParameterKind.Value:
                 if (raw is null) return null;
@@ -814,12 +837,14 @@ internal sealed class NotificationInterviewer : ICcInterviewer
                 }
             }
 
-            var mode = NotificationCc.GetNotificationMode(ctx.GetValue(NotificationCc.NotificationMode(ep)));
+            // The mode belongs to the node: zwave-js stores it for the root device only, and endpoints use that.
+            var mode = NotificationCc.GetNotificationMode(ctx.GetValue(NotificationCc.NotificationMode(ep)))
+                ?? NotificationCc.GetNotificationMode(ctx.GetValue(NotificationCc.NotificationMode()));
             if (mode is null)
             {
                 mode = await DetermineNotificationModeAsync(ctx, supportedEvents, ct).ConfigureAwait(false);
-                ctx.SetValue(NotificationCc.NotificationMode(ep), mode);
             }
+            ctx.SetValue(NotificationCc.NotificationMode(ep), mode);
 
             await RefreshValuesAsync(ctx, ct).ConfigureAwait(false);
             if (mode == "push")
@@ -870,8 +895,7 @@ internal sealed class NotificationInterviewer : ICcInterviewer
         if (report.NotificationEvent == 0xFE && report.NotificationType is { } type)
         {
             if (bucket is { } id && NotificationTables.Get(type) is not null) ctx.SetValue(id, previous);
-            var idle = report.AddressedLike(new NotificationReport(notificationType: type, notificationEvent: 0, notificationStatus: report.NotificationStatus));
-            foreach (var update in idle.ResolveValues(new InterviewView(ctx), ctx.Version)) ctx.SetValue(update.Id, update.Value);
+            foreach (var update in report.AsGetResponse().ResolveValues(new InterviewView(ctx), ctx.Version)) ctx.SetValue(update.Id, update.Value);
         }
         return report;
     }
@@ -880,9 +904,10 @@ internal sealed class NotificationInterviewer : ICcInterviewer
         CancellationToken ct)
     {
         // SDS14223: without Association CC, the node implements pull mode.
-        if (!ctx.Supports(CommandClasses.Association)) return "pull";
-        // zwave-js first checks the AGI groups' issued commands; without those we fall back to testing, as zwave-js
-        // does for old caches.
+        // (An endpoint without it still belongs to a node that may have it.)
+        if (!ctx.Supports(CommandClasses.Association) && ctx.GetValue(Management.AssociationCc.GroupCount()) is null) return "pull";
+        // The association groups tell whether the node sends Notification Reports by itself.
+        if (IssuesNotifications(ctx) is { } issues) return issues ? "push" : "pull";
         ctx.Log("determining whether this node is pull or push...");
         foreach (var (type, events) in supportedEvents)
         {
@@ -899,6 +924,23 @@ internal sealed class NotificationInterviewer : ICcInterviewer
         }
         // Assume push when everything failed (e.g. V1/V2): pull would make the node repeat old notifications.
         return "push";
+    }
+
+    /// <summary>
+    /// Whether an association group of the root device issues Notification Reports; null when no group's command list is
+    /// known (no AGI CC, or its interview got no answer), so the mode has to be tested.
+    /// </summary>
+    private static bool? IssuesNotifications(ICcInterviewContext ctx)
+    {
+        var groups = Math.Max(Management.MultiChannelAssociationCc.GroupCountCached(ctx.GetValue), Management.AssociationCc.GroupCountCached(ctx.GetValue));
+        bool? result = null;
+        for (var group = 1; group <= groups; group++)
+        {
+            if (ctx.GetValue(Management.AssociationGroupInfoCc.IssuedCommands(group)) is not IReadOnlyDictionary<CommandClasses, IReadOnlyList<byte>> issued) continue;
+            if (issued.TryGetValue(CommandClasses.Notification, out var commands) && commands.Contains(NotificationCc.Report)) return true;
+            result = false;
+        }
+        return result;
     }
 
     /// <summary>zwave-js <c>initNotificationIdleValues</c>, plus the synthetic door values' metadata (auto-created there).</summary>

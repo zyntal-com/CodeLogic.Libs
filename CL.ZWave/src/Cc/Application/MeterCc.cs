@@ -55,6 +55,32 @@ public static class MeterCc
         _ => false,
     };
 
+    /// <summary>
+    /// The stored values that are 0 after the node carried out a reset: the one reading of a "reset" value with a key, or
+    /// every accumulated reading of the endpoint for the one without (zwave-js <c>optimisticallyUpdateRelatedValues</c>).
+    /// zwave-js applies them when Supervision confirmed the reset, and polls the readings otherwise.
+    /// </summary>
+    /// <param name="reset">The "reset" value that was set.</param>
+    /// <param name="stored">The node's stored values.</param>
+    public static IReadOnlyList<ValueUpdate> ValuesAfterReset(ValueId reset, IReadOnlyDictionary<ValueId, object?> stored)
+    {
+        ArgumentNullException.ThrowIfNull(stored);
+        if (reset.CommandClass != CommandClasses.Meter || reset.Property != "reset") return [];
+        if (reset.PropertyKey is not null)
+        {
+            if (reset.KeyAsInt() is not { } key) return [];
+            var (meterType, _, scale) = SplitPropertyKey(key);
+            return IsAccumulatedValue(meterType, scale) ? [new ValueUpdate(reset with { Property = "value" }, 0d)] : [];
+        }
+        return
+        [
+            .. stored.Keys
+                .Where(id => id.CommandClass == CommandClasses.Meter && id.Endpoint == reset.Endpoint && id.Property == "value"
+                    && id.KeyAsInt() is { } k && IsAccumulatedValue(SplitPropertyKey(k).MeterType, SplitPropertyKey(k).Scale))
+                .Select(id => new ValueUpdate(id, 0d)),
+        ];
+    }
+
     /// <summary>The label of a meter value, e.g. "Electric Consumption [kWh]" (zwave-js <c>getValueLabel</c>).</summary>
     public static string ValueLabel(int meterType, int scale, MeterRateType rateType)
     {

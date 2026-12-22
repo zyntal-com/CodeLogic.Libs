@@ -76,6 +76,8 @@ public static class CentralSceneCc
 
         public async Task<Result> InterviewAsync(ICcInterviewContext ctx, CancellationToken ct)
         {
+            // Central Scene notifications are issued by the root device (zwave-js skipEndpointInterview).
+            if (ctx.EndpointIndex != 0) return Result.Success();
             ctx.Log($"Interviewing {ctx.CommandClass}...");
             // zwave-js first assigns the lifeline that issues Central Scene notifications (ccUtils.assignLifelineIssueingCommand);
             // that is association management, which the driver does outside this CC.
@@ -94,6 +96,7 @@ public static class CentralSceneCc
                     s.SupportedKeyAttributes.GetValueOrDefault(i) ?? Enum.GetValues<CentralSceneKey>()));
             if (ctx.Version >= 3 && s.SupportsSlowRefresh)
             {
+                ctx.SetMetadata(SlowRefresh(ctx.EndpointIndex), SlowRefreshMetadata);
                 ctx.Log("Enabling slow refresh capability...");
                 await ctx.SendAsync(new CentralSceneConfigurationSet(true), ct).ConfigureAwait(false);
             }
@@ -160,6 +163,18 @@ public sealed class CentralSceneNotification(byte sequenceNumber, CentralSceneKe
     {
         yield return new ValueUpdate(CentralSceneCc.Scene(sceneNumber, EndpointIndex), (int)keyAttribute,
             CentralSceneCc.SceneMetadata(sceneNumber), IsEvent: true);
+    }
+
+    /// <summary>
+    /// The values, with access to stored values: the metadata of a scene the interview found (with the key attributes it
+    /// supports) is kept; basic metadata is only reported for other scenes (zwave-js <c>ensureMetadata</c>).
+    /// </summary>
+    /// <param name="storedValue">Reads a stored value of the node.</param>
+    public IEnumerable<ValueUpdate> GetValues(Func<ValueId, object?> storedValue)
+    {
+        ArgumentNullException.ThrowIfNull(storedValue);
+        var isKnown = storedValue(CentralSceneCc.SceneCount(EndpointIndex)) is { } count && sceneNumber <= Cch.ToInt(count);
+        return isKnown ? GetValues().Select(v => v with { Metadata = null }) : GetValues();
     }
 
     internal static CentralSceneNotification Parse(CcFrame frame, CcContext context)
