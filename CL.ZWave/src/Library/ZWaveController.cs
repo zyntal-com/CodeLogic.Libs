@@ -183,6 +183,12 @@ public sealed class ZWaveController : IAsyncDisposable
     public Task<Result<object?>> PollValueAsync(ushort nodeId, ValueId valueId, CancellationToken cancellationToken = default) =>
         _driver is { } d ? d.PollValueAsync(nodeId, valueId, cancellationToken) : Task.FromResult<Result<object?>>(NotConnected());
 
+    /// <summary>The users and credentials of a lock or keypad (see <see cref="ZWaveDriver.GetAccessControl"/>).</summary>
+    /// <param name="nodeId">The node.</param>
+    /// <param name="endpoint">The endpoint.</param>
+    public Result<CL.ZWave.AccessControl.AccessControlApi> GetAccessControl(ushort nodeId, byte endpoint = 0) =>
+        _driver is { } d ? d.GetAccessControl(nodeId, endpoint) : NotConnected();
+
     /// <summary>
     /// What an application shows for a node: the views of its app file resolved against its values, or a generic view
     /// (see <see cref="Devices.Views.ViewBuilder"/>).
@@ -235,6 +241,7 @@ public sealed class ZWaveController : IAsyncDisposable
                 Devices = _devices(),
                 DeviceRepository = _repository,
                 RefreshStaleValues = Config.RefreshStaleValues,
+                LookupUserIdInNotificationEvents = Config.LookupUserIdInNotificationEvents,
             }, _log);
             driver.CommandTraced += OnSerialTrace;
             var identity = await driver.StartAsync(ct).ConfigureAwait(false);
@@ -288,6 +295,7 @@ public sealed class ZWaveController : IAsyncDisposable
         driver.NodeRefreshed += e => events.Publish(new ZWaveNodeRefreshedEvent(Name, e.Node.Id, e.Success, e.Error?.Message));
         driver.ValueNotification += e => events.Publish(new ZWaveValueNotificationEvent(Name, e.Node.Id, e.Id, e.Value));
         driver.NodeNotification += e => events.Publish(new ZWaveNodeNotificationEvent(Name, e.Node.Id, e.Endpoint, e.Name, e.Command));
+        driver.AccessControlChanged += e => events.Publish(new ZWaveAccessControlEvent(Name, e.Node.Id, e.Endpoint, e.Change));
         driver.IdentifyRequested += n => events.Publish(new ZWaveIdentifyRequestedEvent(Name, n.Id));
         driver.NodeStatusChanged += (n, s) => events.Publish(new ZWaveNodeStatusEvent(Name, n.Id, s));
         driver.NodeAdded += r => events.Publish(new ZWaveNodeAddedEvent(Name, r.Node.Id, r.LowSecurity));

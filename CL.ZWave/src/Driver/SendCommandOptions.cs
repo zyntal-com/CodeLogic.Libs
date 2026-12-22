@@ -93,6 +93,13 @@ public sealed record ZWaveDriverOptions
     /// </summary>
     public bool RefreshStaleValues { get; init; } = true;
 
+    /// <summary>
+    /// Add the stored status and code of the user to notification events that name one, e.g. "keypad unlock operation" (zwave-js
+    /// <c>preferences.lookupUserIdInNotificationEvents</c>). Off by default: the events then carry <b>user codes</b>, which must
+    /// not be logged or shown.
+    /// </summary>
+    public bool LookupUserIdInNotificationEvents { get; init; }
+
     /// <summary>Extra time a Working Supervision report may take beyond its announced duration.</summary>
     public TimeSpan SupervisionGrace { get; init; } = TimeSpan.FromSeconds(5);
 
