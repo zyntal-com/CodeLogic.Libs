@@ -13,10 +13,14 @@ public sealed class DataUnitOfWork
     private readonly Dictionary<(Type, EntityKey), object> _identities = [];
     private readonly Dictionary<object, Entry> _entries = new(ReferenceEqualityComparer.Instance);
     private readonly List<Entry> _order = [];
-    private readonly List<Link> _links = [];
+    private readonly Dictionary<(Entry Dependent, int Property), Link> _links = [];   // a foreign key has one principal
     private readonly Dictionary<(object Parent, object Relationship), TrackedCollection> _collections = [];
-    private readonly List<Entry> _detected = [];
-    private readonly List<Entry> _orphaned = [];
+    // What the last detection of collection changes staged; undone before the next one.
+    private readonly HashSet<Entry> _detected = [];
+    private readonly HashSet<Entry> _orphaned = [];
+    private readonly List<(Link Added, Link? Replaced)> _detectedLinks = [];
+    private readonly HashSet<(Entry Child, Entry Parent)> _movedFromRemoved = [];
+    private bool _detecting;
     private bool _requiresReconciliation;
 
     /// <summary>Captures the tenant for the lifetime of this tracking scope.</summary>
@@ -123,6 +127,10 @@ public sealed class DataUnitOfWork
         return rows;
     }
 
+    /// <summary>True when the parent's tracked collection has changes that were not saved: reading it again must not replace it.</summary>
+    internal bool HasUnsavedCollection(object parent, object relationship) =>
+        _collections.TryGetValue((parent, relationship), out var collection) && collection.Changed(this);
+
     /// <summary>Remembers the children an include assigned to a tracked parent, so a save can find added and removed ones.</summary>
     internal void TrackCollection<TParent, TChild, TKey>(TParent parent, CollectionRelationship<TParent, TChild, TKey> relationship,
         IEnumerable<TChild> loaded) where TParent : class where TChild : class where TKey : notnull
@@ -159,7 +167,7 @@ public sealed class DataUnitOfWork
         if (planned.IsFailure) return planned.Error!;
         foreach (var entry in staged._order) _entries.Add(entry.Entity, entry);
         _order.AddRange(staged._order);
-        _links.AddRange(staged._links);
+        foreach (var (key, link) in staged._links) _links[key] = link;
         return root;
     }
 
@@ -240,7 +248,7 @@ public sealed class DataUnitOfWork
         var attached = Attach(entity);
         if (attached.IsFailure) return attached.Error!;
         var entry = _entries[attached.Value!];
-        if (entry.State == EntryState.Added) Forget(entry);
+        if (entry.State == EntryState.Added) Forget([entry]);
         else entry.State = EntryState.Removed;
         return Result.Success();
     }
@@ -267,20 +275,37 @@ public sealed class DataUnitOfWork
         if (fk.Has(ColumnRoles.Key) && dependent.State != EntryState.Added &&
             !Equals(accessor.GetValue(child, fk.Ordinal), relationship.Key(parent)))
             return DataErrors.Validation("Linking an existing row cannot change its primary key.");
-        _links.RemoveAll(l => l.Dependent == dependent && l.Property == fk.Ordinal);
-        _links.Add(new(principal, dependent, fk.Ordinal,
+        var link = new Link(principal, dependent, fk.Ordinal,
             () => !Equals(accessor.GetValue(child, fk.Ordinal), relationship.Key(parent)),
             () =>
             {
                 var previous = accessor.GetValue(child, fk.Ordinal);
                 accessor.SetValue(child, fk.Ordinal, relationship.Key(parent));
                 return () => accessor.SetValue(child, fk.Ordinal, previous);
-            }));
+            });
+        if (_detecting) _detectedLinks.Add((link, _links.GetValueOrDefault((dependent, fk.Ordinal))));
+        _links[(dependent, fk.Ordinal)] = link;
         return Result.Success();
     }
 
     /// <summary>Records a dependent's foreign-key assignment, its principal and the action that can undo the assignment.</summary>
-    private sealed record Link(Entry Principal, Entry Dependent, int Property, Func<bool> NeedsFixup, Func<Action> Fixup);
+    private sealed class Link(Entry principal, Entry dependent, int property, Func<bool> needsFixup, Func<Action> fixup)
+    {
+        public Entry Principal => principal;
+        public Entry Dependent => dependent;
+        public int Property => property;
+        /// <summary>Whether the dependent does not hold the principal's key (yet).</summary>
+        public bool NeedsFixup => needsFixup();
+        public Action Fixup() => fixup();
+        /// <summary>Set once a save stored the key. A foreign key that differs after that was changed by the caller, and wins.</summary>
+        public bool Saved { get; set; }
+    }
+
+    /// <summary>The writes of a save in order, and the links of each dependent.</summary>
+    private sealed record WritePlan(List<Entry> Writes, ILookup<Entry, Link> Links);
+
+    /// <summary>Most new rows sent in one call; below the size at which inserts switch to the native bulk path.</summary>
+    private int InsertBatch => _db.Config.BulkThreshold > 0 ? Math.Clamp(_db.Config.BulkThreshold - 1, 1, 500) : 500;
 
     /// <summary>Persists pending entries in dependency order inside one transaction. Snapshots advance after commit.</summary>
     /// <param name="ct">Token used to cancel database work.</param>
@@ -299,7 +324,8 @@ public sealed class DataUnitOfWork
         if (detected.IsFailure) return detected.Error!;
         var planned = PlanWrites();
         if (planned.IsFailure) return planned.Error!;
-        var pending = planned.Value!;
+        var pending = planned.Value!.Writes;
+        var links = planned.Value.Links;
         if (pending.Count == 0) return 0;
         foreach (var entry in pending)
             if (entry.State != EntryState.Added && entry.KeyChanged)   // a new row's key is free until it is inserted
@@ -346,15 +372,33 @@ public sealed class DataUnitOfWork
 
         try
         {
-            foreach (var entry in pending)
+            HashSet<Entry> batch = [];
+            for (var next = 0; next < pending.Count;)
             {
-                restore.Push(entry.BeforeWrite());
-                if (entry.State != EntryState.Removed)
-                    foreach (var link in _links.Where(l => l.Dependent == entry && l.NeedsFixup()))
-                        restore.Push(link.Fixup());
-                if (!entry.HasChanges) continue;   // linked to a new principal whose key it already had
-                saved++;
-                var written = await entry.WriteAsync(target, ct).ConfigureAwait(false);
+                // New rows of one type that follow each other go out together, unless one needs the key of another.
+                var first = pending[next];
+                List<Entry> group = [];
+                batch.Clear();
+                do
+                {
+                    var entry = pending[next];
+                    if (group.Count > 0 && links[entry].Any(l => batch.Contains(l.Principal))) break;
+                    restore.Push(entry.BeforeWrite());
+                    if (entry.State != EntryState.Removed)
+                        foreach (var link in links[entry])
+                            if (link.NeedsFixup) restore.Push(link.Fixup());
+                    next++;
+                    if (!entry.HasChanges) continue;   // linked to a new principal whose key it already had
+                    group.Add(entry);
+                    batch.Add(entry);
+                }
+                while (next < pending.Count && first.State == EntryState.Added && group.Count < InsertBatch
+                    && pending[next].State == EntryState.Added && pending[next].MappedType == first.MappedType);
+
+                if (group.Count == 0) continue;
+                saved += group.Count;
+                var written = group.Count == 1 ? await first.WriteAsync(target, ct).ConfigureAwait(false)
+                    : await first.InsertAsync(target, group, ct).ConfigureAwait(false);
                 if (written.IsFailure) return await RecoverAsync(written.Error!).ConfigureAwait(false);
             }
             if (savepoint is null)
@@ -375,15 +419,14 @@ public sealed class DataUnitOfWork
                 if (released.IsFailure) return await RecoverAsync(released.Error!).ConfigureAwait(false);
             }
             savepoint = null;
+            Forget(pending.Where(e => e.State == EntryState.Removed).ToHashSet());
             foreach (var entry in pending)
             {
-                if (entry.State == EntryState.Removed) Forget(entry);
-                else
-                {
-                    entry.Accept();
-                    _identities[(entry.MappedType, entry.Key)] = entry.Entity;
-                }
+                if (entry.State == EntryState.Removed) continue;
+                entry.Accept();
+                _identities[(entry.MappedType, entry.Key)] = entry.Entity;
             }
+            foreach (var link in _links.Values) link.Saved = true;
             AcceptCollections();
             restore.Clear();
             _requiresReconciliation = false;
@@ -405,44 +448,78 @@ public sealed class DataUnitOfWork
 
     private static long s_savepoints;
 
-    /// <summary>Orders pending writes by foreign-key dependency and reports cycles or dangling tracked dependents.</summary>
-    private Result<List<Entry>> PlanWrites()
+    /// <summary>
+    /// Orders pending writes by foreign-key dependency, otherwise as they were tracked, and reports cycles or dangling
+    /// tracked dependents.
+    /// </summary>
+    private Result<WritePlan> PlanWrites()
     {
-        var pending = _order.Where(e => e.HasChanges || _links.Any(l => l.Dependent == e &&
+        foreach (var (key, link) in _links.ToArray())
+            if (link.Saved && link.NeedsFixup) _links.Remove(key);   // the caller pointed the row elsewhere since
+        var links = _links.Values.ToLookup(l => l.Dependent);
+        var pending = _order.Where(e => e.HasChanges || links[e].Any(l =>
             // A new principal may get its key from the server, so a difference cannot be seen before it is inserted.
-            (l.NeedsFixup() || (e.State != EntryState.Removed && l.Principal.State == EntryState.Added)))).ToList();
-        var ordered = new List<Entry>(pending.Count);
-        if (_links.Count == 0) return pending;
-        if (_links.Any(l => l.Principal.State == EntryState.Removed && l.Dependent.State != EntryState.Removed))
+            l.NeedsFixup || (e.State != EntryState.Removed && l.Principal.State == EntryState.Added))).ToList();
+        if (_links.Count == 0 && _movedFromRemoved.Count == 0) return new WritePlan(pending, links);
+        if (_links.Values.Any(l => l.Principal.State == EntryState.Removed && l.Dependent.State != EntryState.Removed))
             return DataErrors.Validation("A tracked dependent still references a removed principal.");
-        while (pending.Count > 0)
+
+        // What each write waits for: a row for its new principal, a removed principal for its removed dependents and for the
+        // children that moved to another parent.
+        var position = new Dictionary<Entry, int>(pending.Count);
+        for (var i = 0; i < pending.Count; i++) position.Add(pending[i], i);
+        var waitsFor = new int[pending.Count];
+        var releases = new List<int>?[pending.Count];
+        void Order(Entry before, Entry after)
         {
-            var ready = pending.FindIndex(e => !_links.Any(l =>
-                (e.State == EntryState.Removed && l.Principal == e && pending.Contains(l.Dependent)) ||
-                (e.State != EntryState.Removed && l.Dependent == e && pending.Contains(l.Principal))));
-            if (ready < 0) return DataErrors.Validation("The tracked writes contain a dependency cycle.");
-            ordered.Add(pending[ready]);
-            pending.RemoveAt(ready);
+            if (!position.TryGetValue(before, out var b) || !position.TryGetValue(after, out var a)) return;
+            waitsFor[a]++;
+            (releases[b] ??= []).Add(a);
         }
-        return ordered;
+        foreach (var link in _links.Values)
+        {
+            if (link.Dependent.State != EntryState.Removed) Order(link.Principal, link.Dependent);
+            else if (link.Principal.State == EntryState.Removed) Order(link.Dependent, link.Principal);
+        }
+        foreach (var (child, parent) in _movedFromRemoved) Order(child, parent);
+
+        var ordered = new List<Entry>(pending.Count);
+        var ready = new PriorityQueue<int, int>();
+        for (var i = 0; i < pending.Count; i++)
+            if (waitsFor[i] == 0) ready.Enqueue(i, i);
+        while (ready.TryDequeue(out var i, out _))
+        {
+            ordered.Add(pending[i]);
+            foreach (var next in releases[i] ?? [])
+                if (--waitsFor[next] == 0) ready.Enqueue(next, next);
+        }
+        return ordered.Count == pending.Count ? new WritePlan(ordered, links)
+            : DataErrors.Validation("The tracked writes contain a dependency cycle.");
     }
 
     /// <summary>
     /// Turns edits to tracked collections into tracked writes: a new child is inserted (with the rows reachable from it
     /// through registered navigations) and linked to its parent, a child moved from another tracked collection gets the
     /// new parent's key, and a child that left every tracked collection is deleted when its relationship's
-    /// <see cref="OrphanAction"/> says so. Children of a removed parent are deleted with it under the same rule.
+    /// <see cref="OrphanAction"/> says so. Children of a removed parent are deleted with it under the same rule. A child
+    /// whose foreign key the caller pointed at another parent has moved and is not deleted.
     /// What an earlier detection staged and was not saved is undone first, so detection can run before every save.
     /// </summary>
     private Result DetectCollectionChanges()
     {
         if (_collections.Count == 0) return Result.Success();
-        foreach (var entry in _detected)
-            if (entry.State == EntryState.Added && _entries.ContainsKey(entry.Entity)) Forget(entry);
+        for (var i = _detectedLinks.Count - 1; i >= 0; i--)
+        {
+            var (added, replaced) = _detectedLinks[i];
+            var key = (added.Dependent, added.Property);
+            if (_links.GetValueOrDefault(key) != added) continue;   // the caller linked the row since
+            if (replaced is null || !_entries.ContainsKey(replaced.Principal.Entity)) _links.Remove(key);
+            else _links[key] = replaced;
+        }
+        Forget(_detected.Where(e => e.State == EntryState.Added && _entries.ContainsKey(e.Entity)).ToHashSet());
         foreach (var entry in _orphaned)
             if (entry.State == EntryState.Removed && _entries.ContainsKey(entry.Entity)) entry.State = EntryState.Attached;
-        _detected.Clear();
-        _orphaned.Clear();
+        ClearDetected();
 
         // A child still held by any tracked collection is not an orphan, even when it left the one it was loaded in.
         var held = new HashSet<object>(ReferenceEqualityComparer.Instance);
@@ -452,21 +529,37 @@ public sealed class DataUnitOfWork
             if (current.IsFailure) return current.Error!;
             if (!collection.ParentRemoved(this)) held.UnionWith(current.Value!);
         }
-        var before = _order.Count;
-        foreach (var collection in _collections.Values)
+        var known = _order.ToHashSet();
+        _detecting = true;
+        try
         {
-            var applied = collection.Apply(this, held);
-            if (applied.IsFailure) return applied;
+            foreach (var collection in _collections.Values)
+            {
+                var applied = collection.Apply(this, held);
+                if (applied.IsFailure) return applied;
+            }
+            return Result.Success();
         }
-        _detected.AddRange(_order.Skip(before).Where(e => e.State == EntryState.Added));
-        return Result.Success();
+        finally
+        {
+            _detecting = false;
+            _detected.UnionWith(_order.Where(e => e.State == EntryState.Added && !known.Contains(e)));
+        }
+    }
+
+    private void ClearDetected()
+    {
+        _detected.Clear();
+        _orphaned.Clear();
+        _detectedLinks.Clear();
+        _movedFromRemoved.Clear();
     }
 
     /// <summary>Marks a child that left its tracked collections for deletion, remembering it so detection can undo that.</summary>
     private void Orphan(object child)
     {
         if (!_entries.TryGetValue(child, out var entry) || entry.State == EntryState.Removed) return;
-        if (entry.State == EntryState.Added) { Forget(entry); return; }
+        if (entry.State == EntryState.Added) { Forget([entry]); return; }
         entry.State = EntryState.Removed;
         _orphaned.Add(entry);
     }
@@ -479,8 +572,7 @@ public sealed class DataUnitOfWork
             if (!_entries.ContainsKey(key.Parent)) _collections.Remove(key);
             else collection.Accept();
         }
-        _detected.Clear();
-        _orphaned.Clear();
+        ClearDetected();
     }
 
     /// <summary>The children an include assigned to one tracked parent, compared with the navigation at save time.</summary>
@@ -533,9 +625,16 @@ public sealed class DataUnitOfWork
             if (ParentRemoved(work))
             {
                 if (relationship.Orphans != OrphanAction.Delete) return Result.Success();
-                foreach (TChild child in current.Value!)
+                // The children it holds, and those taken out of it since they were loaded.
+                foreach (TChild child in current.Value!.Union(_baseline, ReferenceEqualityComparer.Instance))
                 {
-                    if (!work._entries.ContainsKey(child)) continue;   // never saved: nothing to delete
+                    if (!work._entries.TryGetValue(child, out var entry)) continue;   // never saved: nothing to delete
+                    if (held.Contains(child) || Moved(child))
+                    {
+                        // Its new foreign key is stored before the old parent goes.
+                        work._movedFromRemoved.Add((entry, work._entries[parent]));
+                        continue;
+                    }
                     var linked = work.Relate(parent, child, relationship);   // children are deleted before their parent
                     if (linked.IsFailure) return linked;
                     work.Orphan(child);
@@ -555,9 +654,14 @@ public sealed class DataUnitOfWork
             }
             if (relationship.Orphans == OrphanAction.Delete)
                 foreach (var child in _baseline)
-                    if (!held.Contains(child)) work.Orphan(child);
+                    if (!held.Contains(child) && !Moved((TChild)child)) work.Orphan(child);
             return Result.Success();
         }
+
+        /// <summary>True when the child's foreign key no longer names this parent.</summary>
+        private bool Moved(TChild child) => EntityAccessorRegistry.Get<TChild>() is { IsSuccess: true } accessor
+            && accessor.Value!.Map.FindProperty(relationship.ForeignKey) is { } foreignKey
+            && !Equals(accessor.Value.GetValue(child, foreignKey.Ordinal), relationship.Key(parent));
 
         public override void Accept()
         {
@@ -566,14 +670,19 @@ public sealed class DataUnitOfWork
         }
     }
 
-    /// <summary>Removes the entry, its relationships and any identity-map slot owned by the instance.</summary>
-    private void Forget(Entry entry)
+    /// <summary>Removes the entries, their relationships and any identity-map slots owned by the instances.</summary>
+    private void Forget(HashSet<Entry> entries)
     {
-        _order.Remove(entry);
-        _links.RemoveAll(l => l.Principal == entry || l.Dependent == entry);
-        _entries.Remove(entry.Entity);
-        if (_identities.TryGetValue((entry.MappedType, entry.Key), out var owner) && ReferenceEquals(owner, entry.Entity))
-            _identities.Remove((entry.MappedType, entry.Key));
+        if (entries.Count == 0) return;
+        _order.RemoveAll(entries.Contains);
+        foreach (var (key, link) in _links.ToArray())
+            if (entries.Contains(link.Principal) || entries.Contains(link.Dependent)) _links.Remove(key);
+        foreach (var entry in entries)
+        {
+            _entries.Remove(entry.Entity);
+            if (_identities.TryGetValue((entry.MappedType, entry.Key), out var owner) && ReferenceEquals(owner, entry.Entity))
+                _identities.Remove((entry.MappedType, entry.Key));
+        }
     }
 
     /// <summary>Returns the failure used when the caller must determine whether the last commit succeeded.</summary>
@@ -600,6 +709,8 @@ public sealed class DataUnitOfWork
         public abstract Action BeforeWrite();
         /// <summary>Runs the scheduled repository operation on the transaction's database view.</summary>
         public abstract ValueTask<Result> WriteAsync(Database db, CancellationToken ct);
+        /// <summary>Inserts new rows of this entry's mapped type (this one included) in as few statements as fit.</summary>
+        public abstract ValueTask<Result> InsertAsync(Database db, IReadOnlyList<Entry> entries, CancellationToken ct);
         /// <summary>Accepts the saved values as the next change-tracking baseline.</summary>
         public abstract void Accept();
     }
@@ -644,6 +755,10 @@ public sealed class DataUnitOfWork
                 : await repo.UpdateAsync(row, _snapshot, ct).ConfigureAwait(false);
             return result.ToResult();
         }
+
+        /// <inheritdoc />
+        public override async ValueTask<Result> InsertAsync(Database db, IReadOnlyList<Entry> entries, CancellationToken ct) =>
+            (await db.Repository<T>().InsertManyAsync(entries.Select(e => (T)e.Entity).ToArray(), ct).ConfigureAwait(false)).ToResult();
 
         /// <inheritdoc />
         public override void Accept()

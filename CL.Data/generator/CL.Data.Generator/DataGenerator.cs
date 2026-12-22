@@ -166,9 +166,10 @@ internal static class EntityEmitter
             sb.Append("            case ").Append(i).Append(": writer.Write(columns[").Append(i).Append("], entity.").Append(mapped[i].Identifier).Append("); return;\n");
         sb.Append("            default: throw new global::System.ArgumentOutOfRangeException(nameof(column));\n        }\n    }\n\n");
 
-        // GetValue.
+        // GetValue. Every arm is cast: a switch expression converts its arms to a type they share, so in a table of numbers
+        // only, an int key would be returned as a float and lose digits.
         sb.Append("    public object? GetValue(").Append(typeName).Append(" entity, int column) => column switch\n    {\n");
-        for (var i = 0; i < mapped.Count; i++) sb.Append("        ").Append(i).Append(" => entity.").Append(mapped[i].Identifier).Append(",\n");
+        for (var i = 0; i < mapped.Count; i++) sb.Append("        ").Append(i).Append(" => (object?)entity.").Append(mapped[i].Identifier).Append(",\n");
         sb.Append("        _ => throw new global::System.ArgumentOutOfRangeException(nameof(column)),\n    };\n\n");
 
         // SetValue.

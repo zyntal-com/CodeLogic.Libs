@@ -48,14 +48,22 @@ public sealed class DataRetention
         // retention job: the retention policy applies to every tenant's rows.
         var tenant = map.TenantKey is { } tenantKey ? _db.CurrentTenant : null;
         if (tenant is not null) predicate += $" AND {dialect.QuoteIdentifier(names.Of(map.TenantKey!))} = {dialect.ParameterName(1)}";
+        // A derived type of an inheritance hierarchy purges its own rows of the shared table.
+        List<SqlParameterValue> typeValues = [];
+        if (map is { HierarchyRoot: not null, TypeFilter: { } types })
+        {
+            var first = tenant is null ? 1 : 2;
+            typeValues.AddRange(types.Values.Select(v => SqlParameterValue.ForColumn(v, types.Column)));
+            predicate += $" AND {dialect.QuoteIdentifier(names.Of(types.Column))} IN ({string.Join(", ", typeValues.Select((_, i) => dialect.ParameterName(first + i)))})";
+        }
         var batch = Math.Max(1, column.RetentionBatchSize);
         var sql = dialect.RenderBatchedDelete(table, predicate, batch, map.Key.Columns.Select(c => dialect.QuoteIdentifier(names.Of(c))).ToArray());
 
         var cutoff = Cutoff(column);
         if (cutoff.IsFailure) return cutoff.Error!;
         IReadOnlyList<SqlParameterValue> parameters = tenant is null
-            ? [SqlParameterValue.ForColumn(cutoff.Value, column)]
-            : [SqlParameterValue.ForColumn(cutoff.Value, column), SqlParameterValue.ForColumn(tenant, map.TenantKey!)];
+            ? [SqlParameterValue.ForColumn(cutoff.Value, column), .. typeValues]
+            : [SqlParameterValue.ForColumn(cutoff.Value, column), SqlParameterValue.ForColumn(tenant, map.TenantKey!), .. typeValues];
 
         long total = 0;
         for (var i = 0; i < MaxBatchesPerRun; i++)

@@ -72,7 +72,11 @@ public sealed partial class Database
         }
         catch (Exception ex)
         {
-            return Executor.Map(ex, ct);
+            var error = Executor.Map(ex, ct);
+            // A failed statement of the caller's ends the transaction on the server as one of CL.Data's own does. An
+            // exception that did not come from the driver says nothing about the transaction.
+            if (ex is DbException or OperationCanceledException or TimeoutException) _transaction?.NoteFailure(error);
+            return error;
         }
         finally
         {
@@ -184,7 +188,7 @@ public sealed partial class Database
     // An aborted transaction is as retryable as the statement that aborted it: everything was rolled back.
     private static bool IsRetryable(Error error) =>
         error.Code is DataErrors.DeadlockCode or DataErrors.LockTimeoutCode
-        || (error.Code == DataErrors.TransactionAbortedCode && error.InnerError is { } cause && IsRetryable(cause));
+        || (error.Code is DataErrors.TransactionAbortedCode or DataErrors.BulkFailedCode && error.InnerError is { } cause && IsRetryable(cause));
 
     // ── Statements ──────────────────────────────────────────────────────────
 
@@ -434,7 +438,8 @@ public sealed partial class Database
     /// middleware that must see every command.
     /// </summary>
     private DataCache? ReadCache =>
-        Options.Cache is not { } store || _transaction is not null
+        // A cached result says nothing about the position a ReadAfter view has to see.
+        Options.Cache is not { } store || _transaction is not null || _readAfter is not null
         || (Options.Interceptors.Count > 0 && Options.Interceptors.Any(static hook => !hook.AllowsCachedReads))
         || Options.Middleware.Count > 0 || Config.RequireSynchronousWriter || Config.VerifyReplicaRecovery
             ? null
@@ -827,7 +832,7 @@ public sealed partial class Database
             }
             if (command.Check == RowCheck.Empty)
             {
-                if (result.Value != 0) return DataErrors.Conflict($"A row in '{command.Table}' with the same key belongs to another tenant.");
+                if (result.Value != 0) return DataErrors.Conflict(command.ConflictMessage ?? $"A row in '{command.Table}' with the same key belongs to another tenant.");
                 continue;
             }
             if (command.Check == RowCheck.ExactlyOne && result.Value == 0 && command.MatchCheck is { } match
@@ -882,7 +887,9 @@ public sealed partial class Database
             catch (Exception ex)
             {
                 stream.Dirty = true;
-                throw new DataQueryException(Executor.Map(ex, ct));
+                var error = Executor.Map(ex, ct);
+                _transaction?.NoteFailure(error);   // a stream reads outside DataTransaction.ExecuteAsync, which notes other failures
+                throw new DataQueryException(error);
             }
             yield return row;
         }
@@ -971,6 +978,7 @@ public sealed partial class Database
         catch (Exception ex)
         {
             var error = _executor.Fail(ctx, ex, opening, ct);
+            _transaction?.NoteFailure(error);
             if (node.TracksSessions && !opening && !CommandExecutor.IsStatementError(error)) dirty = true;
             // Closing a broken reader can throw too: the first error is the one to report, and the connection still goes back.
             try

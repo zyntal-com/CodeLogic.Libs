@@ -28,6 +28,7 @@ public sealed class SqliteExecutionFixesTests(SqliteFixture fixture) : Execution
             "BEGIN SELECT RAISE(ROLLBACK, 'stop'); END"))).ValueOrThrow();
         var unit = tx.Db.CreateUnitOfWork();
         var first = unit.Add(new Product { Sku = "first" }).ValueOrThrow();
+        unit.Add(new ProductTag { ProductId = 1, Tag = "between" }).ValueOrThrow();   // or both products would go out in one statement
         unit.Add(new Product { Sku = "stop" }).ValueOrThrow();
         var failure = (await unit.SaveChangesAsync()).Error!;
         Assert.Equal("data.rollback_failed", failure.Code);

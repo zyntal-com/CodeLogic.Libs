@@ -475,9 +475,12 @@ public sealed class DataBackup
         public string? Sha256 { get; set; }
 
         /// <summary>Opens the file for reading its rows as text.</summary>
-        public StreamReader Open()
+        public StreamReader Open() => Open(out _);
+
+        /// <summary>Opens the file for reading its rows as text; <paramref name="hash"/> has its SHA-256 once it was read to the end.</summary>
+        public StreamReader Open(out HashingReadStream hash)
         {
-            Stream stream = File.OpenRead(path);
+            Stream stream = hash = new HashingReadStream(File.OpenRead(path));
             if (key is not null) stream = new DecryptingReadStream(stream, key);
             return new StreamReader(stream, Encoding.UTF8);
         }
@@ -809,7 +812,7 @@ public sealed class DataBackup
             return done.IsFailure ? done.Error! : Result.Success();
         }
 
-        using (var lines = table.File.Open())
+        using (var lines = table.File.Open(out var hash))
         {
             await lines.ReadLineAsync(ct).ConfigureAwait(false);   // the header, read when the restore was planned
             long rows = 0;
@@ -833,6 +836,8 @@ public sealed class DataBackup
             if (last.IsFailure) return last.Error!;
             // Checked again while filling (the file can change after it was planned); the caller's transaction rolls back.
             if (rows != entry.Rows) return WrongRowCount(entry, table.File.Path, rows);
+            if (entry.Sha256 is { } expected && !string.Equals(hash.Finish(), expected, StringComparison.OrdinalIgnoreCase))
+                return DataErrors.Validation($"'{table.File.Path}' changed while it was being restored: it no longer matches the SHA-256 the manifest records for table '{entry.Table}'.");
         }
 
         if (hasIdentity)
