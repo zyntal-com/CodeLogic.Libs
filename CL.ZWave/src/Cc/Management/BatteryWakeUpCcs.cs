@@ -195,7 +195,7 @@ public sealed class BatteryReport : CommandClass
     /// Notification CC before version 8 do not send the idle event themselves (zwave-js <c>persistValues</c>).
     /// </summary>
     /// <param name="storedValue">Reads a stored value of the node.</param>
-    public IEnumerable<ValueUpdate> GetValues(Func<ValueId, object?> storedValue)
+    public override IEnumerable<ValueUpdate> GetValues(Func<ValueId, object?> storedValue)
     {
         ArgumentNullException.ThrowIfNull(storedValue);
         foreach (var update in GetValues()) yield return update;
@@ -499,7 +499,7 @@ public sealed class WakeUpIntervalReport(uint wakeUpInterval, byte controllerNod
     /// (zwave-js stores them there).
     /// </summary>
     /// <param name="storedValue">Reads a stored value of the node.</param>
-    public IEnumerable<ValueUpdate> GetValues(Func<ValueId, object?> storedValue)
+    public override IEnumerable<ValueUpdate> GetValues(Func<ValueId, object?> storedValue)
     {
         ArgumentNullException.ThrowIfNull(storedValue);
         foreach (var update in GetValues())
