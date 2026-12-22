@@ -69,6 +69,15 @@ public sealed record ZWaveDriverOptions
     /// <summary>Attempts when a node does not ACK (zwave-js <c>attempts.sendData</c>).</summary>
     public int MaxSendAttempts { get; init; } = 3;
 
+    /// <summary>What to do with a controller that is in its bootloader (zwave-js <c>bootloaderMode</c>).</summary>
+    public Serial.Modes.BootloaderMode BootloaderMode { get; init; } = Serial.Modes.BootloaderMode.Recover;
+
+    /// <summary>
+    /// How often the firmware of a 700/800-series controller is uploaded when the transfer fails, 1 to 5 (zwave-js
+    /// <c>attempts.firmwareUpdateOTW</c>).
+    /// </summary>
+    public int ControllerFirmwareUpdateAttempts { get; init; } = 3;
+
     /// <summary>Wait between Transport Service segments before asking for a missing one.</summary>
     public TimeSpan TransportServiceSegmentTimeout { get; init; } = TimeSpan.FromMilliseconds(800);
 

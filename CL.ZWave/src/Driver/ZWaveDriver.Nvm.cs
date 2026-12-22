@@ -38,7 +38,7 @@ public sealed record ExtendedNvmOpenResult(uint Size, IReadOnlySet<NvmOperations
 /// and <c>driver/Driver.ts</c> (<c>firmwareUpdateOTW500</c>, <c>softReset</c>, <c>ensureSerialAPI</c>).
 /// <para>
 /// Not ported: the NVM content parsers and converters (zwave-js <c>nvmedit</c>, <c>restoreNVM</c> with migration, the
-/// <c>nvm</c> adapter property) and the 700/800-series OTW update through the bootloader (<c>firmwareUpdateOTW700</c>).
+/// <c>nvm</c> adapter property). The 700/800-series OTW update through the bootloader is in <c>ZWaveDriver.ControllerFirmware.cs</c>.
 /// zwave-js picks a smaller first 500-series chunk size for a few sticks by manufacturer/product ID; here no quirk
 /// depends on the device, so pass <c>maxChunkSize: 48</c> for sticks that misbehave with large reads (zwave-js lists
 /// the Aeotec Z-Stick Gen5 and the Z-Wave.me UZB). zwave-js also skips the soft reset on some 500-series sticks by
@@ -627,7 +627,7 @@ public sealed partial class ZWaveDriver
     /// <para>
     /// <b>Warning:</b> a wrong image (another chip, region or controller type) can make the controller unusable. The
     /// image is not checked here beyond the controller's CRC check. 700/800-series controllers are updated through
-    /// their bootloader (zwave-js <c>firmwareUpdateOTW700</c>), which is not ported: they get <c>zwave.not_supported</c>.
+    /// their bootloader: they get <c>zwave.not_supported</c> here. <c>UpdateControllerFirmwareAsync</c> picks the method.
     /// </para>
     /// </summary>
     /// <param name="image">The firmware image (the raw bytes from the update file).</param>
@@ -642,7 +642,7 @@ public sealed partial class ZWaveDriver
         if (image.IsEmpty) throw new ArgumentException("The firmware image is empty.", nameof(image));
         var ctx = Host.Context;
         if (NvmAccess != NvmAccessKind.Legacy500)
-            return Error.Validation(ZWaveErrors.NotSupported, "OTW updates of 700/800-series controllers (through the bootloader) are not supported.");
+            return Error.Validation(ZWaveErrors.NotSupported, "OTW updates of 700/800-series controllers go through the bootloader; use UpdateControllerFirmwareAsync.");
         if (ctx.SdkVersion is { } sdk && sdk < OtwMinSdk500)
             return Error.Validation(ZWaveErrors.NotSupported, $"OTW updates need SDK 6.50 or newer; the controller runs {sdk}.");
         if (ctx.SupportedFunctions is { } functions && !functions.Contains(FunctionType.FirmwareUpdateNvm))

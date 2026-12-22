@@ -165,6 +165,11 @@ public sealed partial class ZWaveDriver
         var session = new FirmwareUpdateSession();
         if (!_firmwareSessions.TryAdd(nodeId, session))
             return Error.Conflict(ZWaveErrors.FirmwareUpdateBusy, $"A firmware update is already in progress for node {nodeId}.");
+        if (IsControllerFirmwareUpdateInProgress)
+        {
+            _firmwareSessions.TryRemove(nodeId, out _);
+            return ControllerUpdateBusy();
+        }
         var node = GetOrAddNode(nodeId);
         var keepAwake = node.KeepAwake;
         try

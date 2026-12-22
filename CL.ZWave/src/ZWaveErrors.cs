@@ -145,4 +145,13 @@ public static class ZWaveErrors
 
     /// <summary>The controller did not come back after a soft reset. Kind: <see cref="UnavailableError"/>.</summary>
     public const string ControllerRestartFailed = "zwave.controller_restart_failed";
+
+    /// <summary>The module does not talk Serial API now: it is in its bootloader, or runs an end device firmware. Kind: <see cref="ConflictError"/>.</summary>
+    public const string WrongMode = "zwave.wrong_mode";
+
+    /// <summary>The controller stays in its bootloader because it has no working firmware. Kind: <see cref="UnavailableError"/>.</summary>
+    public const string StuckInBootloader = "zwave.stuck_in_bootloader";
+
+    /// <summary>The controller did not show its bootloader menu. Kind: <see cref="TimeoutError"/>.</summary>
+    public const string BootloaderTimeout = "zwave.bootloader_timeout";
 }

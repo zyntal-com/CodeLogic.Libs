@@ -164,6 +164,15 @@ public sealed class ZWaveControllerConfig
     public int ReconnectSeconds { get; set; } = 10;
 
     /// <summary>
+    /// What to do with a 700/800-series stick that is in its bootloader: <c>recover</c> starts its firmware and fails when
+    /// that is not possible, <c>allow</c> then connects in bootloader mode so a firmware can be flashed
+    /// (<see cref="ZWaveController.UpdateControllerFirmwareAsync(string, byte[], IProgress{CL.ZWave.Driver.ControllerFirmwareUpdateProgress}?, CancellationToken)"/>),
+    /// <c>stay</c> never leaves the bootloader on its own (zwave-js <c>bootloaderMode</c>).
+    /// </summary>
+    [ConfigField(Label = "Bootloader mode", Description = "When the stick is in its bootloader: 'recover' starts its firmware, 'allow' does the same but also connects when there is no working firmware so one can be flashed, 'stay' stays in the bootloader.", Group = "Behaviour", Order = 35)]
+    public Serial.Modes.BootloaderMode BootloaderMode { get; set; } = Serial.Modes.BootloaderMode.Recover;
+
+    /// <summary>
     /// Write every serial frame and node command, decoded, to <c>zwave-serial-&lt;name&gt;.log</c> in the library's
     /// logs folder (10 MB per file, 5 rolled files). For diagnosing devices; the log holds user codes and tags in
     /// clear text.
