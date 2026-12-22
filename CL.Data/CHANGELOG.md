@@ -1,5 +1,11 @@
 # Changelog
 
+## 5.0 keys in tables of numbers
+
+### Fixed
+
+- **An update or delete could change another row** in a table whose columns are all numbers. Generated mapping read an `int` or `long` key as a `float` or `double` when every other column was one, and those cannot hold every whole number: with a `float` column, updating row 16,777,217 changed row 16,777,216. Affected are `int` and `long` keys above 16,777,216 next to only `float` columns, and `long` keys above 9,007,199,254,740,992 next to only `double` columns. All earlier 5.0 versions have this; reflection mapping does not.
+
 ## 5.0 audit round 8: honest commits, inheritance keys, unit of work
 
 ### Fixed
