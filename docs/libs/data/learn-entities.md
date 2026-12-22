@@ -30,6 +30,7 @@ products, customers and orders. Run it with `dotnet run -c Release --project sam
 - **Decimals:** `Precision` and `Scale` give `DECIMAL(10,2)`. Use `decimal` for money, never `double`.
 - **Nullability:** follows C#. `string?` and `DateTimeOffset?` become `NULL` columns; `string`, `int` and other non-nullable types become `NOT NULL`.
 - **Enums:** stored as their integer value. To store names instead, register an enum converter (see [value converters](index.md#value-converters)).
+- **Other C# types:** `Uri`, `Version`, `BigInteger`, `IPAddress`, lists, dictionaries and many more need nothing extra; your own classes are stored as JSON with `[Column(DataType = DataType.Json)]`. The full list: [Supported C# types](data-types.md).
 - **Indexes:** `[Index]` indexes one column. `[CompositeIndex]` on the class indexes several (shown below).
 - **Foreign keys:** `[ForeignKey<Category>(nameof(Category.Id))]` creates a foreign key to the category table.
 - **Behaviour columns:** `[CreatedAt]`, `[UpdatedAt]`, `[ConcurrencyToken]` and `[SoftDelete]` are filled in by CL.Data.

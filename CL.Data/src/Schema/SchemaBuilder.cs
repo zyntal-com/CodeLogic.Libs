@@ -31,6 +31,7 @@ public static class SchemaBuilder
             Comment = c.Comment,
             Json = c.DataType == DataType.Json,
             IsGuid = c.DataType == DataType.Guid,
+            EmptyValue = (c.Converter as CL.Data.Mapping.Conversion.BuiltInConverter)?.EmptyValue,
             TimeType = c.DataType is DataType.Date or DataType.Time or DataType.DateTime or DataType.DateTimeOffset or DataType.Interval ? c.DataType : null,
             Collation = provider.GetColumnCollation(c),
             CharacterSet = provider.GetColumnCharacterSet(c),

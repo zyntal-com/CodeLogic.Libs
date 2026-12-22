@@ -26,6 +26,17 @@ public sealed class SqlServerSqlDialect : SqlDialect
         return ((negated ? " NOT IN" : " IN") + " (SELECT v FROM OPENJSON(", $") WITH (v {type} '$'))");
     }
 
+    /// <summary>
+    /// A <c>datetime</c> column holds steps of 1/300 second. Compared with a <c>datetime2</c> its .003 and .007 are not equal to
+    /// what was read from it: the value is cast to the column's type.
+    /// </summary>
+    public override void RenderComparedParameter(SqlWriter w, ParameterExpr parameter)
+    {
+        var type = parameter.Value.Column is { } column ? column.Hint<SqlServerColumnAttribute>()?.Type ?? column.NativeType : null;
+        if (type is not null && type.Trim().Equals("datetime", StringComparison.OrdinalIgnoreCase)) w.Append("CAST(").Expr(parameter).Append(" AS datetime)");
+        else base.RenderComparedParameter(w, parameter);
+    }
+
     /// <inheritdoc />
     public override bool RewritesModulo(bool floating) => floating;
 

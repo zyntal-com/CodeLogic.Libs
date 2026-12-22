@@ -66,6 +66,20 @@ public sealed class TimeSpanTicksConverter : ValueConverter<TimeSpan, long>
 }
 
 /// <summary>
+/// Stores a <see cref="Guid"/> as lower-case text with hyphens (<c>00112233-4455-6677-8899-aabbccddeeff</c>), the same on
+/// every database. Without it a Guid uses the database's own type (or 16 bytes), which is smaller and faster.
+/// <c>[Column(Converter = typeof(GuidToStringConverter), DataType = DataType.FixedString, Size = 36)]</c>.
+/// </summary>
+public sealed class GuidToStringConverter : ValueConverter<Guid, string>
+{
+    /// <inheritdoc />
+    public override string ToStore(Guid value) => value.ToString("D");
+
+    /// <inheritdoc />
+    public override Guid FromStore(string value) => Guid.Parse(value);
+}
+
+/// <summary>
 /// A value type stored as one primitive, typically a strongly-typed id. Implementing it is enough: CL.Data
 /// binds and reads the type through <see cref="ToStore"/> and <see cref="FromStore"/> without reflection.
 /// </summary>

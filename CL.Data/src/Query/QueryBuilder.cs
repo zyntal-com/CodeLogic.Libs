@@ -476,7 +476,7 @@ public sealed class QueryBuilder<T>
         {
             var scope = Scope(accessor.Map, selector.Parameters[0]);
             var value = aggregate is SqlAggregate.Min or SqlAggregate.Max
-                ? SqlTranslator.TranslateOrdered(selector, scope) : SqlTranslator.TranslateValue(selector, scope);
+                ? SqlTranslator.TranslateOrdered(selector, scope) : SqlTranslator.TranslateNumber(selector, scope);
             if (value.IsFailure) return value.Error!;
             operand = value.Value;
             if (aggregate == SqlAggregate.Sum) operand = ExpressionTranslator.WidenInteger(selector.Body, operand!);

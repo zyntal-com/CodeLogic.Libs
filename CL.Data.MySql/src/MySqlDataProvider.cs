@@ -349,6 +349,9 @@ public sealed class MySqlTypeMapper : ITypeMapper
         null => DBNull.Value,
         DateTimeOffset dto => dto.UtcDateTime,
         DateTime { Kind: DateTimeKind.Local } dt => dt.ToUniversalTime(),
+        // MySQL has no NaN or infinity.
+        float f when !float.IsFinite(f) => throw new OverflowException("MySQL cannot store NaN or infinity."),
+        double d when !double.IsFinite(d) => throw new OverflowException("MySQL cannot store NaN or infinity."),
         _ => value,
     };
 }
@@ -408,8 +411,8 @@ public sealed class MySqlErrorClassifier : IErrorClassifier
             1062 or 1586 => new(DataErrors.DuplicateKey("A row with the same key already exists.", details), false),
             1451 or 1452 or 1216 or 1217 => new(DataErrors.ForeignKeyViolation("A foreign key constraint rejected the change.", details), false),
             1048 or 3819 or 1364 or 4025 => new(DataErrors.ConstraintViolation("A constraint rejected the change.", details), false),
-            // Strict mode: data too long, out of range, truncated.
-            1406 or 1264 or 1690 or 1265 => new(DataErrors.ValueOutOfRange(details), false),
+            // Strict mode: data too long, out of range, truncated; 1525 is a time outside the type's range.
+            1406 or 1264 or 1690 or 1265 or 1525 => new(DataErrors.ValueOutOfRange(details), false),
             1213 => new(DataErrors.Deadlock(details), true),
             3024 or 1969 => new(DataErrors.Timeout("The MySQL statement exceeded its execution time limit.", details), true),
             1836 => new(DataErrors.Unavailable("The MySQL server is read-only (a replica or failover in progress).", details), true),
@@ -585,6 +588,8 @@ public sealed class MySqlBulkCopier : CL.Data.Bulk.BulkCopier
         engine.Parameters.AddWithValue("@table", request.Table.Name);
         if (await engine.ExecuteScalarAsync(ct).ConfigureAwait(false) is not "YES") return null;
 
+        var scales = await DecimalScalesAsync(connection, existing, request, ct).ConfigureAwait(false);
+
         var owned = existing is null ? await connection.BeginTransactionAsync(ct).ConfigureAwait(false) : null;
         var transaction = existing ?? owned!;
         var savepoint = existing is null ? null : $"cl_bulk_{Guid.NewGuid():N}";
@@ -599,7 +604,8 @@ public sealed class MySqlBulkCopier : CL.Data.Bulk.BulkCopier
             bulk.ColumnMappings.Add(new MySqlBulkCopyColumnMapping(i, request.Columns[i]));   // MySqlBulkCopy quotes names itself
         try
         {
-            var reader = request.CreateReader();
+            var reader = scales.Count == 0 ? request.CreateReader()
+                : request.CreateReader((c, value) => value is decimal m && scales.TryGetValue(c, out var scale) ? decimal.Round(m, scale, MidpointRounding.AwayFromZero) : value);
             await using var readerLifetime = reader.ConfigureAwait(false);
             var result = await bulk.WriteToServerAsync(reader, ct).ConfigureAwait(false);
             if (result.Warnings.Count > 0)
@@ -630,6 +636,34 @@ public sealed class MySqlBulkCopier : CL.Data.Bulk.BulkCopier
         {
             if (owned is not null) await owned.DisposeAsync().ConfigureAwait(false);
         }
+    }
+
+    /// <summary>
+    /// The scale of each decimal column by index. LOAD DATA reports a decimal with more digits as a warning, which fails the
+    /// copy; an insert rounds it, so the copy sends it rounded.
+    /// </summary>
+    private static async Task<Dictionary<int, int>> DecimalScalesAsync(MySqlConnection connection, MySqlTransaction? transaction,
+        CL.Data.Bulk.BulkCopyRequest request, CancellationToken ct)
+    {
+        Dictionary<int, int> scales = [];
+        if (!request.Maps.Any(m => (m.Converter?.StoreType ?? m.ValueType) == typeof(decimal))) return scales;
+        var command = new MySqlCommand(
+            "SELECT COLUMN_NAME, NUMERIC_SCALE FROM information_schema.COLUMNS " +
+            "WHERE TABLE_SCHEMA = COALESCE(@schema, DATABASE()) AND TABLE_NAME = @table AND DATA_TYPE = 'decimal'",
+            connection, transaction)
+        {
+            CommandTimeout = request.TimeoutSeconds,
+        };
+        await using var lifetime = command.ConfigureAwait(false);
+        command.Parameters.AddWithValue("@schema", (object?)request.Table.Schema ?? DBNull.Value);
+        command.Parameters.AddWithValue("@table", request.Table.Name);
+        var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        await using var readerLifetime = reader.ConfigureAwait(false);
+        while (await reader.ReadAsync(ct).ConfigureAwait(false))
+            for (var c = 0; c < request.Columns.Count; c++)
+                if (string.Equals(request.Columns[c], reader.GetString(0), StringComparison.OrdinalIgnoreCase))
+                    scales[c] = Math.Min(28, Convert.ToInt32(reader.GetValue(1), CultureInfo.InvariantCulture));
+        return scales;
     }
 }
 

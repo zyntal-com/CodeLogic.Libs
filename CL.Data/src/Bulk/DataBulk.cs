@@ -87,7 +87,13 @@ public sealed class BulkCopyRequest
     private DbParameter NullParameter(int column) => Database.Provider.Types.CreateParameter<object?>("p", null, Maps[column]);
 
     /// <summary>The rows as a forward-only reader of stored values (for SqlBulkCopy, MySqlBulkCopy).</summary>
-    public DbDataReader CreateReader() => new BulkRowReader(this);
+    public DbDataReader CreateReader() => new BulkRowReader(this, null);
+
+    /// <summary>
+    /// <see cref="CreateReader()"/> with every stored value passed through <paramref name="adjust"/> (column index, value;
+    /// never NULL), for a provider whose bulk path would otherwise store a value differently from an insert.
+    /// </summary>
+    public DbDataReader CreateReader(Func<int, object, object> adjust) => new BulkRowReader(this, adjust ?? throw new ArgumentNullException(nameof(adjust)));
 }
 
 /// <summary>A provider's native bulk path. Returns null from <see cref="CopyAsync"/> when it is not available (CL.Data then batches inserts).</summary>
@@ -273,7 +279,7 @@ public sealed class DataBulk<T>
 }
 
 /// <summary>A forward-only reader over a bulk chunk's stored values.</summary>
-internal sealed class BulkRowReader(BulkCopyRequest request) : DbDataReader
+internal sealed class BulkRowReader(BulkCopyRequest request, Func<int, object, object>? adjust) : DbDataReader
 {
     private int _row = -1;
     private object[]? _values;
@@ -286,7 +292,11 @@ internal sealed class BulkRowReader(BulkCopyRequest request) : DbDataReader
             return false;
         }
         var values = _values ??= new object[request.Columns.Count];   // one buffer: consumers read the current row only
-        for (var c = 0; c < values.Length; c++) values[c] = request.StoreValue(_row, c);
+        for (var c = 0; c < values.Length; c++)
+        {
+            var value = request.StoreValue(_row, c);
+            values[c] = adjust is null || value is DBNull ? value : adjust(c, value);
+        }
         return true;
     }
 

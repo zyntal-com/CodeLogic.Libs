@@ -69,6 +69,9 @@ public sealed partial class PostgreSqlDdlGenerator(SqlDialect dialect) : DdlGene
         : parameter;
 
     /// <inheritdoc />
+    protected override string BinaryLiteral(string hex) => $"'\\x{hex}'";
+
+    /// <inheritdoc />
     protected override string ImplicitDefault(ColumnSchema column)
     {
         var type = column.StoreType;

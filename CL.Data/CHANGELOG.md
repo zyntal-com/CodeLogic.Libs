@@ -1,5 +1,29 @@
 # Changelog
 
+## 5.0 stored types locked
+
+**How CL.Data stores types is now a contract** ([Stored types](https://github.com/zyntal-com/CodeLogic.Libs/blob/main/docs/libs/data/stored-types.md)): default column types, stored values and conversions no longer change. Tests pin the exact values on every database. No default column type changes in this version.
+
+### Breaking
+
+- **A property whose type CL.Data cannot store is refused** (`data.validation`) when its table is first used, for example `object`, a stream, or a class of your own. It used to get a 255-character text column that no value could be written to, or none read from. This also finds navigation properties that were mapped by mistake: mark them `[Ignore]`. A property of a type that is supported now (see below) gets its real column type; schema sync reports the difference for an existing table.
+- **A `Guid` property with a text `DataType` is refused** (`data.validation`). Each database treated it differently: MySQL refused an insert but stored a bulk copy, PostgreSQL stored it but could not filter on it, SQLite stored bytes. Leave the data type out, or use the new `GuidToStringConverter`. PostgreSQL and SQL Server tables that hold such text can be read with that converter.
+
+### Added
+
+- **Many more C# types can be stored without a converter**, the same way on every database: `Int128`, `UInt128`, `BigInteger`, `Half`, `nint`, `Complex`, `Rune`, `char[]`, `StringBuilder`, `Uri`, `Version`, `CultureInfo`, `TimeZoneInfo`, `Encoding`, `MailAddress`, `IPAddress` and its relatives, `Memory<T>`, `BitArray`, `Index`, `Range`, points, sizes, vectors, XML and JSON documents, and arrays, lists, sets, dictionaries and tuples of simple values (JSON). Wide numbers and versions filter and sort as in C#. The full list is on the Stored types page.
+- **`[Column(DataType = DataType.Json)]` stores a class of your own as JSON.**
+- **Stored values do not depend on the culture the application runs in**, and a value copied from one database to another through CL.Data keeps its meaning. Both are tested for every type.
+- **`GuidToStringConverter`** stores a Guid as lower-case text with hyphens, the same on every database.
+- Provider extension points: `SqlDialect.RenderComparedParameter`, `SqlParameterValue.Column`, `BulkCopyRequest.CreateReader(adjust)`.
+
+### Fixed
+
+- **A `byte[]` of exactly 16 bytes in a fixed-length column can be read from MySQL.** The driver returns it as a Guid.
+- **A `char` that holds a space can be read from MySQL.** The row failed with `data.provider_error`.
+- An invalid mapping of a generated entity is returned as `data.validation`, like one mapped by reflection, instead of thrown.
+- Bulk copies, filters and error codes: see the provider packages.
+
 ## 5.0 keys in tables of numbers
 
 ### Fixed

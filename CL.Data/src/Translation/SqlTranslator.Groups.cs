@@ -49,12 +49,12 @@ internal sealed partial class ExpressionTranslator
 
             case "Sum" when args.Count == 1:
                 return new FunctionExpr(SqlFunction.Coalesce,
-                    [new AggregateExpr(SqlAggregate.Sum, WidenInteger(Selector(args[0], group), Value(Selector(args[0], group)))), new LiteralExpr(0)]);
+                    [new AggregateExpr(SqlAggregate.Sum, WidenInteger(Selector(args[0], group), Number(Selector(args[0], group)))), new LiteralExpr(0)]);
 
             case "Average" when args.Count == 1:
             {
                 var body = Selector(args[0], group);
-                var operand = Value(body);
+                var operand = Number(body);
                 // AVG over an integer column truncates on SQL Server; promote it first.
                 if (MayBeIntegerSql(body, dynamicDecimals: false))
                     operand = new BinaryExpr(SqlBinaryOperator.Multiply, operand, new LiteralExpr(1.0m));
