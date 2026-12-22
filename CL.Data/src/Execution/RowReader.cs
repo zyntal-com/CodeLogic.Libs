@@ -101,6 +101,6 @@ internal static class RowReader
 
     private static class ScalarCache<T>
     {
-        public static readonly bool Value = DataTypeInference.IsBuiltIn(typeof(T)) || typeof(T) == typeof(object);
+        public static readonly bool Value = DataTypeInference.IsBuiltIn(typeof(T)) || typeof(T) == typeof(object) || BuiltInConverters.Scalar(typeof(T)) is not null;
     }
 }

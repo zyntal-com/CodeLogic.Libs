@@ -252,11 +252,18 @@ public static class ValueConversion
             };
         }
 
+        // MySqlConnector returns every BINARY(16) as a Guid, read in the order of its bytes.
+        if (target == typeof(byte[]) && value is Guid guid) return guid.ToByteArray(bigEndian: true);
+
         if (target == typeof(byte[]) && value is string s)
             return System.Text.Encoding.UTF8.GetBytes(s);
 
         if (value is IConvertible && typeof(IConvertible).IsAssignableFrom(target))
             return Convert.ChangeType(value, target, CultureInfo.InvariantCulture);
+
+        // A type CL.Data stores in a form of its own (a scalar in raw SQL, an aggregate).
+        if ((BuiltInConverters.Scalar(target) ?? (value is string ? BuiltInConverters.Find(target) : null)) is { } builtIn)
+            return builtIn.FromStoreObject(FromDb(value, builtIn.StoreType)!);
 
         throw Unsupported(source, target);
     }

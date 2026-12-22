@@ -102,4 +102,48 @@ public sealed class StoredTypeContractTests
         var error = Assert.Throws<InvalidOperationException>(() => EntityMap.Create(typeof(object), new TableAttribute(), [column]));   // data.validation to the caller
         Assert.Contains(nameof(GuidToStringConverter), error.Message);
     }
+
+    public static TheoryData<Type> Unsupported => [typeof(object), typeof(Type), typeof(Action), typeof(Stream), typeof(List<Stream>), typeof(int[,]), typeof(StoredTypeContractTests)];
+
+    [Theory]
+    [MemberData(nameof(Unsupported))]
+    public void A_type_that_cannot_be_stored_is_refused(Type type)
+    {
+        var error = Assert.Throws<InvalidOperationException>(() => EntityMap.Create(typeof(object), new TableAttribute(), [GeneratedMapping.Column("Value", type, true, [])]));
+        Assert.Contains("cannot store", error.Message);
+
+        // Not a table: a row that is only read may have such a property. A native type leaves it to the driver.
+        EntityMap.Create(typeof(object), null, [GeneratedMapping.Column("Value", type, true, [])]);
+        EntityMap.Create(typeof(object), new TableAttribute(), [GeneratedMapping.Column("Value", type, true, [new PostgresColumnAttribute { Type = "hstore" }])]);
+    }
+
+    [Fact]
+    public void A_data_type_that_does_not_fit_the_stored_form_is_refused()
+    {
+        ColumnMap Column(Type type, DataType dataType) => GeneratedMapping.Column("Value", type, true, [new ColumnAttribute { DataType = dataType }]);
+        Assert.Throws<InvalidOperationException>(() => EntityMap.Create(typeof(object), new TableAttribute(), [Column(typeof(Int128), DataType.String)]));
+        Assert.Throws<InvalidOperationException>(() => EntityMap.Create(typeof(object), new TableAttribute(), [Column(typeof(Uri), DataType.Blob)]));
+        EntityMap.Create(typeof(object), new TableAttribute(), [Column(typeof(Uri), DataType.Text)]);
+        EntityMap.Create(typeof(object), new TableAttribute(), [Column(typeof(List<int>), DataType.Text)]);
+    }
+
+    [Fact]
+    public void A_registered_converter_wins_over_the_built_in_form()
+    {
+        ValueConverters.Register(new HostConverter());
+        try
+        {
+            Assert.IsType<HostConverter>(GeneratedMapping.Column("Value", typeof(System.Net.Mail.MailAddress), true, []).Converter);
+        }
+        finally
+        {
+            ValueConverters.Unregister(typeof(System.Net.Mail.MailAddress));
+        }
+    }
+
+    private sealed class HostConverter : ValueConverter<System.Net.Mail.MailAddress, string>
+    {
+        public override string ToStore(System.Net.Mail.MailAddress value) => value.Address;
+        public override System.Net.Mail.MailAddress FromStore(string value) => new(value);
+    }
 }

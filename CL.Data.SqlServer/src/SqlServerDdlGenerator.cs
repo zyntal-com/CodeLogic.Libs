@@ -90,6 +90,9 @@ public sealed class SqlServerDdlGenerator(SqlDialect dialect) : DdlGenerator(dia
     }
 
     /// <inheritdoc />
+    protected override string BinaryLiteral(string hex) => "0x" + hex;
+
+    /// <inheritdoc />
     protected override string ImplicitDefault(ColumnSchema column) =>
         column.StoreType.StartsWith("bool", StringComparison.Ordinal) ? "0"
         : IsBinary(column) ? "0x"   // there is no implicit conversion from text (error 257)

@@ -40,6 +40,40 @@ The exact values are pinned by tests on MySQL, PostgreSQL, SQL Server and SQLite
 
 MySQL tables created before 5.0.140 have a signed `TINYINT` for a `byte`. They stay readable and hold 0 to 127.
 
+### Types stored in a form of their own
+
+These C# types have no column type in any database. CL.Data stores them the same way on all four, without a converter.
+
+| C# type | Stored as | Column |
+|---|---|---|
+| `Half` | `float` | as `float` |
+| `nint`, `nuint` | `long`, `ulong` | as `long`, `ulong` |
+| `Int128`, `UInt128` | 16 bytes that sort like the numbers | `FixedBinary(16)` |
+| `BigInteger` | bytes that sort like the numbers | `Binary(255)`, about 600 digits; `Size = -1` for more |
+| `Complex`, `Range` | two numbers, `1.5;-2` | `String(64)`, `String(32)` |
+| `Rune`, `Index`, `BitVector32`, `Color` | an `int` (an index from the end is negative; a color is its ARGB value) | as `int` |
+| `char[]`, `StringBuilder`, `Memory<char>`, `ReadOnlyMemory<char>` | text | as `string` |
+| `Uri` | the text it was made from | `String(2048)` |
+| `Version` | `0000000001.0000000010` for 1.10, so text order is version order | `String(43)` |
+| `CultureInfo`, `TimeZoneInfo`, `Encoding` | its name or id | `String(100)`, `String(100)`, `String(40)` |
+| `MailAddress` | `"Name" <a@example.com>` | `String(320)` |
+| `IPAddress`, `IPNetwork`, `IPEndPoint`, `PhysicalAddress` | its text | `String(64)` |
+| `Memory<byte>`, `ReadOnlyMemory<byte>`, `ArraySegment<byte>`, `ImmutableArray<byte>` | bytes | as `byte[]` |
+| `BitArray` | four bytes with the number of bits, then the bits | as `byte[]` |
+| `Point`, `Size`, `Rectangle` (and `PointF`, `SizeF`, `RectangleF`), `Vector2`, `Vector3`, `Vector4`, `Quaternion` | its numbers, `1;2;3;4` | `String(64)` or `String(80)` |
+| `XDocument`, `XElement`, `XmlDocument` | XML without its declaration | `Xml` |
+| `JsonDocument`, `JsonElement`, `JsonNode`, `JsonObject`, `JsonArray`, `JsonValue` | JSON | `Json` |
+| arrays, lists, sets, queues, dictionaries, tuples and `KeyValuePair` of simple values | JSON | `Json` |
+
+- **Collections:** the array `T[]` (also `T[][]`), the common generic collections, their interfaces and the immutable ones. The values can be any type of the first table, most of this one, or another such collection. Dictionary keys can be text, whole numbers, `Guid`, `DateOnly` or an enum.
+- **Your own classes** are stored as JSON when you ask for it: `[Column(DataType = DataType.Json)] public Address Address { get; set; }`.
+- **Inside JSON**, times are UTC, and `decimal`, `Int128`, `UInt128` and `BigInteger` are texts, because a database's JSON type can round numbers.
+- **Filters and sorting** work where C# has them. The database cannot calculate with bytes or text: `Sum` or `+` on an `Int128`, `UInt128`, `BigInteger` or `Complex` is `data.translation_failed`.
+- **Native AOT:** collections and your own classes need `ValueConverters.RegisterJson` with a source-generated serializer.
+- **A native type** (`NativeType`, `[PostgresColumn(Type = "integer[]")]`) leaves the value to the driver, as before.
+
+**Everything else is refused** when the table is first used (`data.validation`): `object`, `Type`, streams, delegates, `int[,]`, stacks, and your own classes without `DataType.Json`. Mark such a property `[Ignore]`, store it as JSON, or give it a converter.
+
 ### Chosen with `DataType`
 
 | `DataType` | MySQL | PostgreSQL | SQL Server | SQLite |
@@ -80,6 +114,7 @@ MySQL tables created before 5.0.140 have a signed `TINYINT` for a `byte`. They s
 |---|---|
 | `bool` | a number (not 0 is true), `"1"`, `"true"`, `"false"` |
 | `Guid` | 16 bytes in .NET byte order, or text |
+| `Version`, `Uri`, `IPAddress` and the other text forms | the usual text, for example `1.10` |
 | `DateTime`, `DateTimeOffset` | each other and text; without a time zone it is UTC, and the result always is |
 | `DateOnly`, `TimeOnly` | date and time values, and text |
 | `TimeSpan` | text and ticks |

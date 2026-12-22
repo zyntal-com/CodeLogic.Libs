@@ -60,8 +60,9 @@ public abstract class SqlParameterValue
         if (column is not null && column.ValueType.IsEnum && value.GetType() != column.ValueType && value is IConvertible)
             value = Enum.ToObject(column.ValueType, value);
         var converter = column?.Converter;
+        if (converter is BuiltInConverter builtIn) value = builtIn.Coerce(value);
         if (converter is null || !converter.ModelType.IsInstanceOfType(value))
-            ValueConverters.TryGet(value.GetType(), out converter);
+            if (!ValueConverters.TryGet(value.GetType(), out converter)) converter = BuiltInConverters.Raw(value.GetType());
         if (converter is not null) return new Boxed(converter.ToStoreObject(value), column);
         if (value is Enum e)
             return new Boxed(Convert.ChangeType(e, Enum.GetUnderlyingType(e.GetType()), System.Globalization.CultureInfo.InvariantCulture), column);
@@ -83,6 +84,7 @@ public abstract class SqlParameterValue
         {
             if (value is null) return types.CreateParameter(name, value, null);
             if (ValueConverters.TryGet(typeof(T) == typeof(object) ? value.GetType() : typeof(T), out var converter)) return types.CreateParameter(name, converter.ToStoreObject(value), null);
+            if (BuiltInConverters.Raw(value.GetType()) is { } builtIn) return types.CreateParameter(name, builtIn.ToStoreObject(value), null);
             // An enum without a converter is stored as its number, and not every driver accepts the enum itself.
             return value is Enum ? ForColumn(value, null).Create(types, name) : types.CreateParameter(name, value, null);
         }

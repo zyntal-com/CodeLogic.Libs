@@ -378,3 +378,264 @@ DataType	Xml	LONGTEXT
 DataType	RowVersion	BIGINT
 DataType	Geometry	GEOMETRY
 DataType	Geography	GEOMETRY
+(int,string)	(1, a)	[{"Item1": 1, "Item2": "a"}]
+(int,string)	(1, a)	reads (1, a)
+(int,string)	COLUMN	json
+ArraySegment<byte>	COLUMN	longblob
+ArraySegment<byte>	{2|3}	0x0203
+ArraySegment<byte>	{2|3}	reads {2|3}
+BigInteger	-1000000000000000000000000000000000000000000000000000000000000	0x7FFFFFE760B0D8D9E865DDBAFE289DBDD36B9A6F26EFFFFFFFFFFFFFFF
+BigInteger	-1000000000000000000000000000000000000000000000000000000000000	reads -1000000000000000000000000000000000000000000000000000000000000
+BigInteger	-256	0x7FFFFFFEFEFF
+BigInteger	-256	reads -256
+BigInteger	0	0x80000000
+BigInteger	0	reads 0
+BigInteger	1000000000000000000000000000000000000000000000000000000000000	0x800000199F4F2726179A224501D762422C946590D91000000000000000
+BigInteger	1000000000000000000000000000000000000000000000000000000000000	reads 1000000000000000000000000000000000000000000000000000000000000
+BigInteger	387468153265739019458506012861294903869310567498577685574793... (761 characters)	REFUSED data.value_out_of_range
+BigInteger	COLUMN	varbinary(255)
+BitArray	COLUMN	longblob
+BitArray	{True|False|True|False|False|False|False|False|True}	0x000000090501
+BitArray	{True|False|True|False|False|False|False|False|True}	reads {True|False|True|False|False|False|False|False|True}
+BitArray	{}	0x00000000
+BitArray	{}	reads {}
+BitVector32	BitVector32{11111111111111111111111111111110}	[-2]
+BitVector32	BitVector32{11111111111111111111111111111110}	reads BitVector32{11111111111111111111111111111110}
+BitVector32	COLUMN	int
+Color	COLUMN	int
+Color	Color [A=128, R=1, G=2, B=3]	[-2147417597]
+Color	Color [A=128, R=1, G=2, B=3]	reads Color [A=128, R=1, G=2, B=3]
+Complex	<1.5; -2>	[1.5;-2]
+Complex	<1.5; -2>	reads <1.5; -2>
+Complex	COLUMN	varchar(64) utf8mb4_unicode_ci
+CultureInfo		[]
+CultureInfo		reads 
+CultureInfo	COLUMN	varchar(100) utf8mb4_unicode_ci
+CultureInfo	da-DK	[da-DK]
+CultureInfo	da-DK	reads da-DK
+Dictionary<int,string>	COLUMN	json
+Dictionary<int,string>	{[1, a]}	[{"1": "a"}]
+Dictionary<int,string>	{[1, a]}	reads {[1, a]}
+Dictionary<string,List<int>>	COLUMN	json
+Dictionary<string,List<int>>	{[a, System.Collections.Generic.List`1[System.Int32]]}	[{"a": [1]}]
+Dictionary<string,List<int>>	{[a, System.Collections.Generic.List`1[System.Int32]]}	reads {[a, System.Collections.Generic.List`1[System.Int32]]}
+Dictionary<string,int>	COLUMN	json
+Dictionary<string,int>	{[a, 1]}	[{"a": 1}]
+Dictionary<string,int>	{[a, 1]}	reads {[a, 1]}
+Encoding	COLUMN	varchar(40) utf8mb4_unicode_ci
+Encoding	iso-8859-1	[iso-8859-1]
+Encoding	iso-8859-1	reads iso-8859-1
+Encoding	utf-8	[utf-8]
+Encoding	utf-8	reads utf-8
+Half	-65500	[-65504]
+Half	-65500	reads -65500
+Half	1.5	[1.5]
+Half	1.5	reads 1.5
+Half	6E-08	[5.96046e-8]
+Half	6E-08	reads 6E-08
+Half	COLUMN	float
+HashSet<string>	COLUMN	json
+HashSet<string>	{a}	[["a"]]
+HashSet<string>	{a}	reads {a}
+IPAddress	10.0.0.1	[10.0.0.1]
+IPAddress	10.0.0.1	reads 10.0.0.1
+IPAddress	2001:db8::1	[2001:db8::1]
+IPAddress	2001:db8::1	reads 2001:db8::1
+IPAddress	COLUMN	varchar(64) utf8mb4_unicode_ci
+IPEndPoint	127.0.0.1:80	[127.0.0.1:80]
+IPEndPoint	127.0.0.1:80	reads 127.0.0.1:80
+IPEndPoint	COLUMN	varchar(64) utf8mb4_unicode_ci
+IPNetwork	10.0.0.0/8	[10.0.0.0/8]
+IPNetwork	10.0.0.0/8	reads 10.0.0.0/8
+IPNetwork	COLUMN	varchar(64) utf8mb4_unicode_ci
+IReadOnlyList<string>	COLUMN	json
+IReadOnlyList<string>	{a}	[["a"]]
+IReadOnlyList<string>	{a}	reads {a}
+ImmutableArray<byte>	COLUMN	longblob
+ImmutableArray<byte>	{1|2}	0x0102
+ImmutableArray<byte>	{1|2}	reads {1|2}
+ImmutableArray<int>	COLUMN	json
+ImmutableArray<int>	{1|2}	[[1, 2]]
+ImmutableArray<int>	{1|2}	reads {1|2}
+ImmutableArray<int>	{}	[[]]
+ImmutableArray<int>	{}	reads {}
+Index	3	[3]
+Index	3	reads 3
+Index	COLUMN	int
+Index	^3	[-4]
+Index	^3	reads ^3
+Int128	-1	0x7FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF
+Int128	-1	reads -1
+Int128	-170141183460469231731687303715884105728	0x00000000000000000000000000000000
+Int128	-170141183460469231731687303715884105728	reads -170141183460469231731687303715884105728
+Int128	0	0x80000000000000000000000000000000
+Int128	0	reads 0
+Int128	170141183460469231731687303715884105727	0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF
+Int128	170141183460469231731687303715884105727	reads 170141183460469231731687303715884105727
+Int128	COLUMN	binary(16)
+JsonArray	COLUMN	json
+JsonArray	[1,2]	[[1, 2]]
+JsonArray	[1,2]	reads [1,2]
+JsonDocument	COLUMN	json
+JsonDocument	{"a": 1}	[{"a": 1}]
+JsonDocument	{"a": 1}	reads {"a": 1}
+JsonElement	COLUMN	json
+JsonElement	{"a": 1}	[{"a": 1}]
+JsonElement	{"a": 1}	reads {"a": 1}
+JsonNode	COLUMN	json
+JsonNode	[1,2]	[[1, 2]]
+JsonNode	[1,2]	reads [1,2]
+JsonObject	COLUMN	json
+JsonObject	{"a":1}	[{"a": 1}]
+JsonObject	{"a":1}	reads {"a":1}
+KeyValuePair<string,int>	COLUMN	json
+KeyValuePair<string,int>	[a, 1]	[{"Key": "a", "Value": 1}]
+KeyValuePair<string,int>	[a, 1]	reads [a, 1]
+List<DateTime>	COLUMN	json
+List<DateTime>	{2026-03-04T05:06:07.0000000Z|2026-03-04T05:06:07.0000000}	[["2026-03-04T05:06:07Z", "2026-03-04T05:06:07Z"]]
+List<DateTime>	{2026-03-04T05:06:07.0000000Z|2026-03-04T05:06:07.0000000}	reads {2026-03-04T05:06:07.0000000Z|2026-03-04T05:06:07.0000000Z}
+List<DateTimeOffset>	COLUMN	json
+List<DateTimeOffset>	{2026-03-04T05:06:07.0000000+02:00}	[["2026-03-04T03:06:07+00:00"]]
+List<DateTimeOffset>	{2026-03-04T05:06:07.0000000+02:00}	reads {2026-03-04T03:06:07.0000000+00:00}
+List<Guid>	COLUMN	json
+List<Guid>	{00112233-4455-6677-8899-aabbccddeeff}	[["00112233-4455-6677-8899-aabbccddeeff"]]
+List<Guid>	{00112233-4455-6677-8899-aabbccddeeff}	reads {00112233-4455-6677-8899-aabbccddeeff}
+List<Int128>	COLUMN	json
+List<Int128>	{170141183460469231731687303715884105727}	[["170141183460469231731687303715884105727"]]
+List<Int128>	{170141183460469231731687303715884105727}	reads {170141183460469231731687303715884105727}
+List<TimeSpan>	COLUMN	json
+List<TimeSpan>	{1.01:00:00}	[["1.01:00:00"]]
+List<TimeSpan>	{1.01:00:00}	reads {1.01:00:00}
+List<decimal>	COLUMN	json
+List<decimal>	{1234567890123456.789|1.50}	[["1234567890123456.789", "1.50"]]
+List<decimal>	{1234567890123456.789|1.50}	reads {1234567890123456.789|1.50}
+List<double>	COLUMN	json
+List<double>	{0.1|NaN}	[[0.1, "NaN"]]
+List<double>	{0.1|NaN}	reads {0.1|NaN}
+List<enum>	COLUMN	json
+List<enum>	{B}	[[2]]
+List<enum>	{B}	reads {B}
+List<int>	COLUMN	json
+List<int>	{1|2}	[[1, 2]]
+List<int>	{1|2}	reads {1|2}
+List<int>	{}	[[]]
+List<int>	{}	reads {}
+List<int?>	COLUMN	json
+List<int?>	{1|null}	[[1, null]]
+List<int?>	{1|null}	reads {1|null}
+MailAddress	"Name" <a@example.com>	["Name" <a@example.com>]
+MailAddress	"Name" <a@example.com>	reads "Name" <a@example.com>
+MailAddress	COLUMN	varchar(320) utf8mb4_unicode_ci
+Memory<byte>	0x00FF	0x00FF
+Memory<byte>	0x00FF	reads 0x00FF
+Memory<byte>	COLUMN	longblob
+PhysicalAddress	08002B010203	[08002B010203]
+PhysicalAddress	08002B010203	reads 08002B010203
+PhysicalAddress	COLUMN	varchar(64) utf8mb4_unicode_ci
+Point	COLUMN	varchar(64) utf8mb4_unicode_ci
+Point	{X=-1,Y=2}	[-1;2]
+Point	{X=-1,Y=2}	reads {X=-1,Y=2}
+PointF	COLUMN	varchar(64) utf8mb4_unicode_ci
+PointF	{X=0.1, Y=2}	[0.1;2]
+PointF	{X=0.1, Y=2}	reads {X=0.1, Y=2}
+Quaternion	COLUMN	varchar(80) utf8mb4_unicode_ci
+Quaternion	{X:0.1 Y:2 Z:3 W:4}	[0.1;2;3;4]
+Quaternion	{X:0.1 Y:2 Z:3 W:4}	reads {X:0.1 Y:2 Z:3 W:4}
+Range	1..^2	[1;-3]
+Range	1..^2	reads 1..^2
+Range	COLUMN	varchar(32) utf8mb4_unicode_ci
+ReadOnlyMemory<byte>	0x00FF	0x00FF
+ReadOnlyMemory<byte>	0x00FF	reads 0x00FF
+ReadOnlyMemory<byte>	COLUMN	longblob
+ReadOnlyMemory<char>	COLUMN	varchar(255) utf8mb4_unicode_ci
+ReadOnlyMemory<char>	text	[text]
+ReadOnlyMemory<char>	text	reads text
+Rectangle	COLUMN	varchar(64) utf8mb4_unicode_ci
+Rectangle	{X=1,Y=2,Width=3,Height=4}	[1;2;3;4]
+Rectangle	{X=1,Y=2,Width=3,Height=4}	reads {X=1,Y=2,Width=3,Height=4}
+RectangleF	COLUMN	varchar(80) utf8mb4_unicode_ci
+RectangleF	{X=0.1,Y=2,Width=3,Height=4}	[0.1;2;3;4]
+RectangleF	{X=0.1,Y=2,Width=3,Height=4}	reads {X=0.1,Y=2,Width=3,Height=4}
+Rune	COLUMN	int
+Rune	😀	[128512]
+Rune	😀	reads 😀
+Size	COLUMN	varchar(64) utf8mb4_unicode_ci
+Size	{Width=1, Height=2}	[1;2]
+Size	{Width=1, Height=2}	reads {Width=1, Height=2}
+SizeF	COLUMN	varchar(64) utf8mb4_unicode_ci
+SizeF	{Width=0.1, Height=2}	[0.1;2]
+SizeF	{Width=0.1, Height=2}	reads {Width=0.1, Height=2}
+StringBuilder	COLUMN	varchar(255) utf8mb4_unicode_ci
+StringBuilder	text	[text]
+StringBuilder	text	reads text
+TimeZoneInfo	COLUMN	varchar(100) utf8mb4_unicode_ci
+TimeZoneInfo	Europe/Copenhagen	[Europe/Copenhagen]
+TimeZoneInfo	Europe/Copenhagen	reads Europe/Copenhagen
+TimeZoneInfo	UTC	[UTC]
+TimeZoneInfo	UTC	reads UTC
+UInt128	0	0x00000000000000000000000000000000
+UInt128	0	reads 0
+UInt128	340282366920938463463374607431768211455	0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF
+UInt128	340282366920938463463374607431768211455	reads 340282366920938463463374607431768211455
+UInt128	COLUMN	binary(16)
+Uri	/relative	[/relative]
+Uri	/relative	reads /relative
+Uri	COLUMN	varchar(2048) utf8mb4_unicode_ci
+Uri	https://example.com/a?b=c#d	[https://example.com/a?b=c#d]
+Uri	https://example.com/a?b=c#d	reads https://example.com/a?b=c#d
+Vector2	<0.1, 2>	[0.1;2]
+Vector2	<0.1, 2>	reads <0.1, 2>
+Vector2	COLUMN	varchar(64) utf8mb4_unicode_ci
+Vector3	<0.1, 2, 3>	[0.1;2;3]
+Vector3	<0.1, 2, 3>	reads <0.1, 2, 3>
+Vector3	COLUMN	varchar(64) utf8mb4_unicode_ci
+Vector4	<0.1, 2, 3, 4>	[0.1;2;3;4]
+Vector4	<0.1, 2, 3, 4>	reads <0.1, 2, 3, 4>
+Vector4	COLUMN	varchar(80) utf8mb4_unicode_ci
+Version	1.10.0	[0000000001.0000000010.0000000000]
+Version	1.10.0	reads 1.10.0
+Version	1.2	[0000000001.0000000002]
+Version	1.2	reads 1.2
+Version	1.2.3.4	[0000000001.0000000002.0000000003.0000000004]
+Version	1.2.3.4	reads 1.2.3.4
+Version	COLUMN	varchar(43) utf8mb4_unicode_ci
+XDocument	<a><b>x</b></a>	[<a><b>x</b></a>]
+XDocument	<a><b>x</b></a>	reads <a><b>x</b></a>
+XDocument	COLUMN	longtext utf8mb4_unicode_ci
+XElement	<a><b>x</b></a>	[<a><b>x</b></a>]
+XElement	<a><b>x</b></a>	reads <a><b>x</b></a>
+XElement	COLUMN	longtext utf8mb4_unicode_ci
+XmlDocument	<a><b>x</b></a>	[<a><b>x</b></a>]
+XmlDocument	<a><b>x</b></a>	reads <a><b>x</b></a>
+XmlDocument	COLUMN	longtext utf8mb4_unicode_ci
+byte[] FixedBinary(16)	0x000102030405060708090A0B0C0D0EFF	0x000102030405060708090A0B0C0D0EFF
+byte[] FixedBinary(16)	0x000102030405060708090A0B0C0D0EFF	reads 0x000102030405060708090A0B0C0D0EFF
+byte[] FixedBinary(16)	COLUMN	binary(16)
+char[]	COLUMN	varchar(255) utf8mb4_unicode_ci
+char[]	{'a'|' '|'b'}	[a b]
+char[]	{'a'|' '|'b'}	reads {'a'|' '|'b'}
+class as Json	Aarhus 8000	[{"Zip": 8000, "City": "Aarhus"}]
+class as Json	Aarhus 8000	reads Aarhus 8000
+class as Json	COLUMN	json
+int[]	COLUMN	json
+int[]	{1|-2}	[[1, -2]]
+int[]	{1|-2}	reads {1|-2}
+int[]	{}	[[]]
+int[]	{}	reads {}
+int[][]	COLUMN	json
+int[][]	{{1}|{2|3}}	[[[1], [2, 3]]]
+int[][]	{{1}|{2|3}}	reads {{1}|{2|3}}
+nint	-5	[-5]
+nint	-5	reads -5
+nint	5	[5]
+nint	5	reads 5
+nint	COLUMN	bigint
+nuint	5	[5]
+nuint	5	reads 5
+nuint	COLUMN	bigint
+record as Json	COLUMN	json
+record as Json	LockMoney { Amount = 1.50, Currency = DKK }	[{"Amount": "1.50", "Currency": "DKK"}]
+record as Json	LockMoney { Amount = 1.50, Currency = DKK }	reads LockMoney { Amount = 1.50, Currency = DKK }
+string[]	COLUMN	json
+string[]	{a|ø "q" <b>}	[["a", "ø \"q\" <b>"]]
+string[]	{a|ø "q" <b>}	reads {a|ø "q" <b>}

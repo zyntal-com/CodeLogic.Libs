@@ -273,7 +273,7 @@ public sealed class SqlServerTypeMapper : ITypeMapper
         switch (value)
         {
             // An untyped NULL is sent as nvarchar, which varbinary columns refuse.
-            case null when typeof(TValue) == typeof(byte[]) || column?.ValueType == typeof(byte[]):
+            case null when typeof(TValue) == typeof(byte[]) || (column?.Converter?.StoreType ?? column?.ValueType) == typeof(byte[]):
                 return new SqlParameter(name, SqlDbType.VarBinary, -1) { Value = DBNull.Value };
             case null:
                 return new SqlParameter(name, DBNull.Value);

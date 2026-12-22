@@ -380,3 +380,265 @@ DataType	Xml	xml
 DataType	RowVersion	bigint
 DataType	Geometry	bytea
 DataType	Geography	bytea
+(int,string)	(1, a)	[{"Item1": 1, "Item2": "a"}]
+(int,string)	(1, a)	reads (1, a)
+(int,string)	COLUMN	jsonb
+ArraySegment<byte>	COLUMN	bytea
+ArraySegment<byte>	{2|3}	[\x0203]
+ArraySegment<byte>	{2|3}	reads {2|3}
+BigInteger	-1000000000000000000000000000000000000000000000000000000000000	[\x7fffffe760b0d8d9e865ddbafe289dbdd36b9a6f26efffffffffffffff]
+BigInteger	-1000000000000000000000000000000000000000000000000000000000000	reads -1000000000000000000000000000000000000000000000000000000000000
+BigInteger	-256	[\x7ffffffefeff]
+BigInteger	-256	reads -256
+BigInteger	0	[\x80000000]
+BigInteger	0	reads 0
+BigInteger	1000000000000000000000000000000000000000000000000000000000000	[\x800000199f4f2726179a224501d762422c946590d91000000000000000]
+BigInteger	1000000000000000000000000000000000000000000000000000000000000	reads 1000000000000000000000000000000000000000000000000000000000000
+BigInteger	387468153265739019458506012861294903869310567498577685574793... (761 characters)	[\x8000013c625236bd06dc1b5e5ac0dca8bed23606153d6db39850cde82... (644 characters)
+BigInteger	387468153265739019458506012861294903869310567498577685574793... (761 characters)	reads 387468153265739019458506012861294903869310567498577685574793... (761 characters)
+BigInteger	COLUMN	bytea
+BitArray	COLUMN	bytea
+BitArray	{True|False|True|False|False|False|False|False|True}	[\x000000090501]
+BitArray	{True|False|True|False|False|False|False|False|True}	reads {True|False|True|False|False|False|False|False|True}
+BitArray	{}	[\x00000000]
+BitArray	{}	reads {}
+BitVector32	BitVector32{11111111111111111111111111111110}	[-2]
+BitVector32	BitVector32{11111111111111111111111111111110}	reads BitVector32{11111111111111111111111111111110}
+BitVector32	COLUMN	integer
+Color	COLUMN	integer
+Color	Color [A=128, R=1, G=2, B=3]	[-2147417597]
+Color	Color [A=128, R=1, G=2, B=3]	reads Color [A=128, R=1, G=2, B=3]
+Complex	<1.5; -2>	[1.5;-2]
+Complex	<1.5; -2>	reads <1.5; -2>
+Complex	COLUMN	character varying(64)
+CultureInfo		[]
+CultureInfo		reads 
+CultureInfo	COLUMN	character varying(100)
+CultureInfo	da-DK	[da-DK]
+CultureInfo	da-DK	reads da-DK
+Dictionary<int,string>	COLUMN	jsonb
+Dictionary<int,string>	{[1, a]}	[{"1": "a"}]
+Dictionary<int,string>	{[1, a]}	reads {[1, a]}
+Dictionary<string,List<int>>	COLUMN	jsonb
+Dictionary<string,List<int>>	{[a, System.Collections.Generic.List`1[System.Int32]]}	[{"a": [1]}]
+Dictionary<string,List<int>>	{[a, System.Collections.Generic.List`1[System.Int32]]}	reads {[a, System.Collections.Generic.List`1[System.Int32]]}
+Dictionary<string,int>	COLUMN	jsonb
+Dictionary<string,int>	{[a, 1]}	[{"a": 1}]
+Dictionary<string,int>	{[a, 1]}	reads {[a, 1]}
+Encoding	COLUMN	character varying(40)
+Encoding	iso-8859-1	[iso-8859-1]
+Encoding	iso-8859-1	reads iso-8859-1
+Encoding	utf-8	[utf-8]
+Encoding	utf-8	reads utf-8
+Half	-65500	[-65504]
+Half	-65500	reads -65500
+Half	1.5	[1.5]
+Half	1.5	reads 1.5
+Half	6E-08	[5.9604645e-08]
+Half	6E-08	reads 6E-08
+Half	COLUMN	real
+HashSet<string>	COLUMN	jsonb
+HashSet<string>	{a}	[["a"]]
+HashSet<string>	{a}	reads {a}
+IPAddress	10.0.0.1	[10.0.0.1]
+IPAddress	10.0.0.1	reads 10.0.0.1
+IPAddress	2001:db8::1	[2001:db8::1]
+IPAddress	2001:db8::1	reads 2001:db8::1
+IPAddress	COLUMN	character varying(64)
+IPEndPoint	127.0.0.1:80	[127.0.0.1:80]
+IPEndPoint	127.0.0.1:80	reads 127.0.0.1:80
+IPEndPoint	COLUMN	character varying(64)
+IPNetwork	10.0.0.0/8	[10.0.0.0/8]
+IPNetwork	10.0.0.0/8	reads 10.0.0.0/8
+IPNetwork	COLUMN	character varying(64)
+IReadOnlyList<string>	COLUMN	jsonb
+IReadOnlyList<string>	{a}	[["a"]]
+IReadOnlyList<string>	{a}	reads {a}
+ImmutableArray<byte>	COLUMN	bytea
+ImmutableArray<byte>	{1|2}	[\x0102]
+ImmutableArray<byte>	{1|2}	reads {1|2}
+ImmutableArray<int>	COLUMN	jsonb
+ImmutableArray<int>	{1|2}	[[1, 2]]
+ImmutableArray<int>	{1|2}	reads {1|2}
+ImmutableArray<int>	{}	[[]]
+ImmutableArray<int>	{}	reads {}
+Index	3	[3]
+Index	3	reads 3
+Index	COLUMN	integer
+Index	^3	[-4]
+Index	^3	reads ^3
+Int128	-1	[\x7fffffffffffffffffffffffffffffff]
+Int128	-1	reads -1
+Int128	-170141183460469231731687303715884105728	[\x00000000000000000000000000000000]
+Int128	-170141183460469231731687303715884105728	reads -170141183460469231731687303715884105728
+Int128	0	[\x80000000000000000000000000000000]
+Int128	0	reads 0
+Int128	170141183460469231731687303715884105727	[\xffffffffffffffffffffffffffffffff]
+Int128	170141183460469231731687303715884105727	reads 170141183460469231731687303715884105727
+Int128	COLUMN	bytea
+JsonArray	COLUMN	jsonb
+JsonArray	[1,2]	[[1, 2]]
+JsonArray	[1,2]	reads [1,2]
+JsonDocument	COLUMN	jsonb
+JsonDocument	{"a": 1}	[{"a": 1}]
+JsonDocument	{"a": 1}	reads {"a": 1}
+JsonElement	COLUMN	jsonb
+JsonElement	{"a": 1}	[{"a": 1}]
+JsonElement	{"a": 1}	reads {"a": 1}
+JsonNode	COLUMN	jsonb
+JsonNode	[1,2]	[[1, 2]]
+JsonNode	[1,2]	reads [1,2]
+JsonObject	COLUMN	jsonb
+JsonObject	{"a":1}	[{"a": 1}]
+JsonObject	{"a":1}	reads {"a":1}
+KeyValuePair<string,int>	COLUMN	jsonb
+KeyValuePair<string,int>	[a, 1]	[{"Key": "a", "Value": 1}]
+KeyValuePair<string,int>	[a, 1]	reads [a, 1]
+List<DateTime>	COLUMN	jsonb
+List<DateTime>	{2026-03-04T05:06:07.0000000Z|2026-03-04T05:06:07.0000000}	[["2026-03-04T05:06:07Z", "2026-03-04T05:06:07Z"]]
+List<DateTime>	{2026-03-04T05:06:07.0000000Z|2026-03-04T05:06:07.0000000}	reads {2026-03-04T05:06:07.0000000Z|2026-03-04T05:06:07.0000000Z}
+List<DateTimeOffset>	COLUMN	jsonb
+List<DateTimeOffset>	{2026-03-04T05:06:07.0000000+02:00}	[["2026-03-04T03:06:07+00:00"]]
+List<DateTimeOffset>	{2026-03-04T05:06:07.0000000+02:00}	reads {2026-03-04T03:06:07.0000000+00:00}
+List<Guid>	COLUMN	jsonb
+List<Guid>	{00112233-4455-6677-8899-aabbccddeeff}	[["00112233-4455-6677-8899-aabbccddeeff"]]
+List<Guid>	{00112233-4455-6677-8899-aabbccddeeff}	reads {00112233-4455-6677-8899-aabbccddeeff}
+List<Int128>	COLUMN	jsonb
+List<Int128>	{170141183460469231731687303715884105727}	[["170141183460469231731687303715884105727"]]
+List<Int128>	{170141183460469231731687303715884105727}	reads {170141183460469231731687303715884105727}
+List<TimeSpan>	COLUMN	jsonb
+List<TimeSpan>	{1.01:00:00}	[["1.01:00:00"]]
+List<TimeSpan>	{1.01:00:00}	reads {1.01:00:00}
+List<decimal>	COLUMN	jsonb
+List<decimal>	{1234567890123456.789|1.50}	[["1234567890123456.789", "1.50"]]
+List<decimal>	{1234567890123456.789|1.50}	reads {1234567890123456.789|1.50}
+List<double>	COLUMN	jsonb
+List<double>	{0.1|NaN}	[[0.1, "NaN"]]
+List<double>	{0.1|NaN}	reads {0.1|NaN}
+List<enum>	COLUMN	jsonb
+List<enum>	{B}	[[2]]
+List<enum>	{B}	reads {B}
+List<int>	COLUMN	jsonb
+List<int>	{1|2}	[[1, 2]]
+List<int>	{1|2}	reads {1|2}
+List<int>	{}	[[]]
+List<int>	{}	reads {}
+List<int?>	COLUMN	jsonb
+List<int?>	{1|null}	[[1, null]]
+List<int?>	{1|null}	reads {1|null}
+MailAddress	"Name" <a@example.com>	["Name" <a@example.com>]
+MailAddress	"Name" <a@example.com>	reads "Name" <a@example.com>
+MailAddress	COLUMN	character varying(320)
+Memory<byte>	0x00FF	[\x00ff]
+Memory<byte>	0x00FF	reads 0x00FF
+Memory<byte>	COLUMN	bytea
+PhysicalAddress	08002B010203	[08002B010203]
+PhysicalAddress	08002B010203	reads 08002B010203
+PhysicalAddress	COLUMN	character varying(64)
+Point	COLUMN	character varying(64)
+Point	{X=-1,Y=2}	[-1;2]
+Point	{X=-1,Y=2}	reads {X=-1,Y=2}
+PointF	COLUMN	character varying(64)
+PointF	{X=0.1, Y=2}	[0.1;2]
+PointF	{X=0.1, Y=2}	reads {X=0.1, Y=2}
+Quaternion	COLUMN	character varying(80)
+Quaternion	{X:0.1 Y:2 Z:3 W:4}	[0.1;2;3;4]
+Quaternion	{X:0.1 Y:2 Z:3 W:4}	reads {X:0.1 Y:2 Z:3 W:4}
+Range	1..^2	[1;-3]
+Range	1..^2	reads 1..^2
+Range	COLUMN	character varying(32)
+ReadOnlyMemory<byte>	0x00FF	[\x00ff]
+ReadOnlyMemory<byte>	0x00FF	reads 0x00FF
+ReadOnlyMemory<byte>	COLUMN	bytea
+ReadOnlyMemory<char>	COLUMN	character varying(255)
+ReadOnlyMemory<char>	text	[text]
+ReadOnlyMemory<char>	text	reads text
+Rectangle	COLUMN	character varying(64)
+Rectangle	{X=1,Y=2,Width=3,Height=4}	[1;2;3;4]
+Rectangle	{X=1,Y=2,Width=3,Height=4}	reads {X=1,Y=2,Width=3,Height=4}
+RectangleF	COLUMN	character varying(80)
+RectangleF	{X=0.1,Y=2,Width=3,Height=4}	[0.1;2;3;4]
+RectangleF	{X=0.1,Y=2,Width=3,Height=4}	reads {X=0.1,Y=2,Width=3,Height=4}
+Rune	COLUMN	integer
+Rune	😀	[128512]
+Rune	😀	reads 😀
+Size	COLUMN	character varying(64)
+Size	{Width=1, Height=2}	[1;2]
+Size	{Width=1, Height=2}	reads {Width=1, Height=2}
+SizeF	COLUMN	character varying(64)
+SizeF	{Width=0.1, Height=2}	[0.1;2]
+SizeF	{Width=0.1, Height=2}	reads {Width=0.1, Height=2}
+StringBuilder	COLUMN	character varying(255)
+StringBuilder	text	[text]
+StringBuilder	text	reads text
+TimeZoneInfo	COLUMN	character varying(100)
+TimeZoneInfo	Europe/Copenhagen	[Europe/Copenhagen]
+TimeZoneInfo	Europe/Copenhagen	reads Europe/Copenhagen
+TimeZoneInfo	UTC	[UTC]
+TimeZoneInfo	UTC	reads UTC
+UInt128	0	[\x00000000000000000000000000000000]
+UInt128	0	reads 0
+UInt128	340282366920938463463374607431768211455	[\xffffffffffffffffffffffffffffffff]
+UInt128	340282366920938463463374607431768211455	reads 340282366920938463463374607431768211455
+UInt128	COLUMN	bytea
+Uri	/relative	[/relative]
+Uri	/relative	reads /relative
+Uri	COLUMN	character varying(2048)
+Uri	https://example.com/a?b=c#d	[https://example.com/a?b=c#d]
+Uri	https://example.com/a?b=c#d	reads https://example.com/a?b=c#d
+Vector2	<0.1, 2>	[0.1;2]
+Vector2	<0.1, 2>	reads <0.1, 2>
+Vector2	COLUMN	character varying(64)
+Vector3	<0.1, 2, 3>	[0.1;2;3]
+Vector3	<0.1, 2, 3>	reads <0.1, 2, 3>
+Vector3	COLUMN	character varying(64)
+Vector4	<0.1, 2, 3, 4>	[0.1;2;3;4]
+Vector4	<0.1, 2, 3, 4>	reads <0.1, 2, 3, 4>
+Vector4	COLUMN	character varying(80)
+Version	1.10.0	[0000000001.0000000010.0000000000]
+Version	1.10.0	reads 1.10.0
+Version	1.2	[0000000001.0000000002]
+Version	1.2	reads 1.2
+Version	1.2.3.4	[0000000001.0000000002.0000000003.0000000004]
+Version	1.2.3.4	reads 1.2.3.4
+Version	COLUMN	character varying(43)
+XDocument	<a><b>x</b></a>	[<a><b>x</b></a>]
+XDocument	<a><b>x</b></a>	reads <a><b>x</b></a>
+XDocument	COLUMN	xml
+XElement	<a><b>x</b></a>	[<a><b>x</b></a>]
+XElement	<a><b>x</b></a>	reads <a><b>x</b></a>
+XElement	COLUMN	xml
+XmlDocument	<a><b>x</b></a>	[<a><b>x</b></a>]
+XmlDocument	<a><b>x</b></a>	reads <a><b>x</b></a>
+XmlDocument	COLUMN	xml
+byte[] FixedBinary(16)	0x000102030405060708090A0B0C0D0EFF	[\x000102030405060708090a0b0c0d0eff]
+byte[] FixedBinary(16)	0x000102030405060708090A0B0C0D0EFF	reads 0x000102030405060708090A0B0C0D0EFF
+byte[] FixedBinary(16)	COLUMN	bytea
+char[]	COLUMN	character varying(255)
+char[]	{'a'|' '|'b'}	[a b]
+char[]	{'a'|' '|'b'}	reads {'a'|' '|'b'}
+class as Json	Aarhus 8000	[{"Zip": 8000, "City": "Aarhus"}]
+class as Json	Aarhus 8000	reads Aarhus 8000
+class as Json	COLUMN	jsonb
+int[]	COLUMN	jsonb
+int[]	{1|-2}	[[1, -2]]
+int[]	{1|-2}	reads {1|-2}
+int[]	{}	[[]]
+int[]	{}	reads {}
+int[][]	COLUMN	jsonb
+int[][]	{{1}|{2|3}}	[[[1], [2, 3]]]
+int[][]	{{1}|{2|3}}	reads {{1}|{2|3}}
+nint	-5	[-5]
+nint	-5	reads -5
+nint	5	[5]
+nint	5	reads 5
+nint	COLUMN	bigint
+nuint	5	[5]
+nuint	5	reads 5
+nuint	COLUMN	bigint
+record as Json	COLUMN	jsonb
+record as Json	LockMoney { Amount = 1.50, Currency = DKK }	[{"Amount": "1.50", "Currency": "DKK"}]
+record as Json	LockMoney { Amount = 1.50, Currency = DKK }	reads LockMoney { Amount = 1.50, Currency = DKK }
+string[]	COLUMN	jsonb
+string[]	{a|ø "q" <b>}	[["a", "ø \"q\" <b>"]]
+string[]	{a|ø "q" <b>}	reads {a|ø "q" <b>}

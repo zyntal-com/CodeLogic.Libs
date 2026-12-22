@@ -103,7 +103,10 @@ public sealed class ColumnMap
     /// <summary>Converter set on this column with <c>[Column(Converter = ...)]</c>.</summary>
     public ValueConverter? ExplicitConverter { get; init; }
 
-    /// <summary>The converter in effect: the column's own, else one registered for the property type, else null.</summary>
+    /// <summary>How CL.Data itself stores a type that has no column type of its own (<c>BigInteger</c>, a list, ...).</summary>
+    internal BuiltInConverter? BuiltIn { get; init; }
+
+    /// <summary>The converter in effect: the column's own, else one registered for the property type, else CL.Data's own for the type, else null.</summary>
     public ValueConverter? Converter
     {
         get
@@ -113,7 +116,7 @@ public sealed class ColumnMap
             var known = Volatile.Read(ref _registered);
             var version = ValueConverters.Version;
             if (known is not null && known.Version == version) return known.Converter;
-            ValueConverters.TryGet(ClrType, out var registered);
+            if (!ValueConverters.TryGet(ClrType, out var registered)) registered = BuiltIn;
             Volatile.Write(ref _registered, new RegisteredConverter(version, registered));
             return registered;
         }
@@ -141,7 +144,7 @@ public sealed class ColumnMap
         IsNullable = IsNullable || nullable, DataType = DataType, Size = Size, Precision = Precision, Scale = Scale, KeyOrder = KeyOrder,
         Unique = Unique, Indexed = Indexed, DefaultSql = DefaultSql, Comment = Comment, NativeType = NativeType, Roles = Roles,
         RetainDays = RetainDays, RetentionBatchSize = RetentionBatchSize, ForeignKey = ForeignKey, IndexAttributes = IndexAttributes,
-        ExplicitConverter = ExplicitConverter, Hints = Hints,
+        ExplicitConverter = ExplicitConverter, BuiltIn = BuiltIn, Hints = Hints,
     };
 
     /// <summary>Returns the provider hint of type <typeparamref name="THint"/>, if any.</summary>

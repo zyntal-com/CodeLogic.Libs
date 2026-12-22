@@ -313,6 +313,15 @@ public sealed class EntityMap
                      && c.DataType is DataType.String or DataType.FixedString or DataType.Text or DataType.Json or DataType.Xml))
             problems.Add($"'{column.PropertyName}' is a Guid with DataType.{column.DataType}. Leave the data type out, or store it as text with [Column(Converter = typeof(GuidToStringConverter))].");
 
+        foreach (var column in cols.Where(c => c.BuiltIn is { } form && ReferenceEquals(c.Converter, form) && !form.Fits(c.DataType)))
+            problems.Add($"'{column.PropertyName}' ({TypeName(column.ValueType)}) is stored as DataType.{column.BuiltIn!.StoreDataType} and does not fit DataType.{column.DataType}. Leave the data type out, or set a Converter.");
+
+        // Without this the table would get a text column no value can be written to, or none can be read from.
+        if (table is not null)
+            foreach (var column in cols.Where(c => c.DataType == DataType.Unspecified && c.NativeType is null && !c.Hints.Any(GeneratedMapping.HasNativeType)))
+                problems.Add($"'{column.PropertyName}' has the type {TypeName(column.ValueType)}, which CL.Data cannot store. Mark it [Ignore] if it is not a column, " +
+                             "store it as JSON with [Column(DataType = DataType.Json)], or set a Converter.");
+
         // Keys.
         var keys = cols.Where(c => c.Has(ColumnRoles.Key)).ToArray();
         if (keys.Length > 1)
@@ -421,6 +430,9 @@ public sealed class EntityMap
             return resolved.ToArray();
         }
     }
+
+    private static string TypeName(Type type) => type.IsGenericType
+        ? $"{type.Name.Split('`')[0]}<{string.Join(", ", type.GetGenericArguments().Select(TypeName))}>" : type.Name;
 
     private static string? RoleTypeProblem(ColumnRoles role, ColumnMap column)
     {

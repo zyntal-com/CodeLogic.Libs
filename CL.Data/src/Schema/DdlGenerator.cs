@@ -170,10 +170,23 @@ public class DdlGenerator(SqlDialect dialect)
 
     /// <summary><paramref name="column"/> as added to a table that may have rows: NOT NULL without a default gets an implicit one.</summary>
     protected ColumnSchema ColumnToAdd(ColumnSchema column) =>
-        !column.Nullable && column.DefaultSql is null && !column.Identity && Insertable(column) ? column with { DefaultSql = ImplicitDefault(column) } : column;
+        !column.Nullable && column.DefaultSql is null && !column.Identity && Insertable(column) ? column with { DefaultSql = DefaultOf(column) } : column;
 
     /// <summary><c>ADD COLUMN</c> (<c>ADD</c> on SQL Server).</summary>
     protected virtual string AddColumnKeyword => "ADD COLUMN";
+
+    private string DefaultOf(ColumnSchema column) => column.EmptyValue switch
+    {
+        string text => TextDefault(column, "'" + text.Replace("'", "''", StringComparison.Ordinal) + "'"),
+        byte[] bytes => BinaryLiteral(Convert.ToHexString(bytes)),
+        _ => ImplicitDefault(column),
+    };
+
+    /// <summary>A quoted text as the default of <paramref name="column"/>. Default: the text itself.</summary>
+    protected virtual string TextDefault(ColumnSchema column, string literal) => literal;
+
+    /// <summary>Bytes as a literal, from their hexadecimal digits. Default: <c>X'00FF'</c>.</summary>
+    protected virtual string BinaryLiteral(string hex) => "X'" + hex + "'";
 
     /// <summary>A default literal for adding a NOT NULL column to a table that has rows.</summary>
     protected virtual string ImplicitDefault(ColumnSchema column)
@@ -221,7 +234,7 @@ public class DdlGenerator(SqlDialect dialect)
     protected virtual IReadOnlyList<string> BackfillNulls(AlterColumnChange change)
     {
         if (!change.From.Nullable || change.To.Nullable || change.To.Identity) return [];
-        var value = change.To.DefaultSql ?? ImplicitDefault(change.To);
+        var value = change.To.DefaultSql ?? DefaultOf(change.To);
         return [$"UPDATE {Table(change.Table, change.Schema)} SET {Q(change.To.Name)} = {value} WHERE {Q(change.To.Name)} IS NULL"];
     }
 
