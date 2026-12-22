@@ -37,8 +37,8 @@ public sealed record ExtendedNvmOpenResult(uint Size, IReadOnlySet<NvmOperations
 /// <c>restoreNVMRaw700</c>, <c>toggleRF</c>, <c>stopWatchdog</c>), <c>controller/NVMIO.ts</c> (<c>trimNVMWriteAtEnd</c>)
 /// and <c>driver/Driver.ts</c> (<c>firmwareUpdateOTW500</c>, <c>softReset</c>, <c>ensureSerialAPI</c>).
 /// <para>
-/// Not ported: the NVM content parsers and converters (zwave-js <c>nvmedit</c>, <c>restoreNVM</c> with migration, the
-/// <c>nvm</c> adapter property) and the 700/800-series OTW update through the bootloader (<c>firmwareUpdateOTW700</c>).
+/// <c>restoreNVM</c> and the <c>nvm</c> property are in <c>ZWaveDriver.NvmConvert.cs</c>.
+/// Not ported: the 700/800-series OTW update through the bootloader (<c>firmwareUpdateOTW700</c>).
 /// zwave-js picks a smaller first 500-series chunk size for a few sticks by manufacturer/product ID; here no quirk
 /// depends on the device, so pass <c>maxChunkSize: 48</c> for sticks that misbehave with large reads (zwave-js lists
 /// the Aeotec Z-Stick Gen5 and the Z-Wave.me UZB). zwave-js also skips the soft reset on some 500-series sticks by
@@ -292,7 +292,10 @@ public sealed partial class ZWaveDriver
     /// The size shrinks to what the controller actually returns, and falls back to 48 when it returns nothing.
     /// </param>
     /// <param name="cancellationToken">Cancels the backup (the radio is still turned back on).</param>
-    /// <returns>The raw NVM. Restore it with <see cref="RestoreNvmRawAsync"/> on the same controller type.</returns>
+    /// <returns>
+    /// The raw NVM. <see cref="RestoreNvmAsync"/> restores it on any controller, <see cref="RestoreNvmRawAsync"/> on the same
+    /// controller type.
+    /// </returns>
     public async Task<Result<byte[]>> BackupNvmRawAsync(IProgress<(int Read, int Total)>? progress = null, int? maxChunkSize = null,
         CancellationToken cancellationToken = default)
     {
@@ -435,8 +438,8 @@ public sealed partial class ZWaveDriver
     /// <para>
     /// The data is <b>not</b> checked for compatibility beyond its size: restoring a backup from a different controller
     /// type, SDK version or a corrupt file can leave the controller unusable ("bricked"). A failure or power loss part
-    /// way through leaves the NVM half written. Use at your own risk; there is no conversion between NVM formats
-    /// (zwave-js <c>restoreNVM</c> with <c>nvmedit</c> is not ported).
+    /// way through leaves the NVM half written. Use at your own risk; <see cref="RestoreNvmAsync"/> checks the data and
+    /// converts it to the controller's own format.
     /// </para>
     /// <para>
     /// The radio is off and the watchdog stopped during the write; no other transaction or network operation runs.
@@ -517,6 +520,23 @@ public sealed partial class ZWaveDriver
             }
         }
 
+        var probe = await ProbeWriteChunkSize500Async(maxChunkSize, ct).ConfigureAwait(false);
+        if (probe.IsFailure) return probe.Error!;
+        var chunkSize = probe.Value;
+
+        var total = nvmData.Length;
+        for (var offset = 0; offset < total; offset += chunkSize)
+        {
+            var chunk = nvmData.Slice(offset, Math.Min(chunkSize, total - offset));
+            var written = await ExternalNvmWriteBufferAsync((uint)offset, chunk, ct).ConfigureAwait(false);
+            if (written.IsFailure) return written;
+            progress?.Report((offset + chunk.Length, total));
+        }
+        return Result.Success();
+    }
+
+    private async Task<Result<int>> ProbeWriteChunkSize500Async(int? maxChunkSize, CancellationToken ct)
+    {
         // There is no command for the largest chunk the Serial API supports: read the maximum and see what comes back.
         // A write needs 5 bytes more than a read response, so subtract 5.
         var initialChunkSize = Math.Min(maxChunkSize ?? DefaultNvmChunkSize500, ushort.MaxValue);
@@ -532,16 +552,7 @@ public sealed partial class ZWaveDriver
         }
         if (chunkSize <= 0)
             return Error.Conflict(ZWaveErrors.NvmFailed, "Cannot restore the NVM: the controller did not return a usable chunk size.");
-
-        var total = nvmData.Length;
-        for (var offset = 0; offset < total; offset += chunkSize)
-        {
-            var chunk = nvmData.Slice(offset, Math.Min(chunkSize, total - offset));
-            var written = await ExternalNvmWriteBufferAsync((uint)offset, chunk, ct).ConfigureAwait(false);
-            if (written.IsFailure) return written;
-            progress?.Report((offset + chunk.Length, total));
-        }
-        return Result.Success();
+        return chunkSize;
     }
 
     private async Task<Result> RestoreNvmRaw700Async(ReadOnlyMemory<byte> nvmData, IProgress<(int Written, int Total)>? progress, CancellationToken ct)
@@ -564,6 +575,15 @@ public sealed partial class ZWaveDriver
         return result.IsSuccess && closeError is not null ? closeError : result;
     }
 
+    private async Task<Result<int>> ProbeWriteChunkSize700Async(bool ext, CancellationToken ct)
+    {
+        // There is no command for the largest chunk the Serial API supports. Writes take as much as a read returns;
+        // when a read returns nothing, fall back to a safe (but slow) size.
+        var probe = await ReadNvm700ChunkAsync(ext, 0, MaxNvmChunkSize700, ct).ConfigureAwait(false);
+        if (probe.IsFailure) return probe.Error!;
+        return probe.Value!.Data.Length is > 0 and var n ? n : FallbackNvmChunkSize;
+    }
+
     // Runs between open and the final close.
     private async Task<Result> WriteNvm700Async(bool ext, int size, ReadOnlyMemory<byte> nvmData, IProgress<(int Written, int Total)>? progress,
         CancellationToken ct)
@@ -573,11 +593,9 @@ public sealed partial class ZWaveDriver
         if (!ext && size > 0x1_0000)
             return Error.Validation(ZWaveErrors.NotSupported, $"The NVM has {size} bytes, more than NVMOperations can address.");
 
-        // There is no command for the largest chunk the Serial API supports. Writes take as much as a read returns;
-        // when a read returns nothing, fall back to a safe (but slow) size.
-        var probe = await ReadNvm700ChunkAsync(ext, 0, MaxNvmChunkSize700, ct).ConfigureAwait(false);
+        var probe = await ProbeWriteChunkSize700Async(ext, ct).ConfigureAwait(false);
         if (probe.IsFailure) return probe.Error!;
-        var chunkSize = probe.Value!.Data.Length is > 0 and var n ? n : FallbackNvmChunkSize;
+        var chunkSize = probe.Value;
 
         if (nvmData.Span[^1] != 0xFF)
             _log.Warning("Z-Wave: the last byte of the NVM backup is not 0xFF. On some controllers, restoring it erases the flash page after the NVM, which can hold the bootloader keys.");

@@ -140,6 +140,21 @@ public static class ZWaveErrors
     /// <summary>NVM data to restore does not match the controller's NVM size. Kind: <see cref="ValidationError"/>.</summary>
     public const string NvmSizeMismatch = "zwave.nvm_size_mismatch";
 
+    /// <summary>NVM data is not a Z-Wave controller NVM, or is damaged. Kind: <see cref="ValidationError"/>.</summary>
+    public const string NvmInvalid = "zwave.nvm_invalid";
+
+    /// <summary>NVM data has a version that cannot be read or converted, or the NVM cannot hold the value. Kind: <see cref="ValidationError"/>.</summary>
+    public const string NvmNotSupported = "zwave.nvm_not_supported";
+
+    /// <summary>A file or value is not in the NVM. Kind: <see cref="NotFoundError"/>.</summary>
+    public const string NvmObjectNotFound = "zwave.nvm_object_not_found";
+
+    /// <summary>The NVM has no room for the files to write. Kind: <see cref="ConflictError"/>.</summary>
+    public const string NvmNoSpace = "zwave.nvm_no_space";
+
+    /// <summary>An NVM model or its JSON has values that cannot be written to an NVM. Kind: <see cref="ValidationError"/>.</summary>
+    public const string NvmModelInvalid = "zwave.nvm_model_invalid";
+
     /// <summary>A controller firmware update (OTW) failed, e.g. the written image has an invalid CRC. Kind: <see cref="ConflictError"/>.</summary>
     public const string OtwFailed = "zwave.otw_failed";
 
