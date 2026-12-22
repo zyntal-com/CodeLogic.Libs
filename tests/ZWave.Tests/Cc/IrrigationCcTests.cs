@@ -223,4 +223,50 @@ public class IrrigationCcTests
         Assert.Null(def.PollValue(IrrigationCc.NumValves()));
         Assert.Null(def.PollValue(new ValueId(CommandClasses.Irrigation, 0, "0", "valveConnected")));
     }
+
+    [Fact]
+    public void Set_value_fills_the_system_config_from_the_stored_values()
+    {
+        var def = IrrigationCc.Definition;
+        var values = new Dictionary<ValueId, object?>();
+        void Store(string hex)
+        {
+            foreach (var u in CcTest.Parse<IrrigationSystemConfigReport>(hex).GetValues()) values[u.Id] = u.Value;
+        }
+        var options = new ValueSetOptions { StoredValues = values };
+        Store("6B070A0164013282"); // delay 10, 100 / 50 kPa, rain low, moisture high
+        Assert.Equal("6B05050164013282", CcTest.Hex(def.SetValue!(IrrigationCc.SystemValue("masterValveDelay"), 5, options)!));
+        Assert.Equal("6B050A0164013283", CcTest.Hex(def.SetValue(IrrigationCc.SystemValue("rainSensorPolarity"), 1, options)!));
+        Assert.Throws<ArgumentException>(() => def.SetValue(IrrigationCc.SystemValue("masterValveDelay"), 256, options));
+        Assert.Throws<ArgumentException>(() => def.SetValue(IrrigationCc.SystemValue("rainSensorPolarity"), 2, options));
+
+        // Polarities the device reported as not valid stay not valid, but one cannot be set without the other.
+        values.Clear();
+        Store("6B070A0164013200");
+        Assert.Equal("6B05050164013200", CcTest.Hex(def.SetValue(IrrigationCc.SystemValue("masterValveDelay"), 5, options)!));
+        Assert.Throws<ArgumentException>(() => def.SetValue(IrrigationCc.SystemValue("rainSensorPolarity"), 1, options));
+    }
+
+    [Fact]
+    public void Set_value_fills_the_valve_config_from_the_stored_values()
+    {
+        var def = IrrigationCc.Definition;
+        var values = CcTest.Values(CcTest.Parse<IrrigationValveConfigReport>("6B0C00020A050164015001 0A01".Replace(" ", "", StringComparison.Ordinal)));
+        var options = new ValueSetOptions { StoredValues = values };
+        Assert.Equal("6B0A00020A050164015001" + "0A03", CcTest.Hex(def.SetValue!(IrrigationCc.ValveValue(Zone(2), "useMoistureSensor"), true, options)!));
+        Assert.Equal("6B0A000214050164015001" + "0A01", CcTest.Hex(def.SetValue(IrrigationCc.ValveValue(Zone(2), "nominalCurrentHighThreshold"), 200, options)!));
+        Assert.Throws<ArgumentException>(() => def.SetValue(IrrigationCc.ValveValue(Zone(2), "nominalCurrentHighThreshold"), 2560, options));
+        // Another valve's configuration does not count.
+        Assert.Throws<ArgumentException>(() => def.SetValue(IrrigationCc.ValveValue(Zone(1), "useMoistureSensor"), true, options));
+    }
+
+    [Fact]
+    public void Starting_a_valve_uses_the_stored_duration()
+    {
+        var options = new ValueSetOptions { StoredValues = new Dictionary<ValueId, object?> { [IrrigationCc.ValveValue(Zone(3), "duration")] = 300 } };
+        var def = IrrigationCc.Definition;
+        Assert.Equal("6B0D0003012C", CcTest.Hex(def.SetValue!(IrrigationCc.ValveValue(Zone(3), "startStop"), true, options)!));
+        Assert.Equal("6B0D00030000", CcTest.Hex(def.SetValue(IrrigationCc.ValveValue(Zone(3), "startStop"), false, options)!));
+        Assert.Throws<ArgumentException>(() => def.SetValue(IrrigationCc.ValveValue(Zone(4), "startStop"), true, options));
+    }
 }

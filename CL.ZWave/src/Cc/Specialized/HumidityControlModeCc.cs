@@ -48,7 +48,7 @@ public static class HumidityControlModeCc
     })
     {
         Interviewer = new Interviewer(),
-        SetValue = (id, value, _) => id.Property == "mode" ? new HumidityControlModeSet((byte)Cch.ToInt(value)) : null,
+        SetValue = (id, value, _) => id.Property == "mode" ? new HumidityControlModeSet(Sg2.Member(ModeNames, value, "humidity control mode")) : null,
         PollValue = id => id.Property == "mode" ? new HumidityControlModeGet() : null,
     };
 
@@ -129,6 +129,15 @@ public sealed class HumidityControlModeReport(byte mode) : CommandClass
     public override IEnumerable<ValueUpdate> GetValues()
     {
         yield return new ValueUpdate(Value("mode"), (int)mode, HumidityControlModeCc.ModeMetadata());
+    }
+
+    /// <summary>The values with the mode states restricted to the stored supported modes (zwave-js keeps the metadata of the Supported Report).</summary>
+    /// <param name="storedValue">Reads a stored value of the node.</param>
+    public IEnumerable<ValueUpdate> GetValues(Func<ValueId, object?> storedValue)
+    {
+        var supported = Sg2.Numbers(storedValue(Value("supportedModes")));
+        foreach (var update in GetValues())
+            yield return update.Id.Property == "mode" ? update with { Metadata = HumidityControlModeCc.ModeMetadata(supported) } : update;
     }
 
     internal static HumidityControlModeReport Parse(CcFrame frame, CcContext context) => new((byte)(frame.Reader().ReadByte() & 0x0F));
