@@ -114,4 +114,28 @@ public class HumidityControlSetpointCcTests
         Assert.Equal(3, Assert.IsType<HumidityControlSetpointGet>(def.PollValue!(HumidityControlSetpointCc.Setpoint(3))).SetpointType);
         Assert.Null(def.PollValue(HumidityControlSetpointCc.SetpointScale(1)));
     }
+
+    [Fact]
+    public void Set_value_uses_the_scale_the_device_reported()
+    {
+        var stored = new ValueSetOptions { StoredValues = new Dictionary<ValueId, object?> { [HumidityControlSetpointCc.SetpointScale(1)] = 1 } };
+        Assert.Equal("640101090C", CcTest.Hex(HumidityControlSetpointCc.Definition.SetValue!(HumidityControlSetpointCc.Setpoint(1), 12, stored)!));
+    }
+
+    [Fact]
+    public async Task Reports_keep_the_range_and_the_scale_states()
+    {
+        var ctx = new Sg2InterviewContext(CommandClasses.HumidityControlSetpoint, 2, get => get switch
+        {
+            HumidityControlSetpointSupportedGet => "640502",
+            HumidityControlSetpointScaleSupportedGet => "640703",
+            HumidityControlSetpointCapabilitiesGet => "640901010A015A",
+            _ => "6403010132",
+        });
+        Assert.True((await HumidityControlSetpointCc.Definition.Interviewer!.InterviewAsync(ctx, CancellationToken.None)).IsSuccess);
+        ctx.Store(CcTest.Parse<HumidityControlSetpointReport>("640301090C"));
+        var meta = ctx.Metadata[HumidityControlSetpointCc.Setpoint(1)];
+        Assert.Equal((10.0, 90.0, "g/m³"), (meta.Min, meta.Max, meta.Unit));
+        Assert.Equal([0L, 1L], ctx.Metadata[HumidityControlSetpointCc.SetpointScale(1)].States!.Keys);
+    }
 }
