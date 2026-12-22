@@ -117,7 +117,7 @@ public static class ColorSwitchCc
     /// <summary>Metadata of "duration".</summary>
     public static ValueMetadata DurationMetadata { get; } = new() { Kind = ValueKind.Duration, Label = "Remaining duration" };
     /// <summary>Metadata of "hexColor".</summary>
-    public static ValueMetadata HexColorMetadata { get; } = new() { Kind = ValueKind.String, Label = "RGB Color", Writeable = true };
+    public static ValueMetadata HexColorMetadata { get; } = new() { Kind = ValueKind.String, Label = "RGB Color", Writeable = true, MinLength = 6, MaxLength = 7 }; // 7: "#rrggbb"
 
     /// <summary>Metadata of "currentColor" for one component.</summary>
     public static ValueMetadata CurrentColorChannelMetadata(ColorComponent component) =>
