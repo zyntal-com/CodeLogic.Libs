@@ -310,8 +310,17 @@ public sealed class SecurityCommandsSupportedGet : CcGet<SecurityCommandsSupport
 /// <summary>CCs supported (and controlled) securely; several reports may follow each other.</summary>
 /// <param name="reportsToFollow">Reports still to come.</param>
 /// <param name="list">The CCs.</param>
-public sealed class SecurityCommandsSupportedReport(byte reportsToFollow, CommandClassList list) : CommandClass
+public sealed class SecurityCommandsSupportedReport(byte reportsToFollow, CommandClassList list) : CommandClass, IPartialReport
 {
+    int IPartialReport.PartialSession => 0;
+
+    CommandClass IPartialReport.Merge(IReadOnlyList<CommandClass> segments)
+    {
+        var lists = segments.Cast<SecurityCommandsSupportedReport>().Select(s => s.CommandClasses).ToList();
+        return AddressedLike(new SecurityCommandsSupportedReport(0,
+            new CommandClassList([.. lists.SelectMany(l => l.Supported)], [.. lists.SelectMany(l => l.Controlled)])));
+    }
+
     /// <summary>Reports still to come.</summary>
     public byte ReportsToFollow => reportsToFollow;
     /// <summary>The CCs.</summary>

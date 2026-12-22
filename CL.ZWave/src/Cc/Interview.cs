@@ -50,6 +50,15 @@ public interface ICcInterviewContext
     /// <summary>Overrides from the node's device file, or null.</summary>
     IDeviceInterviewOverrides? Device => null;
 
+    /// <summary>
+    /// The same command class on the root device, for the few things an endpoint interview must do there; null on the
+    /// root device itself.
+    /// </summary>
+    ICcInterviewContext? Root => null;
+
+    /// <summary>Whether the node listens in short intervals (FLiRS).</summary>
+    bool IsFrequentListening => IsListeningOrFlirs;
+
     /// <summary>The node.</summary>
     ushort NodeId { get; }
 

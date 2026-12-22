@@ -7,8 +7,7 @@ namespace CL.ZWave.Cc.Management;
 // Ported from zwave-js cc/src/cc/AssociationCC.ts (implemented version 4).
 //
 // Not ported: the device-config fallback of getMaxNodesCached (hidden association groups defined in config files).
-// Multi-segment reports (reportsToFollow > 0): the driver hands GetAsync only the first segment; segments can be
-// combined with AssociationReport.Merge (zwave-js mergePartialCCs).
+// Multi-segment reports (reportsToFollow > 0) are merged by the driver (IPartialReport).
 
 /// <summary>Association CC (0x85): which nodes a node sends commands to, per association group.</summary>
 public static class AssociationCc
@@ -233,8 +232,12 @@ public sealed class AssociationGet : CcGet<AssociationReport>
 /// <param name="maxNodes">How many destinations the group supports.</param>
 /// <param name="nodeIds">The destinations.</param>
 /// <param name="reportsToFollow">Reports still to come.</param>
-public sealed class AssociationReport(int groupId, int maxNodes, IReadOnlyList<byte> nodeIds, byte reportsToFollow = 0) : CommandClass
+public sealed class AssociationReport(int groupId, int maxNodes, IReadOnlyList<byte> nodeIds, byte reportsToFollow = 0) : CommandClass, IPartialReport
 {
+    int IPartialReport.PartialSession => groupId;
+
+    CommandClass IPartialReport.Merge(IReadOnlyList<CommandClass> segments) => Merge([.. segments.Cast<AssociationReport>()]);
+
     /// <summary>The group.</summary>
     public int GroupId => groupId;
 

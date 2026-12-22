@@ -322,7 +322,8 @@ public static class VersionCc
                 return null;
             }
             ctx.Log($"  querying the CC version for {cc}...");
-            var resp = await ctx.GetAsync(new VersionCommandClassGet(cc), ct).ConfigureAwait(false);
+            // The root device answers for the command classes of its endpoints too.
+            var resp = await (ctx.Root ?? ctx).GetAsync(new VersionCommandClassGet(cc), ct).ConfigureAwait(false);
             if (resp.IsFailure)
             {
                 ctx.Log($"CC version query for {cc} timed out - assuming the {what} supports version 1...");

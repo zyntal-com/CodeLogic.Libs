@@ -56,7 +56,8 @@ public abstract class CommandClass
         var id = (ushort)Cc;
         if (id >= 0xF100) writer.UInt16(id);
         else writer.Byte((byte)id);
-        if (Cc != CommandClasses.NoOperation) writer.Byte(Command);
+        // Manufacturer Proprietary has no command either: its payload starts with the manufacturer ID.
+        if (Cc is not (CommandClasses.NoOperation or CommandClasses.ManufacturerProprietary)) writer.Byte(Command);
     }
 
     /// <summary>Whether sending this command should wait for a report from the node.</summary>
@@ -119,6 +120,23 @@ public interface IMultiEncapsulatingCc
 {
     /// <summary>The carried commands.</summary>
     IReadOnlyList<CommandClass> EncapsulatedCommands { get; }
+}
+
+/// <summary>
+/// A report that a node may split over several frames. The driver collects them and stores and delivers only the
+/// merged one (zwave-js <c>PartialCCSessionManager</c>).
+/// </summary>
+public interface IPartialReport
+{
+    /// <summary>How many more frames follow; 0 in the last (or only) one.</summary>
+    byte ReportsToFollow { get; }
+
+    /// <summary>Tells apart reports of the same type that may arrive mixed, e.g. the group or parameter.</summary>
+    int PartialSession { get; }
+
+    /// <summary>Merges the frames.</summary>
+    /// <param name="segments">All frames in the order they arrived; this one is the last.</param>
+    CommandClass Merge(IReadOnlyList<CommandClass> segments);
 }
 
 /// <summary>A command the registry does not know (or could not parse); keeps the raw frame.</summary>

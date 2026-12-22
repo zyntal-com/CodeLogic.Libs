@@ -354,8 +354,7 @@ public static class WakeUpCc
                 ctx.Log("skipping wakeup configuration for the controller");
                 return Result.Success();
             }
-            // zwave-js skips frequent listening (FLiRS) devices; the context only says listening-or-FLiRS.
-            if (ctx.IsListeningOrFlirs)
+            if (ctx.IsFrequentListening)
             {
                 ctx.Log("skipping wakeup configuration for frequent listening device");
                 return Result.Success();

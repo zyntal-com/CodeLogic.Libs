@@ -173,8 +173,13 @@ public readonly record struct ThermostatOperatingStateLoggingData(byte UsageToda
 /// <param name="reportsToFollow">How many more reports follow.</param>
 /// <param name="loggingData">Usage per state.</param>
 public sealed class ThermostatOperatingStateLoggingReport(byte reportsToFollow, IReadOnlyDictionary<int, ThermostatOperatingStateLoggingData> loggingData)
-    : CommandClass
+    : CommandClass, IPartialReport
 {
+    int IPartialReport.PartialSession => 0;
+
+    CommandClass IPartialReport.Merge(IReadOnlyList<CommandClass> segments) =>
+        MergePartials(segments.Take(segments.Count - 1).Cast<ThermostatOperatingStateLoggingReport>());
+
     /// <summary>How many more reports follow.</summary>
     public byte ReportsToFollow => reportsToFollow;
 

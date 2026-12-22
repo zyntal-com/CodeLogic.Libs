@@ -142,6 +142,7 @@ public static class NetworkCache
             values.Add(v);
         }
         o["values"] = values;
+        o["metadata"] = new JsonArray([.. node.Metadata.Select(m => (JsonNode)SerializeMetadata(m.Key, m.Value))]);
         WriteMesh(node, o);
         return o;
     }
@@ -254,11 +255,57 @@ public static class NetworkCache
                 System.Globalization.DateTimeStyles.RoundtripKind, out var t) ? t : DateTimeOffset.MinValue;
             node.SetValue(id, DecodeValue((string)v["type"]!, v["value"]), new ValueState(updatedAt, ValueSource.Cache, false));
         }
+        foreach (var item in o["metadata"]?.AsArray() ?? [])
+            if (item is JsonObject m) node.SetMetadata(ReadId(m), DeserializeMetadata(m));
         ReadMesh(node, o);
         // A restored node is not known to be alive yet; sleeping nodes are assumed asleep.
         node.Status = node.IsSleeping ? NodeStatus.Asleep : NodeStatus.Unknown;
         return node;
     }
+
+    // What a value is called, its range and its states come from the interview, so they must survive a restart like the values.
+    private static JsonObject SerializeMetadata(ValueId id, ValueMetadata m)
+    {
+        var o = new JsonObject { ["cc"] = (ushort)id.CommandClass, ["ep"] = id.Endpoint, ["property"] = id.Property, ["kind"] = m.Kind.ToString() };
+        if (id.PropertyKey is not null) o["key"] = id.PropertyKey;
+        if (!m.Readable) o["readable"] = false;
+        if (m.Writeable) o["writeable"] = true;
+        if (m.Stateless) o["stateless"] = true;
+        if (m.Label is not null) o["label"] = m.Label;
+        if (m.Description is not null) o["description"] = m.Description;
+        if (m.Min is { } min) o["min"] = min;
+        if (m.Max is { } max) o["max"] = max;
+        if (m.AllowManualEntry is { } manual) o["manual"] = manual;
+        if (m.Unit is not null) o["unit"] = m.Unit;
+        if (m.States is { } states)
+            o["states"] = new JsonObject(states.Select(s => KeyValuePair.Create(s.Key.ToString(CultureInfo.InvariantCulture), (JsonNode?)s.Value)));
+        if (m.Default is not null && EncodeValue(m.Default) is { } d)
+        {
+            o["defaultType"] = d.Type;
+            o["default"] = d.Value;
+        }
+        return o;
+    }
+
+    private static ValueMetadata DeserializeMetadata(JsonObject o) => new()
+    {
+        Kind = Enum.Parse<ValueKind>((string)o["kind"]!),
+        Readable = (bool?)o["readable"] ?? true,
+        Writeable = (bool?)o["writeable"] ?? false,
+        Stateless = (bool?)o["stateless"] ?? false,
+        Label = (string?)o["label"],
+        Description = (string?)o["description"],
+        Min = (double?)o["min"],
+        Max = (double?)o["max"],
+        AllowManualEntry = (bool?)o["manual"],
+        Unit = (string?)o["unit"],
+        States = o["states"] is JsonObject states
+            ? states.ToDictionary(s => long.Parse(s.Key, CultureInfo.InvariantCulture), s => (string)s.Value!)
+            : null,
+        Default = (string?)o["defaultType"] is { } type ? DecodeValue(type, o["default"]) : null,
+    };
+
+    private static ValueId ReadId(JsonObject o) => new((CommandClasses)(ushort)o["cc"]!, (byte)o["ep"]!, (string)o["property"]!, (string?)o["key"]);
 
     private static (string Type, JsonNode? Value)? EncodeValue(object? value) => value switch
     {

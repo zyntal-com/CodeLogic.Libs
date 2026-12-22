@@ -186,13 +186,14 @@ public static class CcEncoding
         var precision = (data[0] & 0xE0) >> 5;
         var scale = (byte)((data[0] & 0x18) >> 3);
         var size = data[0] & 0x07;
-        if (size == 0 && allowEmpty) return (0, scale, 1);
-        if (size is not (1 or 2 or 4)) throw new PayloadTooShortException(2, data.Length); // invalid size
+        if (data[0] == 0 && allowEmpty) return (0, scale, 1);
+        if (size is < 1 or > 4) throw new PayloadTooShortException(2, data.Length); // invalid size
         if (data.Length < 1 + size) throw new PayloadTooShortException(1 + size, data.Length);
         long raw = size switch
         {
             1 => (sbyte)data[1],
             2 => (short)((data[1] << 8) | data[2]),
+            3 => ((sbyte)data[1] << 16) | (data[2] << 8) | data[3],
             _ => (int)((uint)data[1] << 24 | (uint)data[2] << 16 | (uint)data[3] << 8 | data[4]),
         };
         return (Math.Round(raw / Math.Pow(10, precision), precision), scale, 1 + size);
@@ -219,14 +220,17 @@ public static class CcEncoding
     public static PayloadWriter WriteFloatWithScale(this PayloadWriter writer, double value, byte scale, int? precision = null, int? size = null)
     {
         var p = precision ?? GetPrecision(value);
-        var raw = Math.Round(value * Math.Pow(10, p));
+        var raw = RoundHalfUp(value * Math.Pow(10, p));
         // Without a fixed precision, give up decimals until the value fits in 4 bytes.
         while (precision is null && p > 0 && raw is < int.MinValue or > int.MaxValue)
-            raw = Math.Round(value * Math.Pow(10, --p));
+            raw = RoundHalfUp(value * Math.Pow(10, --p));
         if (raw is < int.MinValue or > int.MaxValue || double.IsNaN(raw))
             throw new ArgumentOutOfRangeException(nameof(value), value, $"{value} does not fit in 4 bytes with {p} decimal place(s).");
         return WriteFloat(writer, (long)raw, p, scale, size);
     }
+
+    // As JavaScript rounds, so that a fixed precision gives the same bytes as zwave-js.
+    private static double RoundHalfUp(double value) => Math.Floor(value + 0.5);
 
     private static PayloadWriter WriteFloat(PayloadWriter writer, long raw, int p, byte scale, int? size)
     {

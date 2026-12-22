@@ -370,6 +370,11 @@ public sealed partial class ZWaveDriver
     {
         var node = GetOrAddNode(nodeId);
         var definition = CcRegistry.Get(id.CommandClass);
+        if (definition?.StoreOnly?.Invoke(id) == true)
+        {
+            StoreValue(node, new ValueUpdate(id, value), ValueSource.Set);
+            return Result.Success();
+        }
         if (definition?.SetValue is null) return Error.Validation(ZWaveErrors.PayloadInvalid, $"{id.CommandClass} has no writeable values.");
         CommandClass? command;
         try

@@ -108,7 +108,7 @@ public static class IrrigationCc
     /// the stored values and throws <see cref="ArgumentException"/> when one is not known yet, as zwave-js does. An
     /// <see cref="IrrigationSystemConfig"/> or <see cref="IrrigationValveConfig"/> sets everything at once. "startStop"
     /// takes true (run for the stored "duration"), false (stop) or, only here, a run duration in seconds. "duration" is
-    /// only stored in zwave-js, never sent; there is no command for it, so it is null here.
+    /// only stored, never sent.
     /// </remarks>
     public static CcDefinition Definition { get; } = new(CommandClasses.Irrigation, 1, new Dictionary<byte, CcParser>
     {
@@ -135,6 +135,7 @@ public static class IrrigationCc
         Interviewer = new Interviewer(),
         SetValue = SetValueFor,
         PollValue = PollValueFor,
+        StoreOnly = id => id.PropertyKey == "duration" && IrrigationValveId.TryParse(id.Property, out _),
     };
 
     private static CommandClass? SetValueFor(ValueId id, object? value, ValueSetOptions options)

@@ -581,8 +581,12 @@ public sealed class MultiChannelEndPointFind(byte genericClass, byte specificCla
 /// <param name="genericClass">Generic class.</param>
 /// <param name="specificClass">Specific class.</param>
 /// <param name="foundEndpoints">Endpoints.</param>
-public sealed class MultiChannelEndPointFindReport(byte reportsToFollow, byte genericClass, byte specificClass, IReadOnlyList<byte> foundEndpoints) : CommandClass
+public sealed class MultiChannelEndPointFindReport(byte reportsToFollow, byte genericClass, byte specificClass, IReadOnlyList<byte> foundEndpoints) : CommandClass, IPartialReport
 {
+    int IPartialReport.PartialSession => 0;
+
+    CommandClass IPartialReport.Merge(IReadOnlyList<CommandClass> segments) => Merge([.. segments.Cast<MultiChannelEndPointFindReport>()]);
+
     /// <summary>Reports still to come.</summary>
     public byte ReportsToFollow => reportsToFollow;
     /// <summary>Generic class.</summary>

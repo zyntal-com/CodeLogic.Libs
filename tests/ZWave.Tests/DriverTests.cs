@@ -175,10 +175,10 @@ public class DriverTests
         var received = new TaskCompletionSource<ReceivedCommand>();
         rig.Driver.CommandReceived += r => received.TrySetResult(r);
 
-        // Supervision Get (session 7) carrying a Basic Set.
-        rig.Network.SendToController(5, [0x6C, 0x01, 0x07, 0x03, 0x20, 0x01, 0xFF]);
+        // Supervision Get (session 7) carrying a Binary Switch Set.
+        rig.Network.SendToController(5, [0x6C, 0x01, 0x07, 0x03, 0x25, 0x01, 0xFF]);
 
-        Assert.IsType<BasicSet>((await received.Task.WaitAsync(TimeSpan.FromSeconds(2))).Command);
+        Assert.IsType<BinarySwitchSet>((await received.Task.WaitAsync(TimeSpan.FromSeconds(2))).Command);
         await WaitUntilAsync(() => node.Received.OfType<SupervisionReport>().Any());
         var report = node.Received.OfType<SupervisionReport>().Single();
         Assert.Equal(7, report.SessionId);

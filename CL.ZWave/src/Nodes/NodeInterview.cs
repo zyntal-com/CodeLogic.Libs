@@ -47,6 +47,9 @@ public sealed class NodeInterview(ZWaveDriver driver)
         CommandClasses.MultilevelSensor, CommandClasses.Notification, CommandClasses.PulseMeter,
     ];
 
+    private const int DetectAttempts = 3;
+    private static readonly TimeSpan DetectRetryDelay = TimeSpan.FromMilliseconds(500);
+
     private ILogger Log => driver.Logger;
 
     /// <summary>Interviews a node, resuming after the last completed stage.</summary>
@@ -154,12 +157,14 @@ public sealed class NodeInterview(ZWaveDriver driver)
     private async Task<Result> InterviewCcsAsync(ZWaveNode node, CancellationToken ct)
     {
         await DetectSecurityAsync(node, 0, ct).ConfigureAwait(false);
+        DropRedundant(node, 0);
 
         foreach (var cc in RootFirst.Where(c => node.Supports(c)))
         {
             await InterviewCcAsync(node, 0, cc, ct).ConfigureAwait(false);
             if (cc == CommandClasses.ManufacturerSpecific) driver.AttachDevice(node);
         }
+        if (!node.Supports(CommandClasses.Version)) AssumeVersions(node, 0);
 
         foreach (var cc in Order(node, 0).Where(c => !RootFirst.Contains(c)))
             await InterviewCcAsync(node, 0, cc, ct).ConfigureAwait(false);
@@ -168,7 +173,10 @@ public sealed class NodeInterview(ZWaveDriver driver)
         foreach (var ep in node.EndpointIndexes)
         {
             await DetectSecurityAsync(node, ep, ct).ConfigureAwait(false);
-            // Versions are asked on the root device only (zwave-js); endpoints use the root's versions.
+            DropRedundant(node, ep);
+            // Asks the root device for the versions it does not know itself; for the others endpoints use the root's.
+            if (node.Supports(CommandClasses.Version)) await InterviewCcAsync(node, ep, CommandClasses.Version, ct).ConfigureAwait(false);
+            else AssumeVersions(node, ep);
             foreach (var cc in Order(node, ep).Where(c => c != CommandClasses.Version))
                 await InterviewCcAsync(node, ep, cc, ct).ConfigureAwait(false);
         }
@@ -189,6 +197,20 @@ public sealed class NodeInterview(ZWaveDriver driver)
 
         node.InterviewStage = InterviewStage.CommandClasses;
         return Result.Success();
+    }
+
+    // Window Covering does all that Multilevel Switch does, and more precisely: the latter must not be offered next to it.
+    private static void DropRedundant(ZWaveNode node, byte endpoint)
+    {
+        if (node.Supports(CommandClasses.WindowCovering, endpoint) && node.Supports(CommandClasses.MultilevelSwitch, endpoint))
+            node.RemoveCc(CommandClasses.MultilevelSwitch, endpoint);
+    }
+
+    // Without the Version command class the versions cannot be asked: assume what we implement, as zwave-js does.
+    private static void AssumeVersions(ZWaveNode node, byte endpoint)
+    {
+        foreach (var cc in node.CommandClasses.Where(c => c.Key.Endpoint == endpoint && c.Value.Version == 0).Select(c => c.Key.Cc).ToList())
+            node.UpdateCc(cc, s => s with { Version = CcRegistry.ImplementedVersion(cc) }, endpoint);
     }
 
     /// <summary>
@@ -268,10 +290,19 @@ public sealed class NodeInterview(ZWaveDriver driver)
             var classes = endpoint == 0
                 ? SecurityClasses.Order.Where(c => SecurityClasses.IsS2(c) && node.HasSecurityClass(c) != false && m.HasKeysFor(c)).ToList()
                 : node.HighestSecurityClass is { } h && SecurityClasses.IsS2(h) ? [h] : [];
+            // A class the node is known to have must not be forgotten because an answer got lost: ask again, and keep it.
+            var known = node.HighestSecurityClass is { } highest && SecurityClasses.IsS2(highest) ? highest : (SecurityClass?)null;
+            if (known is { } only && endpoint == 0) classes = [.. classes.Where(c => c == only)];
             foreach (var c in classes)
             {
-                var r = await driver.SendCommandAsync(new Security2CommandsSupportedGet { NodeId = node.Id, EndpointIndex = endpoint },
-                    probe with { SecurityClass = c }, ct).ConfigureAwait(false);
+                Result<CommandClass?> r;
+                for (var attempt = 1; ; attempt++)
+                {
+                    r = await driver.SendCommandAsync(new Security2CommandsSupportedGet { NodeId = node.Id, EndpointIndex = endpoint },
+                        probe with { SecurityClass = c }, ct).ConfigureAwait(false);
+                    if (r.IsSuccess || known is null || endpoint != 0 || attempt == DetectAttempts || r.Error!.Code == ZWaveErrors.Cancelled) break;
+                    await Task.Delay(DetectRetryDelay, driver.Host.Time, ct).ConfigureAwait(false);
+                }
                 if (r.IsSuccess && r.Value is Security2CommandsSupportedReport report)
                 {
                     MarkSecure(node, endpoint, report.SupportedCommandClasses);
@@ -284,27 +315,34 @@ public sealed class NodeInterview(ZWaveDriver driver)
                     }
                     return;
                 }
-                if (endpoint == 0) node.SetSecurityClass(c, false);
+                if (endpoint == 0 && known is null) node.SetSecurityClass(c, false);
+            }
+            if (known is not null)
+            {
+                // Without the list, plain commands would most likely be ignored: use security for all of the endpoint.
+                if (endpoint > 0) foreach (var cc in node.SupportedCcs(endpoint)) node.UpdateCc(cc, s => s with { Secure = true }, endpoint);
+                Log.Warning($"Z-Wave: node {node.Id} endpoint {endpoint} did not say which command classes it supports with {known}");
+                return;
             }
         }
 
         var s0Possible = endpoint == 0 ? node.HasSecurityClass(SecurityClass.S0Legacy) != false : node.HighestSecurityClass == SecurityClass.S0Legacy;
         if (node.Supports(CommandClasses.Security) && ctx.SecurityManagerS0 is not null && s0Possible && node.HighestSecurityClass is null or SecurityClass.S0Legacy or SecurityClass.None)
         {
-            var supported = new List<CommandClasses>();
-            var r = await driver.SendCommandAsync(new SecurityCommandsSupportedGet { NodeId = node.Id, EndpointIndex = endpoint },
-                probe with { SecurityClass = SecurityClass.S0Legacy, ReportTimeout = TimeSpan.FromSeconds(5) }, ct).ConfigureAwait(false);
-            while (r.IsSuccess && r.Value is SecurityCommandsSupportedReport report)
+            var known = node.HasSecurityClass(SecurityClass.S0Legacy) == true;
+            Result<CommandClass?> r;
+            for (var attempt = 1; ; attempt++)
             {
-                supported.AddRange(report.CommandClasses.Supported);
-                if (report.ReportsToFollow == 0) break;
-                var next = await driver.WaitForAsync((inner, _) => inner.NodeId == node.Id && inner is SecurityCommandsSupportedReport, TimeSpan.FromSeconds(5), ct)
-                    .ConfigureAwait(false);
-                r = next.IsFailure ? Error.Timeout(ZWaveErrors.NodeTimeout, "missing report") : next.Value;
+                r = await driver.SendCommandAsync(new SecurityCommandsSupportedGet { NodeId = node.Id, EndpointIndex = endpoint },
+                    probe with { SecurityClass = SecurityClass.S0Legacy, ReportTimeout = TimeSpan.FromSeconds(5) }, ct).ConfigureAwait(false);
+                if (r.IsSuccess || !known || endpoint != 0 || attempt == DetectAttempts || r.Error!.Code == ZWaveErrors.Cancelled) break;
+                await Task.Delay(DetectRetryDelay, driver.Host.Time, ct).ConfigureAwait(false);
             }
-            if (r.IsSuccess)
+            if (r.IsSuccess && r.Value is SecurityCommandsSupportedReport report)
             {
-                MarkSecure(node, endpoint, supported);
+                MarkSecure(node, endpoint, report.CommandClasses.Supported);
+                foreach (var cc in report.CommandClasses.Controlled)
+                    node.UpdateCc(cc, s => s with { IsControlled = s.IsControlled || cc != CommandClasses.Basic, Secure = true }, endpoint);
                 if (endpoint == 0)
                 {
                     node.SetSecurityClass(SecurityClass.S0Legacy, true);
@@ -323,7 +361,8 @@ public sealed class NodeInterview(ZWaveDriver driver)
 
     private static void MarkSecure(ZWaveNode node, byte endpoint, IEnumerable<CommandClasses> ccs)
     {
-        foreach (var cc in ccs) node.UpdateCc(cc, s => s with { IsSupported = true, Secure = true }, endpoint);
+        // Whether Basic is supported is found out at the end of the interview.
+        foreach (var cc in ccs) node.UpdateCc(cc, s => s with { IsSupported = s.IsSupported || cc != CommandClasses.Basic, Secure = true }, endpoint);
     }
 }
 
@@ -349,6 +388,8 @@ internal sealed class NodeInterviewContext(ZWaveDriver driver, ZWaveNode node, b
         return implemented == 0 ? v : Math.Min(v, implemented);
     }
 
+    public ICcInterviewContext? Root => endpoint == 0 ? null : new NodeInterviewContext(driver, node, 0, cc, priority, source);
+    public bool IsFrequentListening => node.Protocol is { IsListening: false, FrequentListening: not FrequentListening.No };
     public bool IsListeningOrFlirs => node.CanBeReached;
     public IReadOnlyList<byte> EndpointIndexes => node.EndpointIndexes;
 
@@ -356,7 +397,7 @@ internal sealed class NodeInterviewContext(ZWaveDriver driver, ZWaveNode node, b
     {
         command.NodeId = node.Id;
         command.EndpointIndex = endpoint;
-        var r = await driver.SendCommandAsync(command, new SendCommandOptions { NoReport = true, Priority = priority }, cancellationToken).ConfigureAwait(false);
+        var r = await driver.SendCommandAsync(command, new SendCommandOptions { NoReport = true, UseSupervision = true, Priority = priority }, cancellationToken).ConfigureAwait(false);
         return r.IsSuccess ? Result.Success() : r.Error!;
     }
 

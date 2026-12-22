@@ -47,7 +47,13 @@ public sealed partial class ZWaveDriver : IAsyncDisposable
     private Task? _receiveLoop;
     private int _supervisionSession;
 
-    private sealed record Waiter(Func<CommandClass, CommandClass, bool> Match, TaskCompletionSource<CommandClass> Tcs);
+    private sealed record Waiter(Func<CommandClass, CommandClass, bool> Match, TaskCompletionSource<CommandClass> Tcs)
+    {
+        /// <summary>Counts the frames of a split report that arrived; each one restarts the timeout.</summary>
+        public int Parts;
+    }
+
+    private readonly ConcurrentDictionary<(ushort Node, byte Endpoint, Type Type, int Session), List<CommandClass>> _partialReports = new();
 
     /// <summary>Creates a driver on a started host.</summary>
     public ZWaveDriver(SerialApiHost host, ZWaveDriverOptions? options = null, ILogger? logger = null)
@@ -240,6 +246,8 @@ public sealed partial class ZWaveDriver : IAsyncDisposable
                 result = await SendCoreAsync(command, options, ct).ConfigureAwait(false);
                 break;
             }
+            if (result.IsSuccess && result.Value is ApplicationRejectedRequest)
+                return Error.Conflict(ZWaveErrors.NotSupported, $"Node {node.Id} rejected {command.GetType().Name}.");
             if (result.IsFailure || result.Value is not ApplicationBusy busy) return result;
             MarkBusy(node, busy);
             if (attempt >= Math.Max(1, options.MaxSendAttempts ?? Options.MaxSendAttempts))
@@ -306,7 +314,9 @@ public sealed partial class ZWaveDriver : IAsyncDisposable
         var endpoint = command.EndpointIndex;
         SupervisionGet? supervised = null;
 
-        if (options.UseSupervision && !command.ExpectsReport && node.Supports(CommandClasses.Supervision) && node.Device?.UseSupervision != false)
+        var withoutSupervision = new ValueId(CommandClasses.Supervision, endpoint, "ccSupported", Cch.Key((ushort)command.Cc));
+        if (options.UseSupervision && !command.ExpectsReport && node.Supports(CommandClasses.Supervision) && node.Device?.UseSupervision != false
+            && node.GetValue(withoutSupervision) is not false)
         {
             var session = (byte)(Interlocked.Increment(ref _supervisionSession) & 0x3F);
             payload = supervised = new SupervisionGet(session, payload);
@@ -322,7 +332,7 @@ public sealed partial class ZWaveDriver : IAsyncDisposable
         var expected = supervised is not null || (command.ExpectsReport && !options.NoReport);
         Func<CommandClass, bool> isAnswer = supervised is not null
             ? r => r is SupervisionReport sr && sr.SessionId == supervised.SessionId
-            : r => (command.IsExpectedReport(r) && r.EndpointIndex == endpoint) || AsksToRetry(r);
+            : r => (command.IsExpectedReport(r) && r.EndpointIndex == endpoint) || AsksToRetry(r) || r is ApplicationRejectedRequest;
 
         var result = securityClass switch
         {
@@ -333,7 +343,11 @@ public sealed partial class ZWaveDriver : IAsyncDisposable
                 .ConfigureAwait(false),
         };
         if (result.IsFailure || supervised is null || result.Value is not SupervisionReport first) return result;
-        return await FollowSupervisionAsync(node, first, supervised.SessionId, ct).ConfigureAwait(false);
+        var final = await FollowSupervisionAsync(node, first, supervised.SessionId, ct).ConfigureAwait(false);
+        if (final.IsSuccess || final.Error!.Code != ZWaveErrors.SupervisionNoSupport) return final;
+        // The node knows Supervision but not for this command class: remember that and send it plainly.
+        node.SetValue(withoutSupervision, false);
+        return await SendCoreAsync(command, options with { UseSupervision = false }, ct).ConfigureAwait(false);
     }
 
     private SecurityClass ChooseSecurityClass(ZWaveNode node, CommandClass command)
@@ -555,7 +569,12 @@ public sealed partial class ZWaveDriver : IAsyncDisposable
         {
             try
             {
-                return await waiter.Tcs.Task.WaitAsync(timeout, owner.Host.Time, ct).ConfigureAwait(false);
+                while (true)
+                {
+                    var parts = Volatile.Read(ref waiter.Parts);
+                    try { return await waiter.Tcs.Task.WaitAsync(timeout, owner.Host.Time, ct).ConfigureAwait(false); }
+                    catch (TimeoutException) when (Volatile.Read(ref waiter.Parts) != parts) { } // more of the report came: go on
+                }
             }
             catch (TimeoutException)
             {
@@ -571,6 +590,34 @@ public sealed partial class ZWaveDriver : IAsyncDisposable
         {
             lock (owner._waiterLock) owner._waiters.Remove(waiter);
         }
+    }
+
+    /// <summary>
+    /// Collects a report that is split over several frames. Returns the merged report with the last frame, null while more
+    /// frames follow, and any other command as it is.
+    /// </summary>
+    private CommandClass? Collect(CommandClass command, CommandClass outer)
+    {
+        if (command is not IPartialReport part) return command;
+        var key = (command.NodeId, command.EndpointIndex, command.GetType(), part.PartialSession);
+        if (part.ReportsToFollow == 0)
+        {
+            if (!_partialReports.TryRemove(key, out var earlier)) return command;
+            return part.Merge([.. earlier, command]);
+        }
+        var parts = _partialReports.GetOrAdd(key, _ => []);
+        // The count goes down with every frame; when it does not, an earlier report was cut off.
+        if (parts.Count > 0 && ((IPartialReport)parts[^1]).ReportsToFollow <= part.ReportsToFollow) parts.Clear();
+        parts.Add(command);
+        lock (_waiterLock)
+        {
+            foreach (var w in _waiters)
+            {
+                try { if (w.Match(command, outer)) Interlocked.Increment(ref w.Parts); }
+                catch (Exception ex) when (ex is not OutOfMemoryException) { _log.Error("Z-Wave: a command waiter threw", ex); }
+            }
+        }
+        return null;
     }
 
     private bool Deliver(CommandClass inner, CommandClass outer)
@@ -731,8 +778,13 @@ public sealed partial class ZWaveDriver : IAsyncDisposable
 
         IReadOnlyList<CommandClass> commands = current is IMultiEncapsulatingCc multi ? multi.EncapsulatedCommands : [current];
         var outcome = SupervisionStatus.Success;
-        foreach (var command in commands)
+        foreach (var received in commands)
         {
+            if (Collect(received, cc) is not { } command)
+            {
+                TraceCommand(TraceDirection.In, received);
+                continue;
+            }
             if (ShouldDiscard(node, command))
             {
                 _log.Debug($"Z-Wave: ignoring {command.GetType().Name} from node {node.Id} endpoint {command.EndpointIndex} ({command.FrameType})");

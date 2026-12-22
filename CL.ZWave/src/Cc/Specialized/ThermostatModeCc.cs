@@ -190,7 +190,7 @@ public sealed class ThermostatModeReport(byte mode, byte[]? manufacturerData = n
     /// supported is added to them, since some devices use one anyway (zwave-js <c>persistValues</c>).
     /// </summary>
     /// <param name="storedValue">Reads a stored value of the node.</param>
-    public IEnumerable<ValueUpdate> GetValues(Func<ValueId, object?> storedValue)
+    public override IEnumerable<ValueUpdate> GetValues(Func<ValueId, object?> storedValue)
     {
         var supported = Sg2.Numbers(storedValue(Value("supportedModes")));
         if (supported is not null && ThermostatModeCc.ModeNames.ContainsKey(mode) && !supported.Contains(mode))

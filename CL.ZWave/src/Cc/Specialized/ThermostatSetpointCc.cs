@@ -290,7 +290,7 @@ public sealed class ThermostatSetpointReport(byte type, double value, byte scale
     /// (zwave-js <c>persistValues</c>).
     /// </summary>
     /// <param name="storedValue">Reads a stored value of the node.</param>
-    public IEnumerable<ValueUpdate> GetValues(Func<ValueId, object?> storedValue)
+    public override IEnumerable<ValueUpdate> GetValues(Func<ValueId, object?> storedValue)
     {
         var key = Cch.Key(type);
         foreach (var update in GetValues())

@@ -133,7 +133,7 @@ public sealed class HumidityControlModeReport(byte mode) : CommandClass
 
     /// <summary>The values with the mode states restricted to the stored supported modes (zwave-js keeps the metadata of the Supported Report).</summary>
     /// <param name="storedValue">Reads a stored value of the node.</param>
-    public IEnumerable<ValueUpdate> GetValues(Func<ValueId, object?> storedValue)
+    public override IEnumerable<ValueUpdate> GetValues(Func<ValueId, object?> storedValue)
     {
         var supported = Sg2.Numbers(storedValue(Value("supportedModes")));
         foreach (var update in GetValues())

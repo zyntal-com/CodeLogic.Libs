@@ -27,6 +27,9 @@ public sealed record CcDefinition(CommandClasses CommandClass, byte ImplementedV
     /// <summary>Builds the Get that refreshes a value (null: it cannot be polled).</summary>
     public Func<ValueId, CommandClass?>? PollValue { get; init; }
 
+    /// <summary>Writeable values that are only remembered, for use by a later command; nothing is sent.</summary>
+    public Func<ValueId, bool>? StoreOnly { get; init; }
+
     /// <summary>
     /// For "split state" targets: the value that reflects a target once it is reached (e.g. targetValue →
     /// currentValue), updated optimistically after a successful set.
@@ -110,6 +113,11 @@ public static partial class CcRegistry
     private static byte[] FrameBytes(CcFrame frame)
     {
         var id = (ushort)frame.CommandClass;
+        // The frame as it was received: CcFrame.Parse gives these a command that is not in the bytes, or splits it.
+        if (frame.CommandClass == CommandClasses.NoOperation) return [(byte)id];
+        if (frame.CommandClass == CommandClasses.ManufacturerProprietary) return [(byte)id, .. frame.Payload.Span];
+        if (frame is { CommandClass: CommandClasses.TransportService, Payload.Length: > 0 })
+            return [(byte)id, (byte)(frame.Command | frame.Payload.Span[0]), .. frame.Payload.Span[1..]];
         var header = id >= 0xF100 ? 3 : 2;
         var bytes = new byte[header + frame.Payload.Length];
         if (id >= 0xF100)
