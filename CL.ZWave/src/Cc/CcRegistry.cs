@@ -110,7 +110,8 @@ public static partial class CcRegistry
         return Parse(frame, context);
     }
 
-    private static byte[] FrameBytes(CcFrame frame)
+    // The bytes a split frame was made from.
+    internal static byte[] FrameBytes(CcFrame frame)
     {
         var id = (ushort)frame.CommandClass;
         // The frame as it was received: CcFrame.Parse gives these a command that is not in the bytes, or splits it.

@@ -716,7 +716,7 @@ public sealed class UserCodeReport(int userId, UserIdStatus userIdStatus, object
 
     /// <summary>The values as zwave-js <c>persistValues</c> stores them, with the status states the node supports.</summary>
     /// <param name="storedValue">Reads a stored value of the node.</param>
-    public IEnumerable<ValueUpdate> GetValues(Func<ValueId, object?> storedValue) =>
+    public override IEnumerable<ValueUpdate> GetValues(Func<ValueId, object?> storedValue) =>
         UserCodeCc.PersistUserCode(EndpointIndex, userId, userIdStatus, UserCode, _version, storedValue);
 
     /// <inheritdoc/>
@@ -933,7 +933,7 @@ public sealed class UserCodeKeypadModeReport(KeypadMode keypadMode) : CommandCla
 
     /// <summary>The keypad mode with the modes the node supports as states (zwave-js <c>persistValues</c>).</summary>
     /// <param name="storedValue">Reads a stored value of the node.</param>
-    public IEnumerable<ValueUpdate> GetValues(Func<ValueId, object?> storedValue)
+    public override IEnumerable<ValueUpdate> GetValues(Func<ValueId, object?> storedValue)
     {
         var modes = Sg1.Enums<KeypadMode>(storedValue(Value("supportedKeypadModes"))) ?? [keypadMode];
         yield return new ValueUpdate(Value("keypadMode"), (int)keypadMode, UserCodeCc.KeypadModeMetadata(modes));
@@ -1155,7 +1155,7 @@ public sealed class UserCodeExtendedUserCodeReport(IReadOnlyList<UserCodeEntry> 
 
     /// <summary>The values as zwave-js <c>persistValues</c> stores them, with the status states the node supports.</summary>
     /// <param name="storedValue">Reads a stored value of the node.</param>
-    public IEnumerable<ValueUpdate> GetValues(Func<ValueId, object?> storedValue) =>
+    public override IEnumerable<ValueUpdate> GetValues(Func<ValueId, object?> storedValue) =>
         userCodes.SelectMany(c => UserCodeCc.PersistUserCode(EndpointIndex, c.UserId, c.UserIdStatus, c.UserCode, 2, storedValue));
 
     /// <inheritdoc/>

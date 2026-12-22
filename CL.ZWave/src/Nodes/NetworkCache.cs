@@ -2,6 +2,8 @@ using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using CL.ZWave.Cc;
+using CL.ZWave.Cc.Management;
+using CL.ZWave.Cc.Specialized;
 using CL.ZWave.Core;
 using CodeLogic.Core.Results;
 
@@ -325,6 +327,13 @@ public static class NetworkCache
         IReadOnlyList<int> ints => ("i32[]", new JsonArray([.. ints.Select(i => (JsonNode)i)])), // int[] and List<int>: the CCs keep supported types and scales as lists
         CommandClasses[] ccs => ("cc[]", new JsonArray([.. ccs.Select(c => (JsonNode)(ushort)c)])),
         DeviceClass dc => ("deviceClass", new JsonArray(dc.Basic, dc.Generic, dc.Specific)),
+        Duration d => ("duration", new JsonArray((int)d.Kind, (int)d.Value.TotalSeconds)),
+        IReadOnlyList<bool> bools => ("bool[]", new JsonArray([.. bools.Select(b => (JsonNode)b)])),
+        AssociationGroupInfo g => ("agiInfo", new JsonArray(g.Mode, g.Profile, g.EventCode)),
+        IReadOnlyDictionary<CommandClasses, IReadOnlyList<byte>> issued => ("agiCommands", new JsonObject(issued.Select(c =>
+            KeyValuePair.Create(((ushort)c.Key).ToString(CultureInfo.InvariantCulture), (JsonNode?)Convert.ToHexString([.. c.Value]))))),
+        UserCredentialCapability c => ("credentialCapability", new JsonArray(c.NumberOfCredentialSlots, c.MinCredentialLength, c.MaxCredentialLength,
+            c.MaxCredentialHashLength, c.SupportsCredentialLearn, c.CredentialLearnRecommendedTimeout, c.CredentialLearnNumberOfSteps)),
         _ => null,
     };
 
@@ -346,6 +355,13 @@ public static class NetworkCache
         "i32[]" => value!.AsArray().Select(v => (int)v!).ToArray(),
         "cc[]" => value!.AsArray().Select(v => (CommandClasses)(ushort)v!).ToArray(),
         "deviceClass" => new DeviceClass((byte)value![0]!, (byte)value[1]!, (byte)value[2]!),
+        "duration" => new Duration((DurationKind)(byte)(int)value![0]!, TimeSpan.FromSeconds((int)value[1]!)),
+        "bool[]" => value!.AsArray().Select(v => (bool)v!).ToArray(),
+        "agiInfo" => new AssociationGroupInfo((byte)(int)value![0]!, (ushort)(int)value[1]!, (ushort)(int)value[2]!),
+        "agiCommands" => value!.AsObject().ToDictionary(c => (CommandClasses)ushort.Parse(c.Key, CultureInfo.InvariantCulture),
+            c => (IReadOnlyList<byte>)Convert.FromHexString((string)c.Value!)),
+        "credentialCapability" => new UserCredentialCapability((int)value![0]!, (int)value[1]!, (int)value[2]!, (int)value[3]!, (bool)value[4]!,
+            (int?)value[5], (int?)value[6]),
         _ => throw new FormatException($"Unknown value type '{type}'."),
     };
 }

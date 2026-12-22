@@ -124,8 +124,7 @@ public static class EntryControlCc
         public async Task<Result> InterviewAsync(ICcInterviewContext ctx, CancellationToken ct)
         {
             ctx.Log("Interviewing Entry Control...");
-            // zwave-js assigns the lifeline that issues Entry Control notifications here; association setup is
-            // the driver's lifeline logic and not part of this CC port.
+            await Management.AssociationLifeline.AssignGroupSendingAsync(ctx, CommandClasses.EntryControl, Notification, ct).ConfigureAwait(false);
 
             ctx.Log("requesting entry control supported keys...");
             var keys = await ctx.GetAsync(new EntryControlKeySupportedGet(), ct).ConfigureAwait(false);

@@ -423,7 +423,7 @@ public sealed class DoorLockOperationReport(DoorLockMode currentMode, IReadOnlyL
     /// them, and the target mode with the states the lock supports.
     /// </summary>
     /// <param name="storedValue">Reads a stored value of the node.</param>
-    public IEnumerable<ValueUpdate> GetValues(Func<ValueId, object?> storedValue)
+    public override IEnumerable<ValueUpdate> GetValues(Func<ValueId, object?> storedValue)
     {
         foreach (var update in GetValues())
         {
@@ -595,7 +595,7 @@ public sealed class DoorLockConfigurationReport(DoorLockOperationType operationT
     /// feature, and the operation type with the states the lock supports.
     /// </summary>
     /// <param name="storedValue">Reads a stored value of the node.</param>
-    public IEnumerable<ValueUpdate> GetValues(Func<ValueId, object?> storedValue)
+    public override IEnumerable<ValueUpdate> GetValues(Func<ValueId, object?> storedValue)
     {
         foreach (var update in GetValues())
         {

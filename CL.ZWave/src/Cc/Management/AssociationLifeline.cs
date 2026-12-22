@@ -182,6 +182,33 @@ public static class AssociationLifeline
         return Result.Success();
     }
 
+    /// <summary>
+    /// Makes sure the controller is in the first group of the node that sends a command, when AGI says which one that is
+    /// and it is not the lifeline (zwave-js <c>assignLifelineIssueingCommand</c>).
+    /// </summary>
+    public static async Task AssignGroupSendingAsync(ICcInterviewContext ctx, CommandClasses cc, byte command, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(ctx);
+        var root = ctx.Root ?? ctx;
+        if (!root.Supports(CommandClasses.AssociationGroupInformation)) return;
+        if (AssociationGroupInfoCc.FindGroupsForIssuedCommand(root, cc, command) is not [var group, ..]) return;
+        var own = (byte)root.CcContext.OwnNodeId;
+        if (McDestinations(root, group).Any(d => d.NodeId == own)
+            || (AssociationCc.AllDestinationsCached(root.GetValue).TryGetValue(group, out var nodes) && nodes.Contains(own))) return;
+
+        root.Log($"Joining association group #{group} to receive {cc} commands...");
+        if (root.Supports(CommandClasses.Association) && AssociationCc.MaxNodesCached(root.GetValue, group) > 0)
+        {
+            await root.SendAsync(new AssociationSet(group, [own]), cancellationToken).ConfigureAwait(false);
+            await root.GetAsync(new AssociationGet(group), cancellationToken).ConfigureAwait(false);
+        }
+        else if (root.Supports(CommandClasses.MultiChannelAssociation) && MultiChannelAssociationCc.MaxNodesCached(root.GetValue, group) > 0)
+        {
+            await root.SendAsync(new MultiChannelAssociationSet(group, nodeIds: [own]), cancellationToken).ConfigureAwait(false);
+            await root.GetAsync(new MultiChannelAssociationGet(group), cancellationToken).ConfigureAwait(false);
+        }
+    }
+
     private static async Task<bool> AssignOnRootAsync(ICcInterviewContext root, int group, byte ownNodeId, CancellationToken ct)
     {
         if (IsAssignedAsEndpointAssociation(root, group, ownNodeId)) return true;

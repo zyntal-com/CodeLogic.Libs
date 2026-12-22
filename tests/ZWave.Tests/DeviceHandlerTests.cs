@@ -72,9 +72,10 @@ public class DeviceHandlerTests
         {
             Protocol = new NodeProtocolInfo { IsListening = false, IsRouting = true, SupportedDataRates = DataRates.Rate40k, HasSpecificDeviceClass = true },
             DeviceClass = new DeviceClass(0x04, 0x40, 0x03),
-            Nif = [CommandClasses.ManufacturerSpecific, CommandClasses.UserCode, CommandClasses.WakeUp, CommandClasses.Battery],
+            Nif = [CommandClasses.ManufacturerSpecific, CommandClasses.UserCode, CommandClasses.WakeUp, CommandClasses.Battery, CommandClasses.Version],
             Handler = cc => cc switch
             {
+                VersionCommandClassGet v => [new VersionCommandClassReport(v.RequestedCc, 1)],
                 ManufacturerSpecificGet => [new ManufacturerSpecificReport(0x0097, 0x6131, 0x4501)],
                 WakeUpIntervalGet => [new WakeUpIntervalReport(3600, 1)],
                 BatteryGet => [new BatteryReport(90)],

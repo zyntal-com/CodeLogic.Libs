@@ -342,12 +342,25 @@ public sealed partial class ZWaveDriver : IAsyncDisposable
             _ => await SendPlainAsync(node, options.UseCrc16 ? new Crc16Encapsulation(payload) : payload, options, expected ? isAnswer : null, ct)
                 .ConfigureAwait(false),
         };
-        if (result.IsFailure || supervised is null || result.Value is not SupervisionReport first) return result;
+        if (result.IsFailure || supervised is null || result.Value is not SupervisionReport first)
+        {
+            if (result.IsSuccess) RememberSchedules(node, command);
+            return result;
+        }
         var final = await FollowSupervisionAsync(node, first, supervised.SessionId, ct).ConfigureAwait(false);
+        if (final.IsSuccess) RememberSchedules(node, command);
         if (final.IsSuccess || final.Error!.Code != ZWaveErrors.SupervisionNoSupport) return final;
         // The node knows Supervision but not for this command class: remember that and send it plainly.
         node.SetValue(withoutSupervision, false);
         return await SendCoreAsync(command, options with { UseSupervision = false }, ct).ConfigureAwait(false);
+    }
+
+    // Locks do not report which schedules they have, so what we set is all that is known.
+    private void RememberSchedules(ZWaveNode node, CommandClass command)
+    {
+        if (command.Cc != CommandClasses.ScheduleEntryLock) return;
+        var users = node.GetValue(Cc.Specialized.UserCodeCc.SupportedUsers(command.EndpointIndex)) is { } n ? Cch.ToInt(n) : 0;
+        foreach (var update in Cc.Specialized.ScheduleEntryLockCc.CachedValuesAfterSet(command, users)) StoreValue(node, update, ValueSource.Set);
     }
 
     private SecurityClass ChooseSecurityClass(ZWaveNode node, CommandClass command)

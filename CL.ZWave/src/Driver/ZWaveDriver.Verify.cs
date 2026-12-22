@@ -89,14 +89,22 @@ public sealed partial class ZWaveDriver
     private void AfterSet(ZWaveNode node, CcDefinition definition, ValueId id, object? value, bool confirmed, ValueSetOptions? options)
     {
         var restores = id.Property == "restorePrevious";
-        var isLevel = id.CommandClass is CommandClasses.Basic or CommandClasses.MultilevelSwitch;
+        var isLevel = id.CommandClass is CommandClasses.Basic or CommandClasses.MultilevelSwitch or CommandClasses.WindowCovering;
         // 255 means "on at the last level": which one is not known until the node says so.
         var unknownLevel = isLevel && (restores || (IsNumber(value) && Cch.ToInt(value) > 99));
         var target = restores ? id with { Property = "targetValue" } : id;
         var current = definition.CurrentValueFor?.Invoke(target);
 
+        // The lock decides whether it takes a user code, so only what it reports counts.
+        if (id.CommandClass == CommandClasses.UserCode)
+        {
+            ScheduleVerification(node, id, value, TimeSpan.Zero);
+            return;
+        }
         if (!restores) StoreValue(node, new ValueUpdate(id, value), ValueSource.Set);
-        if (current is { } c && !unknownLevel) StoreValue(node, new ValueUpdate(c, value), ValueSource.Set);
+        // A door that did not confirm may be blocked: do not show it as closed.
+        var trust = confirmed || id.CommandClass != CommandClasses.BarrierOperator;
+        if (current is { } c && !unknownLevel && trust) StoreValue(node, new ValueUpdate(c, value), ValueSource.Set);
         if (id == SoundSwitchCc.ToneIdValue(id.Endpoint)) ScheduleToneEnd(node, id, value);
 
         if (!confirmed || unknownLevel)

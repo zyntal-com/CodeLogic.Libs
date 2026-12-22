@@ -56,8 +56,7 @@ public abstract class CommandClass
         var id = (ushort)Cc;
         if (id >= 0xF100) writer.UInt16(id);
         else writer.Byte((byte)id);
-        // Manufacturer Proprietary has no command either: its payload starts with the manufacturer ID.
-        if (Cc is not (CommandClasses.NoOperation or CommandClasses.ManufacturerProprietary)) writer.Byte(Command);
+        if (Cc != CommandClasses.NoOperation) writer.Byte(Command);
     }
 
     /// <summary>Whether sending this command should wait for a report from the node.</summary>
@@ -161,5 +160,5 @@ public sealed class UnknownCommand(CcFrame frame, string? reason = null, Excepti
     public override byte Command => frame.Command;
 
     /// <inheritdoc/>
-    protected override void WritePayload(PayloadWriter writer, CcContext context) => writer.Bytes(frame.Payload.Span);
+    public override byte[] Serialize(CcContext context) => CcRegistry.FrameBytes(frame);
 }

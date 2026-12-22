@@ -140,7 +140,12 @@ public readonly record struct Duration(DurationKind Kind, TimeSpan Value = defau
     };
 
     /// <summary>Decodes a set byte (0xFF device default).</summary>
-    public static Duration ParseSet(byte b) => b == 0xFF ? Default : ParseReport(b);
+    public static Duration ParseSet(byte b) => b switch
+    {
+        0xFF => Default,
+        0xFE => FromTime(TimeSpan.FromMinutes(127)), // means "unknown" only in reports
+        _ => ParseReport(b),
+    };
 
     /// <summary>Encodes for a set command: up to 127 s in seconds, up to 126 min in minutes, else default.</summary>
     public byte Encode()

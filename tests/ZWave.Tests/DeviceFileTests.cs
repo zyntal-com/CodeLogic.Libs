@@ -252,9 +252,10 @@ public class DeviceFileTests
         await using var rig = await DeviceHandlerTests.StartAsync(repository: DeviceRepository.Empty);
         var mock = rig.Network.Add(new MockNode(4)
         {
-            Nif = [CommandClasses.BinarySwitch, CommandClasses.MultilevelSensor, CommandClasses.Configuration],
+            Nif = [CommandClasses.BinarySwitch, CommandClasses.MultilevelSensor, CommandClasses.Configuration, CommandClasses.Version],
             Handler = cc => cc switch
             {
+                VersionCommandClassGet v => [new VersionCommandClassReport(v.RequestedCc, 1)],
                 BinarySwitchGet => [new BinarySwitchReport(false)],
                 MultilevelSensorGet => [new MultilevelSensorReport(1, 0, 21.5)],
                 _ => [],

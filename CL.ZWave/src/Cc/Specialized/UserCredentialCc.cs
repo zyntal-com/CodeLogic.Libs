@@ -1180,7 +1180,7 @@ public sealed class UserCredentialUserReport(UserCredentialUserReportType report
     /// deleted" clears every stored user and credential. Cleared values are null.
     /// </summary>
     /// <param name="storedValue">Reads a stored value of the node.</param>
-    public IEnumerable<ValueUpdate> GetValues(Func<ValueId, object?> storedValue)
+    public override IEnumerable<ValueUpdate> GetValues(Func<ValueId, object?> storedValue)
     {
         var deleteAll = userId == 0 && reportType == UserCredentialUserReportType.UserDeleted;
         if (!deleteAll && (userId == 0 || !IsGone)) return GetValues();
@@ -1415,7 +1415,7 @@ public sealed class UserCredentialCredentialReport(UserCredentialCredentialRepor
     /// and an empty slot clears a credential stored for the same user. Cleared values are null.
     /// </summary>
     /// <param name="storedValue">Reads a stored value of the node.</param>
-    public IEnumerable<ValueUpdate> GetValues(Func<ValueId, object?> storedValue)
+    public override IEnumerable<ValueUpdate> GetValues(Func<ValueId, object?> storedValue)
     {
         var ep = EndpointIndex;
         var single = credentialType != UserCredentialType.None && credentialSlot != 0;
