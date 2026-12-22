@@ -169,7 +169,7 @@ public sealed class BinarySensorReport(bool value, byte sensorType = BinarySenso
     /// (zwave-js <c>persistValues</c>). <see cref="GetValues()"/> uses no stored values.
     /// </summary>
     /// <param name="storedValue">Reads a stored value of the node.</param>
-    public IEnumerable<ValueUpdate> GetValues(Func<ValueId, object?> storedValue)
+    public override IEnumerable<ValueUpdate> GetValues(Func<ValueId, object?> storedValue)
     {
         int type = _version >= 2 ? sensorType : BinarySensorCc.AnyType;
         if (type == BinarySensorCc.AnyType

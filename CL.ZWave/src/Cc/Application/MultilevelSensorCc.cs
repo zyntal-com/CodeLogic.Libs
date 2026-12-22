@@ -202,7 +202,7 @@ public sealed class MultilevelSensorReport(byte sensorType, byte scale, double v
     /// in the stored supported lists, when known). A reading that fails validation reports nothing.
     /// </summary>
     /// <param name="storedValue">Reads a stored value of the node.</param>
-    public IEnumerable<ValueUpdate> GetValues(Func<ValueId, object?> storedValue)
+    public override IEnumerable<ValueUpdate> GetValues(Func<ValueId, object?> storedValue)
     {
         if (!IsKnownMeasurement) yield break;
         if (_version >= 5)

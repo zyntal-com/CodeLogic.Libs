@@ -88,6 +88,19 @@ public sealed record ZWaveHealProgressEvent(string Controller, int Done, int Tot
 /// <param name="Value">The event value.</param>
 public sealed record ZWaveValueNotificationEvent(string Controller, ushort NodeId, ValueId ValueId, object? Value) : IEvent;
 
+/// <summary>A node reported something that is not a value: a low battery, dimming by a button, a changed user or credential.</summary>
+/// <param name="Controller">Name of the controller whose network the node is in.</param>
+/// <param name="NodeId">The node.</param>
+/// <param name="Endpoint">The endpoint it is about.</param>
+/// <param name="Name">What happened, one of <see cref="CL.ZWave.Driver.NodeNotifications"/>.</param>
+/// <param name="Command">The command that said so, with the details. It may hold a credential: do not log its data.</param>
+public sealed record ZWaveNodeNotificationEvent(string Controller, ushort NodeId, byte Endpoint, string Name, CommandClass Command) : IEvent;
+
+/// <summary>A node asks the controller to identify itself, for example by blinking a light.</summary>
+/// <param name="Controller">Name of the controller.</param>
+/// <param name="NodeId">The node that asks.</param>
+public sealed record ZWaveIdentifyRequestedEvent(string Controller, ushort NodeId) : IEvent;
+
 /// <summary>A node was added to a controller's network.</summary>
 /// <param name="Controller">Name of the controller.</param>
 /// <param name="NodeId">The new node.</param>

@@ -399,7 +399,7 @@ public sealed class MeterReport(byte meterType, int scale, double value, MeterRa
     /// must match the stored Supported Report, when known). A value that fails validation reports nothing.
     /// </summary>
     /// <param name="storedValue">Reads a stored value of the node.</param>
-    public IEnumerable<ValueUpdate> GetValues(Func<ValueId, object?> storedValue)
+    public override IEnumerable<ValueUpdate> GetValues(Func<ValueId, object?> storedValue)
     {
         if (!IsKnownMeasurement) yield break;
         var rate = ValueRateType;

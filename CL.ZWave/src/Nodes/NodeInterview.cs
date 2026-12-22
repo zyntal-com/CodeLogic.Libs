@@ -32,6 +32,21 @@ public sealed class NodeInterview(ZWaveDriver driver)
         CommandClasses.MultiCommand, CommandClasses.CRC16Encapsulation, CommandClasses.TransportService,
     ];
 
+    /// <summary>Command classes that switch or set something (zwave-js <c>actuatorCCs</c>).</summary>
+    internal static readonly HashSet<CommandClasses> ActuatorCcs =
+    [
+        CommandClasses.BarrierOperator, CommandClasses.BinarySwitch, CommandClasses.ColorSwitch, CommandClasses.DoorLock,
+        CommandClasses.MultilevelSwitch, CommandClasses.SimpleAVControl, CommandClasses.SoundSwitch, CommandClasses.ThermostatSetpoint,
+        CommandClasses.ThermostatMode, CommandClasses.WindowCovering,
+    ];
+
+    /// <summary>Command classes that measure or detect something (zwave-js <c>sensorCCs</c>).</summary>
+    internal static readonly HashSet<CommandClasses> SensorCcs =
+    [
+        CommandClasses.AlarmSensor, CommandClasses.Battery, CommandClasses.BinarySensor, CommandClasses.EnergyProduction, CommandClasses.Meter,
+        CommandClasses.MultilevelSensor, CommandClasses.Notification, CommandClasses.PulseMeter,
+    ];
+
     private ILogger Log => driver.Logger;
 
     /// <summary>Interviews a node, resuming after the last completed stage.</summary>
@@ -131,8 +146,9 @@ public sealed class NodeInterview(ZWaveDriver driver)
     public static void ApplyNodeInfo(ZWaveNode node, NodeUpdatePayload payload)
     {
         node.DeviceClass = payload.DeviceClass;
-        foreach (var cc in payload.CommandClasses.Supported) node.UpdateCc(cc, s => s with { IsSupported = true });
-        foreach (var cc in payload.CommandClasses.Controlled) node.UpdateCc(cc, s => s with { IsControlled = true });
+        // Basic must not be listed; whether a node has it is found out at the end of the interview.
+        foreach (var cc in payload.CommandClasses.Supported.Where(c => c != CommandClasses.Basic)) node.UpdateCc(cc, s => s with { IsSupported = true });
+        foreach (var cc in payload.CommandClasses.Controlled.Where(c => c != CommandClasses.Basic)) node.UpdateCc(cc, s => s with { IsControlled = true });
     }
 
     private async Task<Result> InterviewCcsAsync(ZWaveNode node, CancellationToken ct)
@@ -157,13 +173,35 @@ public sealed class NodeInterview(ZWaveDriver driver)
                 await InterviewCcAsync(node, ep, cc, ct).ConfigureAwait(false);
         }
 
-        // Basic last, and only where no other actuator CC took its role (the Basic interviewer checks).
-        if (node.Supports(CommandClasses.Basic)) await InterviewCcAsync(node, 0, CommandClasses.Basic, ct).ConfigureAwait(false);
-        foreach (var ep in node.EndpointIndexes.Where(e => node.Supports(CommandClasses.Basic, e)))
-            await InterviewCcAsync(node, ep, CommandClasses.Basic, ct).ConfigureAwait(false);
+        // Basic last. Nodes do not list it, so it is tried wherever it may exist; no answer means it does not.
+        foreach (var ep in (byte[])[0, .. node.EndpointIndexes])
+        {
+            if (MaySupportBasic(node, ep))
+            {
+                node.UpdateCc(CommandClasses.Basic, s => s with { IsSupported = true }, ep);
+                await InterviewCcAsync(node, ep, CommandClasses.Basic, ct).ConfigureAwait(false);
+            }
+            else if (node.Supports(CommandClasses.Basic, ep))
+            {
+                node.UpdateCc(CommandClasses.Basic, s => s with { IsSupported = false }, ep);
+            }
+        }
 
         node.InterviewStage = InterviewStage.CommandClasses;
         return Result.Success();
+    }
+
+    /// <summary>
+    /// Whether an endpoint may have Basic (zwave-js <c>maySupportBasicCC</c>): not next to a command class that
+    /// does the same better, and not for device classes that rule it out.
+    /// </summary>
+    internal static bool MaySupportBasic(ZWaveNode node, byte endpoint)
+    {
+        if (ActuatorCcs.Any(cc => node.Supports(cc, endpoint))) return false;
+        var deviceClass = endpoint == 0 ? node.DeviceClass : node.GetValue(MultiChannelCc.EndpointDeviceClass(endpoint)) as DeviceClass?;
+        return deviceClass is not ({ Generic: 0x01 or 0x31 } or { Generic: 0x02, Specific: 0x07 } or { Generic: 0x07, Specific: 0x01 }
+            or { Generic: 0x0F, Specific: 0x01 or 0x03 } or { Generic: 0x18, Specific: 0x01 } or { Generic: 0x21, Specific: 0x01 }
+            or { Generic: 0x40, Specific: 0x0B });
     }
 
     /// <summary>Creates endpoint CC entries from the Multi Channel interview results.</summary>

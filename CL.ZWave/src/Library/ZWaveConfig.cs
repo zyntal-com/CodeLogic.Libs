@@ -123,6 +123,14 @@ public sealed class ZWaveControllerConfig
     [ConfigField(Label = "Health check minutes", Description = "Ping a node that can be reached when nothing was heard from it for this long, so a dead node is noticed. 0 turns it off. Dead nodes are pinged again with back-off.", Group = "Behaviour", Order = 27)]
     public int HealthMinutes { get; set; } = 60;
 
+    /// <summary>Read battery (after 7 days), meter, sensor and notification values (after 6 hours) that were not reported for that long.</summary>
+    [ConfigField(Label = "Refresh stale values", Description = "Read battery, meter, sensor and notification values again when a node has not reported them for days or hours. Battery devices are read when they wake up.", Group = "Behaviour", Order = 28)]
+    public bool RefreshStaleValues { get; set; } = true;
+
+    /// <summary>Tell the controller at every connect which node information to show to other nodes.</summary>
+    [ConfigField(Label = "Advertise node information", Description = "Set the controller's node information (what other nodes see) at every connect. The stick uses it after its next restart.", Group = "Behaviour", Order = 29)]
+    public bool AdvertiseNodeInformation { get; set; } = true;
+
     /// <summary>Read values at the intervals device files ask for (the <c>poll</c> list), for devices that do not report them.</summary>
     [ConfigField(Label = "Polling", Description = "Read the values that device files list under 'poll' at their interval. Values that were updated within the interval are skipped, and battery devices are never polled.", Group = "Behaviour", Order = 25)]
     public bool Polling { get; set; }

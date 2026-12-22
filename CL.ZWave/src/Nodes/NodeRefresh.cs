@@ -30,14 +30,17 @@ internal sealed class NodeRefresh(ZWaveDriver driver)
     ];
 
     /// <summary>Refreshes every endpoint of a node; stops early when the node turns out to be dead.</summary>
-    public async Task<Result> RefreshAsync(ZWaveNode node, CancellationToken ct)
+    /// <param name="node">The node.</param>
+    /// <param name="ct">Cancels the refresh.</param>
+    /// <param name="only">Limits it to some command classes of some endpoints; null reads all.</param>
+    public async Task<Result> RefreshAsync(ZWaveNode node, CancellationToken ct, Func<CommandClasses, byte, bool>? only = null)
     {
         Error? first = null;
         var endpoints = new List<byte> { 0 };
         endpoints.AddRange(node.EndpointIndexes);
         foreach (var endpoint in endpoints)
         {
-            foreach (var cc in NodeInterview.Order(node, endpoint).Where(c => !NotRefreshed.Contains(c)))
+            foreach (var cc in NodeInterview.Order(node, endpoint).Where(c => !NotRefreshed.Contains(c) && only?.Invoke(c, endpoint) != false))
             {
                 if (ct.IsCancellationRequested) return Error.Unavailable(ZWaveErrors.Cancelled, "The refresh was cancelled.");
                 var interviewer = CcRegistry.Get(cc)?.Interviewer;

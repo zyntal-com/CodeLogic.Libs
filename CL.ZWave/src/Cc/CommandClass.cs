@@ -68,6 +68,13 @@ public abstract class CommandClass
     /// <summary>Values this command reports, keyed with its own endpoint.</summary>
     public virtual IEnumerable<ValueUpdate> GetValues() => [];
 
+    /// <summary>
+    /// Values this command reports, for commands whose meaning depends on what is stored already (zwave-js
+    /// <c>persistValues</c>): the driver uses this one. The same as <see cref="GetValues()"/> for all others.
+    /// </summary>
+    /// <param name="storedValue">Reads a stored value of the node.</param>
+    public virtual IEnumerable<ValueUpdate> GetValues(Func<ValueId, object?> storedValue) => GetValues();
+
     /// <summary>A value ID of this CC on this command's endpoint.</summary>
     protected ValueId Value(string property, string? propertyKey = null) => new(Cc, EndpointIndex, property, propertyKey);
 

@@ -459,6 +459,7 @@ public sealed partial class ZWaveDriver
         try
         {
             _log.Warning("Z-Wave: performing a hard reset of the controller");
+            await NotifyResetAsync(cancellationToken).ConfigureAwait(false);
             var r = await Host.SendAsync(new HardResetRequest(), cancellationToken).ConfigureAwait(false);
             if (r.IsFailure)
             {

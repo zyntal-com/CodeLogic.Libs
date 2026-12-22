@@ -442,7 +442,7 @@ public sealed class IndicatorReport : CommandClass
     /// indicators use their stored description as label. Without stored data nothing is filtered.
     /// </summary>
     /// <param name="storedValue">Reads a stored value of the node.</param>
-    public IEnumerable<ValueUpdate> GetValues(Func<ValueId, object?> storedValue)
+    public override IEnumerable<ValueUpdate> GetValues(Func<ValueId, object?> storedValue)
     {
         if (Indicator0Value is { } v1)
         {

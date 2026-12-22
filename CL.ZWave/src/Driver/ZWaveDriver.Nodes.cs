@@ -141,14 +141,32 @@ public sealed partial class ZWaveDriver
 
     private void OnWakeUp(ZWaveNode node)
     {
+        // Some nodes send this without having listed the command class.
+        if (!node.Supports(CommandClasses.WakeUp))
+            node.UpdateCc(CommandClasses.WakeUp, s => s with { IsSupported = true, Version = Math.Max(s.Version, (byte)1) });
         SetStatus(node, NodeStatus.Awake);
         _lastActivity[node.Id] = Environment.TickCount64;
         ScheduleSleep(node);
+        CheckWakeUpInterval(node);
         RefreshAfterWakeUp(node);
         // A node that was never interviewed, or whose interview gave up waiting for it, continues now it is awake.
         if (!node.IsReady && node.InterviewStage < InterviewStage.Complete && !_interviewing.ContainsKey(node.Id) && _cts is { } icts)
             _ = Task.Run(() => new NodeInterview(this).InterviewAsync(node, icts.Token), CancellationToken.None);
         RunDeviceHook(node, d => d.OnWakeUp());
+    }
+
+    /// <summary>Reads the wake-up interval again when the node slept longer than it should have.</summary>
+    private void CheckWakeUpInterval(ZWaveNode node)
+    {
+        var state = StateOf(node);
+        var now = Host.Time.GetUtcNow();
+        var last = state.LastWakeUp;
+        state.LastWakeUp = now;
+        if (last is not { } before || !node.IsReady || _cts is not { } cts) return;
+        // 0 means it only wakes up by hand.
+        if (node.GetValue(WakeUpCc.WakeUpInterval) is not { } v || Cch.ToInt(v) is not (> 0 and var seconds)
+            || now - before <= TimeSpan.FromSeconds(seconds) + TimeSpan.FromMinutes(5)) return;
+        _ = Task.Run(() => SendCommandAsync(new WakeUpIntervalGet { NodeId = node.Id }, null, cts.Token), CancellationToken.None);
     }
 
     /// <summary>
@@ -264,8 +282,7 @@ public sealed partial class ZWaveDriver
         {
             IReadOnlyList<ValueUpdate>? mapped = null;
             RunDeviceHook(node, d => (mapped = d.MapValues(command)) is not null);
-            updates = mapped ?? MapBasic(node, command)
-                ?? (command is Cc.Application.ConfigurationReport cr ? cr.GetValues(node.GetValue).ToList() : command.GetValues().ToList());
+            updates = mapped ?? MapBasic(node, command) ?? ValuesOf(node, command).ToList();
         }
         catch (Exception ex) when (ex is InvalidOperationException or ArgumentException or KeyNotFoundException)
         {
@@ -295,6 +312,9 @@ public sealed partial class ZWaveDriver
                     && node.Supports(target, ep) && CcRegistry.Get(target)?.MapBasicValue is { } map:
                 return [.. map(ep, level)];
             case BasicSet set:
+                // It controls Basic at least: kept, so the network cache knows it too.
+                if (node.GetCc(CommandClasses.Basic, ep) is not { IsControlled: true })
+                    node.UpdateCc(CommandClasses.Basic, s => s with { IsControlled = true }, ep);
                 return [new ValueUpdate(BasicCc.CurrentValue(ep), (int)set.TargetValue)];
             default:
                 return null;
@@ -324,6 +344,7 @@ public sealed partial class ZWaveDriver
             ValueNotification?.Invoke(new ValueNotificationEventArgs(node, update.Id, update.Value));
             return;
         }
+        if (source != ValueSource.Set) OnReported(node, update.Id, update.Value);
         var before = node.GetState(update.Id);
         var state = ValueState.From(source, Host.Time.GetUtcNow());
         var previous = node.SetValue(update.Id, update.Value, state);
@@ -364,12 +385,14 @@ public sealed partial class ZWaveDriver
         command.EndpointIndex = id.Endpoint;
 
         var r = await SendCommandAsync(command, new SendCommandOptions { UseSupervision = true }, cancellationToken).ConfigureAwait(false);
-        if (r.IsFailure) return r.Error!;
-
-        // Optimistic update: the target is stored, and for split-state values also the current value.
-        StoreValue(node, new ValueUpdate(id, value), ValueSource.Set);
-        if (definition.CurrentValueFor?.Invoke(id) is { } current && r.Value is null or SupervisionReport { Status: SupervisionStatus.Success })
-            StoreValue(node, new ValueUpdate(current, value), ValueSource.Set);
+        if (r.IsFailure)
+        {
+            // A change that failed on the way leaves the value somewhere: read it.
+            if (r.Error!.Code == ZWaveErrors.SupervisionFailed && definition.CurrentValueFor?.Invoke(id) is { } unknown)
+                ScheduleVerification(node, unknown, null, TimeSpan.Zero);
+            return r.Error;
+        }
+        AfterSet(node, definition, id, value, r.Value is SupervisionReport { Status: SupervisionStatus.Success }, options);
         return Result.Success();
     }
 

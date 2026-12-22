@@ -609,7 +609,7 @@ public sealed class ConfigurationReport(int parameter, long value, int valueSize
     /// values.
     /// </summary>
     /// <param name="storedValue">Reads a stored value of the node.</param>
-    public IEnumerable<ValueUpdate> GetValues(Func<ValueId, object?> storedValue)
+    public override IEnumerable<ValueUpdate> GetValues(Func<ValueId, object?> storedValue)
     {
         ArgumentNullException.ThrowIfNull(storedValue);
         if ((storedValue(ConfigurationCc.ParameterInfoValue(EndpointIndex)) as IReadOnlyDictionary<int, ConfigurationParameterInfo>)?.GetValueOrDefault(parameter) is not { } info)

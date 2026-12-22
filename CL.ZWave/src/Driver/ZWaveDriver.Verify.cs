@@ -1,0 +1,190 @@
+using System.Collections.Concurrent;
+using System.Globalization;
+using System.Text.RegularExpressions;
+using CL.ZWave.Cc;
+using CL.ZWave.Cc.Application;
+using CL.ZWave.Cc.Management;
+using CL.ZWave.Core;
+using CL.ZWave.Nodes;
+
+namespace CL.ZWave.Driver;
+
+// Values that may be wrong: read back after a set nobody confirmed (zwave-js node/mixins/60_ScheduledPoll.ts), and read
+// again when a node that should report has been quiet too long (autoRefreshValues, shouldRefreshValues).
+public sealed partial class ZWaveDriver
+{
+    // Command classes whose sets are read back (zwave-js: the CCs that call schedulePoll).
+    private static readonly HashSet<CommandClasses> Verified =
+    [
+        CommandClasses.BarrierOperator, CommandClasses.Basic, CommandClasses.BinarySwitch, CommandClasses.ColorSwitch, CommandClasses.Configuration,
+        CommandClasses.DoorLock, CommandClasses.EntryControl, CommandClasses.HumidityControlMode, CommandClasses.HumidityControlSetpoint,
+        CommandClasses.Lock, CommandClasses.MultilevelSwitch, CommandClasses.Protection, CommandClasses.SoundSwitch, CommandClasses.ThermostatFanMode,
+        CommandClasses.ThermostatMode, CommandClasses.ThermostatSetpoint, CommandClasses.UserCode, CommandClasses.WakeUp, CommandClasses.WindowCovering,
+    ];
+
+    // These change at once; the others may take a while.
+    private static readonly HashSet<CommandClasses> FastToChange =
+        [CommandClasses.BinarySwitch, CommandClasses.ColorSwitch, CommandClasses.SoundSwitch, CommandClasses.WakeUp, CommandClasses.Protection];
+
+    private sealed record Verification(object? Expected, CancellationTokenSource Cancel);
+
+    private readonly ConcurrentDictionary<(ushort Node, ValueId Id), Verification> _verifications = new();
+    private readonly ConcurrentDictionary<(ushort Node, byte Endpoint), CancellationTokenSource> _toneTimers = new();
+
+    /// <summary>
+    /// Reads a value back a while after it was set, unless the node reports the expected value before that.
+    /// </summary>
+    /// <param name="node">The node.</param>
+    /// <param name="id">The value to read (the current value for targets).</param>
+    /// <param name="expected">What it should become; null when that is not known ("on" restores the last level).</param>
+    /// <param name="transition">How long the change takes.</param>
+    private void ScheduleVerification(ZWaveNode node, ValueId id, object? expected, TimeSpan transition)
+    {
+        if (!Verified.Contains(id.CommandClass) || _cts is not { } cts || CcRegistry.Get(id.CommandClass)?.PollValue?.Invoke(id) is null) return;
+        var delay = transition + (transition > TimeSpan.Zero || FastToChange.Contains(id.CommandClass) ? Options.VerifyDelayFast : Options.VerifyDelay);
+        var entry = new Verification(expected, CancellationTokenSource.CreateLinkedTokenSource(cts.Token));
+        var key = (node.Id, id);
+        _verifications.AddOrUpdate(key, entry, (_, old) =>
+        {
+            old.Cancel.Cancel();
+            return entry;
+        });
+        var token = entry.Cancel.Token;
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await Task.Delay(delay, Host.Time, token).ConfigureAwait(false);
+                if (!_verifications.TryRemove(new KeyValuePair<(ushort, ValueId), Verification>(key, entry))) return;
+                var r = await PollValueAsync(node.Id, id, token).ConfigureAwait(false);
+                if (r.IsFailure) _log.Debug($"Z-Wave: node {node.Id} {id} could not be read back: {r.Error!.Message}");
+            }
+            catch (OperationCanceledException) { }
+            finally
+            {
+                entry.Cancel.Dispose();
+            }
+        }, CancellationToken.None);
+    }
+
+    // A report with the expected value makes reading it back unnecessary; another value may be a step on the way.
+    private void OnReported(ZWaveNode node, ValueId id, object? value)
+    {
+        if (_verifications.IsEmpty || !_verifications.TryGetValue((node.Id, id), out var entry)) return;
+        if (entry.Expected is not null && !SameValue(entry.Expected, value)) return;
+        if (!_verifications.TryRemove(new KeyValuePair<(ushort, ValueId), Verification>((node.Id, id), entry))) return;
+        try { entry.Cancel.Cancel(); }
+        catch (ObjectDisposedException) { }
+    }
+
+    // Callers may set 1.0 or 1L where the report says 1.
+    private static bool SameValue(object? a, object? b) =>
+        ValuesEqual(a, b) || (IsNumber(a) && IsNumber(b) && Cch.ToNumber(a).Equals(Cch.ToNumber(b)));
+
+    private static bool IsNumber(object? v) => v is byte or sbyte or short or ushort or int or uint or long or ulong or float or double or decimal;
+
+    /// <summary>
+    /// After a value was set: stores what is known now and reads the rest back (zwave-js set value hooks).
+    /// </summary>
+    private void AfterSet(ZWaveNode node, CcDefinition definition, ValueId id, object? value, bool confirmed, ValueSetOptions? options)
+    {
+        var restores = id.Property == "restorePrevious";
+        var isLevel = id.CommandClass is CommandClasses.Basic or CommandClasses.MultilevelSwitch;
+        // 255 means "on at the last level": which one is not known until the node says so.
+        var unknownLevel = isLevel && (restores || (IsNumber(value) && Cch.ToInt(value) > 99));
+        var target = restores ? id with { Property = "targetValue" } : id;
+        var current = definition.CurrentValueFor?.Invoke(target);
+
+        if (!restores) StoreValue(node, new ValueUpdate(id, value), ValueSource.Set);
+        if (current is { } c && !unknownLevel) StoreValue(node, new ValueUpdate(c, value), ValueSource.Set);
+        if (id == SoundSwitchCc.ToneIdValue(id.Endpoint)) ScheduleToneEnd(node, id, value);
+
+        if (!confirmed || unknownLevel)
+            ScheduleVerification(node, current ?? target, unknownLevel ? null : value,
+                options?.TransitionDuration is { Kind: DurationKind.Time } d ? d.Value : TimeSpan.Zero);
+    }
+
+    [GeneratedRegex(@"\((\d+) sec\)$")]
+    private static partial Regex ToneDuration();
+
+    // Sirens do not report the end of a tone: go back to "off" after its length, which the interview put in the label.
+    private void ScheduleToneEnd(ZWaveNode node, ValueId id, object? tone)
+    {
+        var key = (node.Id, id.Endpoint);
+        if (_toneTimers.TryRemove(key, out var old)) old.Cancel();
+        if (!IsNumber(tone) || Cch.ToInt(tone) is not (> 0 and var toneId) || _cts is not { } cts) return;
+        if (node.GetMetadata(id)?.States?.GetValueOrDefault(toneId) is not { } label || ToneDuration().Match(label) is not { Success: true } m) return;
+        var seconds = int.Parse(m.Groups[1].ValueSpan, CultureInfo.InvariantCulture);
+        if (seconds == 0) return;
+        var mine = CancellationTokenSource.CreateLinkedTokenSource(cts.Token);
+        _toneTimers[key] = mine;
+        var token = mine.Token;
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await Task.Delay(TimeSpan.FromSeconds(seconds), Host.Time, token).ConfigureAwait(false);
+                if (_toneTimers.TryRemove(new KeyValuePair<(ushort, byte), CancellationTokenSource>(key, mine)))
+                    StoreValue(node, new ValueUpdate(id, 0), ValueSource.Set);
+            }
+            catch (OperationCanceledException) { }
+        }, CancellationToken.None);
+    }
+
+    // ── Values that got old ─────────────────────────────────────────────────
+
+    /// <summary>
+    /// Whether a command class of an endpoint should have reported by now: battery after 7 days, meters and sensors when no
+    /// value is younger than 6 hours, notifications of nodes that must be asked after 6 hours.
+    /// </summary>
+    private bool IsStale(ZWaveNode node, byte endpoint, CommandClasses cc)
+    {
+        var now = Host.Time.GetUtcNow();
+        bool Older(ValueState? state, TimeSpan age) => state is not { } s || s.Age(now) is not { } a || a > age;
+        switch (cc)
+        {
+            case CommandClasses.Battery:
+                return Older(node.GetState(BatteryCc.Level(endpoint)), TimeSpan.FromDays(7));
+            case CommandClasses.Meter:
+            case CommandClasses.MultilevelSensor:
+                return node.States.Where(s => s.Key.CommandClass == cc && s.Key.Endpoint == endpoint && s.Key.Property is not ("type" or "supportsReset" or "reset")
+                        && !s.Key.Property.StartsWith("supported", StringComparison.Ordinal))
+                    .All(s => Older(s.Value, TimeSpan.FromHours(6)));
+            case CommandClasses.Notification:
+                return NotificationCc.ShouldRefreshValues(node.GetValue(NotificationCc.NotificationMode(endpoint)),
+                    node.GetValue(NotificationCc.LastRefresh(endpoint)), now);
+            default:
+                return false;
+        }
+    }
+
+    /// <summary>Reads the values of a node that got old; does nothing for a node that sleeps, is dead or is not interviewed.</summary>
+    /// <param name="node">The node.</param>
+    /// <param name="cancellationToken">Cancels the reads.</param>
+    public async Task RefreshStaleValuesAsync(ZWaveNode node, CancellationToken cancellationToken = default)
+    {
+        if (!node.IsReady || node.Status is NodeStatus.Dead or NodeStatus.Asleep) return;
+        if (!node.CommandClasses.Any(c => c.Value.IsSupported && IsStale(node, c.Key.Endpoint, c.Key.Cc))) return;
+        _log.Debug($"Z-Wave: values of node {node.Id} are old; reading them again");
+        await RefreshNodeAsync(node, cancellationToken, (cc, endpoint) => IsStale(node, endpoint, cc)).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Checks every hour whether nodes that do not sleep have old values (sleeping nodes are checked when they wake up),
+    /// until cancelled.
+    /// </summary>
+    /// <param name="cancellationToken">Stops the loop.</param>
+    public async Task RunStaleRefreshAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            while (!cancellationToken.IsCancellationRequested)
+            {
+                await Task.Delay(TimeSpan.FromHours(1), Host.Time, cancellationToken).ConfigureAwait(false);
+                foreach (var node in _nodes.Values.Where(n => n.Id != Context.OwnNodeId && !n.IsSleeping).OrderBy(n => n.Id))
+                    await RefreshStaleValuesAsync(node, cancellationToken).ConfigureAwait(false);
+            }
+        }
+        catch (OperationCanceledException) { }
+    }
+}

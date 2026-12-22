@@ -78,6 +78,21 @@ public sealed record ZWaveDriverOptions
     /// <summary>An interview waits this many wake-up intervals for a sleeping node before it marks the node dead.</summary>
     public int WakeUpWaitIntervals { get; init; } = 2;
 
+    /// <summary>Wait before a value is read back after it was set and nobody confirmed it (zwave-js <c>timeouts.refreshValue</c>).</summary>
+    public TimeSpan VerifyDelay { get; init; } = TimeSpan.FromSeconds(5);
+
+    /// <summary>
+    /// The same for values that change at once, and after the end of a transition of known length (zwave-js
+    /// <c>timeouts.refreshValueAfterTransition</c>).
+    /// </summary>
+    public TimeSpan VerifyDelayFast { get; init; } = TimeSpan.FromSeconds(1);
+
+    /// <summary>
+    /// Read values that should have been reported long ago (battery, meters, sensors) when a sleeping node wakes up. For the
+    /// other nodes see <see cref="ZWaveDriver.RunStaleRefreshAsync"/>.
+    /// </summary>
+    public bool RefreshStaleValues { get; init; } = true;
+
     /// <summary>Extra time a Working Supervision report may take beyond its announced duration.</summary>
     public TimeSpan SupervisionGrace { get; init; } = TimeSpan.FromSeconds(5);
 

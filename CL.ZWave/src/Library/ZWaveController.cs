@@ -234,6 +234,7 @@ public sealed class ZWaveController : IAsyncDisposable
                 InclusionUserCallbacks = _callbacks(),
                 Devices = _devices(),
                 DeviceRepository = _repository,
+                RefreshStaleValues = Config.RefreshStaleValues,
             }, _log);
             driver.CommandTraced += OnSerialTrace;
             var identity = await driver.StartAsync(ct).ConfigureAwait(false);
@@ -258,6 +259,12 @@ public sealed class ZWaveController : IAsyncDisposable
             _events?.Publish(new ZWaveControllerReadyEvent(Name, driver.Context.HomeId, driver.Context.OwnNodeId, count));
             // The refresh covers the nodes that are interviewed already (the interview reads the others), at the lowest priority.
             if (Config.HealthMinutes > 0) _ = Task.Run(() => driver.RunHealthChecksAsync(TimeSpan.FromMinutes(Config.HealthMinutes), ct), CancellationToken.None);
+            if (Config.AdvertiseNodeInformation)
+            {
+                var nif = await driver.SetControllerNodeInformationAsync(ct).ConfigureAwait(false);
+                if (nif.IsFailure) _log.Warning($"Z-Wave {Name}: the controller's node information was not set: {nif.Error!.Message}");
+            }
+            if (Config.RefreshStaleValues) _ = Task.Run(() => driver.RunStaleRefreshAsync(ct), CancellationToken.None);
             if (Config.Polling) _ = Task.Run(() => driver.RunPollingAsync(Math.Clamp(Config.PollsPerMinute, 1, 60), ct), CancellationToken.None);
             if (Config.RefreshOnConnect && !(Config.ReinterviewOnStart && !_reinterviewed)) _ = Task.Run(() => RefreshOnConnectAsync(driver, ct), CancellationToken.None);
             if (Config.InterviewOnStart || Config.ReinterviewOnStart) _ = Task.Run(() => InterviewAsync(driver, ct, Config.ReinterviewOnStart && !_reinterviewed), CancellationToken.None);
@@ -280,6 +287,8 @@ public sealed class ZWaveController : IAsyncDisposable
         driver.HealProgressed += e => events.Publish(new ZWaveHealProgressEvent(Name, e.Done, e.Total, e.NodeId, e.Status?.ToString(), e.Message));
         driver.NodeRefreshed += e => events.Publish(new ZWaveNodeRefreshedEvent(Name, e.Node.Id, e.Success, e.Error?.Message));
         driver.ValueNotification += e => events.Publish(new ZWaveValueNotificationEvent(Name, e.Node.Id, e.Id, e.Value));
+        driver.NodeNotification += e => events.Publish(new ZWaveNodeNotificationEvent(Name, e.Node.Id, e.Endpoint, e.Name, e.Command));
+        driver.IdentifyRequested += n => events.Publish(new ZWaveIdentifyRequestedEvent(Name, n.Id));
         driver.NodeStatusChanged += (n, s) => events.Publish(new ZWaveNodeStatusEvent(Name, n.Id, s));
         driver.NodeAdded += r => events.Publish(new ZWaveNodeAddedEvent(Name, r.Node.Id, r.LowSecurity));
         driver.NodeRemoved += id => events.Publish(new ZWaveNodeRemovedEvent(Name, id));
