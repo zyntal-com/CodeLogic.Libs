@@ -435,6 +435,30 @@ picks the right way. Commands to nodes wait meanwhile, and the library connects 
 another one; the library keeps the stick reachable for that. If the application was restarted in between, set `bootloaderMode` to
 `allow` first. `EnterBootloaderAsync` and `LeaveBootloaderAsync` do the steps by hand.
 
+## Moving a network to another stick
+
+The stick's memory (NVM) holds the network: home ID, node list and routes. A backup from any 500, 700 or 800-series stick can be restored
+on any other; it is converted to the format of the stick it is written to:
+
+```csharp
+var backup = (await oldStick.Driver!.BackupNvmRawAsync()).ValueOrThrow();
+await File.WriteAllBytesAsync("old-stick.bin", backup);
+
+(await newStick.Driver!.RestoreNvmAsync(backup)).ThrowIfFailure();
+```
+
+> [!WARNING]
+> A restore replaces the network of the target stick. If it is interrupted while writing, the stick can become unusable. Make a backup
+> of the target first, and never run two sticks with the same network at once.
+
+- Nothing is written when the present memory cannot be read or the backup cannot be converted. 500-series sticks need SDK 6.61 or
+  newer. When the format of both the backup and the stick is unknown, only the size is checked.
+- The security keys are not in the backup: copy `keys.json` too.
+- Some 800-series sticks do not tell their SDK version. The backup is then written in the oldest format, which their firmware
+  upgrades. Try this on a spare stick first.
+- `RestoreNvmRawAsync` writes a backup as it is, for the same kind of stick. `EditNvmAsync` changes single values.
+  `NvmConverter`, `NvmEditor` and `NvmJson` in `CL.ZWave.Nvm` work on files, without a stick; the JSON is that of zwave-js.
+
 ## Network cache
 
 Interview results are saved as JSON in `<name>/zwave-<homeid>.json`:

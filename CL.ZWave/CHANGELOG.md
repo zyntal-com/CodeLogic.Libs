@@ -24,6 +24,8 @@ implements are here, with the same versions and commands. Product-specific behav
   and User Code, with `ZWaveAccessControlEvent` for changes. New option `lookupUserIdInNotificationEvents`, off.
 - **Firmware of the stick:** `UpdateControllerFirmwareAsync` updates 700/800-series sticks through their bootloader and 500-series
   sticks as before. A stick found in its bootloader is started again (`bootloaderMode`); `Mode` tells what it runs.
+- **NVM conversion:** `RestoreNvmAsync` restores a backup from any 500, 700 or 800-series stick on any other. `EditNvmAsync`
+  changes single values. `CL.ZWave.Nvm` reads, writes and converts backup files.
 - `ValueMetadata.MinLength` and `MaxLength` for codes and hex colors.
 - `ScanConfigurationParametersAsync` finds the parameters of devices with Configuration version 1 or 2.
 - The controller's own associations are kept in the network cache.
