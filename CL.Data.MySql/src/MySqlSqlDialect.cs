@@ -17,6 +17,24 @@ public sealed class MySqlSqlDialect : SqlDialect
         kind != PackedListKind.Integer ? null   // a string from JSON_TABLE has a length and a collation of its own
             : ((negated ? " NOT IN" : " IN") + " (SELECT v FROM JSON_TABLE(", ", '$[*]' COLUMNS (v BIGINT PATH '$')) AS cl_list)");
 
+    /// <summary>
+    /// A FLOAT column compared with a plain 0.1 is compared as DOUBLE and is not equal to it, and a JSON column is never
+    /// equal to a text: both values are cast to the column's type.
+    /// </summary>
+    public override void RenderComparedParameter(SqlWriter w, ParameterExpr parameter)
+    {
+        var column = parameter.Value.Column;
+        var type = column is null || column.NativeType is not null || column.Hint<MySqlColumnAttribute>()?.Type is not null ? null
+            : column.DataType switch
+            {
+                DataType.Real when parameter.Value.BoxedValue is float => "FLOAT",
+                DataType.Json when parameter.Value.BoxedValue is string => "JSON",
+                _ => null,
+            };
+        if (type is null) base.RenderComparedParameter(w, parameter);
+        else w.Append("CAST(").Expr(parameter).Append(" AS ").Append(type).Append(')');
+    }
+
     /// <inheritdoc />
     public override SqlLexicon Lexicon => SqlLexicon.MySql;
 

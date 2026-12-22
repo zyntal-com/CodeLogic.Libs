@@ -1,5 +1,17 @@
 # Changelog
 
+## 5.0 stored types locked
+
+Column types and stored values are now a contract: see CodeLogic.Data.
+
+### Fixed
+
+- **Filters on a `float` column find their rows.** `x.Ratio == 0.1f` missed a stored 0.1, also in `Contains`.
+- **Filters on a JSON column compare the document.** A JSON column was never equal to a text.
+- **Bulk copy rounds a `decimal` to the column's scale, like an insert.** With `AllowLoadLocalInfile`, more digits failed the whole copy.
+- **`data.value_out_of_range` instead of `data.provider_error`** for a `TimeSpan` beyond 838:59:59, and for NaN and infinity.
+- A `char` that holds a space can be read.
+
 ## 5.0 upserts without gap locks
 
 ### Fixed

@@ -12,6 +12,9 @@ public abstract class SqlParameterValue
     /// <summary>The value as an object (diagnostics, cache keys).</summary>
     public abstract object? BoxedValue { get; }
 
+    /// <summary>The column the value is written to or compared with; null when it belongs to none.</summary>
+    public virtual CL.Data.Mapping.ColumnMap? Column => null;
+
     /// <summary>Creates the driver parameter through the provider's type mapper.</summary>
     public abstract DbParameter Create(ITypeMapper types, string name);
 
@@ -40,6 +43,7 @@ public abstract class SqlParameterValue
     private sealed class TypedColumn<T>(T value, CL.Data.Mapping.ColumnMap column) : SqlParameterValue
     {
         public override object? BoxedValue => value;
+        public override CL.Data.Mapping.ColumnMap? Column => column;
         public override DbParameter Create(ITypeMapper types, string name) => types.CreateParameter(name, value, column);
         internal override object StoreValue(ITypeMapper types) => types.GetStoreValue(value, column);
         internal override void WriteKey(ref CL.Data.Caching.CacheKeyWriter writer) => writer.WriteValue(value);
@@ -56,8 +60,9 @@ public abstract class SqlParameterValue
         if (column is not null && column.ValueType.IsEnum && value.GetType() != column.ValueType && value is IConvertible)
             value = Enum.ToObject(column.ValueType, value);
         var converter = column?.Converter;
+        if (converter is BuiltInConverter builtIn) value = builtIn.Coerce(value);
         if (converter is null || !converter.ModelType.IsInstanceOfType(value))
-            ValueConverters.TryGet(value.GetType(), out converter);
+            if (!ValueConverters.TryGet(value.GetType(), out converter)) converter = BuiltInConverters.Raw(value.GetType());
         if (converter is not null) return new Boxed(converter.ToStoreObject(value), column);
         if (value is Enum e)
             return new Boxed(Convert.ChangeType(e, Enum.GetUnderlyingType(e.GetType()), System.Globalization.CultureInfo.InvariantCulture), column);
@@ -67,6 +72,7 @@ public abstract class SqlParameterValue
     private sealed class Boxed(object? value, CL.Data.Mapping.ColumnMap? column) : SqlParameterValue
     {
         public override object? BoxedValue => value;
+        public override CL.Data.Mapping.ColumnMap? Column => column;
         public override DbParameter Create(ITypeMapper types, string name) => types.CreateParameter(name, value, column);
         internal override object StoreValue(ITypeMapper types) => types.GetStoreValue(value, column);
     }
@@ -78,6 +84,7 @@ public abstract class SqlParameterValue
         {
             if (value is null) return types.CreateParameter(name, value, null);
             if (ValueConverters.TryGet(typeof(T) == typeof(object) ? value.GetType() : typeof(T), out var converter)) return types.CreateParameter(name, converter.ToStoreObject(value), null);
+            if (BuiltInConverters.Raw(value.GetType()) is { } builtIn) return types.CreateParameter(name, builtIn.ToStoreObject(value), null);
             // An enum without a converter is stored as its number, and not every driver accepts the enum itself.
             return value is Enum ? ForColumn(value, null).Create(types, name) : types.CreateParameter(name, value, null);
         }

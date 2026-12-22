@@ -1,5 +1,13 @@
 # Changelog
 
+## 5.0 stored types locked
+
+Column types and stored values are now a contract: see CodeLogic.Data.
+
+### Fixed
+
+- **Filters on fixed-length text (`char(n)`) find their rows** when the value ends in spaces, including a `char` that is a space.
+
 ## 5.0 new features: safer writes, signed cursors, backup integrity
 
 - **`DataTransaction.StatementSavepoints`**: a failed statement no longer ends the transaction.

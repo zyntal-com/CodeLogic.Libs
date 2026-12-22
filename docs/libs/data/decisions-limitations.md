@@ -30,9 +30,10 @@ against all four databases.
 | Text comparison | `==`, `Contains`, `StartsWith`, `OrderBy` follow the column's collation: case-sensitive on PostgreSQL and (for `==`) SQLite, usually case-insensitive on MySQL and SQL Server. SQLite's `LIKE` ignores case for ASCII only. `LIKE` wildcards in your value are always escaped. |
 | NULL | Comparing with a null value (a literal, or a captured variable that is null) becomes `IS [NOT] NULL`, and `WhereNotIn` ignores NULL keys. Comparing two columns, or a column with a non-null value, follows SQL: `x.Score != 5` does not return rows whose score is NULL. Whether NULLs sort first or last follows the database unless you sort on `x == null` first. A boolean expression used as a value on SQL Server turns NULL into false. |
 | Integer arithmetic | `int + int` overflows in the database (`data.value_out_of_range`) where C# would wrap. Cast to `long` to widen: `(long)x.Qty * x.Cents`, `Sum(x => (long)x.Qty)`. |
+| Stored types | Locked: see [Stored types](stored-types.md). |
 | Unsigned integers | Stored in signed columns of the same width. `uint` above 2,147,483,647 needs `[Column(DataType = DataType.BigInt)]`; `ulong` above 9,223,372,036,854,775,807 is refused with `data.value_out_of_range`. |
 | `decimal` | Exact on MySQL, PostgreSQL and SQL Server within the column's precision. SQLite has no decimal type: values are stored as REAL or INTEGER and lose digits beyond about 15. |
-| `double` | NaN and the infinities are refused by MySQL, SQL Server and SQLite. |
+| `float`, `double` | NaN is stored only by PostgreSQL, the infinities by PostgreSQL and SQLite; elsewhere they are refused (`data.value_out_of_range`). |
 | Dates and times | `DateTime` and `DateTimeOffset` are stored and returned as UTC; the original offset is not kept. MySQL and PostgreSQL keep microseconds, SQL Server and SQLite 100 ns. |
 | `TimeSpan` | SQL Server `time` holds 0 to 24 hours, MySQL `TIME` about ±838 hours. Store ticks in a `long` (a converter) for longer durations. |
 | Text | PostgreSQL refuses U+0000 in text. SQLite does not enforce `[Column(Size = ...)]`. Unpaired surrogates are replaced by the drivers. |

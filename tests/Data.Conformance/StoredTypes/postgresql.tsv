@@ -1,0 +1,644 @@
+DateOnly	0001-01-01	[-infinity]
+DateOnly	0001-01-01	reads 0001-01-01
+DateOnly	1900-01-01	[1900-01-01]
+DateOnly	1900-01-01	reads 1900-01-01
+DateOnly	2024-02-29	[2024-02-29]
+DateOnly	2024-02-29	reads 2024-02-29
+DateOnly	9999-12-31	[infinity]
+DateOnly	9999-12-31	reads 9999-12-31
+DateOnly	COLUMN	date
+DateTime	0001-01-01T00:00:00.0000000	[-infinity UTC]
+DateTime	0001-01-01T00:00:00.0000000	reads 0001-01-01T00:00:00.0000000Z
+DateTime	1900-01-01T00:00:00.0000000Z	[1900-01-01 00:00:00 UTC]
+DateTime	1900-01-01T00:00:00.0000000Z	reads 1900-01-01T00:00:00.0000000Z
+DateTime	2026-03-04T05:06:07.0000000Z	[2026-03-04 05:06:07 UTC]
+DateTime	2026-03-04T05:06:07.0000000Z	reads 2026-03-04T05:06:07.0000000Z
+DateTime	2026-03-04T05:06:07.1234567Z	[2026-03-04 05:06:07.123456 UTC]
+DateTime	2026-03-04T05:06:07.1234567Z	reads 2026-03-04T05:06:07.1234560Z
+DateTime	2026-07-04T05:06:07.0000000	[2026-07-04 05:06:07 UTC]
+DateTime	2026-07-04T05:06:07.0000000	reads 2026-07-04T05:06:07.0000000Z
+DateTime	9999-12-31T23:59:59.9999999	[infinity UTC]
+DateTime	9999-12-31T23:59:59.9999999	reads 9999-12-31T23:59:59.9999999Z
+DateTime	COLUMN	timestamp(6) with time zone
+DateTime PG timestamp	2026-03-04T05:06:07.0000000Z	[2026-03-04 05:06:07]
+DateTime PG timestamp	2026-03-04T05:06:07.0000000Z	reads 2026-03-04T05:06:07.0000000Z
+DateTime PG timestamp	COLUMN	timestamp without time zone
+DateTime Precision=0	2026-03-04T05:06:07.0000000Z	[2026-03-04 05:06:07 UTC]
+DateTime Precision=0	2026-03-04T05:06:07.0000000Z	reads 2026-03-04T05:06:07.0000000Z
+DateTime Precision=0	2026-03-04T05:06:07.7000000Z	[2026-03-04 05:06:08 UTC]
+DateTime Precision=0	2026-03-04T05:06:07.7000000Z	reads 2026-03-04T05:06:08.0000000Z
+DateTime Precision=0	COLUMN	timestamp(0) with time zone
+DateTime Precision=3	2026-03-04T05:06:07.1236567Z	[2026-03-04 05:06:07.124 UTC]
+DateTime Precision=3	2026-03-04T05:06:07.1236567Z	reads 2026-03-04T05:06:07.1240000Z
+DateTime Precision=3	COLUMN	timestamp(3) with time zone
+DateTimeOffset	0001-01-01T00:00:00.0000000+00:00	[-infinity UTC]
+DateTimeOffset	0001-01-01T00:00:00.0000000+00:00	reads 0001-01-01T00:00:00.0000000+00:00
+DateTimeOffset	2026-03-04T05:06:07.0000000+00:00	[2026-03-04 05:06:07 UTC]
+DateTimeOffset	2026-03-04T05:06:07.0000000+00:00	reads 2026-03-04T05:06:07.0000000+00:00
+DateTimeOffset	2026-03-04T05:06:07.0000000+02:00	[2026-03-04 03:06:07 UTC]
+DateTimeOffset	2026-03-04T05:06:07.0000000+02:00	reads 2026-03-04T03:06:07.0000000+00:00
+DateTimeOffset	2026-03-04T05:06:07.1234567+00:00	[2026-03-04 05:06:07.123456 UTC]
+DateTimeOffset	2026-03-04T05:06:07.1234567+00:00	reads 2026-03-04T05:06:07.1234560+00:00
+DateTimeOffset	2026-03-04T23:06:07.0000000-09:30	[2026-03-05 08:36:07 UTC]
+DateTimeOffset	2026-03-04T23:06:07.0000000-09:30	reads 2026-03-05T08:36:07.0000000+00:00
+DateTimeOffset	9999-12-31T23:59:59.9999999+00:00	[infinity UTC]
+DateTimeOffset	9999-12-31T23:59:59.9999999+00:00	reads 9999-12-31T23:59:59.9999999+00:00
+DateTimeOffset	COLUMN	timestamp(6) with time zone
+DateTimeOffset PG timestamp	2026-03-04T05:06:07.0000000+02:00	[2026-03-04 03:06:07]
+DateTimeOffset PG timestamp	2026-03-04T05:06:07.0000000+02:00	reads 2026-03-04T03:06:07.0000000+00:00
+DateTimeOffset PG timestamp	COLUMN	timestamp without time zone
+DateTimeOffset Precision=3	2026-03-04T05:06:07.1236567+00:00	[2026-03-04 05:06:07.124 UTC]
+DateTimeOffset Precision=3	2026-03-04T05:06:07.1236567+00:00	reads 2026-03-04T05:06:07.1240000+00:00
+DateTimeOffset Precision=3	COLUMN	timestamp(3) with time zone
+Guid	00000000-0000-0000-0000-000000000000	[00000000-0000-0000-0000-000000000000]
+Guid	00000000-0000-0000-0000-000000000000	reads 00000000-0000-0000-0000-000000000000
+Guid	00112233-4455-6677-8899-aabbccddeeff	[00112233-4455-6677-8899-aabbccddeeff]
+Guid	00112233-4455-6677-8899-aabbccddeeff	reads 00112233-4455-6677-8899-aabbccddeeff
+Guid	COLUMN	uuid
+Guid	ffffffff-ffff-ffff-ffff-ffffffffffff	[ffffffff-ffff-ffff-ffff-ffffffffffff]
+Guid	ffffffff-ffff-ffff-ffff-ffffffffffff	reads ffffffff-ffff-ffff-ffff-ffffffffffff
+Guid text converter	00000000-0000-0000-0000-000000000000	[00000000-0000-0000-0000-000000000000]
+Guid text converter	00000000-0000-0000-0000-000000000000	reads 00000000-0000-0000-0000-000000000000
+Guid text converter	00112233-4455-6677-8899-aabbccddeeff	[00112233-4455-6677-8899-aabbccddeeff]
+Guid text converter	00112233-4455-6677-8899-aabbccddeeff	reads 00112233-4455-6677-8899-aabbccddeeff
+Guid text converter	COLUMN	character(36)
+TimeOnly	00:00:00.0000000	[00:00:00]
+TimeOnly	00:00:00.0000000	reads 00:00:00.0000000
+TimeOnly	01:02:03.0000000	[01:02:03]
+TimeOnly	01:02:03.0000000	reads 01:02:03.0000000
+TimeOnly	12:03:27.1234567	[12:03:27.123456]
+TimeOnly	12:03:27.1234567	reads 12:03:27.1234560
+TimeOnly	23:59:59.9999999	[23:59:59.999999]
+TimeOnly	23:59:59.9999999	reads 23:59:59.9999990
+TimeOnly	COLUMN	time(6) without time zone
+TimeOnly Precision=0	01:02:03.0000000	[01:02:03]
+TimeOnly Precision=0	01:02:03.0000000	reads 01:02:03.0000000
+TimeOnly Precision=0	01:02:03.7000000	[01:02:04]
+TimeOnly Precision=0	01:02:03.7000000	reads 01:02:04.0000000
+TimeOnly Precision=0	COLUMN	time(0) without time zone
+TimeSpan	-00:05:00	[-00:05:00]
+TimeSpan	-00:05:00	reads -00:05:00
+TimeSpan	00:00:00	[00:00:00]
+TimeSpan	00:00:00	reads 00:00:00
+TimeSpan	00:05:00	[00:05:00]
+TimeSpan	00:05:00	reads 00:05:00
+TimeSpan	01:02:03.0000001	[01:02:03]
+TimeSpan	01:02:03.0000001	reads 01:02:03
+TimeSpan	1.01:00:00	[1 day 01:00:00]
+TimeSpan	1.01:00:00	reads 1.01:00:00
+TimeSpan	10675199.02:48:05.4775807	[10675199 days 02:48:05.47758]
+TimeSpan	10675199.02:48:05.4775807	reads 10675199.02:48:05.4775800
+TimeSpan	23:00:00	[23:00:00]
+TimeSpan	23:00:00	reads 23:00:00
+TimeSpan	34.00:00:00	[34 days]
+TimeSpan	34.00:00:00	reads 34.00:00:00
+TimeSpan	40.00:00:00	[40 days]
+TimeSpan	40.00:00:00	reads 40.00:00:00
+TimeSpan	COLUMN	interval
+TimeSpan ticks	-00:05:00	[-3000000000]
+TimeSpan ticks	-00:05:00	reads -00:05:00
+TimeSpan ticks	-10675199.02:48:05.4775808	[-9223372036854775808]
+TimeSpan ticks	-10675199.02:48:05.4775808	reads -10675199.02:48:05.4775808
+TimeSpan ticks	00:00:00	[0]
+TimeSpan ticks	00:00:00	reads 00:00:00
+TimeSpan ticks	10675199.02:48:05.4775807	[9223372036854775807]
+TimeSpan ticks	10675199.02:48:05.4775807	reads 10675199.02:48:05.4775807
+TimeSpan ticks	COLUMN	bigint
+bool	COLUMN	boolean
+bool	False	[false]
+bool	False	reads False
+bool	True	[true]
+bool	True	reads True
+byte	0	[0]
+byte	0	reads 0
+byte	127	[127]
+byte	127	reads 127
+byte	128	[128]
+byte	128	reads 128
+byte	255	[255]
+byte	255	reads 255
+byte	COLUMN	smallint
+byte[]	0x	[\x]
+byte[]	0x	reads 0x
+byte[]	0x0000000000000000000000000000000000000000000000000000000000... (18002 characters)	[\x000000000000000000000000000000000000000000000000000000000... (18004 characters)
+byte[]	0x0000000000000000000000000000000000000000000000000000000000... (18002 characters)	reads 0x0000000000000000000000000000000000000000000000000000000000... (18002 characters)
+byte[]	0x0001FF	[\x0001ff]
+byte[]	0x0001FF	reads 0x0001FF
+byte[]	COLUMN	bytea
+byte[] Binary(16)	0x0102	[\x0102]
+byte[] Binary(16)	0x0102	reads 0x0102
+byte[] Binary(16)	COLUMN	bytea
+byte[] FixedBinary(4)	0x0102	[\x0102]
+byte[] FixedBinary(4)	0x0102	reads 0x0102
+byte[] FixedBinary(4)	0x01020304	[\x01020304]
+byte[] FixedBinary(4)	0x01020304	reads 0x01020304
+byte[] FixedBinary(4)	COLUMN	bytea
+char	' '	[]
+char	' '	reads ' '
+char	'A'	[A]
+char	'A'	reads 'A'
+char	'ø'	[ø]
+char	'ø'	reads 'ø'
+char	'中'	[中]
+char	'中'	reads '中'
+char	COLUMN	character(1)
+decimal	-1.5	[-1.50]
+decimal	-1.5	reads -1.50
+decimal	0	[0.00]
+decimal	0	reads 0.00
+decimal	0.1	[0.10]
+decimal	0.1	reads 0.10
+decimal	1.005	[1.01]
+decimal	1.005	reads 1.01
+decimal	1234567890123.45	[1234567890123.45]
+decimal	1234567890123.45	reads 1234567890123.45
+decimal	1234567890123456.78	[1234567890123456.78]
+decimal	1234567890123456.78	reads 1234567890123456.78
+decimal	7	[7.00]
+decimal	7	reads 7.00
+decimal	99999999999999999	REFUSED data.value_out_of_range
+decimal	COLUMN	numeric(18,2)
+decimal(10,0)	-3	[-3]
+decimal(10,0)	-3	reads -3
+decimal(10,0)	2.5	[3]
+decimal(10,0)	2.5	reads 3
+decimal(10,0)	COLUMN	numeric(10,0)
+decimal(38,10)	-1234567890123456.7891	[-1234567890123456.7891000000]
+decimal(38,10)	-1234567890123456.7891	reads -1234567890123456.7891000000
+decimal(38,10)	0.0000000001	[0.0000000001]
+decimal(38,10)	0.0000000001	reads 0.0000000001
+decimal(38,10)	COLUMN	numeric(38,10)
+double	-1.5	[-1.5]
+double	-1.5	reads -1.5
+double	0	[0]
+double	0	reads 0
+double	0.1	[0.1]
+double	0.1	reads 0.1
+double	1.7976931348623157E+308	[1.7976931348623157e+308]
+double	1.7976931348623157E+308	reads 1.7976931348623157E+308
+double	123456789.12345679	[123456789.12345679]
+double	123456789.12345679	reads 123456789.12345679
+double	5E-324	[5e-324]
+double	5E-324	reads 5E-324
+double	COLUMN	double precision
+double	Infinity	[Infinity]
+double	Infinity	reads Infinity
+double	NaN	[NaN]
+double	NaN	reads NaN
+enum byte	COLUMN	smallint
+enum byte	Z	[200]
+enum byte	Z	reads Z
+enum int	99	[99]
+enum int	99	reads 99
+enum int	A	[1]
+enum int	A	reads A
+enum int	B	[2]
+enum int	B	reads B
+enum int	COLUMN	integer
+enum long	Big	[5000000000]
+enum long	Big	reads Big
+enum long	COLUMN	bigint
+enum name	A	[A]
+enum name	A	reads A
+enum name	B	[B]
+enum name	B	reads B
+enum name	COLUMN	character varying(255)
+enum sbyte	COLUMN	smallint
+enum sbyte	Neg	[-5]
+enum sbyte	Neg	reads Neg
+enum short	COLUMN	smallint
+enum short	Neg	[-300]
+enum short	Neg	reads Neg
+enum uint	Big	REFUSED data.value_out_of_range
+enum uint	COLUMN	integer
+enum ushort	Big	REFUSED data.value_out_of_range
+enum ushort	COLUMN	smallint
+flags name	COLUMN	character varying(255)
+flags name	X, Y	[X, Y]
+flags name	X, Y	reads X, Y
+float	-1.5	[-1.5]
+float	-1.5	reads -1.5
+float	0	[0]
+float	0	reads 0
+float	0.1	[0.1]
+float	0.1	reads 0.1
+float	1E-45	[1e-45]
+float	1E-45	reads 1E-45
+float	3.4028235E+38	[3.4028235e+38]
+float	3.4028235E+38	reads 3.4028235E+38
+float	COLUMN	real
+float	Infinity	[Infinity]
+float	Infinity	reads Infinity
+float	NaN	[NaN]
+float	NaN	reads NaN
+int	-2147483648	[-2147483648]
+int	-2147483648	reads -2147483648
+int	0	[0]
+int	0	reads 0
+int	2147483647	[2147483647]
+int	2147483647	reads 2147483647
+int	COLUMN	integer
+int[] PG	COLUMN	integer[]
+int[] PG	{1|2}	[{1,2}]
+int[] PG	{1|2}	reads {1|2}
+int[] PG	{}	[{}]
+int[] PG	{}	reads {}
+long	-9223372036854775808	[-9223372036854775808]
+long	-9223372036854775808	reads -9223372036854775808
+long	0	[0]
+long	0	reads 0
+long	9223372036854775807	[9223372036854775807]
+long	9223372036854775807	reads 9223372036854775807
+long	COLUMN	bigint
+sbyte	-1	[-1]
+sbyte	-1	reads -1
+sbyte	-128	[-128]
+sbyte	-128	reads -128
+sbyte	127	[127]
+sbyte	127	reads 127
+sbyte	COLUMN	smallint
+sbyte as SmallInt	-128	[-128]
+sbyte as SmallInt	-128	reads -128
+sbyte as SmallInt	127	[127]
+sbyte as SmallInt	127	reads 127
+sbyte as SmallInt	COLUMN	smallint
+short	-32768	[-32768]
+short	-32768	reads -32768
+short	0	[0]
+short	0	reads 0
+short	32767	[32767]
+short	32767	reads 32767
+short	COLUMN	smallint
+string	' lead'	[ lead]
+string	' lead'	reads ' lead'
+string	''	[]
+string	''	reads ''
+string	'A'	[A]
+string	'A'	reads 'A'
+string	'a'	[a]
+string	'a'	reads 'a'
+string	'it's \ "q" % _'	[it's \ "q" % _]
+string	'it's \ "q" % _'	reads 'it's \ "q" % _'
+string	'trail  '	[trail  ]
+string	'trail  '	reads 'trail  '
+string	'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx... (257 characters)	[xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx... (257 characters)
+string	'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx... (257 characters)	reads 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx... (257 characters)
+string	'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx... (258 characters)	REFUSED data.value_out_of_range
+string	'Ærø 😀'	[Ærø 😀]
+string	'Ærø 😀'	reads 'Ærø 😀'
+string	COLUMN	character varying(255)
+string FixedString(4)	'ab'	[ab]
+string FixedString(4)	'ab'	reads 'ab  '
+string FixedString(4)	'abcd'	[abcd]
+string FixedString(4)	'abcd'	reads 'abcd'
+string FixedString(4)	COLUMN	character(4)
+string Json	'[]'	[[]]
+string Json	'[]'	reads '[]'
+string Json	'{"b":1,  "a":[1.50,null]}'	[{"a": [1.50, null], "b": 1}]
+string Json	'{"b":1,  "a":[1.50,null]}'	reads '{"a": [1.50, null], "b": 1}'
+string Json	COLUMN	jsonb
+string Text	't'	[t]
+string Text	't'	reads 't'
+string Text	COLUMN	text
+string Xml	'<a><b>x</b></a>'	[<a><b>x</b></a>]
+string Xml	'<a><b>x</b></a>'	reads '<a><b>x</b></a>'
+string Xml	COLUMN	xml
+string unbounded	''	[]
+string unbounded	''	reads ''
+string unbounded	'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx... (100002 characters)	[xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx... (100002 characters)
+string unbounded	'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx... (100002 characters)	reads 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx... (100002 characters)
+string unbounded	COLUMN	text
+string[] PG	COLUMN	text[]
+string[] PG	{a|b,c}	[{a,"b,c"}]
+string[] PG	{a|b,c}	reads {a|b,c}
+typed id Guid	COLUMN	uuid
+typed id Guid	LockGuidId { Value = 00112233-4455-6677-8899-aabbccddeeff }	[00112233-4455-6677-8899-aabbccddeeff]
+typed id Guid	LockGuidId { Value = 00112233-4455-6677-8899-aabbccddeeff }	reads LockGuidId { Value = 00112233-4455-6677-8899-aabbccddeeff }
+typed id long	COLUMN	bigint
+typed id long	LockLongId { Value = 42 }	[42]
+typed id long	LockLongId { Value = 42 }	reads LockLongId { Value = 42 }
+uint	1	[1]
+uint	1	reads 1
+uint	2147483647	[2147483647]
+uint	2147483647	reads 2147483647
+uint	2147483648	REFUSED data.value_out_of_range
+uint	4294967295	REFUSED data.value_out_of_range
+uint	COLUMN	integer
+uint as BigInt	1	[1]
+uint as BigInt	1	reads 1
+uint as BigInt	4294967295	[4294967295]
+uint as BigInt	4294967295	reads 4294967295
+uint as BigInt	COLUMN	bigint
+ulong	1	[1]
+ulong	1	reads 1
+ulong	18446744073709551615	REFUSED data.value_out_of_range
+ulong	9223372036854775807	[9223372036854775807]
+ulong	9223372036854775807	reads 9223372036854775807
+ulong	COLUMN	bigint
+ulong as Decimal(20,0)	1	[1]
+ulong as Decimal(20,0)	1	reads 1
+ulong as Decimal(20,0)	18446744073709551615	[18446744073709551615]
+ulong as Decimal(20,0)	18446744073709551615	reads 18446744073709551615
+ulong as Decimal(20,0)	9223372036854775807	[9223372036854775807]
+ulong as Decimal(20,0)	9223372036854775807	reads 9223372036854775807
+ulong as Decimal(20,0)	COLUMN	numeric(20,0)
+ushort	1	[1]
+ushort	1	reads 1
+ushort	32767	[32767]
+ushort	32767	reads 32767
+ushort	32768	REFUSED data.value_out_of_range
+ushort	65535	REFUSED data.value_out_of_range
+ushort	COLUMN	smallint
+ushort as Int	1	[1]
+ushort as Int	1	reads 1
+ushort as Int	65535	[65535]
+ushort as Int	65535	reads 65535
+ushort as Int	COLUMN	integer
+DataType	Unspecified	varchar(20)
+DataType	Boolean	boolean
+DataType	TinyInt	smallint
+DataType	SmallInt	smallint
+DataType	Int	integer
+DataType	BigInt	bigint
+DataType	Decimal	numeric(18,2)
+DataType	Real	real
+DataType	Double	double precision
+DataType	String	varchar(20)
+DataType	FixedString	char(20)
+DataType	Text	text
+DataType	Binary	bytea
+DataType	FixedBinary	bytea
+DataType	Blob	bytea
+DataType	Guid	uuid
+DataType	Date	date
+DataType	Time	time(6)
+DataType	DateTime	timestamptz(6)
+DataType	DateTimeOffset	timestamptz(6)
+DataType	Interval	interval
+DataType	Json	jsonb
+DataType	Xml	xml
+DataType	RowVersion	bigint
+DataType	Geometry	bytea
+DataType	Geography	bytea
+(int,string)	(1, a)	[{"Item1": 1, "Item2": "a"}]
+(int,string)	(1, a)	reads (1, a)
+(int,string)	COLUMN	jsonb
+ArraySegment<byte>	COLUMN	bytea
+ArraySegment<byte>	{2|3}	[\x0203]
+ArraySegment<byte>	{2|3}	reads {2|3}
+BigInteger	-1000000000000000000000000000000000000000000000000000000000000	[\x7fffffe760b0d8d9e865ddbafe289dbdd36b9a6f26efffffffffffffff]
+BigInteger	-1000000000000000000000000000000000000000000000000000000000000	reads -1000000000000000000000000000000000000000000000000000000000000
+BigInteger	-256	[\x7ffffffefeff]
+BigInteger	-256	reads -256
+BigInteger	0	[\x80000000]
+BigInteger	0	reads 0
+BigInteger	1000000000000000000000000000000000000000000000000000000000000	[\x800000199f4f2726179a224501d762422c946590d91000000000000000]
+BigInteger	1000000000000000000000000000000000000000000000000000000000000	reads 1000000000000000000000000000000000000000000000000000000000000
+BigInteger	387468153265739019458506012861294903869310567498577685574793... (761 characters)	[\x8000013c625236bd06dc1b5e5ac0dca8bed23606153d6db39850cde82... (644 characters)
+BigInteger	387468153265739019458506012861294903869310567498577685574793... (761 characters)	reads 387468153265739019458506012861294903869310567498577685574793... (761 characters)
+BigInteger	COLUMN	bytea
+BitArray	COLUMN	bytea
+BitArray	{True|False|True|False|False|False|False|False|True}	[\x000000090501]
+BitArray	{True|False|True|False|False|False|False|False|True}	reads {True|False|True|False|False|False|False|False|True}
+BitArray	{}	[\x00000000]
+BitArray	{}	reads {}
+BitVector32	BitVector32{11111111111111111111111111111110}	[-2]
+BitVector32	BitVector32{11111111111111111111111111111110}	reads BitVector32{11111111111111111111111111111110}
+BitVector32	COLUMN	integer
+Color	COLUMN	integer
+Color	Color [A=128, R=1, G=2, B=3]	[-2147417597]
+Color	Color [A=128, R=1, G=2, B=3]	reads Color [A=128, R=1, G=2, B=3]
+Complex	<1.5; -2>	[1.5;-2]
+Complex	<1.5; -2>	reads <1.5; -2>
+Complex	COLUMN	character varying(64)
+CultureInfo		[]
+CultureInfo		reads 
+CultureInfo	COLUMN	character varying(100)
+CultureInfo	da-DK	[da-DK]
+CultureInfo	da-DK	reads da-DK
+Dictionary<int,string>	COLUMN	jsonb
+Dictionary<int,string>	{[1, a]}	[{"1": "a"}]
+Dictionary<int,string>	{[1, a]}	reads {[1, a]}
+Dictionary<string,List<int>>	COLUMN	jsonb
+Dictionary<string,List<int>>	{[a, System.Collections.Generic.List`1[System.Int32]]}	[{"a": [1]}]
+Dictionary<string,List<int>>	{[a, System.Collections.Generic.List`1[System.Int32]]}	reads {[a, System.Collections.Generic.List`1[System.Int32]]}
+Dictionary<string,int>	COLUMN	jsonb
+Dictionary<string,int>	{[a, 1]}	[{"a": 1}]
+Dictionary<string,int>	{[a, 1]}	reads {[a, 1]}
+Encoding	COLUMN	character varying(40)
+Encoding	iso-8859-1	[iso-8859-1]
+Encoding	iso-8859-1	reads iso-8859-1
+Encoding	utf-8	[utf-8]
+Encoding	utf-8	reads utf-8
+Half	-65500	[-65504]
+Half	-65500	reads -65500
+Half	1.5	[1.5]
+Half	1.5	reads 1.5
+Half	6E-08	[5.9604645e-08]
+Half	6E-08	reads 6E-08
+Half	COLUMN	real
+HashSet<string>	COLUMN	jsonb
+HashSet<string>	{a}	[["a"]]
+HashSet<string>	{a}	reads {a}
+IPAddress	10.0.0.1	[10.0.0.1]
+IPAddress	10.0.0.1	reads 10.0.0.1
+IPAddress	2001:db8::1	[2001:db8::1]
+IPAddress	2001:db8::1	reads 2001:db8::1
+IPAddress	COLUMN	character varying(64)
+IPEndPoint	127.0.0.1:80	[127.0.0.1:80]
+IPEndPoint	127.0.0.1:80	reads 127.0.0.1:80
+IPEndPoint	COLUMN	character varying(64)
+IPNetwork	10.0.0.0/8	[10.0.0.0/8]
+IPNetwork	10.0.0.0/8	reads 10.0.0.0/8
+IPNetwork	COLUMN	character varying(64)
+IReadOnlyList<string>	COLUMN	jsonb
+IReadOnlyList<string>	{a}	[["a"]]
+IReadOnlyList<string>	{a}	reads {a}
+ImmutableArray<byte>	COLUMN	bytea
+ImmutableArray<byte>	{1|2}	[\x0102]
+ImmutableArray<byte>	{1|2}	reads {1|2}
+ImmutableArray<int>	COLUMN	jsonb
+ImmutableArray<int>	{1|2}	[[1, 2]]
+ImmutableArray<int>	{1|2}	reads {1|2}
+ImmutableArray<int>	{}	[[]]
+ImmutableArray<int>	{}	reads {}
+Index	3	[3]
+Index	3	reads 3
+Index	COLUMN	integer
+Index	^3	[-4]
+Index	^3	reads ^3
+Int128	-1	[\x7fffffffffffffffffffffffffffffff]
+Int128	-1	reads -1
+Int128	-170141183460469231731687303715884105728	[\x00000000000000000000000000000000]
+Int128	-170141183460469231731687303715884105728	reads -170141183460469231731687303715884105728
+Int128	0	[\x80000000000000000000000000000000]
+Int128	0	reads 0
+Int128	170141183460469231731687303715884105727	[\xffffffffffffffffffffffffffffffff]
+Int128	170141183460469231731687303715884105727	reads 170141183460469231731687303715884105727
+Int128	COLUMN	bytea
+JsonArray	COLUMN	jsonb
+JsonArray	[1,2]	[[1, 2]]
+JsonArray	[1,2]	reads [1,2]
+JsonDocument	COLUMN	jsonb
+JsonDocument	{"a": 1}	[{"a": 1}]
+JsonDocument	{"a": 1}	reads {"a": 1}
+JsonElement	COLUMN	jsonb
+JsonElement	{"a": 1}	[{"a": 1}]
+JsonElement	{"a": 1}	reads {"a": 1}
+JsonNode	COLUMN	jsonb
+JsonNode	[1,2]	[[1, 2]]
+JsonNode	[1,2]	reads [1,2]
+JsonObject	COLUMN	jsonb
+JsonObject	{"a":1}	[{"a": 1}]
+JsonObject	{"a":1}	reads {"a":1}
+KeyValuePair<string,int>	COLUMN	jsonb
+KeyValuePair<string,int>	[a, 1]	[{"Key": "a", "Value": 1}]
+KeyValuePair<string,int>	[a, 1]	reads [a, 1]
+List<DateTime>	COLUMN	jsonb
+List<DateTime>	{2026-03-04T05:06:07.0000000Z|2026-03-04T05:06:07.0000000}	[["2026-03-04T05:06:07Z", "2026-03-04T05:06:07Z"]]
+List<DateTime>	{2026-03-04T05:06:07.0000000Z|2026-03-04T05:06:07.0000000}	reads {2026-03-04T05:06:07.0000000Z|2026-03-04T05:06:07.0000000Z}
+List<DateTimeOffset>	COLUMN	jsonb
+List<DateTimeOffset>	{2026-03-04T05:06:07.0000000+02:00}	[["2026-03-04T03:06:07+00:00"]]
+List<DateTimeOffset>	{2026-03-04T05:06:07.0000000+02:00}	reads {2026-03-04T03:06:07.0000000+00:00}
+List<Guid>	COLUMN	jsonb
+List<Guid>	{00112233-4455-6677-8899-aabbccddeeff}	[["00112233-4455-6677-8899-aabbccddeeff"]]
+List<Guid>	{00112233-4455-6677-8899-aabbccddeeff}	reads {00112233-4455-6677-8899-aabbccddeeff}
+List<Int128>	COLUMN	jsonb
+List<Int128>	{170141183460469231731687303715884105727}	[["170141183460469231731687303715884105727"]]
+List<Int128>	{170141183460469231731687303715884105727}	reads {170141183460469231731687303715884105727}
+List<TimeSpan>	COLUMN	jsonb
+List<TimeSpan>	{1.01:00:00}	[["1.01:00:00"]]
+List<TimeSpan>	{1.01:00:00}	reads {1.01:00:00}
+List<decimal>	COLUMN	jsonb
+List<decimal>	{1234567890123456.789|1.50}	[["1234567890123456.789", "1.50"]]
+List<decimal>	{1234567890123456.789|1.50}	reads {1234567890123456.789|1.50}
+List<double>	COLUMN	jsonb
+List<double>	{0.1|NaN}	[[0.1, "NaN"]]
+List<double>	{0.1|NaN}	reads {0.1|NaN}
+List<enum>	COLUMN	jsonb
+List<enum>	{B}	[[2]]
+List<enum>	{B}	reads {B}
+List<int>	COLUMN	jsonb
+List<int>	{1|2}	[[1, 2]]
+List<int>	{1|2}	reads {1|2}
+List<int>	{}	[[]]
+List<int>	{}	reads {}
+List<int?>	COLUMN	jsonb
+List<int?>	{1|null}	[[1, null]]
+List<int?>	{1|null}	reads {1|null}
+MailAddress	"Name" <a@example.com>	["Name" <a@example.com>]
+MailAddress	"Name" <a@example.com>	reads "Name" <a@example.com>
+MailAddress	COLUMN	character varying(320)
+Memory<byte>	0x00FF	[\x00ff]
+Memory<byte>	0x00FF	reads 0x00FF
+Memory<byte>	COLUMN	bytea
+PhysicalAddress	08002B010203	[08002B010203]
+PhysicalAddress	08002B010203	reads 08002B010203
+PhysicalAddress	COLUMN	character varying(64)
+Point	COLUMN	character varying(64)
+Point	{X=-1,Y=2}	[-1;2]
+Point	{X=-1,Y=2}	reads {X=-1,Y=2}
+PointF	COLUMN	character varying(64)
+PointF	{X=0.1, Y=2}	[0.1;2]
+PointF	{X=0.1, Y=2}	reads {X=0.1, Y=2}
+Quaternion	COLUMN	character varying(80)
+Quaternion	{X:0.1 Y:2 Z:3 W:4}	[0.1;2;3;4]
+Quaternion	{X:0.1 Y:2 Z:3 W:4}	reads {X:0.1 Y:2 Z:3 W:4}
+Range	1..^2	[1;-3]
+Range	1..^2	reads 1..^2
+Range	COLUMN	character varying(32)
+ReadOnlyMemory<byte>	0x00FF	[\x00ff]
+ReadOnlyMemory<byte>	0x00FF	reads 0x00FF
+ReadOnlyMemory<byte>	COLUMN	bytea
+ReadOnlyMemory<char>	COLUMN	character varying(255)
+ReadOnlyMemory<char>	text	[text]
+ReadOnlyMemory<char>	text	reads text
+Rectangle	COLUMN	character varying(64)
+Rectangle	{X=1,Y=2,Width=3,Height=4}	[1;2;3;4]
+Rectangle	{X=1,Y=2,Width=3,Height=4}	reads {X=1,Y=2,Width=3,Height=4}
+RectangleF	COLUMN	character varying(80)
+RectangleF	{X=0.1,Y=2,Width=3,Height=4}	[0.1;2;3;4]
+RectangleF	{X=0.1,Y=2,Width=3,Height=4}	reads {X=0.1,Y=2,Width=3,Height=4}
+Rune	COLUMN	integer
+Rune	😀	[128512]
+Rune	😀	reads 😀
+Size	COLUMN	character varying(64)
+Size	{Width=1, Height=2}	[1;2]
+Size	{Width=1, Height=2}	reads {Width=1, Height=2}
+SizeF	COLUMN	character varying(64)
+SizeF	{Width=0.1, Height=2}	[0.1;2]
+SizeF	{Width=0.1, Height=2}	reads {Width=0.1, Height=2}
+StringBuilder	COLUMN	character varying(255)
+StringBuilder	text	[text]
+StringBuilder	text	reads text
+TimeZoneInfo	COLUMN	character varying(100)
+TimeZoneInfo	Europe/Copenhagen	[Europe/Copenhagen]
+TimeZoneInfo	Europe/Copenhagen	reads Europe/Copenhagen
+TimeZoneInfo	UTC	[UTC]
+TimeZoneInfo	UTC	reads UTC
+UInt128	0	[\x00000000000000000000000000000000]
+UInt128	0	reads 0
+UInt128	340282366920938463463374607431768211455	[\xffffffffffffffffffffffffffffffff]
+UInt128	340282366920938463463374607431768211455	reads 340282366920938463463374607431768211455
+UInt128	COLUMN	bytea
+Uri	/relative	[/relative]
+Uri	/relative	reads /relative
+Uri	COLUMN	character varying(2048)
+Uri	https://example.com/a?b=c#d	[https://example.com/a?b=c#d]
+Uri	https://example.com/a?b=c#d	reads https://example.com/a?b=c#d
+Vector2	<0.1, 2>	[0.1;2]
+Vector2	<0.1, 2>	reads <0.1, 2>
+Vector2	COLUMN	character varying(64)
+Vector3	<0.1, 2, 3>	[0.1;2;3]
+Vector3	<0.1, 2, 3>	reads <0.1, 2, 3>
+Vector3	COLUMN	character varying(64)
+Vector4	<0.1, 2, 3, 4>	[0.1;2;3;4]
+Vector4	<0.1, 2, 3, 4>	reads <0.1, 2, 3, 4>
+Vector4	COLUMN	character varying(80)
+Version	1.10.0	[0000000001.0000000010.0000000000]
+Version	1.10.0	reads 1.10.0
+Version	1.2	[0000000001.0000000002]
+Version	1.2	reads 1.2
+Version	1.2.3.4	[0000000001.0000000002.0000000003.0000000004]
+Version	1.2.3.4	reads 1.2.3.4
+Version	COLUMN	character varying(43)
+XDocument	<a><b>x</b></a>	[<a><b>x</b></a>]
+XDocument	<a><b>x</b></a>	reads <a><b>x</b></a>
+XDocument	COLUMN	xml
+XElement	<a><b>x</b></a>	[<a><b>x</b></a>]
+XElement	<a><b>x</b></a>	reads <a><b>x</b></a>
+XElement	COLUMN	xml
+XmlDocument	<a><b>x</b></a>	[<a><b>x</b></a>]
+XmlDocument	<a><b>x</b></a>	reads <a><b>x</b></a>
+XmlDocument	COLUMN	xml
+byte[] FixedBinary(16)	0x000102030405060708090A0B0C0D0EFF	[\x000102030405060708090a0b0c0d0eff]
+byte[] FixedBinary(16)	0x000102030405060708090A0B0C0D0EFF	reads 0x000102030405060708090A0B0C0D0EFF
+byte[] FixedBinary(16)	COLUMN	bytea
+char[]	COLUMN	character varying(255)
+char[]	{'a'|' '|'b'}	[a b]
+char[]	{'a'|' '|'b'}	reads {'a'|' '|'b'}
+class as Json	Aarhus 8000	[{"Zip": 8000, "City": "Aarhus"}]
+class as Json	Aarhus 8000	reads Aarhus 8000
+class as Json	COLUMN	jsonb
+int[]	COLUMN	jsonb
+int[]	{1|-2}	[[1, -2]]
+int[]	{1|-2}	reads {1|-2}
+int[]	{}	[[]]
+int[]	{}	reads {}
+int[][]	COLUMN	jsonb
+int[][]	{{1}|{2|3}}	[[[1], [2, 3]]]
+int[][]	{{1}|{2|3}}	reads {{1}|{2|3}}
+nint	-5	[-5]
+nint	-5	reads -5
+nint	5	[5]
+nint	5	reads 5
+nint	COLUMN	bigint
+nuint	5	[5]
+nuint	5	reads 5
+nuint	COLUMN	bigint
+record as Json	COLUMN	jsonb
+record as Json	LockMoney { Amount = 1.50, Currency = DKK }	[{"Amount": "1.50", "Currency": "DKK"}]
+record as Json	LockMoney { Amount = 1.50, Currency = DKK }	reads LockMoney { Amount = 1.50, Currency = DKK }
+string[]	COLUMN	jsonb
+string[]	{a|ø "q" <b>}	[["a", "ø \"q\" <b>"]]
+string[]	{a|ø "q" <b>}	reads {a|ø "q" <b>}

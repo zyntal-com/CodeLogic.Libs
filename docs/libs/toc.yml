@@ -58,6 +58,12 @@
           href: data/telemetry.md
         - name: Performance
           href: data/performance.md
+    - name: Data Types
+      items:
+        - name: Supported C# Types
+          href: data/data-types.md
+        - name: Stored Types (Locked)
+          href: data/stored-types.md
     - name: Reference
       items:
         - name: Queries & Writes (all APIs)

@@ -90,7 +90,15 @@ public static class EntityAccessorRegistry
         if (!ForceReflection && Accessors.TryGetValue(typeof(T), out var registered))
         {
             var typed = (IEntityAccessor<T>)registered;
-            Maps.TryAdd(typeof(T), typed.Map);
+            try
+            {
+                Maps.TryAdd(typeof(T), typed.Map);
+            }
+            catch (InvalidOperationException ex)
+            {
+                // The generated map is built here, at its first use: an invalid one is reported like a reflected one.
+                return DataErrors.Validation($"Type '{typeof(T).Name}' cannot be mapped.", ex.Message);
+            }
             return Result<IEntityAccessor<T>>.Success(Cache<T>.Instance = typed);
         }
 

@@ -53,11 +53,15 @@ public static class GeneratedMapping
         if (column?.AutoIncrement == true) roles |= ColumnRoles.Identity;
 
         var dataType = column?.DataType ?? DataType.Unspecified;
+        ValueConverters.TryGet(clrType, out var registered);
+        // A type without a column type of its own is stored through one that has. With a native type the driver's own form
+        // is meant (inet, integer[], ...).
+        BuiltInConverter? builtIn = null;
+        if (converter is null && registered is null && DataTypeInference.Infer(clrType) == DataType.Unspecified
+            && (dataType == DataType.Json || (column?.NativeType is null && !hints.Any(HasNativeType))))
+            builtIn = BuiltInConverters.Find(clrType, json: dataType == DataType.Json);
         if (dataType == DataType.Unspecified)
-        {
-            dataType = (converter ?? (ValueConverters.TryGet(clrType, out var registered) ? registered : null))?.StoreDataType
-                       ?? DataTypeInference.Infer(clrType);
-        }
+            dataType = (converter ?? registered ?? builtIn)?.StoreDataType ?? DataTypeInference.Infer(clrType);
 
         return new ColumnMap
         {
@@ -67,7 +71,7 @@ public static class GeneratedMapping
             PreviousName = column?.PreviousName,
             IsNullable = nullable,
             DataType = dataType,
-            Size = column?.Size ?? 0,
+            Size = column is { Size: not 0 } ? column.Size : builtIn?.Size ?? 0,
             Precision = column?.Precision ?? -1,
             Scale = column?.Scale ?? -1,
             KeyOrder = column?.KeyOrder ?? 0,
@@ -80,11 +84,15 @@ public static class GeneratedMapping
             RetainDays = retain?.Days ?? 0,
             RetentionBatchSize = retain?.BatchSize ?? 5000,
             ExplicitConverter = converter,
+            BuiltIn = builtIn,
             ForeignKey = foreignKey,
             IndexAttributes = indexes,
             Hints = hints,
         };
     }
+
+    internal static bool HasNativeType(Attribute hint) =>
+        hint is MySqlColumnAttribute { Type: not null } or PostgresColumnAttribute { Type: not null } or SqlServerColumnAttribute { Type: not null } or SqliteColumnAttribute { Type: not null };
 
     /// <summary>The map of <paramref name="type"/> from its type-level attributes and its columns (in property order).</summary>
     public static EntityMap Entity(Type type, IReadOnlyList<Attribute> typeAttributes, IEnumerable<ColumnMap> columns)

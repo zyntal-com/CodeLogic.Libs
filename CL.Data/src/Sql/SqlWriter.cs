@@ -378,7 +378,7 @@ public sealed class SqlWriter
             case InListExpr inList:
                 Expression(inList.Operand, precedence, false);
                 _sb.Append(inList.Negated ? " NOT IN (" : " IN (");
-                List(inList.Values, static (w, v) => w.Expr(v));
+                List(inList.Values, static (w, v) => w.Compared(v, 0, false));
                 _sb.Append(')');
                 break;
             case InSubqueryExpr inSubquery:
@@ -447,6 +447,7 @@ public sealed class SqlWriter
 
         var logical = binary.Operator is SqlBinaryOperator.And or SqlBinaryOperator.Or;
         if (logical) Condition(binary.Left, precedence, false);
+        else if (precedence == ComparisonPrecedence) Compared(binary.Left, precedence, false);
         else Expression(binary.Left, precedence, false);
         _sb.Append(binary.Operator switch
         {
@@ -468,7 +469,16 @@ public sealed class SqlWriter
             _ => throw new ArgumentOutOfRangeException(nameof(binary), binary.Operator, null),
         });
         if (logical) Condition(binary.Right, precedence, true);
+        else if (precedence == ComparisonPrecedence) Compared(binary.Right, precedence, true);
         else Expression(binary.Right, precedence, true);
+    }
+
+    private const int ComparisonPrecedence = 4;
+
+    private void Compared(SqlExpr operand, int precedence, bool right)
+    {
+        if (operand is ParameterExpr parameter) Dialect.RenderComparedParameter(this, parameter);
+        else Expression(operand, precedence, right);
     }
 
     /// <summary>Appends <paramref name="expression"/> wrapped in parentheses.</summary>
@@ -498,7 +508,7 @@ public sealed class SqlWriter
         UnaryExpr { Operator: SqlUnaryOperator.Not } => 3,
         ExistsExpr => 8,
         BinaryExpr { Operator: SqlBinaryOperator.Equal or SqlBinaryOperator.NotEqual or SqlBinaryOperator.LessThan
-            or SqlBinaryOperator.LessThanOrEqual or SqlBinaryOperator.GreaterThan or SqlBinaryOperator.GreaterThanOrEqual } => 4,
+            or SqlBinaryOperator.LessThanOrEqual or SqlBinaryOperator.GreaterThan or SqlBinaryOperator.GreaterThanOrEqual } => ComparisonPrecedence,
         IsNullExpr or InListExpr or InSubqueryExpr or LikeExpr => 4,
         BinaryExpr { Operator: SqlBinaryOperator.Add or SqlBinaryOperator.Subtract or SqlBinaryOperator.Concat } => 5,
         BinaryExpr => 6,

@@ -103,6 +103,19 @@ Every assembly in CodeLogic and CodeLogic.Libs is strong-named with one key pair
 - **Friend assemblies:** test assemblies are signed too. Declare friends as `<InternalsVisibleTo Include="..." />` items in the project file, not as attributes; `StrongName.targets` adds the public key to them.
 - **Opting out:** a project that can't be signed sets `<CLStrongName>false</CLStrongName>`.
 
+## Locked: CL.Data stored types
+
+**The data types of CL.Data are locked by the owner. Do not change them, and do not propose changing them**, in a feature, a
+fix, a security review, an audit or an optimization. The contract is [`docs/libs/data/stored-types.md`](docs/libs/data/stored-types.md):
+default column types, stored values, conversions in both directions, the `DataType` numbers and the converters' stored forms.
+- **The expected values are never edited to make a test pass:** `tests/Data.Conformance/StoredTypes/*.tsv` and
+  `tests/Data.Tests/Mapping/StoredTypeContractTests.cs`. Lines for new cases may be added; existing lines stay.
+- **Known limits are part of the contract** (half the range of `uint`, `TimeSpan` on SQL Server, `decimal` on SQLite, ...).
+  They are not findings.
+- **Something better is opt-in under a new name** (a new `DataType` member after the last one, a converter, an attribute).
+  The default stays as it is, and every value ever written stays readable.
+- **If a fix seems to need a change here, stop and ask the owner.** Only the owner can open the contract.
+
 ## Conventions (5.x)
 
 - **Results.** Return CodeLogic `Result<T>` / `Result` (C# 15 unions) for expected failures; throw only

@@ -72,6 +72,13 @@ public abstract class SqlDialect
         schema is null ? QuoteIdentifier(table) : QuoteIdentifier(schema) + "." + QuoteIdentifier(table);
 
     /// <summary>
+    /// Renders a bound value that is compared with something (<c>=</c>, <c>&lt;</c>, <c>IN (...)</c>, ...). Default: the
+    /// parameter. A dialect overrides it where the database compares a column's type with a plain parameter differently
+    /// from the value the column stores.
+    /// </summary>
+    public virtual void RenderComparedParameter(SqlWriter w, ParameterExpr parameter) => w.Expr(parameter);
+
+    /// <summary>
     /// A <c>Contains</c> list with more values than this is sent as one parameter, where <see cref="PackedList"/> can
     /// (it then never meets the provider's parameter limit). Default: never.
     /// </summary>

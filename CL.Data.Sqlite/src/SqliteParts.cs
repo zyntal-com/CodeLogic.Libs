@@ -176,6 +176,7 @@ public sealed class SqliteTypeMapper : ITypeMapper
         // INTEGER is a signed 64-bit value. The driver would store the bit pattern (a negative number) and the row could
         // not be read back; the other providers refuse the value too.
         ulong u when u > long.MaxValue => throw new OverflowException($"{u} does not fit a SQLite INTEGER (signed 64-bit)."),
+        float.NaN or double.NaN => throw new OverflowException("SQLite cannot store NaN."),
         decimal m => m,          // bound as TEXT; the column's affinity decides how it is stored (see ComparesAsNumber)
         _ => value,
     };

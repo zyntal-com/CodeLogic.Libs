@@ -54,6 +54,13 @@ public sealed record ColumnSchema(string Name, string StoreType, bool Nullable, 
     /// </summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public DataType? TimeType { get; init; }
+
+    /// <summary>
+    /// The text or bytes that mean "nothing" in a model column whose type is stored in a form of its own: the default
+    /// existing rows get when the column is added as required. Only for desired schemas; not compared by the diff.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public object? EmptyValue { get; init; }
 }
 
 /// <summary>An index of the database that table sync leaves alone (<see cref="TableSchema.UnmanagedIndexes"/>).</summary>

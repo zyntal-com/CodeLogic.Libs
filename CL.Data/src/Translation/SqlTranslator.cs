@@ -1,6 +1,7 @@
 using System.Linq.Expressions;
 using CL.Data.Errors;
 using CL.Data.Mapping;
+using CL.Data.Mapping.Conversion;
 using CL.Data.Sql;
 using CodeLogic.Core.Results;
 
@@ -61,6 +62,20 @@ public static class SqlTranslator
     {
         var value = TranslateValue(lambda, scope);
         return value.IsFailure ? value : Ordered(value.Value!, Unconverted(lambda.Body).Type, scope.Dialect);
+    }
+
+    /// <summary>Translates the operand of SUM and AVG, which must be a number to the database.</summary>
+    internal static Result<SqlExpr> TranslateNumber(LambdaExpression lambda, TranslationScope scope)
+    {
+        try
+        {
+            new ExpressionTranslator(scope).RequireNumber(lambda.Body);
+        }
+        catch (TranslationException ex)
+        {
+            return DataErrors.TranslationFailed(ex.Message, ex.Details ?? lambda.Body.ToString());
+        }
+        return TranslateValue(lambda, scope);
     }
 
     // x => (object)x.Duration: the type the column has, not the one the key was boxed to.
@@ -343,6 +358,12 @@ internal sealed partial class ExpressionTranslator(TranslationScope scope)
             _ => throw Unsupported($"Operator '{binary.NodeType}' cannot be translated to SQL."),
         };
 
+        if (op is SqlBinaryOperator.Add or SqlBinaryOperator.Subtract or SqlBinaryOperator.Multiply or SqlBinaryOperator.Divide or SqlBinaryOperator.Modulo)
+        {
+            RequireNumber(left);
+            RequireNumber(right);
+        }
+        else RequireSameForm(left, right);
         var ctx = ContextColumn(left) ?? ContextColumn(right);
         if (op is SqlBinaryOperator.Add or SqlBinaryOperator.Subtract or SqlBinaryOperator.Multiply && NonNullable(binary.Type) is { } wide
             && (wide == typeof(long) || wide == typeof(ulong)))
@@ -386,11 +407,28 @@ internal sealed partial class ExpressionTranslator(TranslationScope scope)
         if (IsNullValue(right)) return new IsNullExpr(RowKey(left) ?? Value(left), negated);
         if (IsNullValue(left)) return new IsNullExpr(RowKey(right) ?? Value(right), negated);
 
+        RequireSameForm(left, right);
         var ctx = ContextColumn(left) ?? ContextColumn(right);
         var l = Value(left, ctx);
         var r = Value(right, ctx);
         if (IsBool(left.Type)) { l = AsBooleanValue(l); r = AsBooleanValue(r); }
         return new BinaryExpr(negated ? SqlBinaryOperator.NotEqual : SqlBinaryOperator.Equal, l, r);
+    }
+
+    // A type stored in a form of its own (Int128 as bytes) is no number to the database.
+    internal void RequireNumber(Expression expression)
+    {
+        while (expression is UnaryExpression { NodeType: ExpressionType.Convert or ExpressionType.ConvertChecked } cast) expression = cast.Operand;
+        if (ContextColumn(expression)?.Converter is BuiltInConverter { IsNumber: false } form)
+            throw Unsupported($"The database cannot calculate with {form.ModelType.Name}, which is stored as {form.StoreDataType}; compare or sort it, or calculate in C#.");
+    }
+
+    private void RequireSameForm(Expression left, Expression right)
+    {
+        if (ContextColumn(left) is not { } a || ContextColumn(right) is not { } b) return;
+        var (x, y) = (a.Converter as BuiltInConverter, b.Converter as BuiltInConverter);
+        if (!ReferenceEquals(x, y) && (x is { IsNumber: false } || y is { IsNumber: false }))
+            throw Unsupported($"Columns of the types {a.ValueType.Name} and {b.ValueType.Name} are stored differently and cannot be compared in the database.");
     }
 
     private bool IsNullValue(Expression expression)
@@ -403,10 +441,16 @@ internal sealed partial class ExpressionTranslator(TranslationScope scope)
         return value is null;
     }
 
+    private SqlExpr Number(Expression expression, ColumnMap? context = null)
+    {
+        RequireNumber(expression);
+        return Value(expression, context);
+    }
+
     private SqlExpr Unary(UnaryExpression unary, ColumnMap? context) => unary.NodeType switch
     {
         ExpressionType.Not when IsBool(unary.Operand.Type) => Negate(Predicate(unary.Operand)),
-        ExpressionType.Negate or ExpressionType.NegateChecked => new UnaryExpr(SqlUnaryOperator.Negate, Value(unary.Operand, context)),
+        ExpressionType.Negate or ExpressionType.NegateChecked => new UnaryExpr(SqlUnaryOperator.Negate, Number(unary.Operand, context)),
         ExpressionType.Convert or ExpressionType.ConvertChecked => Conversion(unary, context),
         ExpressionType.TypeAs => Value(unary.Operand, context),
         ExpressionType.UnaryPlus => Value(unary.Operand, context),

@@ -79,6 +79,10 @@ public sealed class MySqlDdlGenerator(SqlDialect dialect) : DdlGenerator(dialect
         : base.ColumnType(column);
 
     /// <inheritdoc />
+    protected override string TextDefault(ColumnSchema column, string literal) =>
+        column.Json || column.StoreType.Contains("text", StringComparison.OrdinalIgnoreCase) ? $"({literal})" : literal;   // only expression defaults
+
+    /// <inheritdoc />
     protected override string ImplicitDefault(ColumnSchema column) =>
         column.Json || column.StoreType.Equals("json", StringComparison.OrdinalIgnoreCase)
             ? "('{}')"  // JSON requires a valid document, not an empty SQL string.

@@ -1,5 +1,13 @@
 # Changelog
 
+## 5.0 stored types locked
+
+Column types and stored values are now a contract: see CodeLogic.Data.
+
+### Fixed
+
+- **`data.value_out_of_range` instead of `data.provider_error`** for NaN.
+
 ## 5.0 new features: safer writes, signed cursors, backup integrity
 
 - **A `Contains` list of more than 16,383 whole numbers or strings** is sent as one JSON parameter (`json_each`).
