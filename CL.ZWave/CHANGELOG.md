@@ -20,6 +20,9 @@ implements are here, with the same versions and commands. Product-specific behav
   associations, AGI, Indicator and Powerlevel. Before, such questions got no answer.
 - **Groups:** `SetGroupValueAsync` and `SendToGroupAsync` control several nodes, or all, with one multicast or broadcast,
   also encrypted with S2. The result says what happened per node.
+- **Access control:** `GetAccessControl` gives one API for users, codes and other credentials on locks, for both User Credential
+  and User Code, with `ZWaveAccessControlEvent` for changes. New option `lookupUserIdInNotificationEvents`, off.
+- `ValueMetadata.MinLength` and `MaxLength` for codes and hex colors.
 - `ScanConfigurationParametersAsync` finds the parameters of devices with Configuration version 1 or 2.
 - The controller's own associations are kept in the network cache.
 - **Events:** `ZWaveNodeNotificationEvent` (low battery, dimming by a button, users and credentials changed on a lock, link

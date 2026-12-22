@@ -96,6 +96,7 @@ Each entry in `controllers`:
 | `polling`, `pollsPerMinute` | `false`, 6 | Read the values that device files list under `poll` at their interval, at most this many per minute. See [Value state](#value-state). |
 | `refreshOnConnect` | `true` | Read the changing values of every node after start-up and after a reconnect ([state](#value-state)). |
 | `refreshStaleValues` | `true` | Read battery (after 7 days), meter, sensor and notification values (after 6 hours) that were not reported for that long ([state](#value-state)). |
+| `lookupUserIdInNotificationEvents` | `false` | Add the stored user status and code to notifications that name a user ([locks](#users-and-codes-on-locks)). |
 | `advertiseNodeInformation` | `true` | Tell the stick at every connect what to show other nodes about the controller. It writes that to the stick, which uses it after its next restart. |
 | `useCache` | `true` | Keep interview results between restarts. |
 | `reportTimeoutMs` | 1000 | How long to wait for a node's report. |
@@ -165,6 +166,7 @@ information as .NET events (`ValueChanged`, `ValueNotification`, `NodeStatusChan
 | `ZWaveValueNotificationEvent` | A stateless event value, e.g. Central Scene key presses. |
 | `ZWaveNodeNotificationEvent` | Something that is not a value: a low battery, dimming by a button, a user or credential changed on a lock, a link test. `Name` is one of `NodeNotifications`, `Command` has the details (it may hold a credential: do not log its data). |
 | `ZWaveIdentifyRequestedEvent` | A node asks the controller to identify itself, for example by blinking a light. |
+| `ZWaveAccessControlEvent` | A user or credential of a lock was added, changed or deleted, or learning one went on. |
 | `ZWaveNodeAddedEvent`, `ZWaveNodeRemovedEvent` | Inclusion, exclusion, another controller, or a device that was reset changed the network. |
 | `ZWaveFeatureEvent` | A [device-file feature](#features) reported something, e.g. `credentialRead` when a keypad read a tag. |
 
@@ -273,6 +275,32 @@ foreach (var missed in r.ValueOrThrow().Missed) Console.WriteLine($"{missed.Node
 
 `ZWaveDriver.GetMulticastGroup` and `GetBroadcastGroup` return a `VirtualNode` with the values the group shares
 (`GetValues`). `SendToGroupAsync` sends any command that does not ask for a report.
+
+## Users and codes on locks
+
+One API for the users and credentials of locks and keypads. It works the same for User Credential CC and for User Code CC of
+older devices:
+
+```csharp
+var lockApi = controller.GetAccessControl(12).ValueOrThrow();
+
+var users = await lockApi.GetUsersAsync();              // asks the lock; GetUsersCached() reads what is stored
+var added = await lockApi.AddUserAsync(3, new SetUserOptions { Active = true },
+    new NewCredential(UserCredentialType.PINCode, 3, "4711"));
+
+if (added.IsFailure) { /* the call was invalid, or the lock could not be reached */ }
+else if (added.Value! is not { User: SetUserResult.Ok, Credential: SetCredentialResult.Ok }) { /* the lock refused it: occupied, duplicate code, ... */ }
+```
+
+- **Check both.** An `Error` means that nothing was done. What the lock answered is the value, and a refusal is not an error.
+- With User Code CC, a user and its code are one thing: the slot is the user ID, and deleting either deletes both. There are
+  no names or learning. A change the lock did not confirm is read back.
+- `AccessControlChanged` on the driver and `ZWaveAccessControlEvent` on the bus tell what was added, changed or deleted, also
+  when it happened at the lock.
+- Codes are secrets. The types mask them in `ToString`, and this API does not log them. The [serial trace](#serial-trace)
+  shows the bytes of every command, codes included.
+- `lookupUserIdInNotificationEvents` adds the stored status and code of the user to a notification such as "unlocked with
+  the keypad". It is off, because the events then carry codes.
 
 ## Parameters of old devices
 
