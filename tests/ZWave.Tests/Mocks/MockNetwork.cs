@@ -140,9 +140,13 @@ internal sealed partial class MockNetwork
             c.SendRequest(FunctionType.SendData, callbackId, 0x01); // NoAck
             return Task.CompletedTask;
         }
-        if (node.Route is { } route) c.SendRequest(FunctionType.SendData, [callbackId, 0x00, .. route.ToTxReport()]);
-        else c.SendRequest(FunctionType.SendData, callbackId, 0x00);
-        node.Receive(bytes);
+        // The host sends the next command as soon as it has the callback; the node still handles this one first.
+        lock (node.Delivery)
+        {
+            if (node.Route is { } route) c.SendRequest(FunctionType.SendData, [callbackId, 0x00, .. route.ToTxReport()]);
+            else c.SendRequest(FunctionType.SendData, callbackId, 0x00);
+            node.Receive(bytes);
+        }
         return Task.CompletedTask;
     }
 
@@ -296,6 +300,9 @@ internal sealed class MockNode
 
     /// <summary>Everything the node decoded (innermost commands).</summary>
     public RecordedList<CommandClass> Received { get; } = [];
+
+    /// <summary>Held while a frame is delivered, so the node handles them one after the other.</summary>
+    public Lock Delivery { get; } = new();
 
     /// <summary>Raw frames received.</summary>
     public RecordedList<byte[]> Frames { get; } = [];

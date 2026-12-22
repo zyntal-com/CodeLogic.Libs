@@ -309,6 +309,8 @@ public static class NetworkCache
         if (m.Description is not null) o["description"] = m.Description;
         if (m.Min is { } min) o["min"] = min;
         if (m.Max is { } max) o["max"] = max;
+        if (m.MinLength is { } minLength) o["minLength"] = minLength;
+        if (m.MaxLength is { } maxLength) o["maxLength"] = maxLength;
         if (m.AllowManualEntry is { } manual) o["manual"] = manual;
         if (m.Unit is not null) o["unit"] = m.Unit;
         if (m.States is { } states)
@@ -331,6 +333,8 @@ public static class NetworkCache
         Description = (string?)o["description"],
         Min = (double?)o["min"],
         Max = (double?)o["max"],
+        MinLength = (int?)o["minLength"],
+        MaxLength = (int?)o["maxLength"],
         AllowManualEntry = (bool?)o["manual"],
         Unit = (string?)o["unit"],
         States = o["states"] is JsonObject states

@@ -85,6 +85,7 @@ public sealed partial class ZWaveDriver
     private SupervisionStatus HandleUnsolicited(ZWaveNode node, CommandClass command)
     {
         if (HandleControllerRole(node, command) is { } role) return role;
+        RaiseAccessControlChange(node, command);
         switch (command)
         {
             case UnknownCommand:
@@ -153,10 +154,7 @@ public sealed partial class ZWaveDriver
             case UserCredentialAssociationReport { Status: 0 }:
                 return Notify(node, NodeNotifications.CredentialModified, command);
             case UserCredentialCredentialLearnReport learn:
-                // Some devices report no steps left while they still learn: the status counts.
-                return Notify(node, learn.LearnStatus is UserCredentialLearnStatus.Started or UserCredentialLearnStatus.StepRetry || learn.StepsRemaining > 0
-                    ? NodeNotifications.CredentialLearnProgress
-                    : NodeNotifications.CredentialLearnCompleted, command);
+                return Notify(node, IsLearning(learn) ? NodeNotifications.CredentialLearnProgress : NodeNotifications.CredentialLearnCompleted, command);
 
             // Their values are stored or raised as events; nothing more to do.
             case NoOperation or BasicSet or BinarySwitchSet or MultilevelSwitchSet or ThermostatModeSet or CentralSceneNotification or EntryControlNotification
@@ -410,7 +408,7 @@ public sealed partial class ZWaveDriver
     {
         if (command is not NotificationReport notification) return command.GetValues(node.GetValue);
         List<ValueUpdate> updates = [.. notification.ResolveValues(new NodeValueView(node),
-            Context.GetSupportedVersion(node.Id, command.EndpointIndex, CommandClasses.Notification))];
+            Context.GetSupportedVersion(node.Id, command.EndpointIndex, CommandClasses.Notification)).Select(u => WithUserCode(node, u))];
         // Access Control "all user codes deleted": forget the stored ones.
         if (notification is { NotificationType: 0x06, NotificationEvent: 0x0C } && node.Supports(CommandClasses.UserCode)
             && node.GetValue(UserCodeCc.SupportedUsers(command.EndpointIndex)) is { } users)

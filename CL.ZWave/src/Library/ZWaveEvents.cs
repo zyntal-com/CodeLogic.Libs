@@ -96,6 +96,16 @@ public sealed record ZWaveValueNotificationEvent(string Controller, ushort NodeI
 /// <param name="Command">The command that said so, with the details. It may hold a credential: do not log its data.</param>
 public sealed record ZWaveNodeNotificationEvent(string Controller, ushort NodeId, byte Endpoint, string Name, CommandClass Command) : IEvent;
 
+/// <summary>
+/// A user or credential of a lock was added, changed or deleted, or learning a credential went on: through
+/// <see cref="CL.ZWave.AccessControl.AccessControlApi"/> or at the lock itself.
+/// </summary>
+/// <param name="Controller">Name of the controller whose network the node is in.</param>
+/// <param name="NodeId">The node.</param>
+/// <param name="Endpoint">The endpoint it is about.</param>
+/// <param name="Change">What changed. It may hold a credential, which its <c>ToString</c> masks: do not log its data.</param>
+public sealed record ZWaveAccessControlEvent(string Controller, ushort NodeId, byte Endpoint, CL.ZWave.AccessControl.AccessControlChange Change) : IEvent;
+
 /// <summary>A node asks the controller to identify itself, for example by blinking a light.</summary>
 /// <param name="Controller">Name of the controller.</param>
 /// <param name="NodeId">The node that asks.</param>

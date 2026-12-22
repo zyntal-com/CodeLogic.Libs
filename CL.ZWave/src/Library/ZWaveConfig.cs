@@ -139,6 +139,10 @@ public sealed class ZWaveControllerConfig
     [ConfigField(Label = "Polls per minute", Description = "The most values polling reads per minute, to protect the radio.", Group = "Behaviour", Order = 26)]
     public int PollsPerMinute { get; set; } = 6;
 
+    /// <summary>Add the stored status and code of the user to notification events that name one, e.g. an unlock at the keypad.</summary>
+    [ConfigField(Label = "User codes in notifications", Description = "Notification events that name a user (e.g. an unlock at the keypad) also carry the user's status and code. Codes are secrets: leave this off unless an application needs them.", Group = "Behaviour", Order = 34)]
+    public bool LookupUserIdInNotificationEvents { get; set; }
+
     /// <summary>Read the values of the nodes again after every connect, so cached or stale values are confirmed.</summary>
     [ConfigField(Label = "Refresh on connect", Description = "Read the changing values of every node after start-up and after the stick was reconnected. Sleeping nodes are read when they wake up.", Group = "Behaviour", Order = 22)]
     public bool RefreshOnConnect { get; set; } = true;

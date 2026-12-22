@@ -203,7 +203,7 @@ public static class UserCodeCc
         ValueMetadata.ReadOnlyNumber("Keypad Mode") with { States = supported?.Distinct().ToDictionary(m => (long)m, m => Name(m)) };
 
     /// <summary>Metadata of "adminCode".</summary>
-    public static ValueMetadata AdminCodeMetadata { get; } = new() { Kind = ValueKind.String, Writeable = true, Label = "Admin Code" };
+    public static ValueMetadata AdminCodeMetadata { get; } = new() { Kind = ValueKind.String, Writeable = true, Label = "Admin Code", MinLength = 4, MaxLength = 10 };
 
     /// <summary>The user ID statuses assumed when the node did not report them.</summary>
     public static IReadOnlyList<UserIdStatus> DefaultUserIdStatuses(byte version) => version <= 1
@@ -216,7 +216,7 @@ public static class UserCodeCc
 
     /// <summary>Metadata of "userCode" of a user (string or buffer, depending on the code).</summary>
     public static ValueMetadata UserCodeMetadata(int userId, object? userCode = null) =>
-        new() { Kind = userCode is string or null ? ValueKind.String : ValueKind.Buffer, Writeable = true, Label = $"User Code ({userId})" };
+        new() { Kind = userCode is string or null ? ValueKind.String : ValueKind.Buffer, Writeable = true, Label = $"User Code ({userId})", MinLength = 4, MaxLength = 10 };
 
     private static string Name<T>(T value) where T : struct, Enum => Enum.IsDefined(value) ? value.ToString() : $"unknown ({Convert.ToInt32(value, System.Globalization.CultureInfo.InvariantCulture)})";
 
@@ -284,7 +284,7 @@ public static class UserCodeCc
     }
 
     // zwave-js UserCodeCCAPI.set / clear / setMany for a single code.
-    private static CommandClass SetCode(int userId, UserIdStatus status, object? code, Func<ValueId, object?> getStoredValue, byte version, byte ep)
+    internal static CommandClass SetCode(int userId, UserIdStatus status, object? code, Func<ValueId, object?> getStoredValue, byte version, byte ep)
     {
         var numUsers = getStoredValue(SupportedUsers(ep)) is { } n ? Cch.ToInt(n) : (int?)null;
         if (version < 2 && userId <= 255)

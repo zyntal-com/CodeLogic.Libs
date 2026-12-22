@@ -256,7 +256,24 @@ public interface INotificationValueView
 /// <param name="Label">The notification name.</param>
 /// <param name="EventLabel">The event label.</param>
 /// <param name="Parameters">The interpreted event parameters (see <see cref="NotificationReport.EventParameters"/>).</param>
-public sealed record NotificationEventArgs(int NotificationType, int Event, string Label, string EventLabel, object? Parameters);
+public sealed record NotificationEventArgs(int NotificationType, int Event, string Label, string EventLabel, object? Parameters)
+{
+    /// <summary>
+    /// The stored status of the user the event names; null when it is not known or not looked up (see
+    /// <see cref="Driver.ZWaveDriverOptions.LookupUserIdInNotificationEvents"/>).
+    /// </summary>
+    public Specialized.UserIdStatus? UserIdStatus { get; init; }
+
+    /// <summary>
+    /// The stored code of the user the event names, a <see cref="string"/> or <c>byte[]</c>; null like
+    /// <see cref="UserIdStatus"/>. A secret: <see cref="ToString"/> masks it.
+    /// </summary>
+    public object? UserCode { get; init; }
+
+    /// <summary>The event, without the user code.</summary>
+    public override string ToString() =>
+        $"{Label}: {EventLabel}{(UserIdStatus is { } status ? $" (user {status}, code {Specialized.UserCodes.ToLogString(UserCode)})" : "")}";
+}
 
 /// <summary>Enables or disables reports of a notification type (version 2).</summary>
 /// <param name="notificationType">The notification type.</param>

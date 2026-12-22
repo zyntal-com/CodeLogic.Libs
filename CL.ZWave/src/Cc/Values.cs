@@ -66,6 +66,12 @@ public sealed record ValueMetadata
     /// <summary>Highest value.</summary>
     public double? Max { get; init; }
 
+    /// <summary>Least number of characters or bytes of a <see cref="ValueKind.String"/> or <see cref="ValueKind.Buffer"/>.</summary>
+    public int? MinLength { get; init; }
+
+    /// <summary>Greatest number of characters or bytes of a <see cref="ValueKind.String"/> or <see cref="ValueKind.Buffer"/>.</summary>
+    public int? MaxLength { get; init; }
+
     /// <summary>Unit.</summary>
     public string? Unit { get; init; }
 
