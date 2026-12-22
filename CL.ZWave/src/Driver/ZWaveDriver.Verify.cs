@@ -84,8 +84,22 @@ public sealed partial class ZWaveDriver
     /// <summary>
     /// After a value was set: stores what is known now and reads the rest back (zwave-js set value hooks).
     /// </summary>
-    private void AfterSet(ZWaveNode node, CcDefinition definition, CommandClass command, ValueId id, object? value, bool confirmed, ValueSetOptions? options)
+    /// <param name="node">The node.</param>
+    /// <param name="definition">The command class.</param>
+    /// <param name="command">The command that was sent.</param>
+    /// <param name="id">The value that was set.</param>
+    /// <param name="value">What it was set to.</param>
+    /// <param name="confirmed">Whether the node confirmed it.</param>
+    /// <param name="options">The options it was set with.</param>
+    /// <param name="group">Set for a group: reading every node of a group back would fill the radio, so it is left out (null = one node).</param>
+    private void AfterSet(ZWaveNode node, CcDefinition definition, CommandClass command, ValueId id, object? value, bool confirmed, ValueSetOptions? options,
+        VirtualNode? group = null)
     {
+        void ScheduleVerification(ZWaveNode n, ValueId what, object? expected, TimeSpan transition, bool needed = false)
+        {
+            if (group is null || (needed && !group.IsBroadcast)) this.ScheduleVerification(n, what, expected, transition);
+        }
+
         var restores = id.Property == "restorePrevious";
         var isLevel = id.CommandClass is CommandClasses.Basic or CommandClasses.MultilevelSwitch or CommandClasses.WindowCovering;
         // 255 means "on at the last level": which one is not known until the node says so.
@@ -120,7 +134,7 @@ public sealed partial class ZWaveDriver
         if (current is { } c && !unknownLevel && trust) StoreValue(node, new ValueUpdate(c, value), ValueSource.Set);
         if (id == SoundSwitchCc.ToneIdValue(id.Endpoint)) ScheduleToneEnd(node, id, value);
 
-        if (!confirmed || unknownLevel || slow) ScheduleVerification(node, current ?? target, unknownLevel ? null : value, Transition(options));
+        if (!confirmed || unknownLevel || slow) ScheduleVerification(node, current ?? target, unknownLevel ? null : value, Transition(options), needed: unknownLevel);
     }
 
     private static TimeSpan Transition(ValueSetOptions? options) =>

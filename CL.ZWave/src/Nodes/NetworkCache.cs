@@ -6,6 +6,7 @@ using CL.ZWave.Cc.Application;
 using CL.ZWave.Cc.Management;
 using CL.ZWave.Cc.Specialized;
 using CL.ZWave.Core;
+using CL.ZWave.Driver;
 using CodeLogic.Core.Results;
 
 namespace CL.ZWave.Nodes;
@@ -28,7 +29,10 @@ public static class NetworkCache
     public static string FileName(uint homeId) => $"zwave-{homeId:x8}.json";
 
     /// <summary>Writes the nodes to a JSON string.</summary>
-    public static string Serialize(uint homeId, IEnumerable<ZWaveNode> nodes)
+    /// <param name="homeId">The network.</param>
+    /// <param name="nodes">The nodes.</param>
+    /// <param name="controllerAssociations">The controller's own lifeline group.</param>
+    public static string Serialize(uint homeId, IEnumerable<ZWaveNode> nodes, IEnumerable<ControllerAssociation>? controllerAssociations = null)
     {
         var root = new JsonObject
         {
@@ -36,11 +40,24 @@ public static class NetworkCache
             ["homeId"] = homeId.ToString("x8", CultureInfo.InvariantCulture),
             ["nodes"] = new JsonArray([.. nodes.OrderBy(n => n.Id).Select(SerializeNode)]),
         };
+        if (controllerAssociations?.ToList() is { Count: > 0 } associations)
+            root["controllerAssociations"] = new JsonArray([.. associations.Select(a => (JsonNode)(a.Endpoint is { } e ? new JsonArray(a.NodeId, e) : new JsonArray(a.NodeId)))]);
         return root.ToJsonString(new JsonSerializerOptions { WriteIndented = true });
     }
 
     /// <summary>Reads nodes from a JSON string written by <see cref="Serialize"/>.</summary>
     public static Result<IReadOnlyList<ZWaveNode>> Deserialize(string json, uint expectedHomeId)
+    {
+        var all = DeserializeAll(json, expectedHomeId);
+        return all.IsFailure ? all.Error! : Result<IReadOnlyList<ZWaveNode>>.Success(all.Value!.Nodes);
+    }
+
+    /// <summary>What a cache file holds.</summary>
+    /// <param name="Nodes">The nodes.</param>
+    /// <param name="ControllerAssociations">The controller's own lifeline group.</param>
+    internal sealed record Content(IReadOnlyList<ZWaveNode> Nodes, IReadOnlyList<ControllerAssociation> ControllerAssociations);
+
+    private static Result<Content> DeserializeAll(string json, uint expectedHomeId)
     {
         try
         {
@@ -51,7 +68,9 @@ public static class NetworkCache
                 return Error.Validation(ZWaveErrors.CacheInvalid, "The network cache belongs to another network.");
             var nodes = new List<ZWaveNode>();
             foreach (var n in root["nodes"]?.AsArray() ?? []) if (n is JsonObject o) nodes.Add(DeserializeNode(o));
-            return nodes;
+            var associations = (root["controllerAssociations"]?.AsArray() ?? []).OfType<JsonArray>()
+                .Select(a => new ControllerAssociation((byte)a[0]!, a.Count > 1 ? (byte)a[1]! : null)).ToList();
+            return new Content(nodes, associations);
         }
         catch (Exception ex) when (ex is JsonException or InvalidOperationException or FormatException or ArgumentException or OverflowException)
         {
@@ -60,14 +79,19 @@ public static class NetworkCache
     }
 
     /// <summary>Saves the cache file atomically (write to a temp file, then replace).</summary>
-    public static async Task<Result> SaveAsync(string path, uint homeId, IEnumerable<ZWaveNode> nodes, CancellationToken cancellationToken = default)
+    public static Task<Result> SaveAsync(string path, uint homeId, IEnumerable<ZWaveNode> nodes, CancellationToken cancellationToken = default) =>
+        SaveAsync(path, homeId, nodes, null, cancellationToken);
+
+    /// <summary>The same, with the controller's own lifeline group.</summary>
+    internal static async Task<Result> SaveAsync(string path, uint homeId, IEnumerable<ZWaveNode> nodes, IEnumerable<ControllerAssociation>? controllerAssociations,
+        CancellationToken cancellationToken)
     {
         try
         {
             var dir = Path.GetDirectoryName(Path.GetFullPath(path));
             if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
             var temp = path + ".tmp";
-            await File.WriteAllTextAsync(temp, Serialize(homeId, nodes), cancellationToken).ConfigureAwait(false);
+            await File.WriteAllTextAsync(temp, Serialize(homeId, nodes, controllerAssociations), cancellationToken).ConfigureAwait(false);
             File.Move(temp, path, overwrite: true);
             return Result.Success();
         }
@@ -80,10 +104,17 @@ public static class NetworkCache
     /// <summary>Loads the cache file; a missing file gives an empty list.</summary>
     public static async Task<Result<IReadOnlyList<ZWaveNode>>> LoadAsync(string path, uint homeId, CancellationToken cancellationToken = default)
     {
-        if (!File.Exists(path)) return Array.Empty<ZWaveNode>();
+        var all = await LoadAllAsync(path, homeId, cancellationToken).ConfigureAwait(false);
+        return all.IsFailure ? all.Error! : Result<IReadOnlyList<ZWaveNode>>.Success(all.Value!.Nodes);
+    }
+
+    /// <summary>The same, with the controller's own lifeline group.</summary>
+    internal static async Task<Result<Content>> LoadAllAsync(string path, uint homeId, CancellationToken cancellationToken)
+    {
+        if (!File.Exists(path)) return new Content([], []);
         try
         {
-            return Deserialize(await File.ReadAllTextAsync(path, cancellationToken).ConfigureAwait(false), homeId);
+            return DeserializeAll(await File.ReadAllTextAsync(path, cancellationToken).ConfigureAwait(false), homeId);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

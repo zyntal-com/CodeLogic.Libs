@@ -472,25 +472,26 @@ public sealed partial class ZWaveDriver
         }
     }
 
-    /// <summary>Replaces the known nodes with the ones in the cache file (nodes the controller no longer has are dropped).</summary>
+    /// <summary>Replaces the known nodes with the ones in the cache file (nodes the controller no longer has are dropped) and restores the controller's associations.</summary>
     public async Task<Result> LoadCacheAsync(string path, CancellationToken cancellationToken = default)
     {
-        var loaded = await NetworkCache.LoadAsync(path, Context.HomeId, cancellationToken).ConfigureAwait(false);
+        var loaded = await NetworkCache.LoadAllAsync(path, Context.HomeId, cancellationToken).ConfigureAwait(false);
         if (loaded.IsFailure) return loaded.Error!;
         var known = Identity?.AllNodeIds.ToHashSet();
-        foreach (var node in loaded.Value!)
+        foreach (var node in loaded.Value!.Nodes)
         {
             if (known is not null && !known.Contains(node.Id)) continue;
             _nodes[node.Id] = node;
             AttachDevice(node);
         }
-        _log.Info($"Z-Wave: restored {loaded.Value!.Count} nodes from the cache");
+        lock (_roleLock) _associations = [.. loaded.Value!.ControllerAssociations.Where(a => _nodes.ContainsKey(a.NodeId))];
+        _log.Info($"Z-Wave: restored {loaded.Value!.Nodes.Count} nodes from the cache");
         return Result.Success();
     }
 
-    /// <summary>Writes the known nodes to the cache file.</summary>
+    /// <summary>Writes the known nodes and the controller's associations to the cache file.</summary>
     public Task<Result> SaveCacheAsync(string path, CancellationToken cancellationToken = default) =>
-        NetworkCache.SaveAsync(path, Context.HomeId, _nodes.Values, cancellationToken);
+        NetworkCache.SaveAsync(path, Context.HomeId, _nodes.Values, ControllerAssociations, cancellationToken);
 
     internal void MarkReady(ZWaveNode node)
     {

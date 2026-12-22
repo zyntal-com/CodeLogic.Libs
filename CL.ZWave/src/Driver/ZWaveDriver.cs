@@ -48,6 +48,9 @@ public sealed partial class ZWaveDriver : IAsyncDisposable
     private Task? _receiveLoop;
     private int _supervisionSession;
 
+    // Updates of a supervised command that nobody waited for yet, by node and session.
+    private readonly ConcurrentDictionary<(ushort Node, byte Session), SupervisionReport> _earlySupervision = new();
+
     private sealed record Waiter(Func<CommandClass, CommandClass, bool> Match, TaskCompletionSource<CommandClass> Tcs)
     {
         /// <summary>Counts the frames of a split report that arrived; each one restarts the timeout.</summary>
@@ -157,6 +160,7 @@ public sealed partial class ZWaveDriver : IAsyncDisposable
     {
         Context.SecurityManager2For(nodeId)?.DeleteNonce(nodeId);
         Context.SecurityManagerS0?.DeleteAllNoncesFor(nodeId);
+        ChangeAssociations(old => [.. old.Where(a => a.NodeId != nodeId)]); // it would take the only place forever
         return _nodes.TryRemove(nodeId, out _);
     }
 
@@ -249,6 +253,13 @@ public sealed partial class ZWaveDriver : IAsyncDisposable
             }
             if (result.IsSuccess && result.Value is ApplicationRejectedRequest)
                 return Error.Conflict(ZWaveErrors.NotSupported, $"Node {node.Id} rejected {command.GetType().Name}.");
+            // The node is still busy with it: wait for the end, but let other commands go on (a blind takes a minute).
+            if (result.IsSuccess && result.Value is SupervisionReport { Status: SupervisionStatus.Working, MoreUpdatesFollow: true } working)
+            {
+                result = await FollowSupervisionAsync(node, working, ct).ConfigureAwait(false);
+                if (result.IsSuccess) RememberSchedules(node, command);
+                return result;
+            }
             if (result.IsFailure || result.Value is not ApplicationBusy busy) return result;
             MarkBusy(node, busy);
             if (attempt >= Math.Max(1, options.MaxSendAttempts ?? Options.MaxSendAttempts))
@@ -321,6 +332,7 @@ public sealed partial class ZWaveDriver : IAsyncDisposable
         {
             var session = (byte)(Interlocked.Increment(ref _supervisionSession) & 0x3F);
             payload = supervised = new SupervisionGet(session, payload);
+            _earlySupervision.TryRemove((node.Id, session), out _);
         }
         if (endpoint > 0)
         {
@@ -348,12 +360,14 @@ public sealed partial class ZWaveDriver : IAsyncDisposable
             if (result.IsSuccess) RememberSchedules(node, command);
             return result;
         }
-        var final = await FollowSupervisionAsync(node, first, supervised.SessionId, ct).ConfigureAwait(false);
+        if (first is { Status: SupervisionStatus.Working, MoreUpdatesFollow: true }) return first; // the caller waits for the end
+        var final = SupervisionOutcome(node, first);
         if (final.IsSuccess) RememberSchedules(node, command);
         if (final.IsSuccess || final.Error!.Code != ZWaveErrors.SupervisionNoSupport) return final;
-        // The node knows Supervision but not for this command class: remember that and send it plainly.
+        // The node knows Supervision but not for this command class: remember that and send it plainly. A second follow-up
+        // of the same multicast would put the node's multicast state one step ahead.
         node.SetValue(withoutSupervision, false);
-        return await SendCoreAsync(command, options with { UseSupervision = false }, ct).ConfigureAwait(false);
+        return await SendCoreAsync(command, options with { UseSupervision = false, MulticastGroupId = null }, ct).ConfigureAwait(false);
     }
 
     // Locks do not report which schedules they have, so what we set is all that is known.
@@ -378,23 +392,32 @@ public sealed partial class ZWaveDriver : IAsyncDisposable
         return highest.Value;
     }
 
-    private async Task<Result<CommandClass?>> FollowSupervisionAsync(ZWaveNode node, SupervisionReport report, byte session, CancellationToken ct)
+    private async Task<Result<CommandClass?>> FollowSupervisionAsync(ZWaveNode node, SupervisionReport report, CancellationToken ct)
     {
         while (report.Status == SupervisionStatus.Working && report.MoreUpdatesFollow)
         {
             var wait = (report.RemainingDuration?.Value ?? TimeSpan.Zero) + Options.SupervisionGrace;
-            var next = await WaitForAsync((inner, _) => inner.NodeId == node.Id && inner is SupervisionReport s && s.SessionId == session, wait, ct)
-                .ConfigureAwait(false);
+            var session = report.SessionId;
+            using var waiter = Arm((inner, _) => inner.NodeId == node.Id && inner is SupervisionReport s && s.SessionId == session);
+            // It may have come before anyone waited for it.
+            if (_earlySupervision.TryRemove((node.Id, session), out var early))
+            {
+                report = early;
+                continue;
+            }
+            var next = await waiter.WaitAsync(wait, ct).ConfigureAwait(false);
             if (next.IsFailure) return next.Error!;
             report = (SupervisionReport)next.Value!;
         }
-        return report.Status switch
-        {
-            SupervisionStatus.Success or SupervisionStatus.Working => report,
-            SupervisionStatus.NoSupport => Error.Validation(ZWaveErrors.SupervisionNoSupport, $"Node {node.Id} does not support the supervised command."),
-            _ => Error.Conflict(ZWaveErrors.SupervisionFailed, $"Node {node.Id} reported that the supervised command failed."),
-        };
+        return SupervisionOutcome(node, report);
     }
+
+    private static Result<CommandClass?> SupervisionOutcome(ZWaveNode node, SupervisionReport report) => report.Status switch
+    {
+        SupervisionStatus.Success or SupervisionStatus.Working => report,
+        SupervisionStatus.NoSupport => Error.Validation(ZWaveErrors.SupervisionNoSupport, $"Node {node.Id} does not support the supervised command."),
+        _ => Error.Conflict(ZWaveErrors.SupervisionFailed, $"Node {node.Id} reported that the supervised command failed."),
+    };
 
     private async Task<Result<CommandClass?>> SendPlainAsync(ZWaveNode node, CommandClass frame, SendCommandOptions options,
         Func<CommandClass, bool>? isAnswer, CancellationToken ct)
@@ -412,7 +435,9 @@ public sealed partial class ZWaveDriver : IAsyncDisposable
         var m = Context.SecurityManager2For(node.Id);
         if (m is null) return Error.Validation(ZWaveErrors.SecurityNotInitialized, "S2 is not set up (no network keys).");
         var useClass = securityClass == SecurityClass.Temporary ? (SecurityClass?)null : securityClass;
-        var encap = new Security2MessageEncapsulation(payload, useClass);
+        var encap = new Security2MessageEncapsulation(payload, useClass,
+            options.MulticastGroupId is { } group ? [Security2Extension.Mgrp(group)] : null);
+        if (options.MulticastGroupId is { } followed) _lastFollowUp[node.Id] = followed;
 
         // A SPAN set up under another class (e.g. from a frame the node sent with a lower class) gives nonces the
         // node cannot match with this class's key: start a fresh SPAN for this class instead.
@@ -500,7 +525,7 @@ public sealed partial class ZWaveDriver : IAsyncDisposable
             return Error.Validation(ZWaveErrors.PayloadInvalid, $"Cannot encode {frame.GetType().Name}: {ex.Message}");
         }
 
-        var max = Identity?.MaxPayloadSize ?? 46;
+        var max = (node.IsLongRange ? Identity?.MaxLongRangePayloadSize : null) ?? Identity?.MaxPayloadSize ?? 46;
         if (bytes.Length > max && node.Supports(CommandClasses.TransportService))
         {
             var session = (byte)(Random.Shared.Next(16));
@@ -511,10 +536,10 @@ public sealed partial class ZWaveDriver : IAsyncDisposable
             }
             return Result.Success();
         }
-        if (bytes.Length > max)
+        if (Fit(bytes.Length, node.Id, options.TransmitOptions, multicast: false) is not { } transmit)
             return Error.Validation(ZWaveErrors.PayloadTooLong,
                 $"The command for node {node.Id} is {bytes.Length} bytes; the controller takes {max} and the node has no Transport Service.");
-        return await SendBytesAsync(node, bytes, options, ct).ConfigureAwait(false);
+        return await SendBytesAsync(node, bytes, options with { TransmitOptions = transmit }, ct).ConfigureAwait(false);
     }
 
     private async Task<Result> SendBytesAsync(ZWaveNode node, byte[] bytes, SendCommandOptions options, CancellationToken ct)
@@ -791,6 +816,7 @@ public sealed partial class ZWaveDriver : IAsyncDisposable
             _log.Warning($"Z-Wave: ignoring {Innermost(cc).GetType().Name} from node {node.Id}: it came with less security than the node was granted");
             return;
         }
+        NoteMulticastSync(node, cc);
         if (NeedsMulticastSync(node, cc)) _ = Task.Run(() => SendReplyAsync(node.Id, new Security2NonceReport(false, true) { NodeId = node.Id }));
 
         // Unwrap: collect the layers to find Supervision and the innermost command(s).

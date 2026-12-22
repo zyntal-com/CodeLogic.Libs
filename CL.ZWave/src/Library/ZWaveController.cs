@@ -179,6 +179,21 @@ public sealed class ZWaveController : IAsyncDisposable
     public Task<Result> SetValueAsync(ushort nodeId, ValueId valueId, object? value, ValueSetOptions? options = null, CancellationToken cancellationToken = default) =>
         _driver is { } d ? d.SetValueAsync(nodeId, valueId, value, options, cancellationToken) : Task.FromResult<Result>(NotConnected());
 
+    /// <summary>Sets a value on several nodes with as few radio frames as possible (see <see cref="ZWaveDriver.SetGroupValueAsync"/>).</summary>
+    /// <param name="nodeIds">The nodes; null for every node of the network.</param>
+    /// <param name="valueId">The value; the target value of Basic reaches all kinds of devices.</param>
+    /// <param name="value">The new value.</param>
+    /// <param name="options">Options, e.g. the transition duration.</param>
+    /// <param name="cancellationToken">Stops sending.</param>
+    /// <returns>What happened per node.</returns>
+    public async Task<Result<GroupSendResult>> SetGroupValueAsync(IEnumerable<ushort>? nodeIds, ValueId valueId, object? value, ValueSetOptions? options = null,
+        CancellationToken cancellationToken = default)
+    {
+        if (_driver is not { } d) return NotConnected();
+        var group = nodeIds is null ? d.GetBroadcastGroup() : d.GetMulticastGroup(nodeIds);
+        return group.IsFailure ? group.Error! : await d.SetGroupValueAsync(group.Value!, valueId, value, options, cancellationToken).ConfigureAwait(false);
+    }
+
     /// <summary>Refreshes a value from the node (see <see cref="ZWaveDriver.PollValueAsync"/>).</summary>
     public Task<Result<object?>> PollValueAsync(ushort nodeId, ValueId valueId, CancellationToken cancellationToken = default) =>
         _driver is { } d ? d.PollValueAsync(nodeId, valueId, cancellationToken) : Task.FromResult<Result<object?>>(NotConnected());
@@ -278,6 +293,10 @@ public sealed class ZWaveController : IAsyncDisposable
 
     private void Wire(ZWaveDriver driver)
     {
+        driver.ControllerAssociationsChanged += () =>
+        {
+            if (Config.UseCache) _ = SaveCacheAsync();
+        };
         if (_events is not { } events) return;
         driver.ValueChanged += e => events.Publish(new ZWaveValueChangedEvent(Name, e.Node.Id, e.Id, e.PreviousValue, e.Value, e.Source));
         driver.ValueConfirmed += e => events.Publish(new ZWaveValueConfirmedEvent(Name, e.Node.Id, e.Id, e.Value, e.Source));

@@ -43,6 +43,9 @@ public sealed record SendCommandOptions
     /// the network key.
     /// </summary>
     public byte[]? S0NetworkKeyOverride { get; init; }
+
+    /// <summary>The S2 multicast group this singlecast follows up on.</summary>
+    internal byte? MulticastGroupId { get; init; }
 }
 
 /// <summary>Driver settings.</summary>

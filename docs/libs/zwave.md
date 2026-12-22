@@ -130,6 +130,7 @@ Validation rejects duplicate names (ignoring case), two enabled controllers on t
 | `Driver` | The `ZWaveDriver` while connected, else `null`. Inclusion, exclusion and everything else go through it. |
 | `IsConnected`, `LastError` | Connection state. |
 | `SetValueAsync(node, valueId, value)` | Writes a value (see [Values](#values)). |
+| `SetGroupValueAsync(nodes, valueId, value)` | Writes a value on several nodes, or on all (see [Groups of nodes](#groups-of-nodes)). |
 | `PollValueAsync(node, valueId)` | Reads a value from the node. |
 | `GetViews(node)` | The node's views for an application: from its app file, or generic (see [Views](#views)). |
 | `InvokeAsync(node, action)` | Runs a widget action: a value write or read, or a feature action. |
@@ -246,6 +247,45 @@ await garage.RefreshAsync(7);                              // one node
 var state = house.Driver!.Nodes[5].GetState(BinarySwitchCc.CurrentValue());
 ```
 
+## Groups of nodes
+
+One command for several nodes, sent as one multicast or broadcast where possible, so that lights change together:
+
+```csharp
+var controller = zwave.Controller("House").ValueOrThrow();
+var r = await controller.SetGroupValueAsync([4, 7, 9], BinarySwitchCc.TargetValue(), true);
+var all = await controller.SetGroupValueAsync(null, BasicCc.TargetValue(), 0);   // every node: all off
+
+foreach (var missed in r.ValueOrThrow().Missed) Console.WriteLine($"{missed.NodeId}: {missed.Status}");
+```
+
+`GroupSendResult` has a status for every node: `Confirmed`, `Working`, `Sent` (it does not say whether it did it),
+`Failed`, `Asleep` or `NotSupported`. The result is a failure only when no node got it.
+
+- Nodes are split by security class, and by the bytes they need (a configuration parameter of another size, for
+  example). A node that cannot share a frame, such as one with S0, gets its own. zwave-js leaves S0 nodes out.
+- With S2, a follow-up goes to every node after the multicast. It tells whether the node did it, and keeps the node able to
+  decrypt the next one. So a group does not save radio time; it removes the delay between the nodes.
+- Long Range nodes get a broadcast or single frames; there is no multicast for them.
+- Sleeping nodes are not waited for: they are reported as `Asleep` and get nothing.
+- Nodes in a multicast are not read back afterwards, except when "on at the last level" (255) leaves the level unknown.
+- Command classes that belong to one device (associations, user codes, door locks) are refused.
+
+`ZWaveDriver.GetMulticastGroup` and `GetBroadcastGroup` return a `VirtualNode` with the values the group shares
+(`GetValues`). `SendToGroupAsync` sends any command that does not ask for a report.
+
+## Parameters of old devices
+
+Devices with Configuration version 3 or later list their parameters in the interview. For older ones, use a device file,
+or let the driver ask for every number:
+
+```csharp
+var found = await controller.Driver!.ScanConfigurationParametersAsync(9, last: 100);   // number → size in bytes
+```
+
+Each number that does not exist costs one report timeout, so all 255 take several minutes. The scan only reads. Found
+parameters become values that can be set, and stay in the network cache.
+
 ## Security
 
 S2 and S0 run automatically in both directions:
@@ -262,7 +302,7 @@ Other nodes may ask the controller things. The driver answers them with the secu
 
 - what it is: Z-Wave Plus Info, Version, Manufacturer Specific, the supported command classes, firmware meta data;
 - time, date and time zone. A node that sends a wrong clock by itself is corrected;
-- its lifeline (Association, Multi Channel Association, AGI) with room for one node: `ControllerAssociations`;
+- its lifeline (Association, Multi Channel Association, AGI) with room for one node: `ControllerAssociations`, kept in the network cache;
 - Indicator "identify" (`IdentifyRequested`) and Powerlevel, including link tests.
 
 A supervised command gets an honest status: `Fail` when it could not be done, `NoSupport` when it is not known. A device
@@ -349,9 +389,10 @@ Interview results are saved as JSON in `<name>/zwave-<homeid>.json`:
 - protocol info and device classes;
 - supported CCs and their versions;
 - granted security classes;
-- the interview stage, the values and their metadata (labels, ranges, states).
+- the interview stage, the values and their metadata (labels, ranges, states);
+- the controller's own associations.
 
-The cache is written after each node becomes ready and at stop. A cache from another network (different home ID) is
+The cache is written after each node becomes ready, when the controller's associations change, and at stop. A cache from another network (different home ID) is
 ignored.
 
 ## Serial trace

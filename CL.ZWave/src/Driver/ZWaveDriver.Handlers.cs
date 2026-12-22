@@ -111,6 +111,11 @@ public sealed partial class ZWaveDriver
             case ApplicationBusy busy:
                 MarkBusy(node, busy);
                 return SupervisionStatus.Success;
+            case SupervisionReport update:
+                _earlySupervision[(node.Id, update.SessionId)] = update;
+                // Someone may have started to wait in the meantime.
+                if (IsAwaited(update, update) && _earlySupervision.TryRemove((node.Id, update.SessionId), out _)) Deliver(update, update);
+                return SupervisionStatus.Success;
             case SecurityNonceReport nonce:
                 // Nobody asked for it: keep it for the next frame to this node.
                 Context.SecurityManagerS0?.StoreNonceFrom(node.Id, nonce.Nonce);

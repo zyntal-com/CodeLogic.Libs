@@ -18,6 +18,10 @@ implements are here, with the same versions and commands. Product-specific behav
 
 - **The controller answers other nodes:** Z-Wave Plus Info, Version, Manufacturer Specific, supported command classes, time,
   associations, AGI, Indicator and Powerlevel. Before, such questions got no answer.
+- **Groups:** `SetGroupValueAsync` and `SendToGroupAsync` control several nodes, or all, with one multicast or broadcast,
+  also encrypted with S2. The result says what happened per node.
+- `ScanConfigurationParametersAsync` finds the parameters of devices with Configuration version 1 or 2.
+- The controller's own associations are kept in the network cache.
 - **Events:** `ZWaveNodeNotificationEvent` (low battery, dimming by a button, users and credentials changed on a lock, link
   tests) and `ZWaveIdentifyRequestedEvent`; `ZWaveDriver.NodeNotification` and `IdentifyRequested`.
 - **Options:** `refreshStaleValues` and `advertiseNodeInformation`, both on. The second one writes to the stick.
@@ -49,6 +53,8 @@ implements are here, with the same versions and commands. Product-specific behav
 - **User Code and User Credential:** codes are read again after an incomplete walk, and removed users disappear.
 - **Configuration:** versions 1 and 2 keep the size of a parameter.
 - **Switches:** 255 ("last level") is sent as 255 and not stored as a level.
+- A command that a device works on for long, like moving a blind, no longer blocks the commands to other nodes.
+- Long Range nodes get frames up to their own maximum size, and a frame just too long for an explorer frame is sent without it.
 - A busy node is asked again after the time it names; a node that rejects a command gives an error at once.
 - Many smaller differences in optional fields, reserved values and stored states.
 

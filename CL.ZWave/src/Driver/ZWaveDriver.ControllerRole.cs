@@ -56,11 +56,14 @@ public sealed partial class ZWaveDriver
     /// <summary>Another node asks this controller to identify itself (Indicator "Node Identify"): blink something.</summary>
     public event Action<ZWaveNode>? IdentifyRequested;
 
-    /// <summary>The controller's own lifeline group, as other controllers set it. Kept until the driver stops.</summary>
+    /// <summary>The controller's own lifeline group, as other controllers set it. Kept in the network cache.</summary>
     public IReadOnlyList<ControllerAssociation> ControllerAssociations
     {
         get { lock (_roleLock) return [.. _associations]; }
     }
+
+    /// <summary><see cref="ControllerAssociations"/> changed: save the network cache.</summary>
+    public event Action? ControllerAssociationsChanged;
 
     /// <summary>
     /// Tells the controller which node information to show to other nodes (<see cref="ControllerNodeInformation"/>). The
@@ -247,21 +250,29 @@ public sealed partial class ZWaveDriver
     private SupervisionStatus AddAssociations(int groupId, IEnumerable<ControllerAssociation> destinations)
     {
         if (groupId != 1) return SupervisionStatus.Fail;
-        lock (_roleLock)
-        {
-            List<ControllerAssociation> updated = [.. _associations.Union(destinations)];
-            if (updated.Count > MaxControllerAssociations) return SupervisionStatus.Fail; // the group is full
-            _associations = updated;
-        }
-        return SupervisionStatus.Success;
+        List<ControllerAssociation> wanted = [.. destinations];
+        return ChangeAssociations(old => [.. old.Union(wanted)]) ? SupervisionStatus.Success : SupervisionStatus.Fail;
     }
 
     private SupervisionStatus RemoveAssociations(int? groupId, Predicate<ControllerAssociation> match)
     {
         // Group 0 (or none) means all groups, which is the same here; other groups do not exist.
-        if (groupId is not (null or 0 or 1)) return SupervisionStatus.Success;
-        lock (_roleLock) _associations = [.. _associations.Where(a => !match(a))];
+        if (groupId is null or 0 or 1) ChangeAssociations(old => [.. old.Where(a => !match(a))]);
         return SupervisionStatus.Success;
+    }
+
+    /// <summary>Changes the controller's lifeline group; false when it would hold too many destinations.</summary>
+    private bool ChangeAssociations(Func<List<ControllerAssociation>, List<ControllerAssociation>> change)
+    {
+        lock (_roleLock)
+        {
+            var updated = change(_associations);
+            if (updated.Count > MaxControllerAssociations) return false;
+            if (updated.SequenceEqual(_associations)) return true;
+            _associations = updated;
+        }
+        Raise(() => ControllerAssociationsChanged?.Invoke(), nameof(ControllerAssociationsChanged));
+        return true;
     }
 
     private SupervisionStatus StartPowerlevelTest(ZWaveNode node, PowerlevelTestNodeSet set)
@@ -307,7 +318,7 @@ public sealed partial class ZWaveDriver
                 new SendCommandOptions { MaxSendAttempts = 1, SendEvenIfAsleep = true }, ct).ConfigureAwait(false);
             if (r.IsFailure) _log.Debug($"Z-Wave: node {a.NodeId} was not told about the reset: {r.Error!.Message}");
         }
-        lock (_roleLock) _associations = [];
+        ChangeAssociations(_ => []);
     }
 
     private void Raise(Action raise, string name)
