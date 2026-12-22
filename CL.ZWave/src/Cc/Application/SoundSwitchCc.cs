@@ -44,9 +44,23 @@ public static class SoundSwitchCc
     /// <summary>"defaultToneId".</summary>
     public static ValueId DefaultToneIdValue(byte endpoint = 0) => new(CommandClasses.SoundSwitch, endpoint, "defaultToneId");
 
+    /// <summary>"toneCount" (internal): the number of tones, known once the interview read them.</summary>
+    /// <remarks>
+    /// The values "toneCount", "toneName" and "toneDuration" are specific to CL.ZWave: zwave-js keeps the tones in the
+    /// metadata of "toneId".
+    /// </remarks>
+    public static ValueId ToneCountValue(byte endpoint = 0) => new(CommandClasses.SoundSwitch, endpoint, "toneCount");
+    /// <summary>"toneName" of a tone (internal), zwave-js <c>getToneNameCached</c>.</summary>
+    public static ValueId ToneNameValue(int toneId, byte endpoint = 0) => new(CommandClasses.SoundSwitch, endpoint, "toneName", Cch.Key(toneId));
+    /// <summary>"toneDuration" of a tone in seconds (internal), zwave-js <c>getToneDurationCached</c>.</summary>
+    public static ValueId ToneDurationValue(int toneId, byte endpoint = 0) => new(CommandClasses.SoundSwitch, endpoint, "toneDuration", Cch.Key(toneId));
+
     /// <summary>Metadata of "volume".</summary>
-    public static ValueMetadata VolumeMetadata { get; } =
-        ValueMetadata.Number("Volume", 0, 100, "%") with { States = new Dictionary<long, string> { [0] = "default" } };
+    public static ValueMetadata VolumeMetadata { get; } = ValueMetadata.Number("Volume", 0, 100, "%") with
+    {
+        AllowManualEntry = true,
+        States = new Dictionary<long, string> { [0] = "default" },
+    };
 
     /// <summary>Metadata of "toneId" (before the interview knows the tones).</summary>
     public static ValueMetadata ToneIdMetadata { get; } = ValueMetadata.Number("Play Tone", 0, 0xFF);
@@ -76,12 +90,11 @@ public static class SoundSwitchCc
         SetValue = (id, value, options) => id.Property switch
         {
             // 0xFF keeps the current volume, 0x00 the current tone.
-            "defaultToneId" => new SoundSwitchConfigurationSet((byte)Cch.ToInt(value), 0xFF),
-            "defaultVolume" => new SoundSwitchConfigurationSet(0x00, (byte)Cch.ToInt(value)),
-            // zwave-js falls back to the stored "volume" value; the setter has no value access here, so pass the
-            // volume in ValueSetOptions.Volume (otherwise the device default is used).
-            "toneId" => Cch.ToInt(value) is var tone and > 0
-                ? new SoundSwitchTonePlaySet((byte)tone, options.Volume is { } v ? (byte)v : null)
+            "defaultToneId" => new SoundSwitchConfigurationSet(Group1Helpers.ToByte(value), 0xFF),
+            "defaultVolume" => new SoundSwitchConfigurationSet(0x00, Group1Helpers.ToByte(value)),
+            // The given volume, else the stored "volume" value, else the device default.
+            "toneId" => Group1Helpers.ToByte(value) is var tone and > 0
+                ? new SoundSwitchTonePlaySet(tone, (options.Volume ?? options.Stored(VolumeValue(id.Endpoint))) is { } volume ? Group1Helpers.ToByte(volume) : null)
                 : new SoundSwitchTonePlaySet(ToneOff, 0x00),
             // zwave-js only stores "volume" for the next tone; nothing is sent (see the report).
             _ => null,
@@ -93,6 +106,13 @@ public static class SoundSwitchCc
             _ => null,
         },
     };
+
+    /// <summary>Drops the metadata of report values once the interview has stored better metadata.</summary>
+    internal static IEnumerable<ValueUpdate> KeepToneMetadata(IEnumerable<ValueUpdate> values, Func<ValueId, object?> storedValue, byte endpoint)
+    {
+        ArgumentNullException.ThrowIfNull(storedValue);
+        return storedValue(ToneCountValue(endpoint)) is null ? values : values.Select(v => v with { Metadata = null });
+    }
 
     private sealed class Interview : ICcInterviewer
     {
@@ -113,6 +133,8 @@ public static class SoundSwitchCc
             if (config.IsSuccess)
                 ctx.Log($"received current sound configuration: default tone ID: {config.Value!.DefaultToneId}, default volume: {config.Value.DefaultVolume}");
 
+            ctx.SetMetadata(VolumeValue(ctx.EndpointIndex), VolumeMetadata);
+            ctx.SetMetadata(DefaultVolumeValue(ctx.EndpointIndex), DefaultVolumeMetadata);
             var states = new Dictionary<long, string>();
             for (var toneId = 1; toneId <= toneCount; toneId++)
             {
@@ -121,6 +143,8 @@ public static class SoundSwitchCc
                 if (info.IsFailure) continue;
                 ctx.Log($"received info for tone #{toneId}: name: {info.Value!.Name}, duration: {info.Value.Duration} seconds");
                 states[toneId] = $"{info.Value.Name} ({info.Value.Duration} sec)";
+                ctx.SetValue(ToneNameValue(toneId, ctx.EndpointIndex), info.Value.Name);
+                ctx.SetValue(ToneDurationValue(toneId, ctx.EndpointIndex), (int)info.Value.Duration);
             }
 
             ctx.SetMetadata(DefaultToneIdValue(ctx.EndpointIndex), DefaultToneIdMetadata with { Min = 1, Max = toneCount, States = states });
@@ -128,6 +152,7 @@ public static class SoundSwitchCc
             foreach (var (k, v) in states) toneStates[k] = v;
             toneStates[0xFF] = "default";
             ctx.SetMetadata(ToneIdValue(ctx.EndpointIndex), ToneIdMetadata with { Min = 0, Max = 0xFF, States = toneStates });
+            ctx.SetValue(ToneCountValue(ctx.EndpointIndex), (int)toneCount);
             return Result.Success();
         }
     }
@@ -219,7 +244,7 @@ public sealed class SoundSwitchToneInfoReport(byte toneId, ushort duration, stri
         var duration = r.ReadUInt16();
         var nameLength = r.ReadByte();
         var name = Encoding.UTF8.GetString(r.ReadBytes(nameLength));
-        return new SoundSwitchToneInfoReport(toneId, duration, new string([.. name.Where(c => !char.IsControl(c))]));
+        return new SoundSwitchToneInfoReport(toneId, duration, Group2Text.StripControlCharacters(name));
     }
 }
 
@@ -287,6 +312,10 @@ public sealed class SoundSwitchConfigurationReport(byte defaultToneId, byte defa
         yield return new ValueUpdate(Value("defaultVolume"), (int)defaultVolume, SoundSwitchCc.DefaultVolumeMetadata);
         yield return new ValueUpdate(Value("defaultToneId"), (int)defaultToneId, SoundSwitchCc.DefaultToneIdMetadata);
     }
+
+    /// <summary>The values; metadata that already lists the node's tones (from the interview) is kept.</summary>
+    /// <param name="storedValue">Reads a stored value of the node.</param>
+    public IEnumerable<ValueUpdate> GetValues(Func<ValueId, object?> storedValue) => SoundSwitchCc.KeepToneMetadata(GetValues(), storedValue, EndpointIndex);
 
     internal static SoundSwitchConfigurationReport Parse(CcFrame frame, CcContext context)
     {
@@ -360,6 +389,10 @@ public sealed class SoundSwitchTonePlayReport(byte toneId, byte? volume = null) 
         yield return new ValueUpdate(Value("toneId"), (int)toneId, SoundSwitchCc.ToneIdMetadata);
         if (volume is { } v) yield return new ValueUpdate(Value("volume"), (int)v, SoundSwitchCc.VolumeMetadata);
     }
+
+    /// <summary>The values; metadata that already lists the node's tones (from the interview) is kept.</summary>
+    /// <param name="storedValue">Reads a stored value of the node.</param>
+    public IEnumerable<ValueUpdate> GetValues(Func<ValueId, object?> storedValue) => SoundSwitchCc.KeepToneMetadata(GetValues(), storedValue, EndpointIndex);
 
     internal static SoundSwitchTonePlayReport Parse(CcFrame frame, CcContext context)
     {

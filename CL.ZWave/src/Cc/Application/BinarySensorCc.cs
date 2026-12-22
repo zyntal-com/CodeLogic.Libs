@@ -68,6 +68,22 @@ public static class BinarySensorCc
         MapBasicValue = (endpoint, value) => [new ValueUpdate(State(AnyType, endpoint), value > 0, StateMetadata(AnyType))],
     };
 
+    /// <summary>
+    /// Maps a Basic CC value onto this CC (zwave-js <c>setMappedBasicValue</c>): onto the "Any" state when the endpoint has
+    /// one, else onto its lowest known sensor type, so no extra "Any" sensor appears. Without either, "Any" is used.
+    /// </summary>
+    /// <param name="endpoint">The endpoint.</param>
+    /// <param name="value">The Basic value.</param>
+    /// <param name="hasMetadata">Whether the node has metadata for a value.</param>
+    public static ValueUpdate MapBasic(byte endpoint, int value, Func<ValueId, bool> hasMetadata)
+    {
+        ArgumentNullException.ThrowIfNull(hasMetadata);
+        int type = AnyType;
+        if (!hasMetadata(State(AnyType, endpoint)))
+            type = TypeNames.Keys.Order().Where(t => hasMetadata(State(t, endpoint))).Cast<int?>().FirstOrDefault() ?? AnyType;
+        return new ValueUpdate(State(type, endpoint), value > 0, StateMetadata(type));
+    }
+
     private static byte? FindType(string property)
     {
         foreach (var (type, name) in TypeNames)

@@ -209,7 +209,7 @@ public static partial class IndicatorCc
 
     private static CommandClass? SetValueFor(ValueId id, object? value, ValueSetOptions options)
     {
-        if (id.Property == "value") return new IndicatorSet((byte)Cch.ToInt(value));
+        if (id.Property == "value") return new IndicatorSet(Group1Helpers.ToByte(value));
         if (id.Property == "identify")
         {
             Cch.ToBool(value);
@@ -222,12 +222,14 @@ public static partial class IndicatorCc
             IndicatorTimeout? timeout = null;
             if (text.Length > 0)
                 timeout = ParseTimeout(text) ?? throw new ArgumentException($"The timeout string \"{text}\" is not valid");
-            // zwave-js checks the parts against the stored supported property IDs, which a setter cannot read here.
-            return CreateTimeoutSet(indicatorId, timeout);
+            // Like zwave-js, only properties the indicator is known to support can be set.
+            return CreateTimeoutSet(indicatorId, timeout, options.StoredValues is null
+                ? null
+                : Group1Helpers.IntList(options.Stored(SupportedPropertyIds(indicatorId, id.Endpoint))) ?? []);
         }
         if (id.KeyAsInt() is not { } propertyId) return null;
         var isBoolean = IndicatorTable.GetProperty(propertyId)?.IsBoolean == true;
-        return new IndicatorSet([new IndicatorObject((byte)indicatorId, (byte)propertyId, isBoolean ? Cch.ToBool(value) : Cch.ToInt(value))]);
+        return new IndicatorSet([new IndicatorObject((byte)indicatorId, (byte)propertyId, isBoolean ? Cch.ToBool(value) : (int)Group1Helpers.ToByte(value))]);
     }
 
     private sealed class Interviewer : ICcInterviewer
@@ -235,6 +237,7 @@ public static partial class IndicatorCc
         public async Task<Result> InterviewAsync(ICcInterviewContext ctx, CancellationToken ct)
         {
             ctx.Log($"Interviewing {ctx.CommandClass}...");
+            if (ctx.Version >= 3) ctx.SetMetadata(Identify(ctx.EndpointIndex), IdentifyMetadata);
             if (ctx.Version > 1)
             {
                 ctx.Log("scanning supported indicator IDs...");
@@ -321,11 +324,9 @@ internal static class IndicatorObjects
             writer.Byte(value ?? 0);
             return;
         }
-        var count = values.Count & IndicatorCc.MaxIndicatorObjects;
+        var count = values.Count; // at most 31, checked by the constructors
         writer.Byte(0).Byte((byte)count);
         for (var i = 0; i < count; i++) writer.Byte(values[i].IndicatorId).Byte(values[i].PropertyId).Byte(values[i].Encoded);
-        // zwave-js sizes the buffer for all values, so objects past 31 leave zero bytes behind.
-        for (var i = count; i < values.Count; i++) writer.Byte(0).Byte(0).Byte(0);
     }
 
     public static (byte? Value, List<IndicatorObject>? Values) Read(CcFrame frame)
@@ -354,7 +355,14 @@ public sealed class IndicatorSet : CommandClass
 
     /// <summary>Sets indicator properties (version 2).</summary>
     /// <param name="values">Up to 31 values.</param>
-    public IndicatorSet(IReadOnlyList<IndicatorObject> values) => Values = values;
+    /// <exception cref="ArgumentException">More than 31 values.</exception>
+    public IndicatorSet(IReadOnlyList<IndicatorObject> values)
+    {
+        ArgumentNullException.ThrowIfNull(values);
+        if (values.Count > IndicatorCc.MaxIndicatorObjects)
+            throw new ArgumentException($"Only {IndicatorCc.MaxIndicatorObjects} indicator values can be set at a time!");
+        Values = values;
+    }
 
     /// <summary>The version 1 value.</summary>
     public byte? Indicator0Value { get; }
@@ -434,15 +442,22 @@ public sealed class IndicatorReport : CommandClass
     protected override void WritePayload(PayloadWriter writer, CcContext context) => IndicatorObjects.Write(writer, Indicator0Value, Values);
 
     /// <inheritdoc/>
-    public override IEnumerable<ValueUpdate> GetValues() => GetValues(_ => null);
+    /// <remarks>Without stored values nothing is filtered by the supported property IDs.</remarks>
+    public override IEnumerable<ValueUpdate> GetValues() => GetValues(_ => null, onlySupported: false);
 
     /// <summary>
     /// The values, with access to stored values (zwave-js <c>persistValues</c>): a version 1 value is ignored when the
-    /// node supports version 2 indicators; version 2 values are only stored for supported property IDs; manufacturer-defined
-    /// indicators use their stored description as label. Without stored data nothing is filtered.
+    /// node supports version 2 indicators; version 2 values are only stored for property IDs the indicator is known to
+    /// support; manufacturer-defined indicators use their stored description as label.
     /// </summary>
     /// <param name="storedValue">Reads a stored value of the node.</param>
     public IEnumerable<ValueUpdate> GetValues(Func<ValueId, object?> storedValue)
+    {
+        ArgumentNullException.ThrowIfNull(storedValue);
+        return GetValues(storedValue, onlySupported: true);
+    }
+
+    private IEnumerable<ValueUpdate> GetValues(Func<ValueId, object?> storedValue, bool onlySupported)
     {
         if (Indicator0Value is { } v1)
         {
@@ -458,8 +473,7 @@ public sealed class IndicatorReport : CommandClass
             var metadata = IndicatorCc.IndicatorMetadata(value.IndicatorId, value.PropertyId, overrideLabel);
             if (value.IndicatorId == IndicatorCc.NodeIdentify) continue;
             if (IndicatorTable.GetProperty(value.PropertyId) is not { ExposeAsValue: true }) continue;
-            var supported = Group1Helpers.IntList(storedValue(IndicatorCc.SupportedPropertyIds(value.IndicatorId, EndpointIndex)));
-            if (supported is not null && !supported.Contains(value.PropertyId)) continue;
+            if (!IsSupported(value)) continue;
             object converted = metadata.Kind == ValueKind.Boolean ? value.NumericValue != 0 : value.NumericValue;
             yield return new ValueUpdate(IndicatorCc.ValueV2(value.IndicatorId, value.PropertyId, EndpointIndex), converted, metadata);
         }
@@ -467,12 +481,14 @@ public sealed class IndicatorReport : CommandClass
         if (_version < 3) yield break;
         foreach (var group in Values.GroupBy(v => v.IndicatorId))
         {
-            var supported = Group1Helpers.IntList(storedValue(IndicatorCc.SupportedPropertyIds(group.Key, EndpointIndex)));
-            var filtered = supported is null ? group.ToList() : group.Where(v => supported.Contains(v.PropertyId)).ToList();
-            if (IndicatorCc.ObjectsToTimeout(filtered) is not { } timeout) continue;
+            if (IndicatorCc.ObjectsToTimeout(group.Where(IsSupported)) is not { } timeout) continue;
             yield return new ValueUpdate(IndicatorCc.Timeout(group.Key, EndpointIndex), IndicatorCc.FormatTimeout(timeout),
                 IndicatorCc.TimeoutMetadata(group.Key, OverrideLabel(storedValue, group.Key)));
         }
+
+        // Some devices report every property they know in every report, also ones the indicator does not have.
+        bool IsSupported(IndicatorObject o) => !onlySupported
+            || Group1Helpers.IntList(storedValue(IndicatorCc.SupportedPropertyIds(o.IndicatorId, EndpointIndex)))?.Contains(o.PropertyId) == true;
     }
 
     private bool SupportsV2Indicators(Func<ValueId, object?> storedValue)

@@ -55,7 +55,14 @@ public static class TimeParametersCc
     public static bool ShouldUseLocalTime(byte timeCcVersion, bool controlsTimeCc, bool supportsTimeCc) =>
         !((timeCcVersion >= 1 && controlsTimeCc) || (timeCcVersion >= 2 && supportsTimeCc));
 
-    internal static DateTimeOffset ParseDate(CcFrame frame)
+    /// <summary>
+    /// Whether date and time of a node are local time, as far as the context tells: true below Time CC version 2 (whether the
+    /// node controls Time CC is not known here).
+    /// </summary>
+    internal static bool UsesLocalTime(CcContext context, ushort nodeId, byte endpoint) =>
+        context.GetSupportedVersion(nodeId, endpoint, CommandClasses.Time) < 2;
+
+    internal static DateTimeOffset ParseDate(CcFrame frame, CcContext context)
     {
         var r = frame.Reader();
         var year = r.ReadUInt16();
@@ -67,7 +74,10 @@ public static class TimeParametersCc
         if (month is < 1 or > 12 || day is < 1 or > 31 || hour > 23 || minute > 59 || second > 59)
             throw new ArgumentException("Invalid date and time.");
         // Like JS Date.UTC: an out-of-range day rolls over into the next month.
-        return new DateTimeOffset(year, month, 1, hour, minute, second, TimeSpan.Zero).AddDays(day - 1);
+        var date = new DateTime(year, month, 1, hour, minute, second).AddDays(day - 1);
+        return UsesLocalTime(context, frame.NodeId, frame.EndpointIndex)
+            ? new DateTimeOffset(DateTime.SpecifyKind(date, DateTimeKind.Local)).ToUniversalTime()
+            : new DateTimeOffset(date, TimeSpan.Zero);
     }
 
     internal static void WriteDate(PayloadWriter writer, DateTimeOffset value, bool local)
@@ -109,14 +119,10 @@ public sealed class TimeParametersSet(DateTimeOffset dateAndTime, bool? useLocal
     public override byte Command => TimeParametersCc.Set;
 
     /// <inheritdoc/>
-    protected override void WritePayload(PayloadWriter writer, CcContext context)
-    {
-        var local = useLocalTime ?? context.GetSupportedVersion(NodeId, EndpointIndex, CommandClasses.Time) < 2;
-        TimeParametersCc.WriteDate(writer, dateAndTime, local);
-    }
+    protected override void WritePayload(PayloadWriter writer, CcContext context) =>
+        TimeParametersCc.WriteDate(writer, dateAndTime, useLocalTime ?? TimeParametersCc.UsesLocalTime(context, NodeId, EndpointIndex));
 
-    // Parsed as UTC, like zwave-js before persistValues re-interprets it.
-    internal static TimeParametersSet Parse(CcFrame frame, CcContext context) => new(TimeParametersCc.ParseDate(frame));
+    internal static TimeParametersSet Parse(CcFrame frame, CcContext context) => new(TimeParametersCc.ParseDate(frame, context));
 }
 
 /// <summary>Asks for date and time.</summary>
@@ -129,11 +135,14 @@ public sealed class TimeParametersGet : CcGet<TimeParametersReport>
     public override byte Command => TimeParametersCc.Get;
 }
 
-/// <summary>Date and time, read as UTC.</summary>
+/// <summary>
+/// Date and time. The fields are UTC when the node supports Time CC version 2 and local time otherwise, like in
+/// <see cref="TimeParametersSet"/>.
+/// </summary>
 /// <param name="dateAndTime">The instant.</param>
 public sealed class TimeParametersReport(DateTimeOffset dateAndTime) : CommandClass
 {
-    /// <summary>The instant (the reported fields read as UTC).</summary>
+    /// <summary>The instant.</summary>
     public DateTimeOffset DateAndTime => dateAndTime;
 
     /// <inheritdoc/>
@@ -143,7 +152,8 @@ public sealed class TimeParametersReport(DateTimeOffset dateAndTime) : CommandCl
     public override byte Command => TimeParametersCc.Report;
 
     /// <inheritdoc/>
-    protected override void WritePayload(PayloadWriter writer, CcContext context) => TimeParametersCc.WriteDate(writer, dateAndTime, false);
+    protected override void WritePayload(PayloadWriter writer, CcContext context) =>
+        TimeParametersCc.WriteDate(writer, dateAndTime, TimeParametersCc.UsesLocalTime(context, NodeId, EndpointIndex));
 
     /// <inheritdoc/>
     public override IEnumerable<ValueUpdate> GetValues()
@@ -151,5 +161,5 @@ public sealed class TimeParametersReport(DateTimeOffset dateAndTime) : CommandCl
         yield return new ValueUpdate(Value("dateAndTime"), dateAndTime, TimeParametersCc.DateAndTimeMetadata);
     }
 
-    internal static TimeParametersReport Parse(CcFrame frame, CcContext context) => new(TimeParametersCc.ParseDate(frame));
+    internal static TimeParametersReport Parse(CcFrame frame, CcContext context) => new(TimeParametersCc.ParseDate(frame, context));
 }

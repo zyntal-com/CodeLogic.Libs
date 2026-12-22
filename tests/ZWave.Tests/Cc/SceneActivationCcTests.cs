@@ -47,7 +47,17 @@ public class SceneActivationCcTests
         Assert.Equal("2B01030A", CcTest.Hex(set));
         Assert.Throws<ArgumentException>(() => Def.SetValue(SceneActivationCc.SceneId(), "3", ValueSetOptions.None));
         Assert.Null(Def.SetValue(SceneActivationCc.DimmingDuration(), "1s", ValueSetOptions.None));
-        Assert.Null(Def.Interviewer);
+        Assert.Throws<ArgumentException>(() => Def.SetValue(SceneActivationCc.SceneId(), 0, ValueSetOptions.None));
         Assert.Null(Def.PollValue);
+    }
+
+    [Fact]
+    public void Interview_only_makes_the_writeable_values_known()
+    {
+        var ctx = new Group1InterviewContext(CommandClasses.SceneActivation, 1, _ => null);
+        Assert.True(ctx.Interview().IsSuccess);
+        Assert.Empty(ctx.Sent);
+        Assert.Equal(1, ctx.Metadata[SceneActivationCc.SceneId()].Min);
+        Assert.True(ctx.Metadata.ContainsKey(SceneActivationCc.DimmingDuration()));
     }
 }

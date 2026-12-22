@@ -43,10 +43,13 @@ public static class SceneActuatorConfigurationCc
         PollValue = id => id.Property is "level" or "dimmingDuration" ? new SceneActuatorConfigurationGet((byte)SceneKey(id)) : null,
     };
 
+    // zwave-js rejects scene 0 here: it stands for the active scene, whose report would not answer for this value.
     private static int SceneKey(ValueId id)
     {
         if (id.PropertyKey is null) throw new ArgumentException($"The property key is missing for {id.Property}.");
-        return id.KeyAsInt() ?? throw new ArgumentException($"Unsupported property key {id.PropertyKey} for {id.Property}.");
+        return id.KeyAsInt() is { } sceneId and >= 1 and <= 255
+            ? sceneId
+            : throw new ArgumentException($"Unsupported property key {id.PropertyKey} for {id.Property}: the scene ID must be between 1 and 255.");
     }
 
     private static CommandClass? SetValueFor(ValueId id, object? value, ValueSetOptions options)
@@ -55,15 +58,18 @@ public static class SceneActuatorConfigurationCc
         var sceneId = SceneKey(id);
         if (id.Property == "level")
         {
-            // zwave-js falls back to the stored dimming duration, which a setter cannot read here; Set then uses 0 seconds.
-            return new SceneActuatorConfigurationSet((byte)sceneId, options.TransitionDuration ?? Duration.FromTime(TimeSpan.Zero),
-                (byte)Cch.ToInt(value));
+            // The duration is set along with the level: the given one, else the stored one, else 0 seconds.
+            var dimmingDuration = options.TransitionDuration
+                ?? Group1Helpers.SettableDuration(options.Stored(DimmingDuration(sceneId, id.Endpoint)))
+                ?? Duration.FromTime(TimeSpan.Zero);
+            return new SceneActuatorConfigurationSet((byte)sceneId, dimmingDuration, Group1Helpers.ToByte(value));
         }
         if (value is not (string or Duration)) throw new ArgumentException($"Expected a duration, got {value?.GetType().Name ?? "null"}.");
         var duration = Group1Helpers.DurationFrom(value)
             ?? throw new ArgumentException($"Scene Actuator Configuration: \"dimmingDuration\" could not be set. {value} is not a valid duration.");
-        // zwave-js also sends the stored level, which a setter cannot read here; the level is then not overridden.
-        return new SceneActuatorConfigurationSet((byte)sceneId, duration);
+        // The level is set along with the duration: the stored one, or none (the actuator then uses its current level).
+        return new SceneActuatorConfigurationSet((byte)sceneId, duration,
+            options.Stored(Level(sceneId, id.Endpoint)) is { } level ? Group1Helpers.ToByte(level) : null);
     }
 
     private sealed class Interviewer : ICcInterviewer

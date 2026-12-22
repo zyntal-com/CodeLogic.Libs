@@ -87,7 +87,7 @@ public class IndicatorCcTests
     public void Manufacturer_defined_indicators_use_their_description()
     {
         var report = CcTest.Parse<IndicatorReport>("870300018001FF", version: 4);
-        var stored = new Dictionary<ValueId, object?> { [IndicatorCc.IndicatorDescription(0x80)] = "Ring" };
+        var stored = new Dictionary<ValueId, object?> { [IndicatorCc.IndicatorDescription(0x80)] = "Ring", [IndicatorCc.SupportedPropertyIds(0x80)] = new[] { 1 } };
         Assert.Equal("Ring - Multilevel", Assert.Single(report.GetValues(id => stored.GetValueOrDefault(id))).Metadata!.Label);
         Assert.Equal("Manufacturer defined 1 - Multilevel", Assert.Single(report.GetValues()).Metadata!.Label);
     }
@@ -178,7 +178,39 @@ public class IndicatorCcTests
         Assert.Equal(10, ctx.Values[IndicatorCc.ValueV2(0x30, 1)]);
         Assert.Equal(11, ctx.Values[IndicatorCc.ValueV2(0x80, 1)]);
 
+        Assert.False(ctx.Metadata[IndicatorCc.Identify()].Readable);
+
         var timeout = new Group1InterviewContext(CommandClasses.Indicator, 2, _ => null);
         Assert.True(timeout.Interview().IsFailure);
+    }
+
+    [Fact]
+    public void Properties_the_indicator_is_not_known_to_support_are_not_stored()
+    {
+        Assert.Empty(CcTest.Parse<IndicatorReport>("87030003300601300705300822", version: 4).GetValues(_ => null));
+        Assert.Empty(CcTest.Parse<IndicatorReport>("8703000130010A", version: 4).GetValues(_ => null));
+    }
+
+    [Fact]
+    public void Timeout_value_is_checked_against_the_stored_supported_properties()
+    {
+        var options = new ValueSetOptions
+        {
+            StoredValues = new Dictionary<ValueId, object?> { [IndicatorCc.SupportedPropertyIds(0x30, 1)] = new[] { 1, 7 } },
+        };
+        Assert.Equal("87010001300705", CcTest.Hex(Def.SetValue!(IndicatorCc.Timeout(0x30, 1), "5s", options)!));
+        Assert.Throws<ArgumentException>(() => Def.SetValue(IndicatorCc.Timeout(0x30, 1), "1h", options));
+        Assert.Throws<ArgumentException>(() => Def.SetValue(IndicatorCc.Timeout(0x31, 1), "5s", options)); // nothing known
+        Assert.Equal("87010002300100300700", CcTest.Hex(Def.SetValue(IndicatorCc.Timeout(0x30, 1), "", options)!));
+    }
+
+    [Fact]
+    public void More_than_31_objects_or_numbers_outside_a_byte_are_rejected()
+    {
+        var objects = Enumerable.Range(0, 32).Select(i => new IndicatorObject(0x30, (byte)i, 0)).ToList();
+        Assert.Throws<ArgumentException>(() => new IndicatorSet(objects));
+        Assert.Equal(31, new IndicatorSet(objects[..31]).Values!.Count);
+        Assert.Throws<ArgumentException>(() => Def.SetValue!(IndicatorCc.ValueV2(0x30, 1), 256, ValueSetOptions.None));
+        Assert.Throws<ArgumentException>(() => Def.SetValue!(IndicatorCc.ValueV1(), -1, ValueSetOptions.None));
     }
 }
