@@ -95,10 +95,10 @@ public sealed class SupervisionGet(byte sessionId, CommandClass encapsulated, bo
     {
         var r = frame.Reader();
         var b = r.ReadByte();
-        var length = r.ReadByte();
-        var start = r.Position;
-        r.ReadBytes(length);
-        var inner = CcRegistry.Parse(frame.Payload.Slice(start, length), frame.NodeId, context, frame.EndpointIndex, frame.FrameType);
+        r.ReadByte();
+        // Like zwave-js: the command is the rest of the frame; a wrong length byte does not matter.
+        if (!r.HasMore) throw new PayloadTooShortException(3, 2);
+        var inner = CcRegistry.Parse(frame.Payload[2..], frame.NodeId, context, frame.EndpointIndex, frame.FrameType);
         inner.Encapsulation |= EncapsulationFlags.Supervision;
         return new SupervisionGet((byte)(b & 0x3F), inner, (b & 0x80) != 0);
     }
@@ -188,8 +188,13 @@ public static class MultiChannelCc
     /// <summary>The definition.</summary>
     public static CcDefinition Definition { get; } = new(CommandClasses.MultiChannel, 4, new Dictionary<byte, CcParser>
     {
-        [GetV1] = (f, _) => new MultiChannelGetV1((CommandClasses)f.Reader().ReadByte()),
-        [ReportV1] = (f, _) => { var r = f.Reader(); return new MultiChannelReportV1((CommandClasses)r.ReadByte(), r.ReadByte()); },
+        // Version 1 will not be extended, so the lengths are exact.
+        [GetV1] = (f, _) => f.Payload.Length == 1
+            ? new MultiChannelGetV1((CommandClasses)f.Payload.Span[0])
+            : throw new ArgumentException("Invalid length of a Multi Instance Get."),
+        [ReportV1] = (f, _) => f.Payload.Length == 2
+            ? new MultiChannelReportV1((CommandClasses)f.Payload.Span[0], f.Payload.Span[1])
+            : throw new ArgumentException("Invalid length of a Multi Instance Report."),
         [CommandEncapsulationV1] = MultiChannelEncapsulationV1.Parse,
         [EndPointGet] = (_, _) => new MultiChannelEndPointGet(),
         [EndPointReport] = MultiChannelEndPointReport.Parse,
@@ -237,8 +242,12 @@ public static class MultiChannelCc
                 for (var i = 1; i <= info.IndividualCount + (info.AggregatedCount ?? 0); i++) all.Add((byte)i);
             }
 
-            var found = await ctx.GetAsync(new MultiChannelEndPointFind(0xFF, 0xFF), ct).ConfigureAwait(false);
-            if (found.IsSuccess) all.AddRange(found.Value!.FoundEndpoints);
+            // End Point Find exists since version 3; before that the endpoints are sequential.
+            if (ctx.Version >= 3)
+            {
+                var found = await ctx.GetAsync(new MultiChannelEndPointFind(0xFF, 0xFF), ct).ConfigureAwait(false);
+                if (found.IsSuccess) all.AddRange(found.Value!.FoundEndpoints);
+            }
             if (all.Count == 0) AddSequential();
 
             var queried = false;
@@ -276,11 +285,19 @@ public static class MultiChannelCc
             Dictionary<CommandClasses, byte> counts = [];
             foreach (var cc in ctx.SupportedCommandClasses)
             {
-                if (cc is CommandClasses.MultiChannel or CommandClasses.Version or CommandClasses.ManufacturerSpecific or CommandClasses.ZWavePlusInfo) continue;
+                // The CCs zwave-js never interviews on endpoints (skipEndpointInterview).
+                if (cc is CommandClasses.MultiChannel or CommandClasses.CentralScene or CommandClasses.FirmwareUpdateMetaData
+                    or CommandClasses.NodeNamingAndLocation) continue;
                 var resp = await ctx.GetAsync(new MultiChannelGetV1(cc), ct).ConfigureAwait(false);
                 if (resp.IsSuccess) counts[cc] = resp.Value!.EndpointCount;
             }
             var n = counts.Count == 0 ? 0 : counts.Values.Max();
+            // Only individual endpoints, and as every CC was asked separately, they can all differ.
+            foreach (var update in new MultiChannelEndPointReport(false, false, (byte)n, 0).GetValues())
+            {
+                if (update.Metadata is not null) ctx.SetMetadata(update.Id, update.Metadata);
+                ctx.SetValue(update.Id, update.Value);
+            }
             List<byte> all = [];
             for (var ep = 1; ep <= n; ep++)
             {
@@ -303,6 +320,9 @@ public sealed class MultiChannelEncapsulation(CommandClass encapsulated, byte de
     /// <inheritdoc/>
     public CommandClass? Encapsulated => encapsulated;
 
+    /// <summary>The endpoint it was sent from (incoming); our own commands come from the root device (0).</summary>
+    public byte Source { get; init; }
+
     /// <summary>Destination endpoint.</summary>
     public byte Destination => destination;
 
@@ -322,15 +342,25 @@ public sealed class MultiChannelEncapsulation(CommandClass encapsulated, byte de
         var dest = destinationMask is { Count: > 0 } m
             ? (byte)(BitMask.Encode(m.Select(e => (int)e), 7)[0] | 0x80)
             : (byte)(destination & 0x7F);
-        // Our source endpoint is always the root (0).
-        writer.Byte(0).Byte(dest).Bytes(encapsulated.Serialize(context));
+        writer.Byte((byte)(Source & 0x7F)).Byte(dest).Bytes(encapsulated.Serialize(context));
     }
 
-    /// <inheritdoc/>
-    public override bool ExpectsReport => encapsulated.ExpectsReport;
+    /// <summary>
+    /// Whether the encapsulated command waits for a report. A command to several endpoints (bit mask) never does: SDS13783
+    /// forbids answering it.
+    /// </summary>
+    public override bool ExpectsReport => destinationMask is null && encapsulated.ExpectsReport;
 
-    /// <inheritdoc/>
-    public override bool IsExpectedReport(CommandClass received) => Encapsulations.IsExpectedReport(this, encapsulated, received);
+    /// <summary>
+    /// Whether <paramref name="received"/> is the answer, from the endpoint this was sent to. Either version of the
+    /// encapsulation is accepted, and so is a report the driver already unwrapped.
+    /// </summary>
+    public override bool IsExpectedReport(CommandClass received) => destinationMask is null && received switch
+    {
+        MultiChannelEncapsulation e => e.Source == destination && e.Encapsulated is { } inner && encapsulated.IsExpectedReport(inner),
+        MultiChannelEncapsulationV1 e => e.Instance == destination && e.Encapsulated is { } inner && encapsulated.IsExpectedReport(inner),
+        _ => received.EndpointIndex == destination && encapsulated.IsExpectedReport(received),
+    };
 
     internal static MultiChannelEncapsulation Parse(CcFrame frame, CcContext context)
     {
@@ -339,7 +369,7 @@ public sealed class MultiChannelEncapsulation(CommandClass encapsulated, byte de
         var d = r.ReadByte();
         var inner = CcRegistry.Parse(frame.Payload[2..], frame.NodeId, context, source, frame.FrameType);
         List<byte>? mask = (d & 0x80) != 0 ? [.. BitMask.Parse([(byte)(d & 0x7F)]).Select(x => (byte)x)] : null;
-        return new MultiChannelEncapsulation(inner, (byte)(d & 0x7F), mask);
+        return new MultiChannelEncapsulation(inner, (byte)(d & 0x7F), mask) { Source = source };
     }
 }
 
@@ -371,12 +401,20 @@ public sealed class MultiChannelEncapsulationV1(CommandClass encapsulated, byte 
     public override bool ExpectsReport => encapsulated.ExpectsReport;
 
     /// <inheritdoc/>
-    public override bool IsExpectedReport(CommandClass received) => Encapsulations.IsExpectedReport(this, encapsulated, received);
+    public override bool IsExpectedReport(CommandClass received) => received switch
+    {
+        MultiChannelEncapsulationV1 e => e.Instance == instance && e.Encapsulated is { } inner && encapsulated.IsExpectedReport(inner),
+        MultiChannelEncapsulation => false,
+        _ => received.EndpointIndex == instance && encapsulated.IsExpectedReport(received),
+    };
 
     internal static MultiChannelEncapsulationV1 Parse(CcFrame frame, CcContext context)
     {
         var instance = frame.Reader().ReadByte();
-        var inner = CcRegistry.Parse(frame.Payload[1..], frame.NodeId, context, instance, frame.FrameType);
+        // Some devices send the version 1 command in the version 2 format: a destination of 0 follows the source.
+        // As a version 1 frame that would be an encapsulated No Operation, which makes no sense.
+        var start = frame.Payload.Length >= 2 && frame.Payload.Span[1] == 0 ? 2 : 1;
+        var inner = CcRegistry.Parse(frame.Payload[start..], frame.NodeId, context, instance, frame.FrameType);
         return new MultiChannelEncapsulationV1(inner, instance);
     }
 }
@@ -416,8 +454,8 @@ public sealed class MultiChannelEndPointReport(bool isDynamic, bool identicalCap
     /// <inheritdoc/>
     protected override void WritePayload(PayloadWriter writer, CcContext context)
     {
-        writer.Byte((byte)((isDynamic ? 0x80 : 0) | (identicalCapabilities ? 0x40 : 0))).Byte((byte)(individualCount & 0x7F));
-        if (aggregatedCount is { } a) writer.Byte((byte)(a & 0x7F));
+        writer.Byte((byte)((isDynamic ? 0x80 : 0) | (identicalCapabilities ? 0x40 : 0))).Byte((byte)(individualCount & 0x7F))
+            .Byte((byte)((aggregatedCount ?? 0) & 0x7F));
     }
 
     /// <inheritdoc/>
@@ -512,8 +550,8 @@ public sealed class MultiChannelCapabilityReport(byte reportedEndpoint, bool isD
         var specific = r.ReadByte();
         var ccs = CommandClassList.Parse(r.ReadRest());
         var isDynamic = (b & 0x80) != 0;
-        // zwave-js: a dynamic endpoint with generic and specific class 0xFF and only the 0x00 CC was removed.
-        var removed = isDynamic && generic == 0xFF && specific == 0xFF && ccs.Supported.Count == 1 && ccs.Supported[0] == global::CL.ZWave.Core.CommandClasses.NoOperation;
+        // A dynamic endpoint with the generic class "Non-Interoperable" (0xFF) and no specific class was removed.
+        var removed = isDynamic && generic == 0xFF && specific == 0;
         return new MultiChannelCapabilityReport((byte)(b & 0x7F), isDynamic, removed, new DeviceClass(0, generic, specific), ccs);
     }
 }
@@ -560,6 +598,17 @@ public sealed class MultiChannelEndPointFindReport(byte reportsToFollow, byte ge
     /// <inheritdoc/>
     public override byte Command => MultiChannelCc.EndPointFindReport;
 
+    /// <summary>Combines the segments of a report (all segments, in order) into one (zwave-js <c>mergePartialCCs</c>).</summary>
+    /// <param name="segments">The segments.</param>
+    public static MultiChannelEndPointFindReport Merge(IReadOnlyList<MultiChannelEndPointFindReport> segments)
+    {
+        ArgumentNullException.ThrowIfNull(segments);
+        if (segments.Count == 0) throw new ArgumentException("At least one segment is required.", nameof(segments));
+        var last = segments[^1];
+        return last.AddressedLike(new MultiChannelEndPointFindReport(0, last.GenericClass, last.SpecificClass,
+            [.. segments.SelectMany(s => s.FoundEndpoints)]));
+    }
+
     /// <inheritdoc/>
     protected override void WritePayload(PayloadWriter writer, CcContext context) =>
         writer.Byte(reportsToFollow).Byte(genericClass).Byte(specificClass).Bytes([.. foundEndpoints.Select(e => (byte)(e & 0x7F))]);
@@ -580,6 +629,9 @@ public sealed class MultiChannelEndPointFindReport(byte reportsToFollow, byte ge
 /// <param name="requestedEndpoint">The aggregated endpoint.</param>
 public sealed class MultiChannelAggregatedMembersGet(byte requestedEndpoint) : CcGet<MultiChannelAggregatedMembersReport>
 {
+    /// <summary>The aggregated endpoint.</summary>
+    public byte RequestedEndpoint => requestedEndpoint;
+
     /// <inheritdoc/>
     public override CommandClasses Cc => CommandClasses.MultiChannel;
 
@@ -608,6 +660,14 @@ public sealed class MultiChannelAggregatedMembersReport(byte aggregatedEndpoint,
 
     /// <inheritdoc/>
     public override byte Command => MultiChannelCc.AggregatedMembersReport;
+
+    /// <inheritdoc/>
+    protected override void WritePayload(PayloadWriter writer, CcContext context)
+    {
+        // At least one mask byte, also without members.
+        var mask = BitMask.Encode(members.Select(m => (int)m), members.Count == 0 ? 1 : members.Max());
+        writer.Byte((byte)(aggregatedEndpoint & 0x7F)).Byte((byte)mask.Length).Bytes(mask);
+    }
 
     /// <inheritdoc/>
     public override IEnumerable<ValueUpdate> GetValues()
@@ -753,6 +813,7 @@ public sealed class MultiCommandEncapsulation(IReadOnlyList<CommandClass> comman
         foreach (var c in commands)
         {
             c.NodeId = NodeId;
+            c.EndpointIndex = EndpointIndex; // Multi Command goes inside Multi Channel
             var bytes = c.Serialize(context);
             writer.Byte((byte)bytes.Length).Bytes(bytes);
         }
@@ -861,6 +922,8 @@ public sealed class TransportServiceFirstSegment(ushort datagramSize, byte sessi
     public byte SessionId => sessionId;
     /// <summary>This part.</summary>
     public byte[] PartialDatagram => partialDatagram;
+    /// <summary>The header extension, when there is one.</summary>
+    public byte[]? HeaderExtension => headerExtension;
 
     /// <inheritdoc/>
     public override CommandClasses Cc => CommandClasses.TransportService;
@@ -903,7 +966,9 @@ public sealed class TransportServiceFirstSegment(ushort datagramSize, byte sessi
 /// <param name="datagramOffset">Offset of this part.</param>
 /// <param name="sessionId">Session.</param>
 /// <param name="partialDatagram">This part.</param>
-public sealed class TransportServiceSubsequentSegment(ushort datagramSize, ushort datagramOffset, byte sessionId, byte[] partialDatagram) : CommandClass
+/// <param name="headerExtension">Optional header extension.</param>
+public sealed class TransportServiceSubsequentSegment(ushort datagramSize, ushort datagramOffset, byte sessionId, byte[] partialDatagram,
+    byte[]? headerExtension = null) : CommandClass
 {
     /// <summary>Total size.</summary>
     public ushort DatagramSize => datagramSize;
@@ -913,6 +978,8 @@ public sealed class TransportServiceSubsequentSegment(ushort datagramSize, ushor
     public byte SessionId => sessionId;
     /// <summary>This part.</summary>
     public byte[] PartialDatagram => partialDatagram;
+    /// <summary>The header extension, when there is one.</summary>
+    public byte[]? HeaderExtension => headerExtension;
 
     /// <inheritdoc/>
     public override CommandClasses Cc => CommandClasses.TransportService;
@@ -923,7 +990,10 @@ public sealed class TransportServiceSubsequentSegment(ushort datagramSize, ushor
     /// <inheritdoc/>
     public override byte[] Serialize(CcContext context)
     {
-        List<byte> body = [(byte)datagramSize, (byte)(((sessionId & 0x0F) << 4) | ((datagramOffset >> 8) & 0x07)), (byte)datagramOffset];
+        var ext = headerExtension is { Length: > 0 };
+        List<byte> body =
+            [(byte)datagramSize, (byte)(((sessionId & 0x0F) << 4) | (ext ? 0x08 : 0) | ((datagramOffset >> 8) & 0x07)), (byte)datagramOffset];
+        if (ext) body.AddRange([(byte)headerExtension!.Length, .. headerExtension]);
         body.AddRange(partialDatagram);
         return TransportServiceCc.WithCrc(Command, body);
     }
@@ -937,8 +1007,15 @@ public sealed class TransportServiceSubsequentSegment(ushort datagramSize, ushor
         var session = (byte)(p[2] >> 4);
         var offset = (ushort)(((p[2] & 0x07) << 8) | p[3]);
         var start = 4;
-        if ((p[2] & 0x08) != 0) start += 1 + p[4];
-        return new TransportServiceSubsequentSegment(size, offset, session, p[start..^2].ToArray());
+        byte[]? ext = null;
+        if ((p[2] & 0x08) != 0)
+        {
+            ext = p.Slice(5, p[4]).ToArray();
+            start += 1 + p[4];
+        }
+        var part = p[start..^2].ToArray();
+        if (part.Length > TransportServiceCc.MaxSegmentSize) throw new ArgumentException("Segment too large.");
+        return new TransportServiceSubsequentSegment(size, offset, session, part, ext);
     }
 }
 

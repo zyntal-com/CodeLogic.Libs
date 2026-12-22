@@ -75,7 +75,9 @@ public sealed class SecurityNonceGet : CcGet<SecurityNonceReport>
 public sealed class SecurityNonceReport(byte[] nonce) : CommandClass
 {
     /// <summary>The nonce.</summary>
-    public byte[] Nonce => nonce;
+    public byte[] Nonce { get; } = nonce.Length == SecurityCc.HalfNonceSize
+        ? nonce
+        : throw new ArgumentException($"The nonce must have length {SecurityCc.HalfNonceSize}.", nameof(nonce));
 
     /// <inheritdoc/>
     public override CommandClasses Cc => CommandClasses.Security;
@@ -84,7 +86,7 @@ public sealed class SecurityNonceReport(byte[] nonce) : CommandClass
     public override byte Command => SecurityCc.NonceReport;
 
     /// <inheritdoc/>
-    protected override void WritePayload(PayloadWriter writer, CcContext context) => writer.Bytes(nonce);
+    protected override void WritePayload(PayloadWriter writer, CcContext context) => writer.Bytes(Nonce);
 }
 
 /// <summary>An S0 encrypted command.</summary>
@@ -156,6 +158,8 @@ public sealed class SecurityCommandEncapsulation : CommandClass, IEncapsulatingC
     /// <summary>Combines the first frame of a sequence with this (second) frame and parses the command.</summary>
     public void MergePartial(SecurityCommandEncapsulation first, CcContext context)
     {
+        // Both halves carry the same sequence counter; halves of different sequences never belong together.
+        if (first.SequenceCounter != SequenceCounter) throw new ArgumentException("The two halves belong to different S0 sequences.");
         DecryptedCcBytes = [.. first.DecryptedCcBytes ?? [], .. DecryptedCcBytes ?? []];
         if (DecryptedCcBytes.Length < 2) throw new PayloadTooShortException(2, DecryptedCcBytes.Length);
         Encapsulated = Inner(DecryptedCcBytes, NodeId, EndpointIndex, FrameType, context);
@@ -269,7 +273,9 @@ public sealed class SecuritySchemeInherit : CcGet<SecuritySchemeReport>
 public sealed class SecurityNetworkKeySet(byte[] networkKey) : CcGet<SecurityNetworkKeyVerify>
 {
     /// <summary>The key.</summary>
-    public byte[] NetworkKey => networkKey;
+    public byte[] NetworkKey { get; } = networkKey.Length == 16
+        ? networkKey
+        : throw new ArgumentException("The network key must have length 16.", nameof(networkKey));
 
     /// <inheritdoc/>
     public override CommandClasses Cc => CommandClasses.Security;
@@ -278,7 +284,7 @@ public sealed class SecurityNetworkKeySet(byte[] networkKey) : CcGet<SecurityNet
     public override byte Command => SecurityCc.NetworkKeySet;
 
     /// <inheritdoc/>
-    protected override void WritePayload(PayloadWriter writer, CcContext context) => writer.Bytes(networkKey);
+    protected override void WritePayload(PayloadWriter writer, CcContext context) => writer.Bytes(NetworkKey);
 }
 
 /// <summary>Confirms the network key.</summary>

@@ -99,7 +99,7 @@ public class EncapsulationCcTests
     [Fact]
     public void Removed_dynamic_endpoint_clears_values()
     {
-        var r = CcTest.Parse<MultiChannelCapabilityReport>("600A82FFFF00");
+        var r = CcTest.Parse<MultiChannelCapabilityReport>("600A82FF00");
         Assert.True(r.WasRemoved);
         Assert.All(r.GetValues(), v => Assert.Null(v.Value));
     }
