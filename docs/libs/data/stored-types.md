@@ -1,5 +1,7 @@
 # Locked: how types are stored
 
+Looking for what you can use? See [Supported C# types](data-types.md).
+
 This page is a contract. The column type and the stored value of every C# type below **do not change**: not in a later 5.x version, and not for speed, security or tidiness. Your tables and the data in them keep their meaning.
 
 The exact values are pinned by tests on MySQL, PostgreSQL, SQL Server and SQLite. A change to any of them fails the build.

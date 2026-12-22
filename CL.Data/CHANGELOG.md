@@ -13,12 +13,12 @@
 
 - **Many more C# types can be stored without a converter**, the same way on every database: `Int128`, `UInt128`, `BigInteger`, `Half`, `nint`, `Complex`, `Rune`, `char[]`, `StringBuilder`, `Uri`, `Version`, `CultureInfo`, `TimeZoneInfo`, `Encoding`, `MailAddress`, `IPAddress` and its relatives, `Memory<T>`, `BitArray`, `Index`, `Range`, points, sizes, vectors, XML and JSON documents, and arrays, lists, sets, dictionaries and tuples of simple values (JSON). Wide numbers and versions filter and sort as in C#. The full list is on the Stored types page.
 - **`[Column(DataType = DataType.Json)]` stores a class of your own as JSON.**
+- **Stored values do not depend on the culture the application runs in**, and a value copied from one database to another through CL.Data keeps its meaning. Both are tested for every type.
 - **`GuidToStringConverter`** stores a Guid as lower-case text with hyphens, the same on every database.
 - Provider extension points: `SqlDialect.RenderComparedParameter`, `SqlParameterValue.Column`, `BulkCopyRequest.CreateReader(adjust)`.
 
 ### Fixed
 
-- **An update or delete could change another row** in a table whose columns are all numbers. Generated mapping read an `int` or `long` key as a `float` or `double` when every other column was one, and those cannot hold every whole number: with a `float` column, updating row 16,777,217 changed row 16,777,216. Affected are `int` and `long` keys above 16,777,216 next to only `float` columns, and `long` keys above 9,007,199,254,740,992 next to only `double` columns. All earlier 5.0 versions have this; reflection mapping does not.
 - **A `byte[]` of exactly 16 bytes in a fixed-length column can be read from MySQL.** The driver returns it as a Guid.
 - **A `char` that holds a space can be read from MySQL.** The row failed with `data.provider_error`.
 - An invalid mapping of a generated entity is returned as `data.validation`, like one mapped by reflection, instead of thrown.

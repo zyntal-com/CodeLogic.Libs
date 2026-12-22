@@ -58,9 +58,11 @@
           href: data/telemetry.md
         - name: Performance
           href: data/performance.md
-    - name: Locked Contract
+    - name: Data Types
       items:
-        - name: Stored Types
+        - name: Supported C# Types
+          href: data/data-types.md
+        - name: Stored Types (Locked)
           href: data/stored-types.md
     - name: Reference
       items:

@@ -33,6 +33,20 @@ namespace Data.Conformance;
 /// </summary>
 public abstract class StoredTypesConformance(ProviderFixture fixture) : ConformanceSuite(fixture)
 {
+    /// <summary>
+    /// A culture in which every value looks unlike its stored form: another minus sign, a decimal comma, dots in times, and
+    /// Turkish casing. The locked values are written and read in it, so they cannot depend on the culture of the server.
+    /// </summary>
+    private static readonly CultureInfo Hostile = CreateHostile();
+
+    private static CultureInfo CreateHostile()
+    {
+        var culture = (CultureInfo)CultureInfo.GetCultureInfo("tr-TR").Clone();
+        (culture.NumberFormat.NegativeSign, culture.NumberFormat.NumberDecimalSeparator, culture.NumberFormat.NumberGroupSeparator) = ("\u2212", ",", ".");
+        (culture.DateTimeFormat.DateSeparator, culture.DateTimeFormat.TimeSeparator) = ("/", ".");
+        return culture;
+    }
+
     private const string Locked = "Stored types are locked: fix the code, never the expected file (docs/libs/data/stored-types.md).";
 
     private static readonly TypeCase[] Cases =
@@ -184,13 +198,52 @@ public abstract class StoredTypesConformance(ProviderFixture fixture) : Conforma
         var test = Cases.Single(c => c.Name == name);
         Skip.If(test.Only is { } only && only != Db.Provider.Name, $"{name} is for {test.Only}.");
 
-        CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;   // the values are shown the same on every machine
+        CultureInfo.CurrentCulture = Hostile;
         var problems = new List<string>();
         var actual = await test.RunAsync(Db, problems);
         var expected = Expected(Db.Provider.Name).Where(l => l.StartsWith(name + "\t", StringComparison.Ordinal)).ToArray();
         problems.AddRange(expected.Except(actual).Select(l => "locked:  " + l));
         problems.AddRange(actual.Except(expected).Select(l => "now:     " + l));
         Assert.True(problems.Count == 0, Locked + "\n" + string.Join("\n", problems));
+    }
+
+    /// <summary>
+    /// The same C# value comes back the same from every database, so rows can be moved between them through CL.Data. The only
+    /// differences are the locked ones in <c>differences.tsv</c>. Compares the locked files, so it needs no server.
+    /// </summary>
+    [Fact]
+    public void Every_database_gives_back_the_same_value()
+    {
+        string[] providers = ["mysql", "postgresql", "sqlserver", "sqlite"];
+        var results = from provider in providers
+                      from line in Expected(provider)
+                      let part = line.Split('\t')
+                      where part.Length == 3 && part[1] != "COLUMN" && part[0] != "DataType" && (part[2].StartsWith("reads ", StringComparison.Ordinal) || part[2].StartsWith("REFUSED ", StringComparison.Ordinal))
+                      where Cases.Single(c => c.Name == part[0]).Only is null
+                      group (Provider: provider, Result: part[2]) by (Type: part[0], Value: part[1]);
+        var differences = results.Where(g => g.Select(r => Plain(g.Key.Type, r.Result)).Distinct().Count() > 1)
+            .Select(g => $"{g.Key.Type}\t{g.Key.Value}\t{string.Join("\t", providers.Select(p => p + ": " + g.Single(r => r.Provider == p).Result))}");
+        Assert.Equal(Expected("differences"), differences.Order(StringComparer.Ordinal));
+
+        // 1.50 and 1.5 are the same decimal.
+        static string Plain(string type, string result) => type.StartsWith("decimal", StringComparison.Ordinal) && result.StartsWith("reads ", StringComparison.Ordinal)
+            ? decimal.Parse(result.AsSpan(6), CultureInfo.InvariantCulture).ToString("G29", CultureInfo.InvariantCulture) : result;
+    }
+
+    /// <summary>Copies every value from this database to SQLite and back, as an application that moves its data does.</summary>
+    [SkippableTheory]
+    [MemberData(nameof(Names))]
+    public async Task A_value_survives_a_copy_to_another_database_and_back(string name)
+    {
+        RequireProvider();
+        var test = Cases.Single(c => c.Name == name);
+        Skip.If(test.Only is not null, $"{name} is for {test.Only}.");
+        CultureInfo.CurrentCulture = Hostile;
+        await using var other = Database.Create("other", CL.Data.Sqlite.SqliteDataProvider.Instance,
+            new CL.Data.Configuration.DataConnectionConfig { Provider = "sqlite", Database = ":memory:" }).ValueOrThrow();
+        var problems = new List<string>();
+        await test.CopyAsync(Db, other, problems);
+        Assert.True(problems.Count == 0, string.Join("\n", problems));
     }
 
     /// <summary>The native type of each <see cref="CL.Data.DataType"/> (length 20 where it takes one). Needs no server.</summary>
@@ -267,6 +320,9 @@ public abstract class StoredTypesConformance(ProviderFixture fixture) : Conforma
     {
         /// <summary>Returns the lines of the contract; adds what is wrong apart from them to <paramref name="problems"/>.</summary>
         public abstract Task<List<string>> RunAsync(Database db, List<string> problems);
+
+        /// <summary>Copies the values from <paramref name="db"/> to <paramref name="other"/> and back.</summary>
+        public abstract Task CopyAsync(Database db, Database other, List<string> problems);
     }
 
     private sealed class Box<T>(T value)
@@ -277,6 +333,32 @@ public abstract class StoredTypesConformance(ProviderFixture fixture) : Conforma
     private sealed record TypeCase<TEntity, TValue, TNullable>(string Name, string Table, Func<TValue, TNullable> Optional, TValue[] Values, string? Only, bool Comparable)
         : TypeCase(Name, Table, Only) where TEntity : class, IStoredCell<TValue, TNullable>, new()
     {
+        public override async Task CopyAsync(Database db, Database other, List<string> problems)
+        {
+            await CreateAsync(db);
+            await CreateAsync(other);
+            for (var i = 0; i < Values.Length; i++)
+            {
+                var id = i * 2 + 1;
+                if ((await db.Repository<TEntity>().InsertAsync(new TEntity { Id = id, Value = Values[i], Optional = Optional(Values[i]) })).IsFailure) continue;   // a locked limit
+                var first = await ReadAsync(db, id);
+                if (first.Value is decimal number && Math.Abs(number) > 1e14m) continue;                                       // SQLite keeps about 15 digits
+                var copied = await other.Repository<TEntity>().InsertAsync(new TEntity { Id = id, Value = first.Value, Optional = first.Optional });
+                if (copied.IsFailure)
+                {
+                    if (copied.Error!.Code != CL.Data.Errors.DataErrors.ValueOutOfRangeCode) problems.Add($"{Show(first.Value)}: {copied.Error}");
+                    continue;
+                }
+                var between = await ReadAsync(other, id);
+                (await db.Repository<TEntity>().InsertAsync(new TEntity { Id = id + 1, Value = between.Value, Optional = between.Optional })).ValueOrThrow();
+                var last = await ReadAsync(db, id + 1);
+                if (Show(last.Value) != Show(first.Value)) problems.Add($"{Show(first.Value)} came back as {Show(last.Value)}");
+                if (Show(last.Optional) != Show(first.Optional)) problems.Add($"{Show(first.Optional)} (nullable) came back as {Show(last.Optional)}");
+            }
+
+            static async Task<TEntity> ReadAsync(Database from, int id) => (await from.Query<TEntity>().FirstOrDefaultAsync(r => r.Id == id)).ValueOrThrow()!;
+        }
+
         public async Task CreateAsync(Database db)
         {
             (await db.Admin.DropTableAsync<TEntity>()).ThrowIfFailure();
@@ -408,7 +490,22 @@ public abstract class StoredTypesConformance(ProviderFixture fixture) : Conforma
 
         private static string Shorten(string text) => text.Length > 120 ? $"{text[..60]}... ({text.Length} characters)" : text;
 
-        private static string Show(object? value) => Shorten(value switch
+        private static string Show(object? value)
+        {
+            // Shown the same in every culture; only the display, not what is stored.
+            var culture = CultureInfo.CurrentCulture;
+            CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
+            try
+            {
+                return Text(value);
+            }
+            finally
+            {
+                CultureInfo.CurrentCulture = culture;
+            }
+        }
+
+        private static string Text(object? value) => Shorten(value switch
         {
             null => "null",
             byte[] bytes => "0x" + Convert.ToHexString(bytes),

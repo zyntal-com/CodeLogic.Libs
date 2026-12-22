@@ -40,6 +40,7 @@ var cheap = await db.Query<Product>().WithCache().Where(p => p.Price < 20m).Orde
 - **Entity behaviour:** auditing, optimistic concurrency, multi-tenancy, global filters and interceptors.
 - **Telemetry:** OpenTelemetry spans and metrics, slow-query plans and N+1 detection.
 - **Bulk copy:** native on every provider.
+- **Types:** the C# types you use every day and many more (`BigInteger`, `Uri`, `IPAddress`, lists, your own classes as JSON), stored the same way on every database. [Supported C# types](../docs/libs/data/data-types.md)
 - **Mapping:** a source generator built with Roslyn 5.12 writes the mapping at build time and supports Native AOT. Custom types such as typed IDs and value objects use value converters. [Entities](../docs/libs/data/index.md#value-converters)
 
 ### Handling interrupted writes

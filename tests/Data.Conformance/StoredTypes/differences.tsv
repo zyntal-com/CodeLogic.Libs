@@ -1,0 +1,41 @@
+BigInteger	387468153265739019458506012861294903869310567498577685574793... (761 characters)	mysql: REFUSED data.value_out_of_range	postgresql: reads 387468153265739019458506012861294903869310567498577685574793... (761 characters)	sqlserver: REFUSED data.value_out_of_range	sqlite: reads 387468153265739019458506012861294903869310567498577685574793... (761 characters)
+DateTime	2026-03-04T05:06:07.1234567Z	mysql: reads 2026-03-04T05:06:07.1234560Z	postgresql: reads 2026-03-04T05:06:07.1234560Z	sqlserver: reads 2026-03-04T05:06:07.1234567Z	sqlite: reads 2026-03-04T05:06:07.1234567Z
+DateTime	9999-12-31T23:59:59.9999999	mysql: reads 9999-12-31T23:59:59.9999990Z	postgresql: reads 9999-12-31T23:59:59.9999999Z	sqlserver: reads 9999-12-31T23:59:59.9999999Z	sqlite: reads 9999-12-31T23:59:59.9999999Z
+DateTime Precision=0	2026-03-04T05:06:07.7000000Z	mysql: reads 2026-03-04T05:06:08.0000000Z	postgresql: reads 2026-03-04T05:06:08.0000000Z	sqlserver: reads 2026-03-04T05:06:08.0000000Z	sqlite: reads 2026-03-04T05:06:07.7000000Z
+DateTime Precision=3	2026-03-04T05:06:07.1236567Z	mysql: reads 2026-03-04T05:06:07.1240000Z	postgresql: reads 2026-03-04T05:06:07.1240000Z	sqlserver: reads 2026-03-04T05:06:07.1240000Z	sqlite: reads 2026-03-04T05:06:07.1236567Z
+DateTimeOffset	2026-03-04T05:06:07.1234567+00:00	mysql: reads 2026-03-04T05:06:07.1234560+00:00	postgresql: reads 2026-03-04T05:06:07.1234560+00:00	sqlserver: reads 2026-03-04T05:06:07.1234567+00:00	sqlite: reads 2026-03-04T05:06:07.1234567+00:00
+DateTimeOffset	9999-12-31T23:59:59.9999999+00:00	mysql: reads 9999-12-31T23:59:59.9999990+00:00	postgresql: reads 9999-12-31T23:59:59.9999999+00:00	sqlserver: reads 9999-12-31T23:59:59.9999999+00:00	sqlite: reads 9999-12-31T23:59:59.9999999+00:00
+DateTimeOffset Precision=3	2026-03-04T05:06:07.1236567+00:00	mysql: reads 2026-03-04T05:06:07.1240000+00:00	postgresql: reads 2026-03-04T05:06:07.1240000+00:00	sqlserver: reads 2026-03-04T05:06:07.1240000+00:00	sqlite: reads 2026-03-04T05:06:07.1236567+00:00
+TimeOnly	12:03:27.1234567	mysql: reads 12:03:27.1234560	postgresql: reads 12:03:27.1234560	sqlserver: reads 12:03:27.1234567	sqlite: reads 12:03:27.1234567
+TimeOnly	23:59:59.9999999	mysql: reads 23:59:59.9999990	postgresql: reads 23:59:59.9999990	sqlserver: reads 23:59:59.9999999	sqlite: reads 23:59:59.9999999
+TimeOnly Precision=0	01:02:03.7000000	mysql: reads 01:02:04.0000000	postgresql: reads 01:02:04.0000000	sqlserver: reads 01:02:04.0000000	sqlite: reads 01:02:03.7000000
+TimeSpan	-00:05:00	mysql: reads -00:05:00	postgresql: reads -00:05:00	sqlserver: REFUSED data.value_out_of_range	sqlite: reads -00:05:00
+TimeSpan	01:02:03.0000001	mysql: reads 01:02:03	postgresql: reads 01:02:03	sqlserver: reads 01:02:03.0000001	sqlite: reads 01:02:03.0000001
+TimeSpan	1.01:00:00	mysql: reads 1.01:00:00	postgresql: reads 1.01:00:00	sqlserver: REFUSED data.value_out_of_range	sqlite: reads 1.01:00:00
+TimeSpan	10675199.02:48:05.4775807	mysql: REFUSED data.value_out_of_range	postgresql: reads 10675199.02:48:05.4775800	sqlserver: REFUSED data.value_out_of_range	sqlite: reads 10675199.02:48:05.4775807
+TimeSpan	34.00:00:00	mysql: reads 34.00:00:00	postgresql: reads 34.00:00:00	sqlserver: REFUSED data.value_out_of_range	sqlite: reads 34.00:00:00
+TimeSpan	40.00:00:00	mysql: REFUSED data.value_out_of_range	postgresql: reads 40.00:00:00	sqlserver: REFUSED data.value_out_of_range	sqlite: reads 40.00:00:00
+byte[] FixedBinary(4)	0x0102	mysql: reads 0x01020000	postgresql: reads 0x0102	sqlserver: reads 0x01020000	sqlite: reads 0x0102
+decimal	1.005	mysql: reads 1.01	postgresql: reads 1.01	sqlserver: reads 1.01	sqlite: reads 1.005
+decimal	1234567890123456.78	mysql: reads 1234567890123456.78	postgresql: reads 1234567890123456.78	sqlserver: reads 1234567890123456.78	sqlite: reads 1234567890123456.8
+decimal	99999999999999999	mysql: REFUSED data.value_out_of_range	postgresql: REFUSED data.value_out_of_range	sqlserver: REFUSED data.value_out_of_range	sqlite: reads 99999999999999999
+decimal(10,0)	2.5	mysql: reads 3	postgresql: reads 3	sqlserver: reads 3	sqlite: reads 2.5
+decimal(38,10)	-1234567890123456.7891	mysql: reads -1234567890123456.7891000000	postgresql: reads -1234567890123456.7891000000	sqlserver: reads -1234567890123456.7891000000	sqlite: reads -1234567890123456.8
+double	Infinity	mysql: REFUSED data.value_out_of_range	postgresql: reads Infinity	sqlserver: REFUSED data.value_out_of_range	sqlite: reads Infinity
+double	NaN	mysql: REFUSED data.value_out_of_range	postgresql: reads NaN	sqlserver: REFUSED data.value_out_of_range	sqlite: REFUSED data.value_out_of_range
+enum sbyte	Neg	mysql: reads Neg	postgresql: reads Neg	sqlserver: REFUSED data.value_out_of_range	sqlite: reads Neg
+enum uint	Big	mysql: REFUSED data.value_out_of_range	postgresql: REFUSED data.value_out_of_range	sqlserver: REFUSED data.value_out_of_range	sqlite: reads Big
+enum ushort	Big	mysql: REFUSED data.value_out_of_range	postgresql: REFUSED data.value_out_of_range	sqlserver: REFUSED data.value_out_of_range	sqlite: reads Big
+float	3.4028235E+38	mysql: REFUSED data.value_out_of_range	postgresql: reads 3.4028235E+38	sqlserver: reads 3.4028235E+38	sqlite: reads 3.4028235E+38
+float	Infinity	mysql: REFUSED data.value_out_of_range	postgresql: reads Infinity	sqlserver: REFUSED data.value_out_of_range	sqlite: reads Infinity
+float	NaN	mysql: REFUSED data.value_out_of_range	postgresql: reads NaN	sqlserver: REFUSED data.value_out_of_range	sqlite: REFUSED data.value_out_of_range
+sbyte	-1	mysql: reads -1	postgresql: reads -1	sqlserver: REFUSED data.value_out_of_range	sqlite: reads -1
+sbyte	-128	mysql: reads -128	postgresql: reads -128	sqlserver: REFUSED data.value_out_of_range	sqlite: reads -128
+string	'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx... (258 characters)	mysql: REFUSED data.value_out_of_range	postgresql: REFUSED data.value_out_of_range	sqlserver: REFUSED data.value_out_of_range	sqlite: reads 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx... (258 characters)
+string FixedString(4)	'ab'	mysql: reads 'ab'	postgresql: reads 'ab  '	sqlserver: reads 'ab  '	sqlite: reads 'ab'
+string Json	'{"b":1,  "a":[1.50,null]}'	mysql: reads '{"a": [1.5, null], "b": 1}'	postgresql: reads '{"a": [1.50, null], "b": 1}'	sqlserver: reads '{"b":1,  "a":[1.50,null]}'	sqlite: reads '{"b":1,  "a":[1.50,null]}'
+uint	2147483648	mysql: REFUSED data.value_out_of_range	postgresql: REFUSED data.value_out_of_range	sqlserver: REFUSED data.value_out_of_range	sqlite: reads 2147483648
+uint	4294967295	mysql: REFUSED data.value_out_of_range	postgresql: REFUSED data.value_out_of_range	sqlserver: REFUSED data.value_out_of_range	sqlite: reads 4294967295
+ulong as Decimal(20,0)	18446744073709551615	mysql: reads 18446744073709551615	postgresql: reads 18446744073709551615	sqlserver: reads 18446744073709551615	sqlite: REFUSED data.value_out_of_range
+ushort	32768	mysql: REFUSED data.value_out_of_range	postgresql: REFUSED data.value_out_of_range	sqlserver: REFUSED data.value_out_of_range	sqlite: reads 32768
+ushort	65535	mysql: REFUSED data.value_out_of_range	postgresql: REFUSED data.value_out_of_range	sqlserver: REFUSED data.value_out_of_range	sqlite: reads 65535

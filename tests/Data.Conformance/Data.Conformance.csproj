@@ -17,6 +17,8 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\CL.Data\CL.Data.csproj" />
+    <!-- The other database of the cross-database tests. -->
+    <ProjectReference Include="..\..\CL.Data.Sqlite\CL.Data.Sqlite.csproj" />
     <!-- The conformance models use generated mapping (set CL_DATA_FORCE_REFLECTION=1 to run them on reflection). -->
     <ProjectReference Include="..\..\CL.Data\generator\CL.Data.Generator\CL.Data.Generator.csproj"
                       OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
