@@ -1,5 +1,7 @@
 using CL.ZWave.Cc;
+using CL.ZWave.Driver;
 using CL.ZWave.Nodes;
+using CL.ZWave.Serial.Modes;
 using CodeLogic.Core.Events;
 
 namespace CL.ZWave.Library;
@@ -15,6 +17,27 @@ public sealed record ZWaveControllerReadyEvent(string Controller, uint HomeId, u
 /// <param name="Controller">Name of the controller.</param>
 /// <param name="Reason">Why.</param>
 public sealed record ZWaveControllerLostEvent(string Controller, string Reason) : IEvent;
+
+/// <summary>
+/// The controller stick is in its bootloader, left it, runs an end device firmware or does not answer. Nodes can only be
+/// reached in <see cref="SerialMode.SerialApi"/>.
+/// </summary>
+/// <param name="Controller">Name of the controller.</param>
+/// <param name="Mode">What the stick runs now.</param>
+/// <param name="BootloaderVersion">The bootloader's version while it is connected in bootloader mode, or null.</param>
+public sealed record ZWaveControllerModeEvent(string Controller, SerialMode Mode, string? BootloaderVersion) : IEvent;
+
+/// <summary>A firmware update of the controller stick itself made progress.</summary>
+/// <param name="Controller">Name of the controller.</param>
+/// <param name="SentFragments">Blocks the controller accepted.</param>
+/// <param name="TotalFragments">Number of blocks.</param>
+/// <param name="Progress">In %, two decimals.</param>
+public sealed record ZWaveControllerFirmwareProgressEvent(string Controller, int SentFragments, int TotalFragments, double Progress) : IEvent;
+
+/// <summary>A firmware update of the controller stick itself ended (also when it was cancelled).</summary>
+/// <param name="Controller">Name of the controller.</param>
+/// <param name="Result">How it ended and what the stick runs now.</param>
+public sealed record ZWaveControllerFirmwareFinishedEvent(string Controller, ControllerFirmwareUpdateResult Result) : IEvent;
 
 /// <summary>A node finished its interview.</summary>
 /// <param name="Controller">Name of the controller whose network the node is in.</param>

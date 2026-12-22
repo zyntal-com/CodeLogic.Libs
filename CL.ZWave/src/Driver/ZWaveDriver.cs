@@ -103,9 +103,16 @@ public sealed partial class ZWaveDriver : IAsyncDisposable
     /// <summary>A received frame could not be used (decryption failure, unknown command).</summary>
     public event Action<ushort, UnknownCommand>? CommandDropped;
 
-    /// <summary>Reads the controller identity (read-only queries) and starts receiving.</summary>
+    /// <summary>
+    /// Finds out whether a controller answers, reads its identity (read-only queries) and starts receiving. Also succeeds,
+    /// without <see cref="Identity"/>, when the module stays in its bootloader (<see cref="ZWaveDriverOptions.BootloaderMode"/>)
+    /// or runs an end device firmware: check <see cref="Mode"/>.
+    /// </summary>
     public async Task<Result> StartAsync(CancellationToken cancellationToken = default)
     {
+        var mode = await DetectAndRecoverAsync(cancellationToken).ConfigureAwait(false);
+        if (mode.IsFailure) return mode.Error!;
+        if (mode.Value != Serial.Modes.SerialMode.SerialApi) return Result.Success();
         var id = await ControllerIdentity.QueryAsync(Host, cancellationToken).ConfigureAwait(false);
         if (id.IsFailure) return id.Error!;
         Identity = id.Value;
