@@ -24,7 +24,9 @@ public static class AssociationLifeline
     {
         ArgumentNullException.ThrowIfNull(ctx);
         if (ctx.Device?.LifelineGroups is { Count: > 0 } fromFile) return fromFile;
-        return ctx.Supports(CommandClasses.ZWavePlusInfo) ? [1] : [];
+        // Z-Wave Plus is a property of the node: endpoints may leave the CC out (zwave-js asks the root device).
+        return ctx.Supports(CommandClasses.ZWavePlusInfo)
+            || (ctx.EndpointIndex > 0 && ctx.CcContext.GetSupportedVersion(ctx.NodeId, 0, CommandClasses.ZWavePlusInfo) > 0) ? [1] : [];
     }
 
     /// <summary>
