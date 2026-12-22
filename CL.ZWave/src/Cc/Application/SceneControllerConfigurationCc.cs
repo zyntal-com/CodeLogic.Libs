@@ -41,6 +41,9 @@ public static class SceneControllerConfigurationCc
         [Report] = SceneControllerConfigurationReport.Parse,
     })
     {
+        // The duration goes out together with a scene; without one it is kept until a scene is set.
+        StoreOnly = (id, stored) => id.Property == "dimmingDuration" && id.KeyAsInt() is { } group
+            && (stored(SceneId(group, id.Endpoint)) is not { } scene || Cch.ToInt(scene) == 0),
         Interviewer = new Interviewer(),
         SetValue = SetValueFor,
         PollValue = id => id.Property is "sceneId" or "dimmingDuration" ? new SceneControllerConfigurationGet((byte)GroupKey(id)) : null,

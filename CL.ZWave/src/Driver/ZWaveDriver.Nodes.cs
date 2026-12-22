@@ -310,7 +310,9 @@ public sealed partial class ZWaveDriver
             case BasicReport { CurrentValue: { } level }
                 when BasicMappingTarget(ep == 0 ? node.DeviceClass : node.GetValue(MultiChannelCc.EndpointDeviceClass(ep)) as DeviceClass?) is { } target
                     && node.Supports(target, ep) && CcRegistry.Get(target)?.MapBasicValue is { } map:
-                return [.. map(ep, level)];
+                return target == CommandClasses.BinarySensor
+                    ? [Cc.Application.BinarySensorCc.MapBasic(ep, level, id => node.GetMetadata(id) is not null)]
+                    : [.. map(ep, level)];
             case BasicSet set:
                 // It controls Basic at least: kept, so the network cache knows it too.
                 if (node.GetCc(CommandClasses.Basic, ep) is not { IsControlled: true })
@@ -370,7 +372,7 @@ public sealed partial class ZWaveDriver
     {
         var node = GetOrAddNode(nodeId);
         var definition = CcRegistry.Get(id.CommandClass);
-        if (definition?.StoreOnly?.Invoke(id) == true)
+        if (definition?.StoreOnly?.Invoke(id, node.GetValue) == true)
         {
             StoreValue(node, new ValueUpdate(id, value), ValueSource.Set);
             return Result.Success();
@@ -397,7 +399,7 @@ public sealed partial class ZWaveDriver
                 ScheduleVerification(node, unknown, null, TimeSpan.Zero);
             return r.Error;
         }
-        AfterSet(node, definition, id, value, r.Value is SupervisionReport { Status: SupervisionStatus.Success }, options);
+        AfterSet(node, definition, command, id, value, r.Value is SupervisionReport { Status: SupervisionStatus.Success }, options);
         return Result.Success();
     }
 
@@ -407,6 +409,10 @@ public sealed partial class ZWaveDriver
         var node = GetOrAddNode(nodeId);
         var get = CcRegistry.Get(id.CommandClass)?.PollValue?.Invoke(id);
         if (get is null) return Error.Validation(ZWaveErrors.PayloadInvalid, $"{id} cannot be polled.");
+        // Ask for the unit the value is shown in, not for the default one.
+        if (get is Cc.Application.MultilevelSensorGet { SensorType: { } type } && node.GetMetadata(id)?.Unit is { } unit
+            && Cc.Application.MultilevelSensorTypes.Get(type)?.Scales.Values.FirstOrDefault(s => s.Unit == unit) is { } scale)
+            get = new Cc.Application.MultilevelSensorGet(type, (byte)scale.Key);
         get.NodeId = nodeId;
         get.EndpointIndex = id.Endpoint;
         var r = await SendCommandAsync(get, null, cancellationToken).ConfigureAwait(false);

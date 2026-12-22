@@ -79,8 +79,7 @@ public static class CentralSceneCc
             // Central Scene notifications are issued by the root device (zwave-js skipEndpointInterview).
             if (ctx.EndpointIndex != 0) return Result.Success();
             ctx.Log($"Interviewing {ctx.CommandClass}...");
-            // zwave-js first assigns the lifeline that issues Central Scene notifications (ccUtils.assignLifelineIssueingCommand);
-            // that is association management, which the driver does outside this CC.
+            await Management.AssociationLifeline.AssignGroupSendingAsync(ctx, CommandClasses.CentralScene, Notification, ct).ConfigureAwait(false);
             ctx.Log("Querying supported scenes...");
             var supported = await ctx.GetAsync(new CentralSceneSupportedGet(), ct).ConfigureAwait(false);
             if (supported.IsFailure)
@@ -170,7 +169,7 @@ public sealed class CentralSceneNotification(byte sequenceNumber, CentralSceneKe
     /// supports) is kept; basic metadata is only reported for other scenes (zwave-js <c>ensureMetadata</c>).
     /// </summary>
     /// <param name="storedValue">Reads a stored value of the node.</param>
-    public IEnumerable<ValueUpdate> GetValues(Func<ValueId, object?> storedValue)
+    public override IEnumerable<ValueUpdate> GetValues(Func<ValueId, object?> storedValue)
     {
         ArgumentNullException.ThrowIfNull(storedValue);
         var isKnown = storedValue(CentralSceneCc.SceneCount(EndpointIndex)) is { } count && sceneNumber <= Cch.ToInt(count);

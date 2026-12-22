@@ -27,8 +27,11 @@ public sealed record CcDefinition(CommandClasses CommandClass, byte ImplementedV
     /// <summary>Builds the Get that refreshes a value (null: it cannot be polled).</summary>
     public Func<ValueId, CommandClass?>? PollValue { get; init; }
 
-    /// <summary>Writeable values that are only remembered, for use by a later command; nothing is sent.</summary>
-    public Func<ValueId, bool>? StoreOnly { get; init; }
+    /// <summary>
+    /// Writeable values that are only remembered, for use by a later command; nothing is sent. The second argument reads
+    /// the stored values of the node.
+    /// </summary>
+    public Func<ValueId, Func<ValueId, object?>, bool>? StoreOnly { get; init; }
 
     /// <summary>
     /// For "split state" targets: the value that reflects a target once it is reached (e.g. targetValue →

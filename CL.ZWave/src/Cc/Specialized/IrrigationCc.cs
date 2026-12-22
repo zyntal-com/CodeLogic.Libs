@@ -135,7 +135,7 @@ public static class IrrigationCc
         Interviewer = new Interviewer(),
         SetValue = SetValueFor,
         PollValue = PollValueFor,
-        StoreOnly = id => id.PropertyKey == "duration" && IrrigationValveId.TryParse(id.Property, out _),
+        StoreOnly = (id, stored) => id.PropertyKey == "duration" && IrrigationValveId.TryParse(id.Property, out _),
     };
 
     private static CommandClass? SetValueFor(ValueId id, object? value, ValueSetOptions options)

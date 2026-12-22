@@ -116,10 +116,6 @@ public sealed partial class ZWaveDriver
                 Context.SecurityManagerS0?.StoreNonceFrom(node.Id, nonce.Nonce);
                 return SupervisionStatus.Success;
 
-            case MultilevelSwitchSet set:
-                StoreValue(node, new ValueUpdate(new ValueId(CommandClasses.MultilevelSwitch, command.EndpointIndex, "event"), (int)set.TargetValue,
-                    new ValueMetadata { Kind = ValueKind.Number, Label = "Event value", Min = 0, Max = 255, Stateless = true }, IsEvent: true));
-                return SupervisionStatus.Success;
             case MultilevelSwitchStartLevelChange:
                 return Notify(node, NodeNotifications.LevelChangeStarted, command);
             case MultilevelSwitchStopLevelChange:
@@ -158,7 +154,7 @@ public sealed partial class ZWaveDriver
                     : NodeNotifications.CredentialLearnCompleted, command);
 
             // Their values are stored or raised as events; nothing more to do.
-            case NoOperation or BasicSet or BinarySwitchSet or ThermostatModeSet or CentralSceneNotification or EntryControlNotification
+            case NoOperation or BasicSet or BinarySwitchSet or MultilevelSwitchSet or ThermostatModeSet or CentralSceneNotification or EntryControlNotification
                 or SceneActivationSet or WakeUpNotification or InclusionControllerComplete:
                 return SupervisionStatus.Success;
             default:

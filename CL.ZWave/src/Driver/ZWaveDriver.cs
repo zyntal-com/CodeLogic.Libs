@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using CL.ZWave.Cc;
+using CL.ZWave.Cc.Application;
 using CL.ZWave.Cc.Encapsulation;
 using CL.ZWave.Cc.Management;
 using CL.ZWave.Controller;
@@ -633,6 +634,18 @@ public sealed partial class ZWaveDriver : IAsyncDisposable
         return null;
     }
 
+    private bool IsAwaited(CommandClass inner, CommandClass outer)
+    {
+        lock (_waiterLock)
+        {
+            return _waiters.Exists(w =>
+            {
+                try { return w.Match(inner, outer); }
+                catch (Exception ex) when (ex is not OutOfMemoryException) { return false; } // reported when it is delivered
+            });
+        }
+    }
+
     private bool Deliver(CommandClass inner, CommandClass outer)
     {
         Waiter? hit = null;
@@ -793,7 +806,10 @@ public sealed partial class ZWaveDriver : IAsyncDisposable
         var outcome = SupervisionStatus.Success;
         foreach (var received in commands)
         {
-            if (Collect(received, cc) is not { } command)
+            var command = Collect(received, cc);
+            // "Unknown event" as the answer to a Get means that there is no notification: idle.
+            if (command is NotificationReport { NotificationEvent: 0xFE } none && IsAwaited(none, cc)) command = none.AsGetResponse();
+            if (command is null)
             {
                 TraceCommand(TraceDirection.In, received);
                 continue;

@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using CL.ZWave.Cc;
+using CL.ZWave.Cc.Application;
 using CL.ZWave.Cc.Management;
 using CL.ZWave.Cc.Specialized;
 using CL.ZWave.Core;
@@ -329,6 +330,10 @@ public static class NetworkCache
         DeviceClass dc => ("deviceClass", new JsonArray(dc.Basic, dc.Generic, dc.Specific)),
         Duration d => ("duration", new JsonArray((int)d.Kind, (int)d.Value.TotalSeconds)),
         IReadOnlyList<bool> bools => ("bool[]", new JsonArray([.. bools.Select(b => (JsonNode)b)])),
+        IReadOnlyDictionary<int, ConfigurationParameterInfo> parameters => ("parameters", new JsonArray([.. parameters.Values.Select(p => (JsonNode)new JsonArray(
+            p.Parameter, p.ValueSize, (int)p.Format, p.IsAdvanced, p.NoBulkSupport, p.RequiresReInclusion, new JsonArray([.. p.BitMasks.Select(m => (JsonNode)m)])))])),
+        IReadOnlyDictionary<int, IReadOnlyList<CentralSceneKey>> keys => ("sceneKeys", new JsonObject(keys.Select(k =>
+            KeyValuePair.Create(k.Key.ToString(CultureInfo.InvariantCulture), (JsonNode?)new JsonArray([.. k.Value.Select(x => (JsonNode)(int)x)]))))),
         AssociationGroupInfo g => ("agiInfo", new JsonArray(g.Mode, g.Profile, g.EventCode)),
         IReadOnlyDictionary<CommandClasses, IReadOnlyList<byte>> issued => ("agiCommands", new JsonObject(issued.Select(c =>
             KeyValuePair.Create(((ushort)c.Key).ToString(CultureInfo.InvariantCulture), (JsonNode?)Convert.ToHexString([.. c.Value]))))),
@@ -357,6 +362,10 @@ public static class NetworkCache
         "deviceClass" => new DeviceClass((byte)value![0]!, (byte)value[1]!, (byte)value[2]!),
         "duration" => new Duration((DurationKind)(byte)(int)value![0]!, TimeSpan.FromSeconds((int)value[1]!)),
         "bool[]" => value!.AsArray().Select(v => (bool)v!).ToArray(),
+        "parameters" => value!.AsArray().Select(p => p!.AsArray()).Select(p => new ConfigurationParameterInfo((int)p[0]!, (int)p[1]!,
+            (ConfigValueFormat)(byte)(int)p[2]!, (bool?)p[3], (bool?)p[4], (bool?)p[5], [.. p[6]!.AsArray().Select(m => (long)m!)])).ToDictionary(p => p.Parameter),
+        "sceneKeys" => value!.AsObject().ToDictionary(k => int.Parse(k.Key, CultureInfo.InvariantCulture),
+            k => (IReadOnlyList<CentralSceneKey>)[.. k.Value!.AsArray().Select(x => (CentralSceneKey)(byte)(int)x!)]),
         "agiInfo" => new AssociationGroupInfo((byte)(int)value![0]!, (ushort)(int)value[1]!, (ushort)(int)value[2]!),
         "agiCommands" => value!.AsObject().ToDictionary(c => (CommandClasses)ushort.Parse(c.Key, CultureInfo.InvariantCulture),
             c => (IReadOnlyList<byte>)Convert.FromHexString((string)c.Value!)),

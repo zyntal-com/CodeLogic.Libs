@@ -1,6 +1,4 @@
 using System.Collections.Concurrent;
-using System.Globalization;
-using System.Text.RegularExpressions;
 using CL.ZWave.Cc;
 using CL.ZWave.Cc.Application;
 using CL.ZWave.Cc.Management;
@@ -18,7 +16,7 @@ public sealed partial class ZWaveDriver
     [
         CommandClasses.BarrierOperator, CommandClasses.Basic, CommandClasses.BinarySwitch, CommandClasses.ColorSwitch, CommandClasses.Configuration,
         CommandClasses.DoorLock, CommandClasses.EntryControl, CommandClasses.HumidityControlMode, CommandClasses.HumidityControlSetpoint,
-        CommandClasses.Lock, CommandClasses.MultilevelSwitch, CommandClasses.Protection, CommandClasses.SoundSwitch, CommandClasses.ThermostatFanMode,
+        CommandClasses.Lock, CommandClasses.Meter, CommandClasses.MultilevelSwitch, CommandClasses.Protection, CommandClasses.SoundSwitch, CommandClasses.ThermostatFanMode,
         CommandClasses.ThermostatMode, CommandClasses.ThermostatSetpoint, CommandClasses.UserCode, CommandClasses.WakeUp, CommandClasses.WindowCovering,
     ];
 
@@ -86,7 +84,7 @@ public sealed partial class ZWaveDriver
     /// <summary>
     /// After a value was set: stores what is known now and reads the rest back (zwave-js set value hooks).
     /// </summary>
-    private void AfterSet(ZWaveNode node, CcDefinition definition, ValueId id, object? value, bool confirmed, ValueSetOptions? options)
+    private void AfterSet(ZWaveNode node, CcDefinition definition, CommandClass command, ValueId id, object? value, bool confirmed, ValueSetOptions? options)
     {
         var restores = id.Property == "restorePrevious";
         var isLevel = id.CommandClass is CommandClasses.Basic or CommandClasses.MultilevelSwitch or CommandClasses.WindowCovering;
@@ -95,35 +93,51 @@ public sealed partial class ZWaveDriver
         var target = restores ? id with { Property = "targetValue" } : id;
         var current = definition.CurrentValueFor?.Invoke(target);
 
-        // The lock decides whether it takes a user code, so only what it reports counts.
-        if (id.CommandClass == CommandClasses.UserCode)
+        switch (id.CommandClass)
         {
-            ScheduleVerification(node, id, value, TimeSpan.Zero);
-            return;
+            case CommandClasses.UserCode or CommandClasses.Protection:
+                // The node decides whether it takes these, so only what it reports counts.
+                ScheduleVerification(node, id, value, TimeSpan.Zero);
+                return;
+            case CommandClasses.Meter:
+                foreach (var reading in MeterCc.ValuesAfterReset(id, node.Values))
+                {
+                    if (confirmed) StoreValue(node, reading, ValueSource.Set);
+                    else ScheduleVerification(node, reading.Id, reading.Value, TimeSpan.Zero);
+                }
+                return;
+            case CommandClasses.ColorSwitch when command is ColorSwitchSet colors:
+                // One color can be written as a channel, all channels or a hex string: keep them alike.
+                foreach (var update in ColorSwitchCc.ValuesAfterSet(colors, id.Endpoint, node.GetValue)) StoreValue(node, update, ValueSource.Set);
+                if (!confirmed) ScheduleVerification(node, definition.CurrentValueFor?.Invoke(id) ?? id, null, Transition(options));
+                return;
         }
         if (!restores) StoreValue(node, new ValueUpdate(id, value), ValueSource.Set);
         // A door that did not confirm may be blocked: do not show it as closed.
-        var trust = confirmed || id.CommandClass != CommandClasses.BarrierOperator;
+        // Motors take their time, so they are read back even when they accepted the command.
+        var slow = IsSlowActuator(node, id.Endpoint) && NodeInterview.ActuatorCcs.Contains(id.CommandClass);
+        var trust = !slow && (confirmed || id.CommandClass != CommandClasses.BarrierOperator);
         if (current is { } c && !unknownLevel && trust) StoreValue(node, new ValueUpdate(c, value), ValueSource.Set);
         if (id == SoundSwitchCc.ToneIdValue(id.Endpoint)) ScheduleToneEnd(node, id, value);
 
-        if (!confirmed || unknownLevel)
-            ScheduleVerification(node, current ?? target, unknownLevel ? null : value,
-                options?.TransitionDuration is { Kind: DurationKind.Time } d ? d.Value : TimeSpan.Zero);
+        if (!confirmed || unknownLevel || slow) ScheduleVerification(node, current ?? target, unknownLevel ? null : value, Transition(options));
     }
 
-    [GeneratedRegex(@"\((\d+) sec\)$")]
-    private static partial Regex ToneDuration();
+    private static TimeSpan Transition(ValueSetOptions? options) =>
+        options?.TransitionDuration is { Kind: DurationKind.Time } d ? d.Value : TimeSpan.Zero;
 
-    // Sirens do not report the end of a tone: go back to "off" after its length, which the interview put in the label.
+    // Device classes of motors (zwave-js isSlowActuator).
+    private static bool IsSlowActuator(ZWaveNode node, byte endpoint) =>
+        (endpoint == 0 ? node.DeviceClass : node.GetValue(Cc.Encapsulation.MultiChannelCc.EndpointDeviceClass(endpoint)) as DeviceClass?) is { Generic: 0x09 }
+            or { Generic: 0x11, Specific: 0x03 or 0x05 or 0x06 or 0x07 };
+
+    // Sirens do not report the end of a tone: go back to "off" after its length.
     private void ScheduleToneEnd(ZWaveNode node, ValueId id, object? tone)
     {
         var key = (node.Id, id.Endpoint);
         if (_toneTimers.TryRemove(key, out var old)) old.Cancel();
         if (!IsNumber(tone) || Cch.ToInt(tone) is not (> 0 and var toneId) || _cts is not { } cts) return;
-        if (node.GetMetadata(id)?.States?.GetValueOrDefault(toneId) is not { } label || ToneDuration().Match(label) is not { Success: true } m) return;
-        var seconds = int.Parse(m.Groups[1].ValueSpan, CultureInfo.InvariantCulture);
-        if (seconds == 0) return;
+        if (node.GetValue(SoundSwitchCc.ToneDurationValue(toneId, id.Endpoint)) is not { } length || Cch.ToInt(length) is not (> 0 and var seconds)) return;
         var mine = CancellationTokenSource.CreateLinkedTokenSource(cts.Token);
         _toneTimers[key] = mine;
         var token = mine.Token;

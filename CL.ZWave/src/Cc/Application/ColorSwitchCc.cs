@@ -451,7 +451,7 @@ public sealed class ColorSwitchReport(ColorComponent colorComponent, byte curren
     /// red, green and blue, "hexColor" (zwave-js <c>persistValues</c>).
     /// </summary>
     /// <param name="storedValue">Reads a stored value of the node.</param>
-    public IEnumerable<ValueUpdate> GetValues(Func<ValueId, object?> storedValue)
+    public override IEnumerable<ValueUpdate> GetValues(Func<ValueId, object?> storedValue)
     {
         ArgumentNullException.ThrowIfNull(storedValue);
         return GetValues().Concat(ColorSwitchCc.CompoundValues(storedValue, EndpointIndex, this));

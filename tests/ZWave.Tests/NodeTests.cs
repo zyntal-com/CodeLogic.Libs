@@ -377,7 +377,7 @@ public class NodeTests
         node.SetValue(new ValueId(CommandClasses.ThermostatSetpoint, 0, "setpoint", "1"), 23.5);
         node.SetValue(new ValueId(CommandClasses.MultiChannel, 0, "endpointIndizes"), new byte[] { 1, 2 });
         node.SetValue(new ValueId(CommandClasses.MultiChannel, 1, "endpointCCs"), new[] { CommandClasses.BinarySwitch });
-        node.SetValue(new ValueId(CommandClasses.Basic, 0, "duration"), Duration.Unknown); // not cacheable: dropped
+        node.SetValue(new ValueId(CommandClasses.Basic, 0, "duration"), new object()); // not cacheable: dropped
 
         var json = NetworkCache.Serialize(0xC0FFEE01, [node]);
         var restored = Assert.Single(NetworkCache.Deserialize(json, 0xC0FFEE01).ValueOrThrow());

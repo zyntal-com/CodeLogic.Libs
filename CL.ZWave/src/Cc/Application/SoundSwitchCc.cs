@@ -86,6 +86,8 @@ public static class SoundSwitchCc
         [TonePlayReport] = SoundSwitchTonePlayReport.Parse,
     })
     {
+        // Used for the next tone.
+        StoreOnly = (id, _) => id.Property == "volume",
         Interviewer = new Interview(),
         SetValue = (id, value, options) => id.Property switch
         {
@@ -315,7 +317,7 @@ public sealed class SoundSwitchConfigurationReport(byte defaultToneId, byte defa
 
     /// <summary>The values; metadata that already lists the node's tones (from the interview) is kept.</summary>
     /// <param name="storedValue">Reads a stored value of the node.</param>
-    public IEnumerable<ValueUpdate> GetValues(Func<ValueId, object?> storedValue) => SoundSwitchCc.KeepToneMetadata(GetValues(), storedValue, EndpointIndex);
+    public override IEnumerable<ValueUpdate> GetValues(Func<ValueId, object?> storedValue) => SoundSwitchCc.KeepToneMetadata(GetValues(), storedValue, EndpointIndex);
 
     internal static SoundSwitchConfigurationReport Parse(CcFrame frame, CcContext context)
     {
@@ -392,7 +394,7 @@ public sealed class SoundSwitchTonePlayReport(byte toneId, byte? volume = null) 
 
     /// <summary>The values; metadata that already lists the node's tones (from the interview) is kept.</summary>
     /// <param name="storedValue">Reads a stored value of the node.</param>
-    public IEnumerable<ValueUpdate> GetValues(Func<ValueId, object?> storedValue) => SoundSwitchCc.KeepToneMetadata(GetValues(), storedValue, EndpointIndex);
+    public override IEnumerable<ValueUpdate> GetValues(Func<ValueId, object?> storedValue) => SoundSwitchCc.KeepToneMetadata(GetValues(), storedValue, EndpointIndex);
 
     internal static SoundSwitchTonePlayReport Parse(CcFrame frame, CcContext context)
     {

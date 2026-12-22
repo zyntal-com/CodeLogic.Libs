@@ -786,8 +786,12 @@ public sealed class ConfigurationBulkGet : CcGet<ConfigurationBulkReport>
 /// <param name="defaultValues">The values are the defaults.</param>
 /// <param name="isHandshakeResponse">Answer to a Bulk Set with handshake.</param>
 public sealed class ConfigurationBulkReport(IReadOnlyDictionary<int, long> values, int valueSize, byte reportsToFollow = 0,
-    bool defaultValues = false, bool isHandshakeResponse = false) : CommandClass
+    bool defaultValues = false, bool isHandshakeResponse = false) : CommandClass, IPartialReport
 {
+    int IPartialReport.PartialSession => 0;
+
+    CommandClass IPartialReport.Merge(IReadOnlyList<CommandClass> segments) => Merge([.. segments.Cast<ConfigurationBulkReport>()]);
+
     /// <summary>Values by parameter.</summary>
     public IReadOnlyDictionary<int, long> Values => values;
 
@@ -844,7 +848,7 @@ public sealed class ConfigurationBulkReport(IReadOnlyDictionary<int, long> value
     /// parameters with bit fields are stored as their partial values.
     /// </summary>
     /// <param name="storedValue">Reads a stored value of the node.</param>
-    public IEnumerable<ValueUpdate> GetValues(Func<ValueId, object?> storedValue)
+    public override IEnumerable<ValueUpdate> GetValues(Func<ValueId, object?> storedValue)
     {
         ArgumentNullException.ThrowIfNull(storedValue);
         var infos = storedValue(ConfigurationCc.ParameterInfoValue(EndpointIndex)) as IReadOnlyDictionary<int, ConfigurationParameterInfo>;
@@ -896,8 +900,12 @@ public sealed class ConfigurationNameGet(int parameter) : CcGet<ConfigurationNam
 /// <param name="parameter">The parameter.</param>
 /// <param name="name">The name (this segment).</param>
 /// <param name="reportsToFollow">Reports still to come.</param>
-public sealed class ConfigurationNameReport(int parameter, string name, byte reportsToFollow = 0) : CommandClass
+public sealed class ConfigurationNameReport(int parameter, string name, byte reportsToFollow = 0) : CommandClass, IPartialReport
 {
+    int IPartialReport.PartialSession => parameter;
+
+    CommandClass IPartialReport.Merge(IReadOnlyList<CommandClass> segments) => Merge([.. segments.Cast<ConfigurationNameReport>()]);
+
     private string? _rawName;
 
     /// <summary>The parameter.</summary>
@@ -965,8 +973,12 @@ public sealed class ConfigurationInfoGet(int parameter) : CcGet<ConfigurationInf
 /// <param name="parameter">The parameter.</param>
 /// <param name="info">The description (this segment).</param>
 /// <param name="reportsToFollow">Reports still to come.</param>
-public sealed class ConfigurationInfoReport(int parameter, string info, byte reportsToFollow = 0) : CommandClass
+public sealed class ConfigurationInfoReport(int parameter, string info, byte reportsToFollow = 0) : CommandClass, IPartialReport
 {
+    int IPartialReport.PartialSession => parameter;
+
+    CommandClass IPartialReport.Merge(IReadOnlyList<CommandClass> segments) => Merge([.. segments.Cast<ConfigurationInfoReport>()]);
+
     private string? _rawInfo;
 
     /// <summary>The parameter.</summary>

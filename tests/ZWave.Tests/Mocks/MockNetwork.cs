@@ -248,6 +248,9 @@ internal sealed class MockNode
     /// <summary>Answers a received (innermost) command; return the replies.</summary>
     public Func<CommandClass, IEnumerable<CommandClass>> Handler { get; set; } = _ => [];
 
+    /// <summary>How the node answers supervised commands.</summary>
+    public SupervisionStatus SupervisionAnswer { get; set; } = SupervisionStatus.Success;
+
     /// <summary>Everything the node decoded (innermost commands).</summary>
     public RecordedList<CommandClass> Received { get; } = [];
 
@@ -300,7 +303,7 @@ internal sealed class MockNode
         if (current is CL.ZWave.Cc.Management.WakeUpNoMoreInformation) Awake = false;
 
         var replies = Handler(current).ToList();
-        if (supervision is not null) replies.Add(new SupervisionReport(supervision.SessionId, SupervisionStatus.Success));
+        if (supervision is not null) replies.Add(new SupervisionReport(supervision.SessionId, SupervisionAnswer));
         foreach (var reply in replies) Reply(reply, endpoint, security);
     }
 

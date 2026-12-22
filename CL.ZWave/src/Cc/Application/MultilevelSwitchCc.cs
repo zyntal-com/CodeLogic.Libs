@@ -295,7 +295,7 @@ public sealed class MultilevelSwitchReport(int? currentValue, int? targetValue =
     /// first parameter) instead.
     /// </summary>
     /// <param name="storedValue">Reads a stored value of the node.</param>
-    public IEnumerable<ValueUpdate> GetValues(Func<ValueId, object?> storedValue)
+    public override IEnumerable<ValueUpdate> GetValues(Func<ValueId, object?> storedValue)
     {
         ArgumentNullException.ThrowIfNull(storedValue);
         if (Group1Helpers.IntList(storedValue(Specialized.WindowCoveringCc.SupportedParameters(EndpointIndex))) is not { Count: > 0 } parameters)

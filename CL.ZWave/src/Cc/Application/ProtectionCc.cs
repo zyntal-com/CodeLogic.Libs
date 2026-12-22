@@ -332,7 +332,7 @@ public sealed class ProtectionReport(LocalProtectionState local, RfProtectionSta
 
     /// <summary>The values; their metadata names only the states the node is known to support.</summary>
     /// <param name="storedValue">Reads a stored value of the node.</param>
-    public IEnumerable<ValueUpdate> GetValues(Func<ValueId, object?> storedValue)
+    public override IEnumerable<ValueUpdate> GetValues(Func<ValueId, object?> storedValue)
     {
         ArgumentNullException.ThrowIfNull(storedValue);
         return Values();
