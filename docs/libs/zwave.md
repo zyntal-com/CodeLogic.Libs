@@ -97,6 +97,7 @@ Each entry in `controllers`:
 | `refreshOnConnect` | `true` | Read the changing values of every node after start-up and after a reconnect ([state](#value-state)). |
 | `refreshStaleValues` | `true` | Read battery (after 7 days), meter, sensor and notification values (after 6 hours) that were not reported for that long ([state](#value-state)). |
 | `lookupUserIdInNotificationEvents` | `false` | Add the stored user status and code to notifications that name a user ([locks](#users-and-codes-on-locks)). |
+| `bootloaderMode` | `recover` | A 700/800-series stick found in its bootloader: `recover` starts its firmware, `allow` also connects when there is none so that one can be [flashed](#firmware-of-the-stick), `stay` leaves it there. |
 | `advertiseNodeInformation` | `true` | Tell the stick at every connect what to show other nodes about the controller. It writes that to the stick, which uses it after its next restart. |
 | `useCache` | `true` | Keep interview results between restarts. |
 | `reportTimeoutMs` | 1000 | How long to wait for a node's report. |
@@ -166,6 +167,8 @@ information as .NET events (`ValueChanged`, `ValueNotification`, `NodeStatusChan
 | `ZWaveValueNotificationEvent` | A stateless event value, e.g. Central Scene key presses. |
 | `ZWaveNodeNotificationEvent` | Something that is not a value: a low battery, dimming by a button, a user or credential changed on a lock, a link test. `Name` is one of `NodeNotifications`, `Command` has the details (it may hold a credential: do not log its data). |
 | `ZWaveIdentifyRequestedEvent` | A node asks the controller to identify itself, for example by blinking a light. |
+| `ZWaveControllerModeEvent` | The stick entered or left its bootloader, or did not come back after a restart. |
+| `ZWaveControllerFirmwareProgressEvent`, `ZWaveControllerFirmwareFinishedEvent` | A firmware update of the stick. |
 | `ZWaveAccessControlEvent` | A user or credential of a lock was added, changed or deleted, or learning one went on. |
 | `ZWaveNodeAddedEvent`, `ZWaveNodeRemovedEvent` | Inclusion, exclusion, another controller, or a device that was reset changed the network. |
 | `ZWaveFeatureEvent` | A [device-file feature](#features) reported something, e.g. `credentialRead` when a keypad read a tag. |
@@ -409,6 +412,28 @@ var run = await zwave.HealNetworkAsync(new HealOptions { OnlyFlagged = true }); 
 | `ZWaveNeighborsRefreshedEvent` | The neighbour tables were read; lists the nodes found to have moved. |
 | `ZWaveNodeMovedEvent` | A node is thought to have moved. |
 | `ZWaveHealProgressEvent` | A heal run made progress. |
+
+## Firmware of the stick
+
+```csharp
+var file = await File.ReadAllBytesAsync("ZST39_v1.40.gbl");
+var r = await controller.UpdateControllerFirmwareAsync("ZST39_v1.40.gbl", file, new Progress<ControllerFirmwareUpdateProgress>(p => Show(p.Progress)));
+
+if (r.IsFailure) { /* it could not start, or was cancelled */ }
+else if (!r.Value!.Success) { /* it failed: see Status, Message and Mode */ }
+```
+
+700/800-series sticks take a `.gbl` file through their bootloader; 500-series sticks take the image into their memory. The driver
+picks the right way. Commands to nodes wait meanwhile, and the library connects again afterwards.
+
+> [!WARNING]
+> The file must be made for exactly this stick. The bootloader erases the old firmware with the first block, so after a failed or
+> cancelled update the stick has no working firmware until an update succeeds. The file format is checked before anything is erased;
+> whether the file fits the stick is checked by the bootloader, which is after that.
+
+`Mode` tells what the stick runs. In the bootloader (`SerialMode.Bootloader`) only a firmware can be sent. After a failed update, start
+another one; the library keeps the stick reachable for that. If the application was restarted in between, set `bootloaderMode` to
+`allow` first. `EnterBootloaderAsync` and `LeaveBootloaderAsync` do the steps by hand.
 
 ## Network cache
 

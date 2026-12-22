@@ -22,6 +22,8 @@ implements are here, with the same versions and commands. Product-specific behav
   also encrypted with S2. The result says what happened per node.
 - **Access control:** `GetAccessControl` gives one API for users, codes and other credentials on locks, for both User Credential
   and User Code, with `ZWaveAccessControlEvent` for changes. New option `lookupUserIdInNotificationEvents`, off.
+- **Firmware of the stick:** `UpdateControllerFirmwareAsync` updates 700/800-series sticks through their bootloader and 500-series
+  sticks as before. A stick found in its bootloader is started again (`bootloaderMode`); `Mode` tells what it runs.
 - `ValueMetadata.MinLength` and `MaxLength` for codes and hex colors.
 - `ScanConfigurationParametersAsync` finds the parameters of devices with Configuration version 1 or 2.
 - The controller's own associations are kept in the network cache.
@@ -59,6 +61,7 @@ implements are here, with the same versions and commands. Product-specific behav
 - A command that a device works on for long, like moving a blind, no longer blocks the commands to other nodes.
 - Long Range nodes get frames up to their own maximum size, and a frame just too long for an explorer frame is sent without it.
 - A busy node is asked again after the time it names; a node that rejects a command gives an error at once.
+- After a reconnect, the health, polling and refresh loops of the old connection stop.
 - Many smaller differences in optional fields, reserved values and stored states.
 
 ## 5.0 dependency updates (December 2026)
@@ -158,8 +161,8 @@ comes from JSON device files that the application supplies.
     series), `FirmwareUpdateNVM`.
   - `ZWaveDriver.BackupNvmRawAsync` and `RestoreNvmRawAsync` (destructive), with chunked transfer and progress; the
     radio is off meanwhile and the controller restarts afterwards. The low-level `ExternalNvm*` methods are public too.
-  - `ZWaveDriver.FirmwareUpdateOtw500Async`: OTW update of 500-series controllers. 700/800-series OTW through the
-    bootloader and NVM content conversion (zwave-js `nvmedit`) are not included.
+  - `ZWaveDriver.FirmwareUpdateOtw500Async`: OTW update of 500-series controllers. See above for the
+    700/800 series.
 
 - **Network maintenance:**
   - `ZWaveDriver.RequestNodeNeighborUpdateAsync`, `GetNodeNeighborsAsync` and `RebuildNodeRoutesAsync`.
