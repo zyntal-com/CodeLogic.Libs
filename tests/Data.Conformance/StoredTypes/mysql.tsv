@@ -1,0 +1,380 @@
+DateOnly	0001-01-01	[0001-01-01]
+DateOnly	0001-01-01	reads 0001-01-01
+DateOnly	1900-01-01	[1900-01-01]
+DateOnly	1900-01-01	reads 1900-01-01
+DateOnly	2024-02-29	[2024-02-29]
+DateOnly	2024-02-29	reads 2024-02-29
+DateOnly	9999-12-31	[9999-12-31]
+DateOnly	9999-12-31	reads 9999-12-31
+DateOnly	COLUMN	date
+DateTime	0001-01-01T00:00:00.0000000	[0001-01-01 00:00:00.000000]
+DateTime	0001-01-01T00:00:00.0000000	reads 0001-01-01T00:00:00.0000000Z
+DateTime	1900-01-01T00:00:00.0000000Z	[1900-01-01 00:00:00.000000]
+DateTime	1900-01-01T00:00:00.0000000Z	reads 1900-01-01T00:00:00.0000000Z
+DateTime	2026-03-04T05:06:07.0000000Z	[2026-03-04 05:06:07.000000]
+DateTime	2026-03-04T05:06:07.0000000Z	reads 2026-03-04T05:06:07.0000000Z
+DateTime	2026-03-04T05:06:07.1234567Z	[2026-03-04 05:06:07.123456]
+DateTime	2026-03-04T05:06:07.1234567Z	reads 2026-03-04T05:06:07.1234560Z
+DateTime	2026-07-04T05:06:07.0000000	[2026-07-04 05:06:07.000000]
+DateTime	2026-07-04T05:06:07.0000000	reads 2026-07-04T05:06:07.0000000Z
+DateTime	9999-12-31T23:59:59.9999999	[9999-12-31 23:59:59.999999]
+DateTime	9999-12-31T23:59:59.9999999	reads 9999-12-31T23:59:59.9999990Z
+DateTime	COLUMN	datetime(6)
+DateTime Precision=0	2026-03-04T05:06:07.0000000Z	[2026-03-04 05:06:07]
+DateTime Precision=0	2026-03-04T05:06:07.0000000Z	reads 2026-03-04T05:06:07.0000000Z
+DateTime Precision=0	2026-03-04T05:06:07.7000000Z	[2026-03-04 05:06:08]
+DateTime Precision=0	2026-03-04T05:06:07.7000000Z	reads 2026-03-04T05:06:08.0000000Z
+DateTime Precision=0	COLUMN	datetime
+DateTime Precision=3	2026-03-04T05:06:07.1236567Z	[2026-03-04 05:06:07.124]
+DateTime Precision=3	2026-03-04T05:06:07.1236567Z	reads 2026-03-04T05:06:07.1240000Z
+DateTime Precision=3	COLUMN	datetime(3)
+DateTimeOffset	0001-01-01T00:00:00.0000000+00:00	[0001-01-01 00:00:00.000000]
+DateTimeOffset	0001-01-01T00:00:00.0000000+00:00	reads 0001-01-01T00:00:00.0000000+00:00
+DateTimeOffset	2026-03-04T05:06:07.0000000+00:00	[2026-03-04 05:06:07.000000]
+DateTimeOffset	2026-03-04T05:06:07.0000000+00:00	reads 2026-03-04T05:06:07.0000000+00:00
+DateTimeOffset	2026-03-04T05:06:07.0000000+02:00	[2026-03-04 03:06:07.000000]
+DateTimeOffset	2026-03-04T05:06:07.0000000+02:00	reads 2026-03-04T03:06:07.0000000+00:00
+DateTimeOffset	2026-03-04T05:06:07.1234567+00:00	[2026-03-04 05:06:07.123456]
+DateTimeOffset	2026-03-04T05:06:07.1234567+00:00	reads 2026-03-04T05:06:07.1234560+00:00
+DateTimeOffset	2026-03-04T23:06:07.0000000-09:30	[2026-03-05 08:36:07.000000]
+DateTimeOffset	2026-03-04T23:06:07.0000000-09:30	reads 2026-03-05T08:36:07.0000000+00:00
+DateTimeOffset	9999-12-31T23:59:59.9999999+00:00	[9999-12-31 23:59:59.999999]
+DateTimeOffset	9999-12-31T23:59:59.9999999+00:00	reads 9999-12-31T23:59:59.9999990+00:00
+DateTimeOffset	COLUMN	datetime(6)
+DateTimeOffset Precision=3	2026-03-04T05:06:07.1236567+00:00	[2026-03-04 05:06:07.124]
+DateTimeOffset Precision=3	2026-03-04T05:06:07.1236567+00:00	reads 2026-03-04T05:06:07.1240000+00:00
+DateTimeOffset Precision=3	COLUMN	datetime(3)
+Guid	00000000-0000-0000-0000-000000000000	0x00000000000000000000000000000000
+Guid	00000000-0000-0000-0000-000000000000	reads 00000000-0000-0000-0000-000000000000
+Guid	00112233-4455-6677-8899-aabbccddeeff	0x00112233445566778899AABBCCDDEEFF
+Guid	00112233-4455-6677-8899-aabbccddeeff	reads 00112233-4455-6677-8899-aabbccddeeff
+Guid	COLUMN	binary(16)
+Guid	ffffffff-ffff-ffff-ffff-ffffffffffff	0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF
+Guid	ffffffff-ffff-ffff-ffff-ffffffffffff	reads ffffffff-ffff-ffff-ffff-ffffffffffff
+Guid text converter	00000000-0000-0000-0000-000000000000	[00000000-0000-0000-0000-000000000000]
+Guid text converter	00000000-0000-0000-0000-000000000000	reads 00000000-0000-0000-0000-000000000000
+Guid text converter	00112233-4455-6677-8899-aabbccddeeff	[00112233-4455-6677-8899-aabbccddeeff]
+Guid text converter	00112233-4455-6677-8899-aabbccddeeff	reads 00112233-4455-6677-8899-aabbccddeeff
+Guid text converter	COLUMN	char(36) utf8mb4_unicode_ci
+TimeOnly	00:00:00.0000000	[00:00:00.000000]
+TimeOnly	00:00:00.0000000	reads 00:00:00.0000000
+TimeOnly	01:02:03.0000000	[01:02:03.000000]
+TimeOnly	01:02:03.0000000	reads 01:02:03.0000000
+TimeOnly	12:03:27.1234567	[12:03:27.123456]
+TimeOnly	12:03:27.1234567	reads 12:03:27.1234560
+TimeOnly	23:59:59.9999999	[23:59:59.999999]
+TimeOnly	23:59:59.9999999	reads 23:59:59.9999990
+TimeOnly	COLUMN	time(6)
+TimeOnly Precision=0	01:02:03.0000000	[01:02:03]
+TimeOnly Precision=0	01:02:03.0000000	reads 01:02:03.0000000
+TimeOnly Precision=0	01:02:03.7000000	[01:02:04]
+TimeOnly Precision=0	01:02:03.7000000	reads 01:02:04.0000000
+TimeOnly Precision=0	COLUMN	time
+TimeSpan	-00:05:00	[-00:05:00.000000]
+TimeSpan	-00:05:00	reads -00:05:00
+TimeSpan	00:00:00	[00:00:00.000000]
+TimeSpan	00:00:00	reads 00:00:00
+TimeSpan	00:05:00	[00:05:00.000000]
+TimeSpan	00:05:00	reads 00:05:00
+TimeSpan	01:02:03.0000001	[01:02:03.000000]
+TimeSpan	01:02:03.0000001	reads 01:02:03
+TimeSpan	1.01:00:00	[25:00:00.000000]
+TimeSpan	1.01:00:00	reads 1.01:00:00
+TimeSpan	10675199.02:48:05.4775807	REFUSED data.value_out_of_range
+TimeSpan	23:00:00	[23:00:00.000000]
+TimeSpan	23:00:00	reads 23:00:00
+TimeSpan	34.00:00:00	[816:00:00.000000]
+TimeSpan	34.00:00:00	reads 34.00:00:00
+TimeSpan	40.00:00:00	REFUSED data.value_out_of_range
+TimeSpan	COLUMN	time(6)
+TimeSpan MySQL limit	34.22:59:59	[838:59:59.000000]
+TimeSpan MySQL limit	34.22:59:59	reads 34.22:59:59
+TimeSpan MySQL limit	34.23:00:00	REFUSED data.value_out_of_range
+TimeSpan MySQL limit	COLUMN	time(6)
+TimeSpan ticks	-00:05:00	[-3000000000]
+TimeSpan ticks	-00:05:00	reads -00:05:00
+TimeSpan ticks	-10675199.02:48:05.4775808	[-9223372036854775808]
+TimeSpan ticks	-10675199.02:48:05.4775808	reads -10675199.02:48:05.4775808
+TimeSpan ticks	00:00:00	[0]
+TimeSpan ticks	00:00:00	reads 00:00:00
+TimeSpan ticks	10675199.02:48:05.4775807	[9223372036854775807]
+TimeSpan ticks	10675199.02:48:05.4775807	reads 10675199.02:48:05.4775807
+TimeSpan ticks	COLUMN	bigint
+bool	COLUMN	tinyint(1)
+bool	False	[0]
+bool	False	reads False
+bool	True	[1]
+bool	True	reads True
+byte	0	[0]
+byte	0	reads 0
+byte	127	[127]
+byte	127	reads 127
+byte	128	[128]
+byte	128	reads 128
+byte	255	[255]
+byte	255	reads 255
+byte	COLUMN	tinyint unsigned
+byte[]	0x	0x
+byte[]	0x	reads 0x
+byte[]	0x0000000000000000000000000000000000000000000000000000000000... (18002 characters)	0x0000000000000000000000000000000000000000000000000000000000... (18002 characters)
+byte[]	0x0000000000000000000000000000000000000000000000000000000000... (18002 characters)	reads 0x0000000000000000000000000000000000000000000000000000000000... (18002 characters)
+byte[]	0x0001FF	0x0001FF
+byte[]	0x0001FF	reads 0x0001FF
+byte[]	COLUMN	longblob
+byte[] Binary(16)	0x0102	0x0102
+byte[] Binary(16)	0x0102	reads 0x0102
+byte[] Binary(16)	COLUMN	varbinary(16)
+byte[] FixedBinary(4)	0x0102	0x01020000
+byte[] FixedBinary(4)	0x0102	reads 0x01020000
+byte[] FixedBinary(4)	0x01020304	0x01020304
+byte[] FixedBinary(4)	0x01020304	reads 0x01020304
+byte[] FixedBinary(4)	COLUMN	binary(4)
+char	' '	[]
+char	' '	reads ' '
+char	'A'	[A]
+char	'A'	reads 'A'
+char	'ø'	[ø]
+char	'ø'	reads 'ø'
+char	'中'	[中]
+char	'中'	reads '中'
+char	COLUMN	char(1) utf8mb4_unicode_ci
+decimal	-1.5	[-1.50]
+decimal	-1.5	reads -1.50
+decimal	0	[0.00]
+decimal	0	reads 0.00
+decimal	0.1	[0.10]
+decimal	0.1	reads 0.10
+decimal	1.005	[1.01]
+decimal	1.005	reads 1.01
+decimal	1234567890123.45	[1234567890123.45]
+decimal	1234567890123.45	reads 1234567890123.45
+decimal	1234567890123456.78	[1234567890123456.78]
+decimal	1234567890123456.78	reads 1234567890123456.78
+decimal	7	[7.00]
+decimal	7	reads 7.00
+decimal	99999999999999999	REFUSED data.value_out_of_range
+decimal	COLUMN	decimal(18,2)
+decimal(10,0)	-3	[-3]
+decimal(10,0)	-3	reads -3
+decimal(10,0)	2.5	[3]
+decimal(10,0)	2.5	reads 3
+decimal(10,0)	COLUMN	decimal(10,0)
+decimal(38,10)	-1234567890123456.7891	[-1234567890123456.7891000000]
+decimal(38,10)	-1234567890123456.7891	reads -1234567890123456.7891000000
+decimal(38,10)	0.0000000001	[0.0000000001]
+decimal(38,10)	0.0000000001	reads 0.0000000001
+decimal(38,10)	COLUMN	decimal(38,10)
+double	-1.5	[-1.5]
+double	-1.5	reads -1.5
+double	0	[0]
+double	0	reads 0
+double	0.1	[0.1]
+double	0.1	reads 0.1
+double	1.7976931348623157E+308	[1.7976931348623157e308]
+double	1.7976931348623157E+308	reads 1.7976931348623157E+308
+double	123456789.12345679	[123456789.12345679]
+double	123456789.12345679	reads 123456789.12345679
+double	5E-324	[5e-324]
+double	5E-324	reads 5E-324
+double	COLUMN	double
+double	Infinity	REFUSED data.value_out_of_range
+double	NaN	REFUSED data.value_out_of_range
+enum byte	COLUMN	tinyint unsigned
+enum byte	Z	[200]
+enum byte	Z	reads Z
+enum int	99	[99]
+enum int	99	reads 99
+enum int	A	[1]
+enum int	A	reads A
+enum int	B	[2]
+enum int	B	reads B
+enum int	COLUMN	int
+enum long	Big	[5000000000]
+enum long	Big	reads Big
+enum long	COLUMN	bigint
+enum name	A	[A]
+enum name	A	reads A
+enum name	B	[B]
+enum name	B	reads B
+enum name	COLUMN	varchar(255) utf8mb4_unicode_ci
+enum sbyte	COLUMN	tinyint
+enum sbyte	Neg	[-5]
+enum sbyte	Neg	reads Neg
+enum short	COLUMN	smallint
+enum short	Neg	[-300]
+enum short	Neg	reads Neg
+enum uint	Big	REFUSED data.value_out_of_range
+enum uint	COLUMN	int
+enum ushort	Big	REFUSED data.value_out_of_range
+enum ushort	COLUMN	smallint
+flags name	COLUMN	varchar(255) utf8mb4_unicode_ci
+flags name	X, Y	[X, Y]
+flags name	X, Y	reads X, Y
+float	-1.5	[-1.5]
+float	-1.5	reads -1.5
+float	0	[0]
+float	0	reads 0
+float	0.1	[0.1]
+float	0.1	reads 0.1
+float	1E-45	[1.4013e-45]
+float	1E-45	reads 1E-45
+float	3.4028235E+38	REFUSED data.value_out_of_range
+float	COLUMN	float
+float	Infinity	REFUSED data.value_out_of_range
+float	NaN	REFUSED data.value_out_of_range
+int	-2147483648	[-2147483648]
+int	-2147483648	reads -2147483648
+int	0	[0]
+int	0	reads 0
+int	2147483647	[2147483647]
+int	2147483647	reads 2147483647
+int	COLUMN	int
+long	-9223372036854775808	[-9223372036854775808]
+long	-9223372036854775808	reads -9223372036854775808
+long	0	[0]
+long	0	reads 0
+long	9223372036854775807	[9223372036854775807]
+long	9223372036854775807	reads 9223372036854775807
+long	COLUMN	bigint
+sbyte	-1	[-1]
+sbyte	-1	reads -1
+sbyte	-128	[-128]
+sbyte	-128	reads -128
+sbyte	127	[127]
+sbyte	127	reads 127
+sbyte	COLUMN	tinyint
+sbyte as SmallInt	-128	[-128]
+sbyte as SmallInt	-128	reads -128
+sbyte as SmallInt	127	[127]
+sbyte as SmallInt	127	reads 127
+sbyte as SmallInt	COLUMN	smallint
+short	-32768	[-32768]
+short	-32768	reads -32768
+short	0	[0]
+short	0	reads 0
+short	32767	[32767]
+short	32767	reads 32767
+short	COLUMN	smallint
+string	' lead'	[ lead]
+string	' lead'	reads ' lead'
+string	''	[]
+string	''	reads ''
+string	'A'	[A]
+string	'A'	reads 'A'
+string	'a'	[a]
+string	'a'	reads 'a'
+string	'it's \ "q" % _'	[it's \ "q" % _]
+string	'it's \ "q" % _'	reads 'it's \ "q" % _'
+string	'trail  '	[trail  ]
+string	'trail  '	reads 'trail  '
+string	'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx... (257 characters)	[xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx... (257 characters)
+string	'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx... (257 characters)	reads 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx... (257 characters)
+string	'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx... (258 characters)	REFUSED data.value_out_of_range
+string	'Ærø 😀'	[Ærø 😀]
+string	'Ærø 😀'	reads 'Ærø 😀'
+string	COLUMN	varchar(255) utf8mb4_unicode_ci
+string FixedString(4)	'ab'	[ab]
+string FixedString(4)	'ab'	reads 'ab'
+string FixedString(4)	'abcd'	[abcd]
+string FixedString(4)	'abcd'	reads 'abcd'
+string FixedString(4)	COLUMN	char(4) utf8mb4_unicode_ci
+string Json	'[]'	[[]]
+string Json	'[]'	reads '[]'
+string Json	'{"b":1,  "a":[1.50,null]}'	[{"a": [1.5, null], "b": 1}]
+string Json	'{"b":1,  "a":[1.50,null]}'	reads '{"a": [1.5, null], "b": 1}'
+string Json	COLUMN	json
+string Text	't'	[t]
+string Text	't'	reads 't'
+string Text	COLUMN	longtext utf8mb4_unicode_ci
+string Xml	'<a><b>x</b></a>'	[<a><b>x</b></a>]
+string Xml	'<a><b>x</b></a>'	reads '<a><b>x</b></a>'
+string Xml	COLUMN	longtext utf8mb4_unicode_ci
+string unbounded	''	[]
+string unbounded	''	reads ''
+string unbounded	'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx... (100002 characters)	[xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx... (100002 characters)
+string unbounded	'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx... (100002 characters)	reads 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx... (100002 characters)
+string unbounded	COLUMN	longtext utf8mb4_unicode_ci
+typed id Guid	COLUMN	binary(16)
+typed id Guid	LockGuidId { Value = 00112233-4455-6677-8899-aabbccddeeff }	0x00112233445566778899AABBCCDDEEFF
+typed id Guid	LockGuidId { Value = 00112233-4455-6677-8899-aabbccddeeff }	reads LockGuidId { Value = 00112233-4455-6677-8899-aabbccddeeff }
+typed id long	COLUMN	bigint
+typed id long	LockLongId { Value = 42 }	[42]
+typed id long	LockLongId { Value = 42 }	reads LockLongId { Value = 42 }
+uint	1	[1]
+uint	1	reads 1
+uint	2147483647	[2147483647]
+uint	2147483647	reads 2147483647
+uint	2147483648	REFUSED data.value_out_of_range
+uint	4294967295	REFUSED data.value_out_of_range
+uint	COLUMN	int
+uint MySQL Unsigned	1	[1]
+uint MySQL Unsigned	1	reads 1
+uint MySQL Unsigned	4294967295	[4294967295]
+uint MySQL Unsigned	4294967295	reads 4294967295
+uint MySQL Unsigned	COLUMN	int unsigned
+uint as BigInt	1	[1]
+uint as BigInt	1	reads 1
+uint as BigInt	4294967295	[4294967295]
+uint as BigInt	4294967295	reads 4294967295
+uint as BigInt	COLUMN	bigint
+ulong	1	[1]
+ulong	1	reads 1
+ulong	18446744073709551615	REFUSED data.value_out_of_range
+ulong	9223372036854775807	[9223372036854775807]
+ulong	9223372036854775807	reads 9223372036854775807
+ulong	COLUMN	bigint
+ulong MySQL Unsigned	1	[1]
+ulong MySQL Unsigned	1	reads 1
+ulong MySQL Unsigned	18446744073709551615	[18446744073709551615]
+ulong MySQL Unsigned	18446744073709551615	reads 18446744073709551615
+ulong MySQL Unsigned	COLUMN	bigint unsigned
+ulong as Decimal(20,0)	1	[1]
+ulong as Decimal(20,0)	1	reads 1
+ulong as Decimal(20,0)	18446744073709551615	[18446744073709551615]
+ulong as Decimal(20,0)	18446744073709551615	reads 18446744073709551615
+ulong as Decimal(20,0)	9223372036854775807	[9223372036854775807]
+ulong as Decimal(20,0)	9223372036854775807	reads 9223372036854775807
+ulong as Decimal(20,0)	COLUMN	decimal(20,0)
+ushort	1	[1]
+ushort	1	reads 1
+ushort	32767	[32767]
+ushort	32767	reads 32767
+ushort	32768	REFUSED data.value_out_of_range
+ushort	65535	REFUSED data.value_out_of_range
+ushort	COLUMN	smallint
+ushort MySQL Unsigned	1	[1]
+ushort MySQL Unsigned	1	reads 1
+ushort MySQL Unsigned	65535	[65535]
+ushort MySQL Unsigned	65535	reads 65535
+ushort MySQL Unsigned	COLUMN	smallint unsigned
+ushort as Int	1	[1]
+ushort as Int	1	reads 1
+ushort as Int	65535	[65535]
+ushort as Int	65535	reads 65535
+ushort as Int	COLUMN	int
+DataType	Unspecified	VARCHAR(20)
+DataType	Boolean	TINYINT(1)
+DataType	TinyInt	TINYINT
+DataType	SmallInt	SMALLINT
+DataType	Int	INT
+DataType	BigInt	BIGINT
+DataType	Decimal	DECIMAL(18,2)
+DataType	Real	FLOAT
+DataType	Double	DOUBLE
+DataType	String	VARCHAR(20)
+DataType	FixedString	CHAR(20)
+DataType	Text	LONGTEXT
+DataType	Binary	VARBINARY(20)
+DataType	FixedBinary	BINARY(20)
+DataType	Blob	LONGBLOB
+DataType	Guid	BINARY(16)
+DataType	Date	DATE
+DataType	Time	TIME(6)
+DataType	DateTime	DATETIME(6)
+DataType	DateTimeOffset	DATETIME(6)
+DataType	Interval	TIME(6)
+DataType	Json	JSON
+DataType	Xml	LONGTEXT
+DataType	RowVersion	BIGINT
+DataType	Geometry	GEOMETRY
+DataType	Geography	GEOMETRY

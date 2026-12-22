@@ -1,5 +1,24 @@
 # Changelog
 
+## 5.0 stored types locked
+
+**How CL.Data stores types is now a contract** ([Stored types](https://github.com/zyntal-com/CodeLogic.Libs/blob/main/docs/libs/data/stored-types.md)): default column types, stored values and conversions no longer change. Tests pin the exact values on every database. No default column type changes in this version.
+
+### Breaking
+
+- **A `Guid` property with a text `DataType` is refused** (`data.validation`). Each database treated it differently: MySQL refused an insert but stored a bulk copy, PostgreSQL stored it but could not filter on it, SQLite stored bytes. Leave the data type out, or use the new `GuidToStringConverter`. PostgreSQL and SQL Server tables that hold such text can be read with that converter.
+
+### Added
+
+- **`GuidToStringConverter`** stores a Guid as lower-case text with hyphens, the same on every database.
+- Provider extension points: `SqlDialect.RenderComparedParameter`, `SqlParameterValue.Column`, `BulkCopyRequest.CreateReader(adjust)`.
+
+### Fixed
+
+- **A `char` that holds a space can be read from MySQL.** The row failed with `data.provider_error`.
+- An invalid mapping of a generated entity is returned as `data.validation`, like one mapped by reflection, instead of thrown.
+- Bulk copies, filters and error codes: see the provider packages.
+
 ## 5.0 keys in tables of numbers
 
 ### Fixed

@@ -21,6 +21,10 @@
     <ProjectReference Include="..\..\CL.Data\generator\CL.Data.Generator\CL.Data.Generator.csproj"
                       OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
   </ItemGroup>
+  <!-- Locked: what every type is stored as (StoredTypesConformance). Lines are added, never changed. -->
+  <ItemGroup>
+    <EmbeddedResource Include="StoredTypes/*.tsv" LogicalName="StoredTypes.%(Filename).tsv" />
+  </ItemGroup>
   <PropertyGroup>
     <EmitCompilerGeneratedFiles>true</EmitCompilerGeneratedFiles>
   </PropertyGroup>

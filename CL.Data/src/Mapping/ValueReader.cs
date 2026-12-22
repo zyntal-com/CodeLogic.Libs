@@ -239,6 +239,9 @@ public static class ValueConversion
             return decimal.Parse(text, NumberStyles.Float, CultureInfo.InvariantCulture);
         }
 
+        // A CHAR column drops trailing spaces when it is read (MySQL): what is left of a space is an empty text.
+        if (target == typeof(char) && value is "") return ' ';
+
         if (target == typeof(string))
         {
             return value switch

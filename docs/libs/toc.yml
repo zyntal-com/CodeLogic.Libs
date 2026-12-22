@@ -58,6 +58,10 @@
           href: data/telemetry.md
         - name: Performance
           href: data/performance.md
+    - name: Locked Contract
+      items:
+        - name: Stored Types
+          href: data/stored-types.md
     - name: Reference
       items:
         - name: Queries & Writes (all APIs)

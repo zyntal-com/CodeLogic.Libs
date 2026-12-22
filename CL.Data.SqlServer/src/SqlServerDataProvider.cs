@@ -297,7 +297,7 @@ public sealed class SqlServerTypeMapper : ITypeMapper
                 {
                     Value = m, Precision = (byte)column.Precision, Scale = (byte)Math.Max(0, column.Scale),
                 };
-            case uint or ushort or sbyte or ulong:
+            case uint or ushort or sbyte or ulong or float or double:
                 return new SqlParameter(name, GetStoreValue(value, column));
             default:
                 return new SqlParameter(name, value);
@@ -316,6 +316,9 @@ public sealed class SqlServerTypeMapper : ITypeMapper
         sbyte s => (short)s,
         ulong u and <= long.MaxValue => (long)u,
         ulong u => (decimal)u,
+        // SQL Server has no NaN or infinity.
+        float f when !float.IsFinite(f) => throw new OverflowException("SQL Server cannot store NaN or infinity."),
+        double d when !double.IsFinite(d) => throw new OverflowException("SQL Server cannot store NaN or infinity."),
         _ => value,
     };
 
@@ -571,9 +574,35 @@ public sealed class SqlServerBulkCopier : CL.Data.Bulk.BulkCopier
             EnableStreaming = true,
         };
         foreach (var column in request.Columns) bulk.ColumnMappings.Add(column, column);
-        var reader = request.CreateReader();
+        var scales = await TimeScalesAsync(request, ct).ConfigureAwait(false);
+        var reader = scales.Count == 0 ? request.CreateReader()
+            : request.CreateReader((c, value) => scales.TryGetValue(c, out var scale) ? SqlServerTimeRounding.Round(value, scale) : value);
         await using var readerLifetime = reader.ConfigureAwait(false);
         await bulk.WriteToServerAsync(reader, ct).ConfigureAwait(false);
         return bulk.RowsCopied64;
+    }
+
+    /// <summary>
+    /// The fractional digits of each time column that keeps fewer than seven, by index. SqlBulkCopy cuts the digits the
+    /// column does not keep; the server rounds them in an insert.
+    /// </summary>
+    private static async Task<Dictionary<int, int>> TimeScalesAsync(CL.Data.Bulk.BulkCopyRequest request, CancellationToken ct)
+    {
+        Dictionary<int, int> scales = [];
+        if (!request.Maps.Any(m => SqlServerTimeRounding.Applies(m.Converter?.StoreType ?? m.ValueType))) return scales;
+        var command = new SqlCommand(
+            "SELECT name, scale FROM sys.columns WHERE object_id = OBJECT_ID(@table) AND TYPE_NAME(system_type_id) IN ('datetime2', 'datetimeoffset', 'time') AND scale < 7",
+            (SqlConnection)request.Connection, (SqlTransaction?)request.Transaction)
+        {
+            CommandTimeout = request.TimeoutSeconds,
+        };
+        await using var lifetime = command.ConfigureAwait(false);
+        command.Parameters.Add(new SqlParameter("@table", SqlDbType.NVarChar, 4000) { Value = request.QuotedTable });
+        var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        await using var readerLifetime = reader.ConfigureAwait(false);
+        while (await reader.ReadAsync(ct).ConfigureAwait(false))
+            for (var c = 0; c < request.Columns.Count; c++)
+                if (string.Equals(request.Columns[c], reader.GetString(0), StringComparison.OrdinalIgnoreCase)) scales[c] = reader.GetByte(1);
+        return scales;
     }
 }

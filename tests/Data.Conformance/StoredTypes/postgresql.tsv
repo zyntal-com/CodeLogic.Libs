@@ -1,0 +1,382 @@
+DateOnly	0001-01-01	[-infinity]
+DateOnly	0001-01-01	reads 0001-01-01
+DateOnly	1900-01-01	[1900-01-01]
+DateOnly	1900-01-01	reads 1900-01-01
+DateOnly	2024-02-29	[2024-02-29]
+DateOnly	2024-02-29	reads 2024-02-29
+DateOnly	9999-12-31	[infinity]
+DateOnly	9999-12-31	reads 9999-12-31
+DateOnly	COLUMN	date
+DateTime	0001-01-01T00:00:00.0000000	[-infinity UTC]
+DateTime	0001-01-01T00:00:00.0000000	reads 0001-01-01T00:00:00.0000000Z
+DateTime	1900-01-01T00:00:00.0000000Z	[1900-01-01 00:00:00 UTC]
+DateTime	1900-01-01T00:00:00.0000000Z	reads 1900-01-01T00:00:00.0000000Z
+DateTime	2026-03-04T05:06:07.0000000Z	[2026-03-04 05:06:07 UTC]
+DateTime	2026-03-04T05:06:07.0000000Z	reads 2026-03-04T05:06:07.0000000Z
+DateTime	2026-03-04T05:06:07.1234567Z	[2026-03-04 05:06:07.123456 UTC]
+DateTime	2026-03-04T05:06:07.1234567Z	reads 2026-03-04T05:06:07.1234560Z
+DateTime	2026-07-04T05:06:07.0000000	[2026-07-04 05:06:07 UTC]
+DateTime	2026-07-04T05:06:07.0000000	reads 2026-07-04T05:06:07.0000000Z
+DateTime	9999-12-31T23:59:59.9999999	[infinity UTC]
+DateTime	9999-12-31T23:59:59.9999999	reads 9999-12-31T23:59:59.9999999Z
+DateTime	COLUMN	timestamp(6) with time zone
+DateTime PG timestamp	2026-03-04T05:06:07.0000000Z	[2026-03-04 05:06:07]
+DateTime PG timestamp	2026-03-04T05:06:07.0000000Z	reads 2026-03-04T05:06:07.0000000Z
+DateTime PG timestamp	COLUMN	timestamp without time zone
+DateTime Precision=0	2026-03-04T05:06:07.0000000Z	[2026-03-04 05:06:07 UTC]
+DateTime Precision=0	2026-03-04T05:06:07.0000000Z	reads 2026-03-04T05:06:07.0000000Z
+DateTime Precision=0	2026-03-04T05:06:07.7000000Z	[2026-03-04 05:06:08 UTC]
+DateTime Precision=0	2026-03-04T05:06:07.7000000Z	reads 2026-03-04T05:06:08.0000000Z
+DateTime Precision=0	COLUMN	timestamp(0) with time zone
+DateTime Precision=3	2026-03-04T05:06:07.1236567Z	[2026-03-04 05:06:07.124 UTC]
+DateTime Precision=3	2026-03-04T05:06:07.1236567Z	reads 2026-03-04T05:06:07.1240000Z
+DateTime Precision=3	COLUMN	timestamp(3) with time zone
+DateTimeOffset	0001-01-01T00:00:00.0000000+00:00	[-infinity UTC]
+DateTimeOffset	0001-01-01T00:00:00.0000000+00:00	reads 0001-01-01T00:00:00.0000000+00:00
+DateTimeOffset	2026-03-04T05:06:07.0000000+00:00	[2026-03-04 05:06:07 UTC]
+DateTimeOffset	2026-03-04T05:06:07.0000000+00:00	reads 2026-03-04T05:06:07.0000000+00:00
+DateTimeOffset	2026-03-04T05:06:07.0000000+02:00	[2026-03-04 03:06:07 UTC]
+DateTimeOffset	2026-03-04T05:06:07.0000000+02:00	reads 2026-03-04T03:06:07.0000000+00:00
+DateTimeOffset	2026-03-04T05:06:07.1234567+00:00	[2026-03-04 05:06:07.123456 UTC]
+DateTimeOffset	2026-03-04T05:06:07.1234567+00:00	reads 2026-03-04T05:06:07.1234560+00:00
+DateTimeOffset	2026-03-04T23:06:07.0000000-09:30	[2026-03-05 08:36:07 UTC]
+DateTimeOffset	2026-03-04T23:06:07.0000000-09:30	reads 2026-03-05T08:36:07.0000000+00:00
+DateTimeOffset	9999-12-31T23:59:59.9999999+00:00	[infinity UTC]
+DateTimeOffset	9999-12-31T23:59:59.9999999+00:00	reads 9999-12-31T23:59:59.9999999+00:00
+DateTimeOffset	COLUMN	timestamp(6) with time zone
+DateTimeOffset PG timestamp	2026-03-04T05:06:07.0000000+02:00	[2026-03-04 03:06:07]
+DateTimeOffset PG timestamp	2026-03-04T05:06:07.0000000+02:00	reads 2026-03-04T03:06:07.0000000+00:00
+DateTimeOffset PG timestamp	COLUMN	timestamp without time zone
+DateTimeOffset Precision=3	2026-03-04T05:06:07.1236567+00:00	[2026-03-04 05:06:07.124 UTC]
+DateTimeOffset Precision=3	2026-03-04T05:06:07.1236567+00:00	reads 2026-03-04T05:06:07.1240000+00:00
+DateTimeOffset Precision=3	COLUMN	timestamp(3) with time zone
+Guid	00000000-0000-0000-0000-000000000000	[00000000-0000-0000-0000-000000000000]
+Guid	00000000-0000-0000-0000-000000000000	reads 00000000-0000-0000-0000-000000000000
+Guid	00112233-4455-6677-8899-aabbccddeeff	[00112233-4455-6677-8899-aabbccddeeff]
+Guid	00112233-4455-6677-8899-aabbccddeeff	reads 00112233-4455-6677-8899-aabbccddeeff
+Guid	COLUMN	uuid
+Guid	ffffffff-ffff-ffff-ffff-ffffffffffff	[ffffffff-ffff-ffff-ffff-ffffffffffff]
+Guid	ffffffff-ffff-ffff-ffff-ffffffffffff	reads ffffffff-ffff-ffff-ffff-ffffffffffff
+Guid text converter	00000000-0000-0000-0000-000000000000	[00000000-0000-0000-0000-000000000000]
+Guid text converter	00000000-0000-0000-0000-000000000000	reads 00000000-0000-0000-0000-000000000000
+Guid text converter	00112233-4455-6677-8899-aabbccddeeff	[00112233-4455-6677-8899-aabbccddeeff]
+Guid text converter	00112233-4455-6677-8899-aabbccddeeff	reads 00112233-4455-6677-8899-aabbccddeeff
+Guid text converter	COLUMN	character(36)
+TimeOnly	00:00:00.0000000	[00:00:00]
+TimeOnly	00:00:00.0000000	reads 00:00:00.0000000
+TimeOnly	01:02:03.0000000	[01:02:03]
+TimeOnly	01:02:03.0000000	reads 01:02:03.0000000
+TimeOnly	12:03:27.1234567	[12:03:27.123456]
+TimeOnly	12:03:27.1234567	reads 12:03:27.1234560
+TimeOnly	23:59:59.9999999	[23:59:59.999999]
+TimeOnly	23:59:59.9999999	reads 23:59:59.9999990
+TimeOnly	COLUMN	time(6) without time zone
+TimeOnly Precision=0	01:02:03.0000000	[01:02:03]
+TimeOnly Precision=0	01:02:03.0000000	reads 01:02:03.0000000
+TimeOnly Precision=0	01:02:03.7000000	[01:02:04]
+TimeOnly Precision=0	01:02:03.7000000	reads 01:02:04.0000000
+TimeOnly Precision=0	COLUMN	time(0) without time zone
+TimeSpan	-00:05:00	[-00:05:00]
+TimeSpan	-00:05:00	reads -00:05:00
+TimeSpan	00:00:00	[00:00:00]
+TimeSpan	00:00:00	reads 00:00:00
+TimeSpan	00:05:00	[00:05:00]
+TimeSpan	00:05:00	reads 00:05:00
+TimeSpan	01:02:03.0000001	[01:02:03]
+TimeSpan	01:02:03.0000001	reads 01:02:03
+TimeSpan	1.01:00:00	[1 day 01:00:00]
+TimeSpan	1.01:00:00	reads 1.01:00:00
+TimeSpan	10675199.02:48:05.4775807	[10675199 days 02:48:05.47758]
+TimeSpan	10675199.02:48:05.4775807	reads 10675199.02:48:05.4775800
+TimeSpan	23:00:00	[23:00:00]
+TimeSpan	23:00:00	reads 23:00:00
+TimeSpan	34.00:00:00	[34 days]
+TimeSpan	34.00:00:00	reads 34.00:00:00
+TimeSpan	40.00:00:00	[40 days]
+TimeSpan	40.00:00:00	reads 40.00:00:00
+TimeSpan	COLUMN	interval
+TimeSpan ticks	-00:05:00	[-3000000000]
+TimeSpan ticks	-00:05:00	reads -00:05:00
+TimeSpan ticks	-10675199.02:48:05.4775808	[-9223372036854775808]
+TimeSpan ticks	-10675199.02:48:05.4775808	reads -10675199.02:48:05.4775808
+TimeSpan ticks	00:00:00	[0]
+TimeSpan ticks	00:00:00	reads 00:00:00
+TimeSpan ticks	10675199.02:48:05.4775807	[9223372036854775807]
+TimeSpan ticks	10675199.02:48:05.4775807	reads 10675199.02:48:05.4775807
+TimeSpan ticks	COLUMN	bigint
+bool	COLUMN	boolean
+bool	False	[false]
+bool	False	reads False
+bool	True	[true]
+bool	True	reads True
+byte	0	[0]
+byte	0	reads 0
+byte	127	[127]
+byte	127	reads 127
+byte	128	[128]
+byte	128	reads 128
+byte	255	[255]
+byte	255	reads 255
+byte	COLUMN	smallint
+byte[]	0x	[\x]
+byte[]	0x	reads 0x
+byte[]	0x0000000000000000000000000000000000000000000000000000000000... (18002 characters)	[\x000000000000000000000000000000000000000000000000000000000... (18004 characters)
+byte[]	0x0000000000000000000000000000000000000000000000000000000000... (18002 characters)	reads 0x0000000000000000000000000000000000000000000000000000000000... (18002 characters)
+byte[]	0x0001FF	[\x0001ff]
+byte[]	0x0001FF	reads 0x0001FF
+byte[]	COLUMN	bytea
+byte[] Binary(16)	0x0102	[\x0102]
+byte[] Binary(16)	0x0102	reads 0x0102
+byte[] Binary(16)	COLUMN	bytea
+byte[] FixedBinary(4)	0x0102	[\x0102]
+byte[] FixedBinary(4)	0x0102	reads 0x0102
+byte[] FixedBinary(4)	0x01020304	[\x01020304]
+byte[] FixedBinary(4)	0x01020304	reads 0x01020304
+byte[] FixedBinary(4)	COLUMN	bytea
+char	' '	[]
+char	' '	reads ' '
+char	'A'	[A]
+char	'A'	reads 'A'
+char	'ø'	[ø]
+char	'ø'	reads 'ø'
+char	'中'	[中]
+char	'中'	reads '中'
+char	COLUMN	character(1)
+decimal	-1.5	[-1.50]
+decimal	-1.5	reads -1.50
+decimal	0	[0.00]
+decimal	0	reads 0.00
+decimal	0.1	[0.10]
+decimal	0.1	reads 0.10
+decimal	1.005	[1.01]
+decimal	1.005	reads 1.01
+decimal	1234567890123.45	[1234567890123.45]
+decimal	1234567890123.45	reads 1234567890123.45
+decimal	1234567890123456.78	[1234567890123456.78]
+decimal	1234567890123456.78	reads 1234567890123456.78
+decimal	7	[7.00]
+decimal	7	reads 7.00
+decimal	99999999999999999	REFUSED data.value_out_of_range
+decimal	COLUMN	numeric(18,2)
+decimal(10,0)	-3	[-3]
+decimal(10,0)	-3	reads -3
+decimal(10,0)	2.5	[3]
+decimal(10,0)	2.5	reads 3
+decimal(10,0)	COLUMN	numeric(10,0)
+decimal(38,10)	-1234567890123456.7891	[-1234567890123456.7891000000]
+decimal(38,10)	-1234567890123456.7891	reads -1234567890123456.7891000000
+decimal(38,10)	0.0000000001	[0.0000000001]
+decimal(38,10)	0.0000000001	reads 0.0000000001
+decimal(38,10)	COLUMN	numeric(38,10)
+double	-1.5	[-1.5]
+double	-1.5	reads -1.5
+double	0	[0]
+double	0	reads 0
+double	0.1	[0.1]
+double	0.1	reads 0.1
+double	1.7976931348623157E+308	[1.7976931348623157e+308]
+double	1.7976931348623157E+308	reads 1.7976931348623157E+308
+double	123456789.12345679	[123456789.12345679]
+double	123456789.12345679	reads 123456789.12345679
+double	5E-324	[5e-324]
+double	5E-324	reads 5E-324
+double	COLUMN	double precision
+double	Infinity	[Infinity]
+double	Infinity	reads Infinity
+double	NaN	[NaN]
+double	NaN	reads NaN
+enum byte	COLUMN	smallint
+enum byte	Z	[200]
+enum byte	Z	reads Z
+enum int	99	[99]
+enum int	99	reads 99
+enum int	A	[1]
+enum int	A	reads A
+enum int	B	[2]
+enum int	B	reads B
+enum int	COLUMN	integer
+enum long	Big	[5000000000]
+enum long	Big	reads Big
+enum long	COLUMN	bigint
+enum name	A	[A]
+enum name	A	reads A
+enum name	B	[B]
+enum name	B	reads B
+enum name	COLUMN	character varying(255)
+enum sbyte	COLUMN	smallint
+enum sbyte	Neg	[-5]
+enum sbyte	Neg	reads Neg
+enum short	COLUMN	smallint
+enum short	Neg	[-300]
+enum short	Neg	reads Neg
+enum uint	Big	REFUSED data.value_out_of_range
+enum uint	COLUMN	integer
+enum ushort	Big	REFUSED data.value_out_of_range
+enum ushort	COLUMN	smallint
+flags name	COLUMN	character varying(255)
+flags name	X, Y	[X, Y]
+flags name	X, Y	reads X, Y
+float	-1.5	[-1.5]
+float	-1.5	reads -1.5
+float	0	[0]
+float	0	reads 0
+float	0.1	[0.1]
+float	0.1	reads 0.1
+float	1E-45	[1e-45]
+float	1E-45	reads 1E-45
+float	3.4028235E+38	[3.4028235e+38]
+float	3.4028235E+38	reads 3.4028235E+38
+float	COLUMN	real
+float	Infinity	[Infinity]
+float	Infinity	reads Infinity
+float	NaN	[NaN]
+float	NaN	reads NaN
+int	-2147483648	[-2147483648]
+int	-2147483648	reads -2147483648
+int	0	[0]
+int	0	reads 0
+int	2147483647	[2147483647]
+int	2147483647	reads 2147483647
+int	COLUMN	integer
+int[] PG	COLUMN	integer[]
+int[] PG	{1|2}	[{1,2}]
+int[] PG	{1|2}	reads {1|2}
+int[] PG	{}	[{}]
+int[] PG	{}	reads {}
+long	-9223372036854775808	[-9223372036854775808]
+long	-9223372036854775808	reads -9223372036854775808
+long	0	[0]
+long	0	reads 0
+long	9223372036854775807	[9223372036854775807]
+long	9223372036854775807	reads 9223372036854775807
+long	COLUMN	bigint
+sbyte	-1	[-1]
+sbyte	-1	reads -1
+sbyte	-128	[-128]
+sbyte	-128	reads -128
+sbyte	127	[127]
+sbyte	127	reads 127
+sbyte	COLUMN	smallint
+sbyte as SmallInt	-128	[-128]
+sbyte as SmallInt	-128	reads -128
+sbyte as SmallInt	127	[127]
+sbyte as SmallInt	127	reads 127
+sbyte as SmallInt	COLUMN	smallint
+short	-32768	[-32768]
+short	-32768	reads -32768
+short	0	[0]
+short	0	reads 0
+short	32767	[32767]
+short	32767	reads 32767
+short	COLUMN	smallint
+string	' lead'	[ lead]
+string	' lead'	reads ' lead'
+string	''	[]
+string	''	reads ''
+string	'A'	[A]
+string	'A'	reads 'A'
+string	'a'	[a]
+string	'a'	reads 'a'
+string	'it's \ "q" % _'	[it's \ "q" % _]
+string	'it's \ "q" % _'	reads 'it's \ "q" % _'
+string	'trail  '	[trail  ]
+string	'trail  '	reads 'trail  '
+string	'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx... (257 characters)	[xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx... (257 characters)
+string	'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx... (257 characters)	reads 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx... (257 characters)
+string	'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx... (258 characters)	REFUSED data.value_out_of_range
+string	'Ærø 😀'	[Ærø 😀]
+string	'Ærø 😀'	reads 'Ærø 😀'
+string	COLUMN	character varying(255)
+string FixedString(4)	'ab'	[ab]
+string FixedString(4)	'ab'	reads 'ab  '
+string FixedString(4)	'abcd'	[abcd]
+string FixedString(4)	'abcd'	reads 'abcd'
+string FixedString(4)	COLUMN	character(4)
+string Json	'[]'	[[]]
+string Json	'[]'	reads '[]'
+string Json	'{"b":1,  "a":[1.50,null]}'	[{"a": [1.50, null], "b": 1}]
+string Json	'{"b":1,  "a":[1.50,null]}'	reads '{"a": [1.50, null], "b": 1}'
+string Json	COLUMN	jsonb
+string Text	't'	[t]
+string Text	't'	reads 't'
+string Text	COLUMN	text
+string Xml	'<a><b>x</b></a>'	[<a><b>x</b></a>]
+string Xml	'<a><b>x</b></a>'	reads '<a><b>x</b></a>'
+string Xml	COLUMN	xml
+string unbounded	''	[]
+string unbounded	''	reads ''
+string unbounded	'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx... (100002 characters)	[xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx... (100002 characters)
+string unbounded	'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx... (100002 characters)	reads 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx... (100002 characters)
+string unbounded	COLUMN	text
+string[] PG	COLUMN	text[]
+string[] PG	{a|b,c}	[{a,"b,c"}]
+string[] PG	{a|b,c}	reads {a|b,c}
+typed id Guid	COLUMN	uuid
+typed id Guid	LockGuidId { Value = 00112233-4455-6677-8899-aabbccddeeff }	[00112233-4455-6677-8899-aabbccddeeff]
+typed id Guid	LockGuidId { Value = 00112233-4455-6677-8899-aabbccddeeff }	reads LockGuidId { Value = 00112233-4455-6677-8899-aabbccddeeff }
+typed id long	COLUMN	bigint
+typed id long	LockLongId { Value = 42 }	[42]
+typed id long	LockLongId { Value = 42 }	reads LockLongId { Value = 42 }
+uint	1	[1]
+uint	1	reads 1
+uint	2147483647	[2147483647]
+uint	2147483647	reads 2147483647
+uint	2147483648	REFUSED data.value_out_of_range
+uint	4294967295	REFUSED data.value_out_of_range
+uint	COLUMN	integer
+uint as BigInt	1	[1]
+uint as BigInt	1	reads 1
+uint as BigInt	4294967295	[4294967295]
+uint as BigInt	4294967295	reads 4294967295
+uint as BigInt	COLUMN	bigint
+ulong	1	[1]
+ulong	1	reads 1
+ulong	18446744073709551615	REFUSED data.value_out_of_range
+ulong	9223372036854775807	[9223372036854775807]
+ulong	9223372036854775807	reads 9223372036854775807
+ulong	COLUMN	bigint
+ulong as Decimal(20,0)	1	[1]
+ulong as Decimal(20,0)	1	reads 1
+ulong as Decimal(20,0)	18446744073709551615	[18446744073709551615]
+ulong as Decimal(20,0)	18446744073709551615	reads 18446744073709551615
+ulong as Decimal(20,0)	9223372036854775807	[9223372036854775807]
+ulong as Decimal(20,0)	9223372036854775807	reads 9223372036854775807
+ulong as Decimal(20,0)	COLUMN	numeric(20,0)
+ushort	1	[1]
+ushort	1	reads 1
+ushort	32767	[32767]
+ushort	32767	reads 32767
+ushort	32768	REFUSED data.value_out_of_range
+ushort	65535	REFUSED data.value_out_of_range
+ushort	COLUMN	smallint
+ushort as Int	1	[1]
+ushort as Int	1	reads 1
+ushort as Int	65535	[65535]
+ushort as Int	65535	reads 65535
+ushort as Int	COLUMN	integer
+DataType	Unspecified	varchar(20)
+DataType	Boolean	boolean
+DataType	TinyInt	smallint
+DataType	SmallInt	smallint
+DataType	Int	integer
+DataType	BigInt	bigint
+DataType	Decimal	numeric(18,2)
+DataType	Real	real
+DataType	Double	double precision
+DataType	String	varchar(20)
+DataType	FixedString	char(20)
+DataType	Text	text
+DataType	Binary	bytea
+DataType	FixedBinary	bytea
+DataType	Blob	bytea
+DataType	Guid	uuid
+DataType	Date	date
+DataType	Time	time(6)
+DataType	DateTime	timestamptz(6)
+DataType	DateTimeOffset	timestamptz(6)
+DataType	Interval	interval
+DataType	Json	jsonb
+DataType	Xml	xml
+DataType	RowVersion	bigint
+DataType	Geometry	bytea
+DataType	Geography	bytea

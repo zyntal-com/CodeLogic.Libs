@@ -308,6 +308,11 @@ public sealed class EntityMap
             if (!IsSafeIdentifier(name))
                 problems.Add($"Name '{name}' is empty or contains a quote, NUL or line break.");
 
+        // Each database would store (or refuse) the Guid in a way of its own: as 16 bytes, as text, or not at all.
+        foreach (var column in cols.Where(c => c.ValueType == typeof(Guid) && c.Converter is null
+                     && c.DataType is DataType.String or DataType.FixedString or DataType.Text or DataType.Json or DataType.Xml))
+            problems.Add($"'{column.PropertyName}' is a Guid with DataType.{column.DataType}. Leave the data type out, or store it as text with [Column(Converter = typeof(GuidToStringConverter))].");
+
         // Keys.
         var keys = cols.Where(c => c.Has(ColumnRoles.Key)).ToArray();
         if (keys.Length > 1)

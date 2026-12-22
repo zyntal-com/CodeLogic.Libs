@@ -357,6 +357,8 @@ public sealed class PostgreSqlTypeMapper : ITypeMapper
         };
         if (column?.DataType == DataType.Json) parameter.NpgsqlDbType = NpgsqlDbType.Jsonb;
         else if (column is not null && (column.DataType == DataType.Xml || "xml".Equals(DeclaredType(column), StringComparison.OrdinalIgnoreCase))) parameter.NpgsqlDbType = NpgsqlDbType.Xml;
+        // char(n) pads with spaces and ignores them when it is compared with a char(n), but not with a text.
+        else if (value is string or char && column is not null && IsFixedText(column)) parameter.NpgsqlDbType = NpgsqlDbType.Char;
         return parameter;
     }
 
@@ -375,6 +377,10 @@ public sealed class PostgreSqlTypeMapper : ITypeMapper
         ulong u => (decimal)u,
         _ => value,
     };
+
+    private static bool IsFixedText(ColumnMap column) => DeclaredType(column) is { } type
+        ? type.TrimStart().StartsWith("char(", StringComparison.OrdinalIgnoreCase) || type.TrimStart().StartsWith("character(", StringComparison.OrdinalIgnoreCase)
+        : column.DataType == DataType.FixedString;
 
     private static string? DeclaredType(ColumnMap column) => column.Hint<PostgresColumnAttribute>()?.Type ?? column.NativeType;
 

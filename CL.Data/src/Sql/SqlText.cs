@@ -12,6 +12,9 @@ public abstract class SqlParameterValue
     /// <summary>The value as an object (diagnostics, cache keys).</summary>
     public abstract object? BoxedValue { get; }
 
+    /// <summary>The column the value is written to or compared with; null when it belongs to none.</summary>
+    public virtual CL.Data.Mapping.ColumnMap? Column => null;
+
     /// <summary>Creates the driver parameter through the provider's type mapper.</summary>
     public abstract DbParameter Create(ITypeMapper types, string name);
 
@@ -40,6 +43,7 @@ public abstract class SqlParameterValue
     private sealed class TypedColumn<T>(T value, CL.Data.Mapping.ColumnMap column) : SqlParameterValue
     {
         public override object? BoxedValue => value;
+        public override CL.Data.Mapping.ColumnMap? Column => column;
         public override DbParameter Create(ITypeMapper types, string name) => types.CreateParameter(name, value, column);
         internal override object StoreValue(ITypeMapper types) => types.GetStoreValue(value, column);
         internal override void WriteKey(ref CL.Data.Caching.CacheKeyWriter writer) => writer.WriteValue(value);
@@ -67,6 +71,7 @@ public abstract class SqlParameterValue
     private sealed class Boxed(object? value, CL.Data.Mapping.ColumnMap? column) : SqlParameterValue
     {
         public override object? BoxedValue => value;
+        public override CL.Data.Mapping.ColumnMap? Column => column;
         public override DbParameter Create(ITypeMapper types, string name) => types.CreateParameter(name, value, column);
         internal override object StoreValue(ITypeMapper types) => types.GetStoreValue(value, column);
     }

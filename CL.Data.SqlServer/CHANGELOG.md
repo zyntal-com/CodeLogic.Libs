@@ -1,5 +1,14 @@
 # Changelog
 
+## 5.0 stored types locked
+
+Column types and stored values are now a contract: see CodeLogic.Data.
+
+### Fixed
+
+- **Bulk copy rounds times to the column's digits, like an insert.** With a `Precision` below 7, SqlBulkCopy cut them: 05:06:07.7 became `:07` in a bulk copy (and in `InsertManyAsync` above the bulk threshold) and `:08` in an insert. Rows stored before are not changed.
+- **`data.value_out_of_range` instead of `data.provider_error`** for NaN and infinity.
+
 ## 5.0 new features: safer writes, signed cursors, backup integrity
 
 - **A `Contains` list of more than 1,000 whole numbers, strings or GUIDs** is sent as one JSON parameter (`OPENJSON`), so the 2,100-parameter limit no longer applies to it. Needs compatibility level 130 or higher.
