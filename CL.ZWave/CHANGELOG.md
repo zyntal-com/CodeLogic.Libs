@@ -3,6 +3,55 @@
 All notable changes to **CodeLogic.ZWave** are documented here. Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## 5.0 command class parity (unreleased)
+
+Every command class was compared with zwave-js, both what it sends and what it does. All 69 classes that zwave-js
+implements are here, with the same versions and commands. Product-specific behaviour is not part of this.
+
+### Security
+
+- Commands that come with less security than the node was granted are dropped. They were accepted, so a plain, forged
+  report could change the state of an S2 device.
+- An interview no longer forgets a node's security class when one answer gets lost.
+
+### Added
+
+- **The controller answers other nodes:** Z-Wave Plus Info, Version, Manufacturer Specific, supported command classes, time,
+  associations, AGI, Indicator and Powerlevel. Before, such questions got no answer.
+- **Events:** `ZWaveNodeNotificationEvent` (low battery, dimming by a button, users and credentials changed on a lock, link
+  tests) and `ZWaveIdentifyRequestedEvent`; `ZWaveDriver.NodeNotification` and `IdentifyRequested`.
+- **Options:** `refreshStaleValues` and `advertiseNodeInformation`, both on. The second one writes to the stick.
+- A set that nobody confirmed is read back (`VerifyDelay`, `VerifyDelayFast`).
+- A device that was reset is removed from the network. Nodes that another controller adds are secured and interviewed.
+- Z-Wave Protocol (0x01) and Long Range (0x04) commands, for reading traces.
+- The controller joins the association group that sends Central Scene or Entry Control commands.
+- `IPartialReport`: reports split over several frames are merged. Only the first frame was used, which cut off long
+  parameter names and association lists.
+- The network cache keeps value metadata and more value types, so labels, ranges and parameter formats survive a restart.
+
+### Changed
+
+- A supervised command gets `Fail` or `NoSupport` when that is the truth. It was always answered with success.
+- A node without Version CC is assumed to have the newest version of each class, as in zwave-js.
+- Multilevel Switch is not offered next to Window Covering. Basic is tried when nothing better exists.
+- The device ID keys of Manufacturer Specific are `SerialNumber` and `PseudoRandom`.
+- `BatteryReport` keeps the last level when the device only says "low".
+
+### Fixed
+
+- **Door Lock:** a target mode of 256 wrapped to 0 and unlocked the door. Values out of range are refused, here and in
+  all other classes. Lock settings can be written.
+- **Notification:** the lock state follows Access Control events, "idle" resets only what is active, and "all user codes
+  deleted" clears the stored codes.
+- **Central Scene and Entry Control:** repeated commands are raised once. A held key whose release got lost is released.
+- **Thermostat and Humidity setpoints:** a value was always sent as Celsius; it goes out in the unit the device uses.
+- **Protection:** setting one of `local` and `rf` reset the other, and timeouts in minutes were off by one.
+- **User Code and User Credential:** codes are read again after an incomplete walk, and removed users disappear.
+- **Configuration:** versions 1 and 2 keep the size of a parameter.
+- **Switches:** 255 ("last level") is sent as 255 and not stored as a level.
+- A busy node is asked again after the time it names; a node that rejects a command gives an error at once.
+- Many smaller differences in optional fields, reserved values and stored states.
+
 ## 5.0 dependency updates (December 2026)
 
 - Upgrade System.IO.Ports from 11.0.0 to 11.0.1.

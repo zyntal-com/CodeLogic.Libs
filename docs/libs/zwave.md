@@ -95,6 +95,8 @@ Each entry in `controllers`:
 | `healthMinutes` | 60 | Ping a node that can be reached after this many silent minutes, so a dead node is noticed; 0 is off. See [Value state](#value-state). |
 | `polling`, `pollsPerMinute` | `false`, 6 | Read the values that device files list under `poll` at their interval, at most this many per minute. See [Value state](#value-state). |
 | `refreshOnConnect` | `true` | Read the changing values of every node after start-up and after a reconnect ([state](#value-state)). |
+| `refreshStaleValues` | `true` | Read battery (after 7 days), meter, sensor and notification values (after 6 hours) that were not reported for that long ([state](#value-state)). |
+| `advertiseNodeInformation` | `true` | Tell the stick at every connect what to show other nodes about the controller. It writes that to the stick, which uses it after its next restart. |
 | `useCache` | `true` | Keep interview results between restarts. |
 | `reportTimeoutMs` | 1000 | How long to wait for a node's report. |
 | `sendAttempts` | 3 | Attempts when a node does not acknowledge. |
@@ -160,7 +162,9 @@ information as .NET events (`ValueChanged`, `ValueNotification`, `NodeStatusChan
 | `ZWaveValueConfirmedEvent` | A value from the cache, or one set by a command, was reported with the same value: it is confirmed now. |
 | `ZWaveNodeRefreshedEvent` | A node's values were read again: after connect, at wake-up or on request. |
 | `ZWaveValueNotificationEvent` | A stateless event value, e.g. Central Scene key presses. |
-| `ZWaveNodeAddedEvent`, `ZWaveNodeRemovedEvent` | Inclusion or exclusion changed the network. |
+| `ZWaveNodeNotificationEvent` | Something that is not a value: a low battery, dimming by a button, a user or credential changed on a lock, a link test. `Name` is one of `NodeNotifications`, `Command` has the details (it may hold a credential: do not log its data). |
+| `ZWaveIdentifyRequestedEvent` | A node asks the controller to identify itself, for example by blinking a light. |
+| `ZWaveNodeAddedEvent`, `ZWaveNodeRemovedEvent` | Inclusion, exclusion, another controller, or a device that was reset changed the network. |
 | `ZWaveFeatureEvent` | A [device-file feature](#features) reported something, e.g. `credentialRead` when a keypad read a tag. |
 
 ```csharp
@@ -213,6 +217,13 @@ The controller does this for every interviewed node after each connect (`refresh
 A view widget's `BoundValue` carries the `ValueState` of its value as `State`, so a UI can show how old a value is and
 mark it unconfirmed, as the demo does.
 
+**Reading back.** A set that the node did not confirm (no Supervision) is read back: after 1 second for things that change
+at once, else 5 seconds, plus the transition time. A report with the expected value saves that read. User codes and
+Protection are never assumed to be set, garage doors only when confirmed, and "on at the last level" (255) is read.
+
+**Old values.** With `refreshStaleValues`, a battery level older than 7 days and meters, sensors and polled notifications
+older than 6 hours are read again: once an hour for nodes that can be reached, at wake-up for sleeping ones.
+
 **Health.** A node that can be reached and was silent for `healthMinutes` gets a No Operation ping at the lowest
 priority. An answer keeps it alive; no answer marks it dead and its values become unconfirmed (`Confirmed = false`). A
 dead node is pinged again after 1, 2, 4 … minutes (never later than `healthMinutes`), and when it answers it is
@@ -242,6 +253,21 @@ S2 and S0 run automatically in both directions:
 - **Sending:** commands go out with the node's highest granted class.
 - **Nonces:** the S2 SPAN exchange and resync, and S0 nonces.
 - **Transport:** Transport Service for large frames, Supervision and Multi Channel encapsulation.
+- **Receiving:** commands that come with less security than the node was granted are dropped, because anybody could have
+  sent them: all plain or lower-class commands of an S2 node, and of an S0 node those it lists as secure.
+
+## The controller as a node
+
+Other nodes may ask the controller things. The driver answers them with the security the question came with:
+
+- what it is: Z-Wave Plus Info, Version, Manufacturer Specific, the supported command classes, firmware meta data;
+- time, date and time zone. A node that sends a wrong clock by itself is corrected;
+- its lifeline (Association, Multi Channel Association, AGI) with room for one node: `ControllerAssociations`;
+- Indicator "identify" (`IdentifyRequested`) and Powerlevel, including link tests.
+
+A supervised command gets an honest status: `Fail` when it could not be done, `NoSupport` when it is not known. A device
+that reports it was reset is removed from the network. When another controller includes a node and the stick is the SIS,
+the driver secures and interviews that node on request (Inclusion Controller).
 
 ## Inclusion and exclusion
 
@@ -323,7 +349,7 @@ Interview results are saved as JSON in `<name>/zwave-<homeid>.json`:
 - protocol info and device classes;
 - supported CCs and their versions;
 - granted security classes;
-- the interview stage and values.
+- the interview stage, the values and their metadata (labels, ranges, states).
 
 The cache is written after each node becomes ready and at stop. A cache from another network (different home ID) is
 ignored.
@@ -497,8 +523,7 @@ Get a node's handler with `node.Device` or `node.GetDevice<T>()`.
 
 - **No built-in device database:** the library ships no device files. The `CL.ZWave/devices` collection covers a few
   devices, converted from the zwave-js database. Of the zwave-js compat flags, only the ones device files can express
-  are supported: lifeline groups, wake-up queries, preset query results and metadata overrides. Others, such as
-  Basic Set mapping or a fixed float encoding, are not.
+  are supported: lifeline groups, wake-up queries, preset query results, metadata overrides and [compat](#compat).
 - **Joining another network:** joining as a secondary controller with S2 is not supported.
 
 ## Credits
