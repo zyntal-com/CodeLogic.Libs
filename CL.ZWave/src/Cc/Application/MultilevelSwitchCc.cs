@@ -40,6 +40,8 @@ public static class MultilevelSwitchCc
     public static ValueId DurationValue(byte endpoint = 0) => new(CommandClasses.MultilevelSwitch, endpoint, "duration");
     /// <summary>"restorePrevious" (write-only: sets the target to 0xFF).</summary>
     public static ValueId RestorePrevious(byte endpoint = 0) => new(CommandClasses.MultilevelSwitch, endpoint, "restorePrevious");
+    /// <summary>"event" (stateless): the level of a Set the node sent to the controller.</summary>
+    public static ValueId EventValue(byte endpoint = 0) => new(CommandClasses.MultilevelSwitch, endpoint, "event");
     /// <summary>"switchType" (internal).</summary>
     public static ValueId SwitchTypeValue(byte endpoint = 0) => new(CommandClasses.MultilevelSwitch, endpoint, "switchType");
 
@@ -215,6 +217,14 @@ public sealed class MultilevelSwitchSet(byte targetValue, Duration? duration = n
     protected override void WritePayload(PayloadWriter writer, CcContext context) =>
         // zwave-js always sends the duration byte (only a device-config compat flag removes it for v1).
         writer.Byte(targetValue).Byte((duration ?? global::CL.ZWave.Cc.Duration.Default).Encode());
+
+    /// <inheritdoc/>
+    /// <remarks>A node that sends a Set does not report its own level, so it is an event (zwave-js <c>handleMultilevelSwitchCommand</c>).</remarks>
+    public override IEnumerable<ValueUpdate> GetValues()
+    {
+        yield return new ValueUpdate(Value("event"), (int)targetValue,
+            ValueMetadata.ReadOnlyNumber("Event value", 0, 255) with { Stateless = true }, IsEvent: true);
+    }
 
     internal static MultilevelSwitchSet Parse(CcFrame frame, CcContext context)
     {

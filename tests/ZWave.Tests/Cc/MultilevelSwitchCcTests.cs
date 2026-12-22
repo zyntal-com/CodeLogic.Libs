@@ -149,6 +149,10 @@ public class MultilevelSwitchCcTests
         var set = CcTest.Parse<MultilevelSwitchSet>("260137FF");
         Assert.Null(set.Duration);
         Assert.Equal("260137FF", CcTest.Hex(set));
+        var received = Assert.Single(set.GetValues());
+        Assert.Equal(MultilevelSwitchCc.EventValue(), received.Id);
+        Assert.Equal(55, received.Value);
+        Assert.True(received.IsEvent);
     }
 
     [Fact]
