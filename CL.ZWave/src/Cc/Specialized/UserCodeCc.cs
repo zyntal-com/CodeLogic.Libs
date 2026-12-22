@@ -181,9 +181,9 @@ public static class UserCodeCc
     public static ValueId SupportsMultipleUserCodeReport(byte endpoint = 0) => Value("supportsMultipleUserCodeReport", endpoint);
     /// <summary>"supportsMultipleUserCodeSet" (internal).</summary>
     public static ValueId SupportsMultipleUserCodeSet(byte endpoint = 0) => Value("supportsMultipleUserCodeSet", endpoint);
-    /// <summary>"supportedUserIDStatuses" (internal).</summary>
+    /// <summary>"supportedUserIDStatuses" (internal, int[] of <see cref="UserIdStatus"/>).</summary>
     public static ValueId SupportedUserIdStatuses(byte endpoint = 0) => Value("supportedUserIDStatuses", endpoint);
-    /// <summary>"supportedKeypadModes" (internal).</summary>
+    /// <summary>"supportedKeypadModes" (internal, int[] of <see cref="KeypadMode"/>).</summary>
     public static ValueId SupportedKeypadModes(byte endpoint = 0) => Value("supportedKeypadModes", endpoint);
     /// <summary>"supportedASCIIChars" (internal).</summary>
     public static ValueId SupportedAsciiChars(byte endpoint = 0) => Value("supportedASCIIChars", endpoint);
@@ -237,8 +237,8 @@ public static class UserCodeCc
         {
             case "keypadMode":
             {
-                var mode = (KeypadMode)Cch.ToInt(value);
-                if (getStoredValue(SupportedKeypadModes(ep)) is IEnumerable<KeypadMode> modes && !modes.Contains(mode))
+                var mode = Sg1.ToEnum<KeypadMode>(value, "keypad mode");
+                if (Sg1.Enums<KeypadMode>(getStoredValue(SupportedKeypadModes(ep))) is { } modes && !modes.Contains(mode))
                     throw new ArgumentException($"The keypad mode {Name(mode)} is not supported by the node!");
                 return new UserCodeKeypadModeSet(mode);
             }
@@ -262,7 +262,8 @@ public static class UserCodeCc
             case "userIdStatus":
             {
                 var userId = id.KeyAsInt() ?? throw new ArgumentException("User Code userIdStatus needs a user ID as property key.");
-                var status = (UserIdStatus)Cch.ToInt(value);
+                var status = Sg1.ToEnum<UserIdStatus>(value, "user ID status");
+                if (status == UserIdStatus.StatusNotAvailable) throw new ArgumentException("The status \"not available\" cannot be set.");
                 if (status == UserIdStatus.Available) return SetCode(userId, status, null, getStoredValue, version, ep);
                 var code = getStoredValue(UserCode(userId, ep))
                     ?? throw new ArgumentException($"The code of user {userId} is not known; set the userCode value instead.");
@@ -297,7 +298,7 @@ public static class UserCodeCc
             throw new ArgumentException($"All User IDs must be between 0 and the number of supported users {m}.");
         if (userId < 0) throw new ArgumentException("All User IDs must be greater than 0.");
         if (userId == 0 && status != UserIdStatus.Available) throw new ArgumentException("User ID 0 may only be used to clear all user codes");
-        if (getStoredValue(SupportedUserIdStatuses(ep)) is IEnumerable<UserIdStatus> statuses && !statuses.Contains(status))
+        if (Sg1.Enums<UserIdStatus>(getStoredValue(SupportedUserIdStatuses(ep))) is { } statuses && !statuses.Contains(status))
             throw new ArgumentException($"The user ID status {Name(status)} is not supported by the node");
         if (status == UserIdStatus.Available) code = null;
         else if (getStoredValue(SupportedAsciiChars(ep)) is string chars)
@@ -307,6 +308,27 @@ public static class UserCodeCc
                 throw new ArgumentException($"The user code must consist of 4 to 10 of the following characters: {chars}");
         }
         return new UserCodeExtendedUserCodeSet([new UserCodeEntry(userId, status, code)]);
+    }
+
+    private static CommandClass? SetStoredValue(ValueId id, object? value, ValueSetOptions options)
+    {
+        var stored = Sg1.Stored(options);
+        var ep = id.Endpoint;
+        // zwave-js refuses these while the capabilities are unknown. Without any stored values there is nothing to check.
+        if (options.StoredValues is not null)
+        {
+            if (id.Property == "keypadMode" && stored(SupportedKeypadModes(ep)) is null)
+                throw new ArgumentException("The keypad mode can only be set after the interview is complete!");
+            if (id.Property is "adminCode" or "masterCode")
+            {
+                if (stored(SupportsAdminCode(ep)) is not true) throw new ArgumentException("The node does not support an admin code!");
+                if (stored(SupportedAsciiChars(ep)) is not string) throw new ArgumentException("The admin code can only be set after the interview is complete!");
+            }
+        }
+        // The hook does not get the node's version; only version 2 nodes report capabilities, and their interview needs them.
+        // Version 2 nodes must be set with Extended User Code Set (CL:0063.01.31.02.1).
+        var version = stored(SupportsMultipleUserCodeSet(ep)) is not null ? (byte)2 : (byte)1;
+        return CreateSetValueCommand(id, value, stored, version);
     }
 
     /// <summary>The Get for one user: Extended User Code Get above ID 255, else Get.</summary>
@@ -336,9 +358,7 @@ public static class UserCodeCc
     })
     {
         Interviewer = new Interviewer(),
-        // This hook cannot read stored values or the node's version: it uses version 1 commands up to user ID 255 and
-        // cannot resend a stored code. CreateSetValueCommand implements the full zwave-js behaviour.
-        SetValue = (id, value, _) => CreateSetValueCommand(id, value, _ => null, 1),
+        SetValue = SetStoredValue,
         PollValue = id => id.Property switch
         {
             "keypadMode" => new UserCodeKeypadModeGet(),
@@ -427,7 +447,7 @@ public static class UserCodeCc
 
             var supportsAdminCode = ctx.GetValue(SupportsAdminCode(ep)) is true;
             var supportsChecksum = ctx.GetValue(SupportsUserCodeChecksum(ep)) is true;
-            var keypadModes = ctx.GetValue(SupportedKeypadModes(ep)) as IReadOnlyCollection<KeypadMode> ?? [];
+            var keypadModes = Sg1.Enums<KeypadMode>(ctx.GetValue(SupportedKeypadModes(ep))) ?? [];
             var supportedUsers = ctx.GetValue(SupportedUsers(ep)) is { } n ? Cch.ToInt(n) : 0;
             var multipleReport = ctx.GetValue(SupportsMultipleUserCodeReport(ep)) is true;
             var firstWithoutQuery = !bootstrapped && !queryAllUserCodes;
@@ -448,7 +468,9 @@ public static class UserCodeCc
 
                 var storedChecksum = ctx.GetValue(UserCodeChecksum(ep)) is { } c ? Cch.ToInt(c) : 0;
                 int? currentChecksum = 0;
-                if (supportsChecksum)
+                // Reading the checksum stores it. When the codes are left unread it must stay unknown, or a later refresh
+                // would find it unchanged and never read them.
+                if (supportsChecksum && (delete || !firstWithoutQuery))
                 {
                     ctx.Log("retrieving current user code checksum...");
                     var checksum = await ctx.GetAsync(new UserCodeUserCodeChecksumGet(), ct).ConfigureAwait(false);
@@ -464,7 +486,7 @@ public static class UserCodeCc
                     ctx.Log("Initial interview, clearing all user codes...");
                     await ctx.SendAsync(new UserCodeExtendedUserCodeSet([new UserCodeEntry(0, UserIdStatus.Available)]), ct).ConfigureAwait(false);
                 }
-                else if (!supportsChecksum || currentChecksum != storedChecksum)
+                else if (!supportsChecksum || currentChecksum != storedChecksum || (currentChecksum != 0 && !AnyUserKnown(ctx, supportedUsers)))
                 {
                     ctx.Log("checksum changed or is not supported, querying all user codes...");
                     if (multipleReport)
@@ -503,6 +525,14 @@ public static class UserCodeCc
             }
         }
 
+        // A checksum other than 0 means codes are set. When none was ever read, the stored checksum says nothing about them.
+        private static bool AnyUserKnown(ICcInterviewContext ctx, int supportedUsers)
+        {
+            for (var userId = 1; userId <= supportedUsers; userId++)
+                if (ctx.GetValue(UserIdStatusValue(userId, ctx.EndpointIndex)) is not null) return true;
+            return false;
+        }
+
         private static async Task GetOneAsync(ICcInterviewContext ctx, int userId, CancellationToken ct)
         {
             if (userId > 255) await ctx.GetAsync(new UserCodeExtendedUserCodeGet(userId), ct).ConfigureAwait(false);
@@ -525,6 +555,27 @@ public static class UserCodeCc
         }
         yield return new ValueUpdate(UserIdStatusValue(userId, endpoint), (int)status);
         yield return new ValueUpdate(UserCode(userId, endpoint), userCode, UserCodeMetadata(userId, userCode));
+    }
+
+    /// <summary>
+    /// <see cref="PersistUserCode(byte, int, UserIdStatus, object?)"/> with the stored values: the status gets the states the
+    /// node supports, and an unsupported user only clears what is stored.
+    /// </summary>
+    internal static IEnumerable<ValueUpdate> PersistUserCode(byte endpoint, int userId, UserIdStatus status, object? userCode, byte version,
+        Func<ValueId, object?> storedValue)
+    {
+        if (status == UserIdStatus.StatusNotAvailable)
+            return Sg1.Clear([UserIdStatusValue(userId, endpoint), UserCode(userId, endpoint)], storedValue);
+        var statuses = Sg1.Enums<UserIdStatus>(storedValue(SupportedUserIdStatuses(endpoint))) ?? DefaultUserIdStatuses(version);
+        return PersistUserCode(endpoint, userId, status, userCode)
+            .Select(u => u.Id.Property == "userIdStatus" ? u with { Metadata = UserIdStatusMetadata(userId, statuses) } : u);
+    }
+
+    /// <summary>The CC version a parsed command is evaluated with (zwave-js <c>getEffectiveCCVersion</c>: unknown → implemented).</summary>
+    internal static byte EffectiveVersion(CcFrame frame, CcContext context)
+    {
+        var v = context.GetSupportedVersion(frame.NodeId, frame.EndpointIndex, CommandClasses.UserCode);
+        return v == 0 ? (byte)2 : v;
     }
 }
 
@@ -648,6 +699,8 @@ public sealed class UserCodeReport(int userId, UserIdStatus userIdStatus, object
     /// </summary>
     public byte[]? RawCode { get; init; }
 
+    private byte _version = 2;
+
     /// <inheritdoc/>
     public override CommandClasses Cc => CommandClasses.UserCode;
 
@@ -661,6 +714,11 @@ public sealed class UserCodeReport(int userId, UserIdStatus userIdStatus, object
     /// <inheritdoc/>
     public override IEnumerable<ValueUpdate> GetValues() => UserCodeCc.PersistUserCode(EndpointIndex, userId, userIdStatus, UserCode);
 
+    /// <summary>The values as zwave-js <c>persistValues</c> stores them, with the status states the node supports.</summary>
+    /// <param name="storedValue">Reads a stored value of the node.</param>
+    public IEnumerable<ValueUpdate> GetValues(Func<ValueId, object?> storedValue) =>
+        UserCodeCc.PersistUserCode(EndpointIndex, userId, userIdStatus, UserCode, _version, storedValue);
+
     /// <inheritdoc/>
     public override string ToString() => $"{base.ToString()}: user {userId}, status {userIdStatus}, code {UserCodes.ToLogString(UserCode)}";
 
@@ -671,7 +729,7 @@ public sealed class UserCodeReport(int userId, UserIdStatus userIdStatus, object
         var userId = p[0];
         var status = (UserIdStatus)p[1];
         if (p.Length == 2 && status is UserIdStatus.Available or UserIdStatus.StatusNotAvailable)
-            return new UserCodeReport(userId, status, "");
+            return new UserCodeReport(userId, status, "") { _version = UserCodeCc.EffectiveVersion(frame, context) };
         if (p.Length < 6) throw new PayloadTooShortException(6, p.Length);
 
         var code = p[2..];
@@ -680,7 +738,7 @@ public sealed class UserCodeReport(int userId, UserIdStatus userIdStatus, object
         object userCode = UserCodes.IsPrintableAscii(text) ? text
             : UserCodes.IsPrintableAscii(text.Trim()) ? text.Trim()
             : code.ToArray();
-        return new UserCodeReport(userId, status, userCode) { RawCode = p[2..].ToArray() };
+        return new UserCodeReport(userId, status, userCode) { RawCode = p[2..].ToArray(), _version = UserCodeCc.EffectiveVersion(frame, context) };
     }
 }
 
@@ -793,8 +851,8 @@ public sealed class UserCodeCapabilitiesReport : CommandClass
         yield return new ValueUpdate(Value("supportsUserCodeChecksum"), SupportsUserCodeChecksum);
         yield return new ValueUpdate(Value("supportsMultipleUserCodeReport"), SupportsMultipleUserCodeReport);
         yield return new ValueUpdate(Value("supportsMultipleUserCodeSet"), SupportsMultipleUserCodeSet);
-        yield return new ValueUpdate(Value("supportedUserIDStatuses"), SupportedUserIdStatuses);
-        yield return new ValueUpdate(Value("supportedKeypadModes"), SupportedKeypadModes);
+        yield return new ValueUpdate(Value("supportedUserIDStatuses"), Sg1.Ints(SupportedUserIdStatuses));
+        yield return new ValueUpdate(Value("supportedKeypadModes"), Sg1.Ints(SupportedKeypadModes));
         yield return new ValueUpdate(Value("supportedASCIIChars"), SupportedAsciiChars);
     }
 
@@ -867,10 +925,18 @@ public sealed class UserCodeKeypadModeReport(KeypadMode keypadMode) : CommandCla
     protected override void WritePayload(PayloadWriter writer, CcContext context) => writer.Byte((byte)keypadMode);
 
     /// <inheritdoc/>
-    /// <remarks>No metadata: zwave-js derives the states from the stored supported modes, which the interview sets.</remarks>
+    /// <remarks>No metadata: the states come from the stored supported modes, see <see cref="GetValues(Func{ValueId, object?})"/>.</remarks>
     public override IEnumerable<ValueUpdate> GetValues()
     {
         yield return new ValueUpdate(Value("keypadMode"), (int)keypadMode);
+    }
+
+    /// <summary>The keypad mode with the modes the node supports as states (zwave-js <c>persistValues</c>).</summary>
+    /// <param name="storedValue">Reads a stored value of the node.</param>
+    public IEnumerable<ValueUpdate> GetValues(Func<ValueId, object?> storedValue)
+    {
+        var modes = Sg1.Enums<KeypadMode>(storedValue(Value("supportedKeypadModes"))) ?? [keypadMode];
+        yield return new ValueUpdate(Value("keypadMode"), (int)keypadMode, UserCodeCc.KeypadModeMetadata(modes));
     }
 
     internal static UserCodeKeypadModeReport Parse(CcFrame frame, CcContext context) => new((KeypadMode)frame.Reader().ReadByte());
@@ -1086,6 +1152,11 @@ public sealed class UserCodeExtendedUserCodeReport(IReadOnlyList<UserCodeEntry> 
     /// <inheritdoc/>
     public override IEnumerable<ValueUpdate> GetValues() =>
         userCodes.SelectMany(c => UserCodeCc.PersistUserCode(EndpointIndex, c.UserId, c.UserIdStatus, c.UserCode));
+
+    /// <summary>The values as zwave-js <c>persistValues</c> stores them, with the status states the node supports.</summary>
+    /// <param name="storedValue">Reads a stored value of the node.</param>
+    public IEnumerable<ValueUpdate> GetValues(Func<ValueId, object?> storedValue) =>
+        userCodes.SelectMany(c => UserCodeCc.PersistUserCode(EndpointIndex, c.UserId, c.UserIdStatus, c.UserCode, 2, storedValue));
 
     /// <inheritdoc/>
     public override string ToString() => $"{base.ToString()}: {string.Join(", ", userCodes)}, next user {nextUserId}";

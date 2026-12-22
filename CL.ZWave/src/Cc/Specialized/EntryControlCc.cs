@@ -30,9 +30,9 @@ public static class EntryControlCc
     public static ValueId KeyCacheSize(byte endpoint = 0) => new(CommandClasses.EntryControl, endpoint, "keyCacheSize");
     /// <summary>"keyCacheTimeout".</summary>
     public static ValueId KeyCacheTimeout(byte endpoint = 0) => new(CommandClasses.EntryControl, endpoint, "keyCacheTimeout");
-    /// <summary>"supportedDataTypes" (internal).</summary>
+    /// <summary>"supportedDataTypes" (internal, int[] of <see cref="EntryControlDataType"/>).</summary>
     public static ValueId SupportedDataTypes(byte endpoint = 0) => new(CommandClasses.EntryControl, endpoint, "supportedDataTypes");
-    /// <summary>"supportedEventTypes" (internal).</summary>
+    /// <summary>"supportedEventTypes" (internal, int[] of <see cref="EntryControlEventType"/>).</summary>
     public static ValueId SupportedEventTypes(byte endpoint = 0) => new(CommandClasses.EntryControl, endpoint, "supportedEventTypes");
     /// <summary>"supportedKeys" (internal).</summary>
     public static ValueId SupportedKeys(byte endpoint = 0) => new(CommandClasses.EntryControl, endpoint, "supportedKeys");
@@ -100,16 +100,16 @@ public static class EntryControlCc
     })
     {
         Interviewer = new Interviewer(),
-        SetValue = (id, value, _) =>
+        SetValue = (id, value, options) =>
         {
-            if (id.Property == "keyCacheSize") return new EntryControlConfigurationSet((byte)Cch.ToInt(value), 2);
+            // Both settings go out together. As in zwave-js, a new size resets the timeout to its default of 2 s.
+            if (id.Property == "keyCacheSize") return new EntryControlConfigurationSet(Sg1.ToByte(value, "The key cache size", 1, 32), 2);
             if (id.Property == "keyCacheTimeout")
             {
-                Cch.ToNumber(value);
-                // zwave-js combines the new timeout with the stored key cache size. The set hook has no access to
-                // stored values, so this has to go through EntryControlConfigurationSet directly.
-                throw new ArgumentException(
-                    "The \"keyCacheTimeout\" property cannot be changed before the key cache size is known! Send an EntryControlConfigurationSet with both values instead.");
+                var timeout = Sg1.ToByte(value, "The key cache timeout");
+                if (Sg1.Stored(options)(KeyCacheSize(id.Endpoint)) is not { } size)
+                    throw new ArgumentException("The \"keyCacheTimeout\" property cannot be changed before the key cache size is known!");
+                return new EntryControlConfigurationSet(Sg1.ToByte(size, "The key cache size", 1, 32), timeout);
             }
             return null;
         },
@@ -345,6 +345,7 @@ public sealed class EntryControlNotification(byte sequenceNumber, EntryControlDa
                 case EntryControlDataType.Ascii:
                     var end = data.Length;
                     while (end > 0 && data[end - 1] == 0xFF) end--;
+                    if (end == 0) throw new ArgumentException("The ASCII event data contains only padding.");
                     var chars = new char[end];
                     for (var i = 0; i < end; i++)
                     {
@@ -405,7 +406,7 @@ public sealed class EntryControlKeySupportedReport(IReadOnlyList<int> supportedK
     /// <inheritdoc/>
     protected override void WritePayload(PayloadWriter writer, CcContext context)
     {
-        var mask = supportedKeys.Count == 0 ? [] : BitMask.Encode(supportedKeys, supportedKeys.Max(), 0);
+        var mask = BitMask.Encode(supportedKeys, supportedKeys.DefaultIfEmpty().Max(), 0);
         writer.Byte((byte)mask.Length).Bytes(mask);
     }
 
@@ -474,8 +475,8 @@ public sealed class EntryControlEventSupportedReport(
     {
         var dataTypes = supportedDataTypes.Select(t => (int)t).ToList();
         var eventTypes = supportedEventTypes.Select(t => (int)t).ToList();
-        var dt = dataTypes.Count == 0 ? [] : BitMask.Encode(dataTypes, dataTypes.Max(), 0);
-        var et = eventTypes.Count == 0 ? [] : BitMask.Encode(eventTypes, eventTypes.Max(), 0);
+        var dt = BitMask.Encode(dataTypes, dataTypes.DefaultIfEmpty().Max(), 0);
+        var et = BitMask.Encode(eventTypes, eventTypes.DefaultIfEmpty().Max(), 0);
         writer.Byte((byte)dt.Length).Bytes(dt).Byte((byte)et.Length).Bytes(et)
             .Byte(minKeyCacheSize).Byte(maxKeyCacheSize).Byte(minKeyCacheTimeout).Byte(maxKeyCacheTimeout);
     }
@@ -483,8 +484,8 @@ public sealed class EntryControlEventSupportedReport(
     /// <inheritdoc/>
     public override IEnumerable<ValueUpdate> GetValues()
     {
-        yield return new ValueUpdate(Value("supportedDataTypes"), supportedDataTypes);
-        yield return new ValueUpdate(Value("supportedEventTypes"), supportedEventTypes);
+        yield return new ValueUpdate(Value("supportedDataTypes"), Sg1.Ints(supportedDataTypes));
+        yield return new ValueUpdate(Value("supportedEventTypes"), Sg1.Ints(supportedEventTypes));
     }
 
     internal static EntryControlEventSupportedReport Parse(CcFrame frame, CcContext context)
