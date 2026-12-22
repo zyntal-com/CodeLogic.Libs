@@ -197,7 +197,7 @@ public sealed class BootloaderTests : IAsyncDisposable
 
         Assert.Equal(SerialMode.SerialApi, (await driver.LeaveBootloaderAsync()).ValueOrThrow());
         Assert.Equal(SerialMode.SerialApi, driver.Mode);
-        Assert.True((await _host.SendAsync(new GetControllerVersionRequest())).IsSuccess);
+        Assert.True((await _host!.SendAsync(new GetControllerVersionRequest())).IsSuccess);
         Assert.Same(node, driver.Nodes[2]);
         Assert.Equal([SerialMode.Bootloader, SerialMode.SerialApi], _modes);
         Assert.Equal(ZWaveErrors.WrongMode, (await driver.LeaveBootloaderAsync()).Error!.Code);
@@ -209,7 +209,7 @@ public sealed class BootloaderTests : IAsyncDisposable
         var stick = new MockGeckoBootloader();
         var driver = await StartAsync(stick);
         (await _host!.SendAsync(new SerialApiSetupSetNodeIdTypeRequest(NodeIdType.Long))).ValueOrThrow();
-        _host.Context.NodeIdType = driver.Context.NodeIdType = NodeIdType.Long;
+        _host!.Context.NodeIdType = driver.Context.NodeIdType = NodeIdType.Long;
 
         (await driver.EnterBootloaderAsync()).ThrowIfFailure();
         Assert.False(stick.Writing16BitNodeIds);
