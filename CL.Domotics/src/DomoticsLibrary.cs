@@ -145,6 +145,7 @@ public sealed partial class DomoticsLibrary : ILibrary, IAsyncDisposable
         }
         if (errors.Count > 0) throw new InvalidOperationException($"The configuration of {Manifest.Name} is not valid: {string.Join("; ", errors)}");
 
+        foreach (var p in Protocols) p.Prepare([.. config.EnabledNetworks.Where(n => ProtocolOf(n) == p)], context.DataDirectory, context.Logger);
         var objects = Objects.Load(Path.Combine(context.DataDirectory, HomeObjects.FileName));
         if (objects.IsFailure) context.Logger.Error($"{Manifest.Name}: {objects.Error!.Message}");
 

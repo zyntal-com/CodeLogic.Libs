@@ -28,7 +28,7 @@ public class DeviceHandlerTests
         SendDataAbort = TimeSpan.FromMilliseconds(800),
     };
 
-    private static readonly byte[] Tag = [0x04, 0xA1, 0xB2, 0xC3, 0xD4, 0x5E, 0x80, 0x00, 0x00, 0x00]; // ends in zeros on purpose
+    internal static readonly byte[] Tag = [0x04, 0xA1, 0xB2, 0xC3, 0xD4, 0x5E, 0x80, 0x00, 0x00, 0x00]; // ends in zeros on purpose
     private static readonly byte[] StoredTag = [0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88, 0x99, 0xAA];
 
     internal sealed class Rig : IAsyncDisposable
@@ -65,7 +65,7 @@ public class DeviceHandlerTests
     }
 
     /// <summary>A sleeping keypad with ten slots; slot 2 holds <see cref="StoredTag"/>.</summary>
-    private static MockNode Keypad(ushort id, Dictionary<int, (UserIdStatus Status, byte[] Code)> memory)
+    internal static MockNode Keypad(ushort id, Dictionary<int, (UserIdStatus Status, byte[] Code)> memory)
     {
         memory[2] = (UserIdStatus.Enabled, StoredTag);
         return new MockNode(id)

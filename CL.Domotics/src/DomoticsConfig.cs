@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using CodeLogic.Core.Configuration;
 
@@ -34,6 +35,7 @@ public sealed partial class DomoticsConfig : ConfigModelBase
     public List<NetworkConfig> Networks { get; set; } = [new() { Name = "Home" }];
 
     /// <summary>The networks that are used; none when the library is disabled.</summary>
+    [JsonIgnore]
     public IEnumerable<NetworkConfig> EnabledNetworks => Enabled ? Networks.Where(n => n is { Enabled: true }) : [];
 
     /// <summary>Checks the settings that all protocols have. The library checks the others.</summary>
@@ -106,6 +108,7 @@ public sealed partial class NetworkConfig
     public bool DevicesFile { get; set; }
 
     /// <summary>The port or <c>tcp://host:port</c>, or null when neither is set.</summary>
+    [JsonIgnore]
     public string? Connection => !string.IsNullOrWhiteSpace(Port) ? Port.Trim()
         : !string.IsNullOrWhiteSpace(TcpHost) ? $"tcp://{TcpHost.Trim()}:{TcpPort}" : null;
 }

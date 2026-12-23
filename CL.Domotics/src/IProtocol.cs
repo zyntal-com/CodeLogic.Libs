@@ -16,6 +16,12 @@ public interface IProtocol
     /// <param name="path">What the names of the fields start with.</param>
     IEnumerable<ConfigFieldError> Check(NetworkConfig config, string path);
 
+    /// <summary>Called before the networks are made, e.g. to take over the data of an earlier program.</summary>
+    /// <param name="networks">The networks of this protocol.</param>
+    /// <param name="dataDirectory">The data directory of the library; each network has a folder in it.</param>
+    /// <param name="log">The log.</param>
+    void Prepare(IReadOnlyList<NetworkConfig> networks, string dataDirectory, CodeLogic.Core.Logging.ILogger log) { }
+
     /// <summary>Makes a network. It does not connect yet.</summary>
     /// <param name="config">Its settings, checked.</param>
     /// <param name="setup">What every network is made with.</param>

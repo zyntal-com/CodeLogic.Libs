@@ -115,6 +115,29 @@ public sealed class LibraryTests : IDisposable
     }
 
     [Fact]
+    public async Task Keys_names_and_rooms_of_the_earlier_library_are_copied_once()
+    {
+        var libraries = Path.Combine(_root, "Libraries");
+        var (data, earlier) = (Path.Combine(libraries, "CL.Domotics", "data"), Path.Combine(libraries, "CL.ZWave", "data"));
+        var keys = ZWaveKeyStore.LoadOrCreate(Path.Combine(earlier, "Home", ZWaveKeyStore.FileName)).ValueOrThrow();
+        File.WriteAllText(Path.Combine(earlier, "Home", "names-c0ffee01.json"), """{ "5": { "name": "Lamp", "object": 1 } }""");
+        File.WriteAllText(Path.Combine(earlier, "objects.json"), """{ "next": 2, "objects": [ { "id": 1, "name": "Kitchen" } ] }""");
+
+        var (library, context) = await ConfigureAsync("""{ "networks": [ { "name": "home", "port": "COM_DOES_NOT_EXIST_95" } ] }""", data);
+        await library.OnInitializeAsync(context);
+        Assert.Equal("Kitchen", Assert.Single(library.Objects).Name);
+        var now = Assert.IsType<ZWaveNetwork>(library.Network("home").ValueOrThrow()).Keys;
+        Assert.Equal(keys.NetworkKeys[SecurityClass.S2Authenticated], now.NetworkKeys[SecurityClass.S2Authenticated]);
+        Assert.True(File.Exists(Path.Combine(data, "home", "names-c0ffee01.json")));
+        Assert.True(File.Exists(Path.Combine(earlier, "Home", ZWaveKeyStore.FileName))); // the originals stay
+
+        // Not a second time: what changed since then counts.
+        File.WriteAllText(Path.Combine(data, "home", "names-c0ffee01.json"), "{}");
+        await library.OnInitializeAsync(context);
+        Assert.Equal("{}", File.ReadAllText(Path.Combine(data, "home", "names-c0ffee01.json")));
+    }
+
+    [Fact]
     public async Task Without_a_port_the_library_stays_idle()
     {
         var (library, context) = await ConfigureAsync(null);
@@ -123,6 +146,9 @@ public sealed class LibraryTests : IDisposable
         Assert.Contains("No network has a port", (await library.HealthCheckAsync()).Message, StringComparison.Ordinal);
         Assert.Empty(library.Networks);
         Assert.False(Directory.Exists(Path.Combine(_root, "Home")));
+        var saved = File.ReadAllText(Path.Combine(_root, "config.domotics.json")); // written with the defaults
+        Assert.Contains("\"zwave\"", saved);
+        Assert.DoesNotContain("enabledNetworks", saved);
         await library.OnStopAsync();
     }
 
@@ -137,12 +163,12 @@ public sealed class LibraryTests : IDisposable
         Assert.False(Directory.Exists(Path.Combine(_root, "A")));
     }
 
-    private async Task<(DomoticsLibrary, LibraryContext)> ConfigureAsync(string? json)
+    private async Task<(DomoticsLibrary, LibraryContext)> ConfigureAsync(string? json, string? data = null)
     {
         if (json is not null) File.WriteAllText(Path.Combine(_root, "config.domotics.json"), json);
         var context = new LibraryContext
         {
-            LibraryId = "CL.Domotics", LibraryDirectory = _root, ConfigDirectory = _root, LocalizationDirectory = _root, LogsDirectory = _root, DataDirectory = _root,
+            LibraryId = "CL.Domotics", LibraryDirectory = _root, ConfigDirectory = _root, LocalizationDirectory = _root, LogsDirectory = _root, DataDirectory = data ?? _root,
             Logger = CodeLogic.Core.Logging.NullLogger.Instance, Configuration = new ConfigurationManager(_root),
             Localization = new CodeLogic.Core.Localization.LocalizationManager(_root), Events = new EventBus(),
         };

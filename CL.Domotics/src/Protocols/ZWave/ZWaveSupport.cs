@@ -1,5 +1,6 @@
 using CL.Domotics.Protocols.ZWave.Library;
 using CodeLogic.Core.Configuration;
+using CodeLogic.Core.Logging;
 using CodeLogic.Core.Results;
 
 namespace CL.Domotics.Protocols.ZWave;
@@ -19,6 +20,9 @@ public sealed class ZWaveSupport : IProtocol
         ArgumentNullException.ThrowIfNull(config);
         return config.ZWave.Check($"{path}.zwave");
     }
+
+    /// <inheritdoc/>
+    public void Prepare(IReadOnlyList<NetworkConfig> networks, string dataDirectory, ILogger log) => EarlierData.TakeOver(networks, dataDirectory, log);
 
     /// <inheritdoc/>
     public Result<Network> Create(NetworkConfig config, NetworkSetup setup, string logsDirectory)
