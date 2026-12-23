@@ -4,15 +4,15 @@ using CL.ZWave.Cc.Management;
 using CL.ZWave.Cc.Specialized;
 using CL.ZWave.Core;
 using CL.ZWave.Devices;
-using CL.ZWave.Devices.Compat;
-using CL.ZWave.Devices.Files;
+using CL.ZWave.Devices.Aeotec;
+using CL.ZWave.Devices.Everspring;
 using ZWave.Tests.Mocks;
 using static ZWave.Tests.DeviceHandlerTests;
 
 namespace ZWave.Tests;
 
 /// <summary>
-/// The <c>compat</c> section of device files, with the real files from CL.ZWave/devices: Basic Set read as motion
+/// Fixes for devices that do not follow the specification, with the real devices: Basic Set read as motion
 /// (Aeotec MultiSensor 6), and the fixed setpoint encoding without Supervision (Everspring AC301).
 /// </summary>
 public class CompatTests
@@ -39,23 +39,13 @@ public class CompatTests
     };
 
     [Fact]
-    public void The_real_device_files_carry_the_fixes()
-    {
-        var sensor = DeviceFileTests.Collection.Get("aeotec/zw100-multisensor-6")!.Device;
-        Assert.Equal(BasicSetMapping.BinarySensor, sensor.Compat.BasicSet);
-        var valve = DeviceFileTests.Collection.Get("everspring/ac301")!.Device;
-        Assert.Equal(new FloatEncoding(1, 2), valve.Compat.FloatEncoding);
-        Assert.False(valve.Compat.Supervision);
-        Assert.Same(DeviceCompat.None, DeviceFileTests.Collection.Get("wintop/mini-keypad-rfid")!.Device.Compat);
-    }
-
-    [Fact]
     public async Task Basic_set_from_the_MultiSensor_is_stored_as_motion()
     {
         await using var rig = await StartAsync();
         var mock = rig.Network.Add(MultiSensor(5));
         (await rig.Driver.InterviewNodeAsync(5)).ThrowIfFailure();
         var node = rig.Driver.Nodes[5];
+        Assert.IsType<MultiSensor6>(node.Device);
         var events = new List<ValueId>();
         rig.Driver.ValueNotification += e => { lock (events) events.Add(e.Id); };
 
@@ -73,7 +63,7 @@ public class CompatTests
         var mock = rig.Network.Add(Valve(4));
         (await rig.Driver.InterviewNodeAsync(4)).ThrowIfFailure();
 
-        (await rig.Driver.SetValueAsync(4, ThermostatSetpointCc.Setpoint(1), 21.0)).ThrowIfFailure();
+        (await rig.Driver.Nodes[4].GetDevice<AC301>()!.SetTemperatureAsync(21)).ThrowIfFailure();
         lock (mock.Frames)
         {
             Assert.Contains(mock.Frames, f => f.SequenceEqual(new byte[] { 0x43, 0x01, 0x01, 0x22, 0x00, 0xD2 })); // 21.0 = 210, 2 bytes
@@ -97,15 +87,15 @@ public class CompatTests
         }
     }
 
+    private sealed class Remote : TestDevice
+    {
+        protected override BasicSetMeaning BasicSet => BasicSetMeaning.Event;
+    }
+
     [Fact]
     public async Task Event_mapping_reports_basic_set_as_an_event_even_with_an_actuator()
     {
-        var repo = new DeviceRepository();
-        Assert.True(repo.Add("""
-            { "id": "test/remote", "manufacturer": "Test", "name": "Remote", "match": [ { "manufacturerId": "0x1234" } ],
-              "compat": { "basicSet": "event" } }
-            """), string.Join("; ", repo.Errors));
-        await using var rig = await StartAsync(repository: repo);
+        await using var rig = await StartAsync(TestDevice.For(() => new Remote()));
         var mock = rig.Network.Add(new MockNode(9)
         {
             Nif = [CommandClasses.ManufacturerSpecific, CommandClasses.BinarySwitch],
@@ -123,22 +113,6 @@ public class CompatTests
         mock.Send(new BasicSet(0xFF));
         await WaitUntilAsync(() => { lock (events) return events.Contains((BasicCc.Event(), 255)); });
         Assert.NotEqual(true, rig.Driver.Nodes[9].GetValue(BinarySwitchCc.CurrentValue()));
-    }
-
-    [Theory]
-    [InlineData("""{ "basicSet": "motion" }""", "$.compat.basicSet")]
-    [InlineData("""{ "floatEncoding": { "size": 3 } }""", "$.compat.floatEncoding.size")]
-    [InlineData("""{ "floatEncoding": { "precision": 9 } }""", "$.compat.floatEncoding.precision")]
-    [InlineData("""{ "floatEncoding": { } }""", "$.compat.floatEncoding")]
-    [InlineData("""{ "supervison": false }""", "$.compat.supervison")]
-    public void Bad_compat_options_are_reported_with_their_path(string compat, string path)
-    {
-        var errors = new List<DeviceFileError>();
-        var file = DeviceFileReader.ReadDevice($$"""
-            { "id": "test/x", "manufacturer": "T", "name": "X", "match": [ { "manufacturerId": 1 } ], "compat": {{compat}} }
-            """, "x.json", errors);
-        Assert.Null(file);
-        Assert.Contains(errors, e => e.Path == path);
     }
 
     [Theory]

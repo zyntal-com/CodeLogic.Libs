@@ -5,8 +5,8 @@
 `CL.ZWave` connects a CodeLogic application to one or more Z-Wave networks, each through a USB controller stick
 (500, 700 and 800 series) or a serial-over-TCP bridge (ser2net, ESPHome). It is a port of
 [zwave-js](https://github.com/zwave-js/zwave-js) without its device configuration database. Every device is handled
-generically, as the Z-Wave specification describes it. Device knowledge, such as parameter names, quirks, keypad
-workflows and views for applications, comes from [device files](#device-files) that the application supplies. Failures
+generically, as the Z-Wave specification describes it. What is special about a device, such as setting names, fixes and
+keypad workflows, is in a [device class](#devices): from the package [CodeLogic.ZWave.Devices](zwave-devices.md), or your own. Failures
 you should expect return `Result` / `Result<T>` with one of the `ZWaveErrors` codes. Exceptions are only for bugs.
 
 | | |
@@ -67,7 +67,6 @@ name of its folder in the data directory.
 {
   "enabled": true,
   "defaultController": "House",
-  "deviceFolders": [ "my-devices", "devices" ],
   "controllers": [
     { "name": "House", "port": "COM3" },
     { "name": "Garage", "tcpHost": "192.168.1.20", "tcpPort": 6638, "interviewOnStart": false },
@@ -80,7 +79,6 @@ name of its folder in the data directory.
 |---|---|---|
 | `enabled` | `true` | Master switch for every controller. |
 | `defaultController` | `""` | The controller `Controller()` and the library shortcuts use. Empty: the first enabled one. |
-| `deviceFolders` | `[]` | Folders with [device files](#device-files), relative to the application's base directory. The first folder wins. |
 | `controllers` | one `Default` entry | The controllers, as an array. |
 
 Each entry in `controllers`:
@@ -95,7 +93,7 @@ Each entry in `controllers`:
 | `reinterviewOnStart` | `false` | Interview every node from scratch after start-up (slow; sleeping nodes wait for their wake-up). Replaces the refresh for that start. |
 | `skipSleepingOnStart` | `false` | Leave battery devices out of the start-up interview and re-interview, so nothing waits for them. |
 | `healthMinutes` | 60 | Ping a node that can be reached after this many silent minutes, so a dead node is noticed; 0 is off. See [Value state](#value-state). |
-| `polling`, `pollsPerMinute` | `false`, 6 | Read the values that device files list under `poll` at their interval, at most this many per minute. See [Value state](#value-state). |
+| `polling`, `pollsPerMinute` | `false`, 6 | Read the values that [devices](#devices) ask to poll at their interval, at most this many per minute. See [Value state](#value-state). |
 | `refreshOnConnect` | `true` | Read the changing values of every node after start-up and after a reconnect ([state](#value-state)). |
 | `refreshStaleValues` | `true` | Read battery (after 7 days), meter, sensor and notification values (after 6 hours) that were not reported for that long ([state](#value-state)). |
 | `lookupUserIdInNotificationEvents` | `false` | Add the stored user status and code to notifications that name a user ([locks](#users-and-codes-on-locks)). |
@@ -121,8 +119,9 @@ Validation rejects duplicate names (ignoring case), two enabled controllers on t
 | `Controllers` | Every started controller by name. |
 | `SetValueAsync`, `PollValueAsync` | Shortcuts to the default controller. |
 | `InclusionUserCallbacks` | Default S2 callbacks for inclusions that do not pass their own, on every controller. Set them before Start. |
-| `DeviceRepository` | The [device files](#device-files) of every controller: the `deviceFolders`, after anything the application added first. |
-| `Devices` | [Device handlers](#device-handlers) written in code; checked before device files. Add them before Start. |
+| `Devices` | Your own [devices](#devices). They win over the collection. Add them before Start. |
+| `CatalogDevices` | A collection of devices: `UseDevices()` of [CodeLogic.ZWave.Devices](zwave-devices.md) fills it. |
+| `DefaultDevice` | What a node is that nothing else matches: `GenericDevice`. |
 | `HealthCheckAsync()` | The worst status of all controllers, with a summary of each. |
 | `LogWritten` | Every log line of every controller as a `ZWaveLogEntry`, for live log views. Attach before Start to get the start-up lines. While attached, Debug and Trace lines are produced even when the log level keeps them out of the files. |
 
@@ -136,8 +135,9 @@ Validation rejects duplicate names (ignoring case), two enabled controllers on t
 | `SetValueAsync(node, valueId, value)` | Writes a value (see [Values](#values)). |
 | `SetGroupValueAsync(nodes, valueId, value)` | Writes a value on several nodes, or on all (see [Groups of nodes](#groups-of-nodes)). |
 | `PollValueAsync(node, valueId)` | Reads a value from the node. |
-| `GetViews(node)` | The node's views for an application: from its app file, or generic (see [Views](#views)). |
-| `InvokeAsync(node, action)` | Runs a widget action: a value write or read, or a feature action. |
+| `GetDevice(node)` | The node as a [`Device`](#devices). |
+| `GetViews(node)` | What an application shows for the node: the views of its device, or generic ones (see [Views](#views)). |
+| `InvokeAsync(node, action)` | Runs a widget action: a value write or read, or a function of the device. |
 | `SaveCacheAsync()` | Saves the network cache now. |
 | `Health()` | `Healthy` when connected; `Degraded` when nodes are dead or the queue is long; `Unhealthy` when not connected. |
 
@@ -174,7 +174,7 @@ information as .NET events (`ValueChanged`, `ValueNotification`, `NodeStatusChan
 | `ZWaveAccessControlEvent` | A user or credential of a lock was added, changed or deleted, or learning one went on. |
 | `ZWaveNetworkJoinedEvent`, `ZWaveNetworkLeftEvent` | [Joining another network](#joining-another-network) ended, with the granted security classes, or leaving it. |
 | `ZWaveNodeAddedEvent`, `ZWaveNodeRemovedEvent` | Inclusion, exclusion, another controller, or a device that was reset changed the network. |
-| `ZWaveFeatureEvent` | A [device-file feature](#features) reported something, e.g. `credentialRead` when a keypad read a tag. |
+| `ZWaveDeviceEvent` | A [device](#devices) reported something of its own, e.g. `credentialRead` when a keypad read a tag. |
 
 ```csharp
 events.Subscribe<ZWaveValueChangedEvent>(e => logger.Info($"{e.Controller} node {e.NodeId}: {e.ValueId} = {e.Value}"));
@@ -244,7 +244,7 @@ marked dead, its values become unconfirmed and the interview stops waiting. The 
 later, it is alive again and its interview continues where it stopped. A node that was never interviewed starts its
 interview at its first wake-up, also when no interview was waiting.
 
-**Polling** is off by default. With `polling` on, the values a device file lists under `poll` are read at their interval
+**Polling** is off by default. With `polling` on, the values a device asks for with `PollEvery` are read at their interval
 (60 seconds at the least), at the lowest priority, within `pollsPerMinute`. A value that a report or an earlier poll
 updated within its interval is skipped, so devices that report are never polled. Devices that sleep and dead nodes are
 never polled.
@@ -345,7 +345,7 @@ await driver.SendCommandAsync(new ScheduleSet(1, start, ScheduleDuration.Hours(2
 
 ## Parameters of old devices
 
-Devices with Configuration version 3 or later list their parameters in the interview. For older ones, use a device file,
+Devices with Configuration version 3 or later list their parameters in the interview. For older ones, use a [device class](#devices),
 or let the driver ask for every number:
 
 ```csharp
@@ -558,134 +558,92 @@ frame line; their content shows on the command line.
 - **Decoding:** `SerialTraceDecoder.Frame` and `.Command`. Decoding is read-only and best effort; it never touches
   security state.
 
-## Device files
+## Devices
 
-The library contains no device data, only the engine that reads it. Device knowledge lives in JSON files that the
-application supplies. There are two per device, in a folder per manufacturer:
-
-| File | Read by | Contains |
-|---|---|---|
-| `<manufacturer>/<device>.json` | the driver | products it matches, interview adjustments, parameters, associations, value overrides, wake-up queries, features |
-| `<manufacturer>/<device>.app.json` | applications | views made of generic widgets |
-
-- **Starting collection:** the repository's `CL.ZWave/devices` folder. Its `README.md` describes the format, and
-  `schema/` holds JSON Schemas for editors.
-- **Loading folders:** through `deviceFolders`, or in code:
+`GetDevice` gives every node as a `Device`. All devices have the same parts, so an application can work with any of them:
 
 ```csharp
-var repo = DeviceRepository.Load("my-devices", "devices");       // the first folder wins
-var driver = new ZWaveDriver(host, new ZWaveDriverOptions { DeviceRepository = repo });
-// with the library: zwave.DeviceRepository.AddFolder(...) before Start, or "deviceFolders" in the config
-foreach (var e in repo.Errors) logger.Warning(e.ToString()); // a bad file is skipped, with its field path
+var device = controller.GetDevice(12).ValueOrThrow();
+
+device.Info.FullName;                                       // "Everspring AC301 radiator valve", or "Node 12"
+await device.Settings["reportInterval"].SetAsync(30);       // checked before it is sent
+foreach (var s in device.Settings) Show(s.Label, s.Value, s.Unit, s.Options);
+await device.Functions["setTemperature"].InvokeAsync(new() { ["temperature"] = 21 });
+
+if (device is AC301 valve)                                  // a known device has methods and properties of its own
+    await valve.SetTemperatureAsync(21);
 ```
 
-- **When a file is attached:** once Manufacturer Specific is known, during the interview or from the cache. The
-  driver picks the file from the earliest folder, then the most specific match. Firmware ranges are checked when the
-  version is known.
-- **What it changes:** the node gets a `DeviceFileHandler`, which applies:
-  - `interview.skip`: CCs left out of the interview.
-  - `interview.userCodes`: first interview leaves the codes (`leave`, the default), reads them (`query`) or deletes them
-    (`clear`). zwave-js deletes them; CL.ZWave only does so when asked here or with
-    `UserCodeCc.ClearUserCodesOnFirstInterview`.
-  - `associations` with `lifeline: true`: the controller is added to these groups, also on devices without Z-Wave
-    Plus.
-  - `parameters`: label, range, default, unit and options as value metadata.
-    - Bit-mask partials and firmware ranges are supported.
-    - With `interview.readParameters` (the default), the values are read after the interview. Configuration CC v1
-      and v2 cannot list their parameters themselves.
-  - `values`: metadata overrides (such as a setpoint range), and presets that an interviewer trusts instead of
-    probing (such as the supported setpoint types).
-  - `queryOnWakeup`: values read at every wake-up.
-  - `compat`: fixes for devices that do not follow the specification (see below).
-  - `recommended { value, reason }` on parameters and values: the optimized settings (see below).
-  - `features`: device workflows, each a generic type.
-- **Node API:** `node.DeviceFile`, `node.AppFile`, `node.GetFeature<T>(id)`.
+| Part | What it is |
+|---|---|
+| `Info` | Name, manufacturer, description, icon, category and notes. |
+| `Settings` | What can be set, with range, options, factory setting and unit. By name, or as properties of a known device. |
+| `Functions` | What it can do, with the arguments it needs, for menus and buttons. |
+| `Recommendations` | Settings that are better than the factory's with CL.ZWave, each with its reason. `ApplyRecommendedAsync` writes them. |
+| `Features` | Parts with a behaviour of their own, such as the slots of a keypad. |
+| `Views` | What an application shows. |
 
-### Compat
-
-Device quirks are fixed by kind, not by device: each `compat` option is generic code (`CL.ZWave.Devices.Compat`),
-and every device that makes the same mistake uses the same option. They correspond to zwave-js compat flags.
-
-| Option | Fixes | zwave-js | Example |
-|---|---|---|---|
-| `basicSet: "binarySensor"` | Basic Set is really a sensor state (motion) | `mapBasicSet` | Aeotec MultiSensor 6 |
-| `basicSet: "event"` | Basic Set is a button press, not a state | `mapBasicSet` | remotes |
-| `floatEncoding: { precision, size }` | the device only accepts one number encoding in setpoints | `overrideFloatEncoding` | Everspring AC301 |
-| `supervision: false` | the device claims Supervision but answers it wrongly | removed Supervision CC | Everspring AC301 |
-
-Without `compat`, Basic commands are read as zwave-js reads them: a Basic Report is mapped onto the CC the device
-class stands for (Binary Sensor, Binary Switch, Multilevel Switch), and a Basic Set is the Basic current value.
-
-### Optimized settings
-
-A device file can recommend settings that make the device report reliably with CL.ZWave, each with its reason. The
-files in `CL.ZWave/devices` do this for all six devices: the MultiSensor 6 (motion as Binary Sensor reports, all
-readings in the timed reports), the TZWP-102 (status and power reports), the AC301 (temperature report period), the
-LC-13 and the keypad (wake-up interval) and the AN179 (shortest report delay).
-
-- `DeviceFileHandler.Recommendations` lists them for a node, with the current value and whether it is in place.
-- `ApplyRecommendedAsync` writes the ones that differ. A sleeping device gets them all at its next wake-up.
-- Views: every such device gets a `recommendations` widget ("Optimized settings") at the top of its first view, and
-  parameter widgets carry `Recommended`. `WidgetActionKind.Recommended` runs the apply from an application.
-- The wake-up interval can now be written like any value (`WakeUpCc.WakeUpInterval`); the controller is set as the
-  node to notify.
-
-### Features
-
-A feature type is generic code that any device file can use with its own settings. The library registers
-`credentialSlots`; applications add their own types with `FeatureRegistry.Register`.
-
-**`credentialSlots`:** User Code slots that hold tags or codes, optionally learned from what the device reads. It
-covers keypads such as the Wintop/Zipato Mini Keypad RFID:
-
-- When someone presses **Home** and swipes a tag, the keypad reports the raw bytes as user 0.
-- Writing those exact bytes into slot 1–10 makes it accept the tag. This is the Jeedom/OpenZWave flow.
-- The keypad sleeps, so writes go out at its next wake-up (**Home**, **1**, **Enter**).
-
-```json
-"features": [ { "type": "credentialSlots", "id": "slots", "learnFrom": { "userId": 0 },
-                "slots": { "from": 1, "to": 10 }, "codeLength": 10, "raw": true, "clear": "zeros", "unique": true } ]
-```
-
-```csharp
-var slots = driver.Nodes[12].GetFeature<CredentialSlotsFeature>("slots")!;
-var learned = await slots.LearnAsync(slot: 3);           // then: Home + swipe, then Home, 1, Enter
-await slots.StoreAsync(4, Convert.FromHexString("0102030405060708090A")); // e.g. tags exported from Jeedom
-await slots.ClearAsync(5);
-slots.CredentialRead += bytes => logger.Info($"read {Convert.ToHexString(bytes)}");
-```
-
-Every read is also reported as the feature event `credentialRead` (`driver.FeatureEvent`, or `ZWaveFeatureEvent` on
-the event bus). Its data holds the credential as text, `learning`, and `slot`: the slot that already holds it, or
-null. A credential the device already knows is not read out: the Mini Keypad RFID reports an Access Control event
-("Keypad unlock operation", user N) instead, which the feature reports as `credentialUsed` with the `slot`. Writes and
-reads of slots report `slotsChanged`.
-
-The same actions are available to applications as `learn`, `store`, `clear`, `read` (one slot) and `refresh` (all) through
-`InvokeAsync(node, new WidgetAction(WidgetActionKind.Feature, Feature: "slots", Action: "learn", Argument: ...))`.
+- **CL.ZWave has only what is generic.** Real devices are in [CodeLogic.ZWave.Devices](zwave-devices.md), or in your application.
+- **`GenericDevice`** is a device that no class knows. It works as the specification says. Its settings are the parameters that it
+  told about itself.
+- **Which class a node gets:** the first match in `Devices`, then in `CatalogDevices`, by manufacturer, product type and product
+  ID. It is known from the interview, or from the network cache.
+- **`SetAsync`** takes a number, true or false, an enum member or the name of an option. It refuses what is out of range.
 
 ### Views
 
-`ViewBuilder.Build(node)` (or `controller.GetViews(node)`) returns a `NodeView`: the views of the node's app file,
-resolved against its values.
+`GetViews(node)` returns a `NodeView`: the views of the device, resolved against its values. Widgets for values that the node does
+not have are left out. A device without views gets generic ones, made from its values. `CL.ZWave/demoapp` draws them in a browser.
 
-- **Each widget comes with:** its current value and metadata (unit, range, states, writeable), the value it writes
-  to, its actions, and any feature state. Widgets for values the node does not have are left out.
-- **Nodes without an app file** get a generic view:
-  - switches, dimmers and thermostats;
-  - sensors, meters and notification states;
-  - the battery;
-  - a settings view with every configuration parameter.
-- **Widget types:** `switch`, `slider`, `sensor`, `binarySensor`, `meter`, `thermostat`, `battery`, `select`,
-  `parameter`, `parameters`, `button`, `event`, `info`, `section`, `credentialSlots` and `recommendations`.
-- **Writes, reads and feature actions** go through `controller.InvokeAsync(node, WidgetAction)`.
-- **Demo:** `CL.ZWave/demoapp` is a small ASP.NET Core app that draws these views in a browser. It is read-only unless
-  started with `--allow-writes`.
+- **Widget types:** `switch`, `slider`, `sensor`, `binarySensor`, `meter`, `thermostat`, `battery`, `select`, `parameter`,
+  `parameters`, `button`, `event`, `info`, `section`, `credentialSlots` and `recommendations`.
+- **Writes, reads and functions** go through `controller.InvokeAsync(node, WidgetAction)`.
 
-## Device handlers
+### Writing a device
 
-For the rare case that a file cannot express, a **device handler** is device-specific C# code, attached to nodes by
-manufacturer and product ID. Code handlers are checked before device files. A handler can:
+```csharp
+public class AcmeBlind : Device
+{
+    public static DeviceDefinition CatalogEntry { get; } = new("Acme blind", [new(0x7FF0, 1, 1)], () => new AcmeBlind());
+
+    public AcmeBlind()
+    {
+        Lifeline(1);
+        AddFunction(new DeviceFunction("open", "Open", OpenAsync, "It opens."));
+    }
+
+    public override DeviceInfo Info { get; } = new() { Id = "acme/blind", Manufacturer = "Acme", Name = "Blind" };
+    public override AcmeBlindSettings Settings { get; } = new();
+
+    public Task<Result> OpenAsync(CancellationToken ct = default) => WriteAsync(MultilevelSwitchCc.TargetValue(), 99, ct);
+}
+
+public class AcmeBlindSettings : DeviceSettings
+{
+    public AcmeBlindSettings() =>
+        RunTime = Add(new DeviceSetting(12, nameof(RunTime)) { Label = "Run time", Size = 2, Min = 5, Max = 300, Default = 60, Unit = "seconds" });
+
+    public DeviceSetting RunTime { get; }
+}
+
+zwave.Devices.Add(AcmeBlind.CatalogEntry); // before Start
+```
+
+To change a device of the collection, derive from its class and add yours to `Devices`.
+
+| In the class | For |
+|---|---|
+| `Lifeline`, `Association` | groups; the controller joins the lifeline, also without Z-Wave Plus |
+| `Preset`, `Describe` | values that the device answers wrongly: what it is, or its range and unit |
+| `ReadAtWakeUp`, `PollEvery` | values to read at every wake-up, or every so often |
+| `BasicSet`, `NumberEncoding`, `UseSupervision` | the usual mistakes: Basic Set that means motion or a button, one accepted number encoding, wrong Supervision |
+| `AddFeature` | a part such as `CredentialSlots`, for keypads that learn tags |
+| `GetDefinition` | [commands and command classes of the manufacturer](#commands-of-the-manufacturer) |
+| the hooks of `DeviceHandler` | everything else, see below |
+
+### All hooks
+
+`Device` derives from `DeviceHandler`, where device code plugs into the driver. It can:
 
 - leave a CC out of the interview (`SkipInterview`);
 - run extra queries or settings once the interview is done (`OnInterviewCompleteAsync`);
@@ -693,7 +651,7 @@ manufacturer and product ID. Code handlers are checked before device files. A ha
   the generic value handling);
 - react to wake-ups (`OnWakeUp`);
 - map received commands to other values (`MapValues`), change commands before they are sent (`OnSendingCommand`) or
-  turn off Supervision (`UseSupervision`): the hooks the `compat` options use;
+  turn off Supervision (`UseSupervision`);
 - supply interview overrides (`LifelineGroups`, `UserCodes`, `IsPreset`).
 
 ```csharp
@@ -708,10 +666,9 @@ zwave.Devices.Add(new DeviceDefinition("My switch", [new DeviceMatch(0x0123, 0x0
 
 Get a node's handler with `node.Device` or `node.GetDevice<T>()`.
 
-### Libraries for one manufacturer
+### Commands of the manufacturer
 
-CL.ZWave has nothing in it that belongs to one manufacturer. What a manufacturer adds goes into a library of its own, with
-device handlers. `GetDefinition` says how a command class works on that device; null means the standard way:
+`GetDefinition` says how a command class works on that device; null means the standard way:
 
 | The device has | The handler returns |
 |---|---|
@@ -741,8 +698,6 @@ public sealed class AcmeBlind : DeviceHandler
 - **Only that device** is changed. Until its manufacturer and product are known, the standard version is used.
 - **Locked:** security, Supervision, Multi Channel and the other wrapper classes. Commands to a secure node stay encrypted.
 - **Errors** in the library are logged and do not stop the driver.
-- **Together with a device file:** a node has one handler, and code comes before files. To add code to a device file, write a
-  [feature](#features); it has `GetDefinition` too.
 - **Without a library:** `RawCommand` sends any command to any device, and can wait for an answer:
 
 ```csharp
@@ -751,14 +706,11 @@ var answer = await driver.SendCommandAsync(new RawCommand(CommandClasses.BinaryS
 
 `tests/ZWave.TestDevice` is a complete example for a device that does not exist.
 
-**Firmware files** in a manufacturer's own format are added with `FirmwareFile.Register`. `CL.ZWave.Aeotec` does this for Aeotec's
-updaters; it is not published as a package yet.
+**Firmware files** in a manufacturer's own format are added with `FirmwareFile.Register`.
 
 ## What is not included
 
-- **No built-in device database:** the library ships no device files. The `CL.ZWave/devices` collection covers a few
-  devices, converted from the zwave-js database. Of the zwave-js compat flags, only the ones device files can express
-  are supported: lifeline groups, wake-up queries, preset query results, metadata overrides and [compat](#compat).
+- **The device database of zwave-js:** [CodeLogic.ZWave.Devices](zwave-devices.md) has a few devices so far; the others are generic.
 - **Zniffer:** listening to the radio traffic of other networks.
 
 ## Credits

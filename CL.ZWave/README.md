@@ -9,8 +9,8 @@ of `config.zwave.json`. It covers:
 - **Network management:** inclusion, exclusion and failed nodes.
 
 The protocol logic is a port of [zwave-js](https://github.com/zwave-js/zwave-js). Like zwave-js, it covers devices
-generically from the Z-Wave specification. Unlike zwave-js, it has no built-in device database: device knowledge comes
-from JSON device files that the application loads (see below). No third-party Z-Wave code is used:
+generically from the Z-Wave specification. What is special about a device is in a class of its own, in the package
+[CodeLogic.ZWave.Devices](../CL.ZWave.Devices/) or in your application (see below). No third-party Z-Wave code is used:
 
 - the serial port is `System.IO.Ports`;
 - AES and AES-CCM come from .NET;
@@ -56,22 +56,20 @@ var result = await driver.IncludeNodeAsync(new InclusionOptions
 if (result.IsSuccess) logger.Info($"added node {result.Value!.Node.Id} with {result.Value.Node.HighestSecurityClass}");
 ```
 
-## Device files
+## Devices
 
-Device knowledge lives in JSON files outside the library, two per device:
-- `<device>.json` tells the driver how to treat the device: parameters, lifeline, interview tweaks, wake-up queries,
-  and features such as keypad credential slots.
-- `<device>.app.json` describes what an application shows: views of generic widgets.
-
-Load them through `deviceFolders` in `config.zwave.json`, or with `DeviceRepository.Load(...)`. The repository's
-`CL.ZWave/devices` folder is a starting collection, with the format guide and JSON Schemas. `CL.ZWave/demoapp` draws
-the views in a browser.
+Every node is a `Device`, with the same three things: what it is, what can be set and what it can do.
 
 ```csharp
-var slots = driver.Nodes[12].GetFeature<CredentialSlotsFeature>("slots")!; // Mini Keypad RFID
-await slots.LearnAsync(slot: 3);   // press Home and swipe the tag; then Home, 1, Enter to wake the keypad
-var view = ViewBuilder.Build(driver.Nodes[12]);                             // what an application shows
+var device = zwave.Controller().ValueOrThrow().GetDevice(12).ValueOrThrow();
+logger.Info(device.Info.FullName);
+await device.Settings["reportInterval"].SetAsync(30);
+foreach (var f in device.Functions) logger.Info(f.Label);
 ```
+
+CL.ZWave has everything that is generic, and nothing that belongs to one manufacturer. A device that no class knows is a
+`GenericDevice`. Classes for real devices are in the package [CodeLogic.ZWave.Devices](../CL.ZWave.Devices/), or in your own
+application: derive from `Device`.
 
 ## Credits
 

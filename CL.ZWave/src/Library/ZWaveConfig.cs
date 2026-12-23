@@ -13,7 +13,6 @@ namespace CL.ZWave.Library;
 /// {
 ///   "enabled": true,
 ///   "defaultController": "House",
-///   "deviceFolders": [ "devices" ],
 ///   "controllers": [
 ///     { "name": "House",  "port": "COM3" },
 ///     { "name": "Garage", "tcpHost": "192.168.1.20", "tcpPort": 6638 }
@@ -35,13 +34,6 @@ public sealed partial class ZWaveConfig : ConfigModelBase
     /// <summary>The controllers. Each is its own Z-Wave network with its own keys and cache.</summary>
     [ConfigField(Label = "Controllers", Group = "Controllers", Order = 10)]
     public List<ZWaveControllerConfig> Controllers { get; set; } = [new() { Name = "Default" }];
-
-    /// <summary>
-    /// Folders with device files (<c>&lt;manufacturer&gt;/&lt;device&gt;.json</c> + <c>.app.json</c>), relative to the
-    /// application's base directory; the first folder wins. Empty: no device files.
-    /// </summary>
-    [ConfigField(Label = "Device folders", Description = "Folders with device files, first wins (relative to the application).", Group = "General", Order = 2)]
-    public List<string> DeviceFolders { get; set; } = [];
 
     /// <summary>Enabled controllers (none when the library is disabled).</summary>
     public IEnumerable<ZWaveControllerConfig> EnabledControllers => Enabled ? Controllers.Where(c => c is { Enabled: true }) : [];
@@ -70,10 +62,6 @@ public sealed partial class ZWaveConfig : ConfigModelBase
             errors.AddRange(c.Validate(path));
             if (c.Endpoint is { } ep && !endpoints.Add(ep))
                 errors.Add(new(path, $"Two controllers use {ep}."));
-        }
-        for (var i = 0; i < DeviceFolders.Count; i++)
-        {
-            if (string.IsNullOrWhiteSpace(DeviceFolders[i])) errors.Add(new($"deviceFolders[{i}]", "The folder is empty."));
         }
         if (!string.IsNullOrWhiteSpace(DefaultController) && !names.Contains(DefaultController))
             errors.Add(new("defaultController", $"Default controller '{DefaultController}' is not configured."));
@@ -131,8 +119,8 @@ public sealed class ZWaveControllerConfig
     [ConfigField(Label = "Advertise node information", Description = "Set the controller's node information (what other nodes see) at every connect. The stick uses it after its next restart.", Group = "Behaviour", Order = 29)]
     public bool AdvertiseNodeInformation { get; set; } = true;
 
-    /// <summary>Read values at the intervals device files ask for (the <c>poll</c> list), for devices that do not report them.</summary>
-    [ConfigField(Label = "Polling", Description = "Read the values that device files list under 'poll' at their interval. Values that were updated within the interval are skipped, and battery devices are never polled.", Group = "Behaviour", Order = 25)]
+    /// <summary>Read values at the intervals devices ask for (<c>DeviceHandler.Polls</c>), for devices that do not report them.</summary>
+    [ConfigField(Label = "Polling", Description = "Read the values that devices ask to poll at their interval. Values that were updated within the interval are skipped, and battery devices are never polled.", Group = "Behaviour", Order = 25)]
     public bool Polling { get; set; }
 
     /// <summary>The most values read per minute by polling.</summary>

@@ -104,11 +104,11 @@ public static class ThermostatSetpointCc
     {
         public async Task<Result> InterviewAsync(ICcInterviewContext ctx, CancellationToken ct)
         {
-            // A device file may preset the supported types for devices that cannot report them correctly
+            // A device handler may preset the supported types for devices that cannot report them correctly
             // (zwave-js compat "overrideQueries").
             if (ctx.Device?.IsPreset(SupportedSetpointTypes(ctx.EndpointIndex)) == true)
             {
-                ctx.Log("supported setpoint types preset by the device file");
+                ctx.Log("supported setpoint types preset by the device handler");
                 return await RefreshValuesAsync(ctx, ct).ConfigureAwait(false);
             }
             if (ctx.Version <= 2)
@@ -189,8 +189,8 @@ public readonly record struct ThermostatSetpointValue(double Value, byte Scale);
 /// <param name="value">The value.</param>
 /// <param name="scale">The scale (0 = Celsius, 1 = Fahrenheit).</param>
 /// <param name="precision">
-/// Decimal places to encode with (null: as few as the value needs). Some devices only accept one encoding; a device
-/// file sets it with <c>compat.floatEncoding</c> (zwave-js <c>overrideFloatEncoding</c>).
+/// Decimal places to encode with (null: as few as the value needs). Some devices only accept one encoding; a
+/// device handler sets it in <c>OnSendingCommand</c> (zwave-js <c>overrideFloatEncoding</c>).
 /// </param>
 public sealed class ThermostatSetpointSet(byte setpointType, double value, byte scale, int? precision = null) : CommandClass, IFloatEncoded
 {

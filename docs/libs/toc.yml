@@ -82,6 +82,8 @@
   href: mqtt.md
 - name: CL.ZWave
   href: zwave.md
+- name: CL.ZWave.Devices
+  href: zwave-devices.md
 - name: CL.SocialConnect
   href: socialconnect.md
 

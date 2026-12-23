@@ -56,14 +56,10 @@ public sealed record DeviceDefinition(string Name, IReadOnlyList<DeviceMatch> De
 }
 
 /// <summary>
-/// Base class for device-specific code: interview tweaks, handling of non-standard reports, and extra operations that
-/// only make sense for that device (device files cover most needs: see <see cref="DeviceFileHandler"/>). Everything is optional: override what the
-/// device needs. Get a node's handler with <see cref="ZWaveNode.Device"/> or <see cref="ZWaveNode.GetDevice{T}"/>.
+/// Where device-specific code plugs into the driver: interview tweaks, handling of non-standard reports, and extra
+/// operations that only make sense for that device. Everything is optional: override what the device needs. <see cref="Device"/>
+/// builds on it, with settings, functions and views: derive from that one, unless a few hooks are all you need. Get a node's handler with <see cref="ZWaveNode.Device"/> or <see cref="ZWaveNode.GetDevice{T}"/>.
 /// </summary>
-/// <remarks>
-/// zwave-js keeps such knowledge as data (device configuration files with compat flags). Here it is code, so a device
-/// can also get its own workflow, like learning RFID tags into keypad slots.
-/// </remarks>
 public abstract class DeviceHandler : IDeviceInterviewOverrides
 {
     /// <inheritdoc/>
@@ -85,6 +81,9 @@ public abstract class DeviceHandler : IDeviceInterviewOverrides
 
     /// <summary>The node (set when the handler is attached).</summary>
     public ZWaveNode Node => _node ?? throw new InvalidOperationException("The device handler is not attached to a node.");
+
+    /// <summary>The driver's log.</summary>
+    protected CodeLogic.Core.Logging.ILogger Logger => Driver.Logger;
 
     /// <summary>The definition it was created from.</summary>
     public DeviceDefinition Definition { get; private set; } = null!;
@@ -109,17 +108,17 @@ public abstract class DeviceHandler : IDeviceInterviewOverrides
             var own = GetDefinition(cc);
             if (own is null || ReferenceEquals(own, CcRegistry.Get(cc))) return null;
             if (own.CommandClass == cc) return Guard(own);
-            Log($"returned the definition of {own.CommandClass} for {cc}", null);
+            LogError($"returned the definition of {own.CommandClass} for {cc}", null);
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
-            Log($"could not define {cc}", ex);
+            LogError($"could not define {cc}", ex);
         }
         return null;
     }
 
-    private void Log(string what, Exception? ex) =>
-        Driver.Logger.Error($"Z-Wave: device handler \"{Definition.Name}\" of node {Node.Id} {what}", ex);
+    private void LogError(string what, Exception? ex) =>
+        Logger.Error($"Z-Wave: device handler \"{Definition.Name}\" of node {Node.Id} {what}", ex);
 
     // Code of a device must not break the driver: errors are logged, and end as "invalid value" or as "nothing".
     private CcDefinition Guard(CcDefinition own)
@@ -131,7 +130,7 @@ public abstract class DeviceHandler : IDeviceInterviewOverrides
                 try { return c.Value(frame, context); }
                 catch (Exception ex) when (ex is not OutOfMemoryException and not PayloadTooShortException and not ArgumentException)
                 {
-                    Log($"could not read command 0x{c.Key:X2} of {own.CommandClass}", ex);
+                    LogError($"could not read command 0x{c.Key:X2} of {own.CommandClass}", ex);
                     throw new ArgumentException(ex.Message, ex);
                 }
             })),
@@ -141,7 +140,7 @@ public abstract class DeviceHandler : IDeviceInterviewOverrides
                 catch (Exception ex) when (ex is not OutOfMemoryException and not ArgumentException and not InvalidCastException
                     and not FormatException and not OverflowException)
                 {
-                    Log($"could not set {id}", ex);
+                    LogError($"could not set {id}", ex);
                     throw new ArgumentException(ex.Message, ex);
                 }
             },
@@ -156,7 +155,7 @@ public abstract class DeviceHandler : IDeviceInterviewOverrides
             try { return run(); }
             catch (Exception ex) when (ex is not OutOfMemoryException)
             {
-                Log($"threw in {what} of {own.CommandClass}", ex);
+                LogError($"threw in {what} of {own.CommandClass}", ex);
                 return default;
             }
         }
@@ -213,6 +212,46 @@ public abstract class DeviceHandler : IDeviceInterviewOverrides
     /// <param name="command">The command (before encapsulation); it may be changed in place.</param>
     public virtual void OnSendingCommand(CommandClass command) { }
 
+    /// <summary>What to call the device, e.g. "Acme Blind"; null for "Node 5".</summary>
+    public virtual string? DisplayName => null;
+
+    /// <summary>
+    /// Whether the device means something with Basic Set (see <see cref="MapValues"/>), so that a supervised one is confirmed. By
+    /// default a controller refuses it, as the specification asks for.
+    /// </summary>
+    public virtual bool UsesBasicSet => false;
+
+    /// <summary>Values to read every so often, for a device that does not report them. Only used when polling is on.</summary>
+    public virtual IReadOnlyList<DevicePoll> Polls => [];
+
+    /// <summary>
+    /// Reports something of its own: raised as <see cref="ZWaveDriver.DeviceEvent"/> and, with the library, published as
+    /// <c>ZWaveDeviceEvent</c>.
+    /// </summary>
+    /// <param name="name">The name of the event.</param>
+    /// <param name="data">Its data, or null.</param>
+    /// <param name="source">The part of the device it comes from, or null.</param>
+    protected void RaiseEvent(string name, object? data = null, string? source = null)
+    {
+        if (_driver is { } driver && _node is { } node) driver.RaiseDeviceEvent(new DeviceEventArgs(node, name, data, source));
+    }
+
     /// <summary>Whether Supervision may be used with the node. False for devices that claim it but answer it wrongly.</summary>
     public virtual bool UseSupervision => true;
+}
+
+/// <summary>Something a device reported, e.g. a keypad that read a tag.</summary>
+/// <param name="Node">The node.</param>
+/// <param name="Name">The event name, defined by the device.</param>
+/// <param name="Data">Event data, or null.</param>
+/// <param name="Source">The part of the device it comes from, or null.</param>
+public sealed record DeviceEventArgs(ZWaveNode Node, string Name, object? Data, string? Source);
+
+/// <summary>A value that is read at an interval, for devices that do not report it by themselves.</summary>
+/// <param name="Value">The value to read.</param>
+/// <param name="Seconds">Interval, at least <see cref="MinSeconds"/>.</param>
+public sealed record DevicePoll(ValueId Value, int Seconds)
+{
+    /// <summary>The shortest interval allowed; it protects the radio.</summary>
+    public const int MinSeconds = 60;
 }

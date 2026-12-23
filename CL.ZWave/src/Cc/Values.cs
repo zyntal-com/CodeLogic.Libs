@@ -104,7 +104,7 @@ public sealed record ValueMetadata
 
 /// <summary>
 /// A command that carries a "precision/scale/size" number whose encoding can be fixed for devices that accept only
-/// one (device file <c>compat.floatEncoding</c>).
+/// one (zwave-js <c>overrideFloatEncoding</c>).
 /// </summary>
 public interface IFloatEncoded
 {

@@ -115,7 +115,7 @@ public class FirmwareFileTests
         Assert.Equal(new byte[] { 9 }, FirmwareFile.Load("fw.bin", [9]).ValueOrThrow().Data.ToArray());
     }
 
-    private static readonly CL.ZWave.Aeotec.AeotecFirmwareFormat Aeotec = new();
+    private static readonly CL.ZWave.Devices.Aeotec.AeotecFirmwareFormat Aeotec = new();
 
     private static byte[] AeotecExe(byte[] firmware, string name, byte? targetByte = null, bool withCrc = false)
     {
@@ -168,7 +168,7 @@ public class FirmwareFileTests
     [Fact]
     public void Formats_of_device_libs_are_read_also_from_a_zip()
     {
-        CL.ZWave.Aeotec.AeotecFirmwareFormat.Register();
+        CL.ZWave.Devices.Aeotec.AeotecFirmwareFormat.Register();
         var exe = AeotecExe([1, 2, 3], "ZW100__TargetMcu2__");
         Assert.Equal((byte)2, FirmwareFile.Load("update.exe", exe).ValueOrThrow().FirmwareTarget);
         Assert.Equal((byte)2, FirmwareFile.Load("update.zip", Zip(("readme.txt", [1]), ("update.ex_", exe))).ValueOrThrow().FirmwareTarget);

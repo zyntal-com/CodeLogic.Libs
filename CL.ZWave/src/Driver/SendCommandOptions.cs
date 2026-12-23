@@ -147,9 +147,12 @@ public sealed record ZWaveDriverOptions
     /// <summary>Default callbacks for S2 inclusion when <see cref="Controller.InclusionOptions.UserCallbacks"/> is not set.</summary>
     public Controller.InclusionUserCallbacks? InclusionUserCallbacks { get; init; }
 
-    /// <summary>Device handlers written in code; checked before <see cref="DeviceRepository"/>.</summary>
+    /// <summary>The application's own device handlers. The first match wins, before <see cref="CatalogDevices"/>.</summary>
     public IReadOnlyList<Devices.DeviceDefinition> Devices { get; init; } = [];
 
-    /// <summary>The application's device files (none by default: CL.ZWave ships no device files).</summary>
-    public CL.ZWave.Devices.Files.DeviceRepository DeviceRepository { get; init; } = CL.ZWave.Devices.Files.DeviceRepository.Empty;
+    /// <summary>Device handlers of a collection, such as the package CodeLogic.ZWave.Devices. None by default.</summary>
+    public IReadOnlyList<Devices.DeviceDefinition> CatalogDevices { get; init; } = [];
+
+    /// <summary>The handler for devices that nothing else matches (see <see cref="ZWaveDriver.GetDevice(Nodes.ZWaveNode)"/>), or null for none.</summary>
+    public Devices.DeviceDefinition? DefaultDevice { get; init; } = CL.ZWave.Devices.GenericDevice.CatalogEntry;
 }

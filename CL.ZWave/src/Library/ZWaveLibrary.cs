@@ -66,16 +66,19 @@ public sealed class ZWaveLibrary : ILibrary, IAsyncDisposable
     public event Action<string, SerialTraceEntry>? SerialTraced;
 
     /// <summary>
-    /// The application's device handlers written in code, checked before device files.
-    /// Add them before Start; they apply to every controller.
+    /// The application's own device handlers. Add them before Start; they apply to every controller and win over
+    /// <see cref="CatalogDevices"/>.
     /// </summary>
     public List<DeviceDefinition> Devices { get; } = [];
 
     /// <summary>
-    /// The device files used by every controller. Folders from <see cref="ZWaveConfig.DeviceFolders"/> are added
-    /// during initialization; folders or files the application adds before that come first and so win.
+    /// Device handlers of a collection. The package CodeLogic.ZWave.Devices adds its devices here with
+    /// <c>UseDevices()</c>. Add them before Start.
     /// </summary>
-    public Devices.Files.DeviceRepository DeviceRepository { get; } = new();
+    public List<DeviceDefinition> CatalogDevices { get; } = [];
+
+    /// <summary>The handler for devices that nothing else matches, or null for none.</summary>
+    public DeviceDefinition? DefaultDevice { get; set; } = GenericDevice.CatalogEntry;
 
     /// <summary>The default controller (<see cref="ZWaveConfig.DefaultController"/>, else the first enabled one).</summary>
     public Result<ZWaveController> Controller() =>
@@ -119,15 +122,6 @@ public sealed class ZWaveLibrary : ILibrary, IAsyncDisposable
         if (!validation.IsValid)
             throw new InvalidOperationException($"{Manifest.Name} configuration is invalid: {string.Join("; ", validation.Errors)}");
 
-        foreach (var folder in config.DeviceFolders)
-        {
-            var full = Path.GetFullPath(folder, AppContext.BaseDirectory);
-            var added = DeviceRepository.AddFolder(full);
-            context.Logger.Info($"{Manifest.Name}: {added} device file(s) from {full}");
-        }
-        foreach (var error in DeviceRepository.Errors)
-            context.Logger.Warning($"{Manifest.Name}: device file skipped: {error}");
-
         foreach (var c in config.EnabledControllers)
         {
             if (!c.IsConfigured)
@@ -138,7 +132,7 @@ public sealed class ZWaveLibrary : ILibrary, IAsyncDisposable
             var folder = Path.Combine(context.DataDirectory, c.Name);
             var keys = ZWaveKeyStore.LoadOrCreate(Path.Combine(folder, ZWaveKeyStore.FileName));
             if (keys.IsFailure) throw new InvalidOperationException($"{Manifest.Name} ({c.Name}): {keys.Error!.Message}");
-            var controller = new ZWaveController(c, keys.Value!, folder, context.Logger, context.Events, () => InclusionUserCallbacks, () => [.. Devices], DeviceRepository, context.LogsDirectory);
+            var controller = new ZWaveController(c, keys.Value!, folder, context.Logger, context.Events, () => InclusionUserCallbacks, () => [.. Devices], () => ([.. CatalogDevices], DefaultDevice), context.LogsDirectory);
             var name = c.Name;
             controller.ForwardSerial(e => SerialTraced?.Invoke(name, e), () => SerialTraced is not null);
             controller.ForwardLog(e => LogWritten?.Invoke(e), () => LogWritten is not null);

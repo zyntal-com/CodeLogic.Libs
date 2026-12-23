@@ -1,4 +1,3 @@
-using System.Text.Json;
 using CL.ZWave;
 using CL.ZWave.Cc;
 using CL.ZWave.Cc.Application;
@@ -7,8 +6,6 @@ using CL.ZWave.Cc.Management;
 using CL.ZWave.Cc.Specialized;
 using CL.ZWave.Core;
 using CL.ZWave.Devices;
-using CL.ZWave.Devices.Features;
-using CL.ZWave.Devices.Files;
 using CL.ZWave.Driver;
 using ZWave.TestDevice;
 using ZWave.Tests.Mocks;
@@ -225,42 +222,22 @@ public class DeviceDefinitionTests
             cc == CommandClasses.BinarySwitch ? BinarySwitchCc.Definition with { NeverSecure = true } : null;
     }
 
-    private sealed class LampFeature(DeviceFeatureConfig config) : DeviceFeature(config)
+    private sealed class LampFeature() : DeviceFeature("lamp")
     {
         public override CcDefinition? GetDefinition(CommandClasses cc) => cc == AcmeBlind.LampCc ? new AcmeBlind().GetDefinition(cc) : null;
+    }
 
-        public sealed class Type : IDeviceFeatureType
-        {
-            public string Name => "acmeLamp";
-            public IEnumerable<FeatureMessage> Validate(JsonElement settings) => [];
-            public DeviceFeature Create(DeviceFeatureConfig config) => new LampFeature(config);
-        }
+    private sealed class LampDevice : TestDevice
+    {
+        public LampDevice() => AddFeature(new LampFeature());
     }
 
     [Fact]
-    public async Task A_device_file_gets_a_definition_through_a_feature()
+    public async Task A_device_gets_a_definition_through_a_feature()
     {
-        FeatureRegistry.Register(new LampFeature.Type());
-        var root = Directory.CreateTempSubdirectory("clzwave-").FullName;
-        try
-        {
-            Directory.CreateDirectory(Path.Combine(root, "acme"));
-            File.WriteAllText(Path.Combine(root, "acme", "blind.json"), """
-                { "id": "acme/blind", "manufacturer": "Acme", "name": "Blind",
-                  "match": [ { "manufacturerId": 32752, "productType": 1, "productId": 1 } ],
-                  "features": [ { "type": "acmeLamp", "id": "lamp" } ] }
-                """);
-            var repository = DeviceRepository.Load(root);
-            Assert.True(repository.Errors.Count == 0, string.Join("\n", repository.Errors));
-            await using var rig = await StartAsync(repository: repository);
-            rig.Network.Add(Blind(5));
-            (await rig.Driver.InterviewNodeAsync(5)).ThrowIfFailure();
-            Assert.IsType<DeviceFileHandler>(rig.Driver.Nodes[5].Device);
-            Assert.Equal(false, rig.Driver.Nodes[5].GetValue(AcmeBlind.Lamp));
-        }
-        finally
-        {
-            Directory.Delete(root, true);
-        }
+        await using var rig = await StartAsync(TestDevice.For(() => new LampDevice(), AcmeBlind.Manufacturer));
+        rig.Network.Add(Blind(5));
+        (await rig.Driver.InterviewNodeAsync(5)).ThrowIfFailure();
+        Assert.Equal(false, rig.Driver.Nodes[5].GetValue(AcmeBlind.Lamp));
     }
 }

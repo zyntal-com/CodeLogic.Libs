@@ -21,11 +21,11 @@
   <ItemGroup>
     <None Include="README.md" Pack="true" PackagePath="/" />
   </ItemGroup>
-  <!-- The device file collection and the demo app live next to the library but are not part of it. -->
+  <!-- The demo app lives next to the library but is not part of it. -->
   <ItemGroup>
-    <Compile Remove="devices/**;demoapp/**" />
-    <None Remove="devices/**;demoapp/**" />
-    <Content Remove="devices/**;demoapp/**" />
-    <EmbeddedResource Remove="devices/**;demoapp/**" />
+    <Compile Remove="demoapp/**" />
+    <None Remove="demoapp/**" />
+    <Content Remove="demoapp/**" />
+    <EmbeddedResource Remove="demoapp/**" />
   </ItemGroup>
 </Project>

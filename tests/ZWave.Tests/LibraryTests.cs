@@ -1,5 +1,6 @@
 using CL.ZWave;
 using CL.ZWave.Core;
+using CL.ZWave.Devices;
 using CL.ZWave.Library;
 using CodeLogic.Core.Configuration;
 using CodeLogic.Core.Events;
@@ -35,7 +36,6 @@ public sealed class LibraryTests : IDisposable
         Assert.False(With(new ZWaveControllerConfig { Name = "A", Port = "COM3" }, new ZWaveControllerConfig { Name = "B", Port = "com3" }).Validate().IsValid);   // same port
         Assert.False(With(new ZWaveControllerConfig { Name = "../x", Port = "COM3" }).Validate().IsValid);                                     // folder-unsafe
         Assert.False(new ZWaveConfig { DefaultController = "Nope", Controllers = [new() { Name = "A", Port = "COM3" }] }.Validate().IsValid);
-        Assert.False(new ZWaveConfig { DeviceFolders = [" "] }.Validate().IsValid);
         // A disabled entry may share a port with an enabled one.
         Assert.True(With(new ZWaveControllerConfig { Name = "A", Port = "COM3" }, new ZWaveControllerConfig { Name = "B", Port = "COM3", Enabled = false }).Validate().IsValid);
     }
@@ -68,23 +68,21 @@ public sealed class LibraryTests : IDisposable
     }
 
     [Fact]
-    public async Task Device_folders_from_the_config_are_loaded_and_controllers_report_views_when_connected_only()
+    public async Task UseDevices_adds_the_collection_and_controllers_report_views_when_connected_only()
     {
-        var json = $$"""
-            { "enabled": true, "deviceFolders": [ {{System.Text.Json.JsonSerializer.Serialize(DeviceFileTests.CollectionFolder)}}, "no-such-folder" ],
+        var json = """
+            { "enabled": true,
               "controllers": [ { "name": "House", "port": "COM_DOES_NOT_EXIST_96", "reconnectSeconds": 1 } ] }
             """;
         File.WriteAllText(Path.Combine(_root, "config.zwave.json"), json);
         var context = Context();
         var library = new ZWaveLibrary();
-        library.DeviceRepository.Add("""{ "id": "app/keypad", "manufacturer": "App", "name": "Own keypad", "match": [ { "manufacturerId": "0x0097", "productType": "0x6131", "productId": "0x4501" } ] }""");
+        library.UseDevices().UseDevices(); // twice does no harm
         await library.OnConfigureAsync(context);
         await context.Configuration.LoadAllAsync();
         await library.OnInitializeAsync(context);
 
-        Assert.Equal(7, library.DeviceRepository.Devices.Count);
-        Assert.Equal("app/keypad", library.DeviceRepository.Find(new CL.ZWave.Devices.DeviceId(0x0097, 0x6131, 0x4501))!.Device.Id); // added in code first: wins
-        Assert.Single(library.DeviceRepository.Errors); // the missing folder
+        Assert.Equal(ZWaveDevices.All, library.CatalogDevices);
         var house = library.Controller("House").ValueOrThrow();
         Assert.Equal(ZWaveErrors.NotConnected, house.GetViews(2).Error!.Code);
         await library.OnStopAsync();

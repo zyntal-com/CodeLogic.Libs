@@ -58,18 +58,18 @@ public sealed partial class ZWaveDriver
     /// <summary>A node finished its interview.</summary>
     public event Action<ZWaveNode>? NodeReady;
 
-    /// <summary>A device-file feature of a node reported something (see <see cref="Devices.Features.DeviceFeature"/>).</summary>
-    public event Action<Devices.Features.FeatureEventArgs>? FeatureEvent;
+    /// <summary>A device reported something of its own, e.g. a keypad that read a tag (see <see cref="DeviceHandler"/>).</summary>
+    public event Action<DeviceEventArgs>? DeviceEvent;
 
-    internal void RaiseFeatureEvent(Devices.Features.FeatureEventArgs args)
+    internal void RaiseDeviceEvent(DeviceEventArgs args)
     {
         try
         {
-            FeatureEvent?.Invoke(args);
+            DeviceEvent?.Invoke(args);
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
-            _log.Error($"Z-Wave: a FeatureEvent handler threw for node {args.Node.Id}", ex);
+            _log.Error($"Z-Wave: a DeviceEvent handler threw for node {args.Node.Id}", ex);
         }
     }
 
@@ -172,17 +172,53 @@ public sealed partial class ZWaveDriver
     }
 
     /// <summary>
-    /// Attaches the matching device handler (<see cref="ZWaveDriverOptions.Devices"/>, then a device file from
-    /// <see cref="ZWaveDriverOptions.DeviceRepository"/>) once the node's manufacturer and product IDs are known. Does
-    /// nothing when one is attached or none matches.
+    /// Attaches the device handler that matches the node's manufacturer and product IDs: <see cref="ZWaveDriverOptions.Devices"/>,
+    /// then <see cref="ZWaveDriverOptions.CatalogDevices"/>. Does nothing when one is attached or none matches.
     /// </summary>
     internal void AttachDevice(ZWaveNode node)
     {
-        if (node.Device is not null || DeviceId.Of(node) is not { } id) return;
-        var definition = Options.Devices.FirstOrDefault(d => d.Matches(id));
-        if (definition is null && Options.DeviceRepository.Find(id, DeviceFileHandler.FirmwareOf(node)) is { } entry)
-            definition = DeviceFileHandler.DefinitionOf(entry);
-        if (definition is null) return;
+        if ((node.Device is not null && !HasDefaultDevice(node)) || DeviceId.Of(node) is not { } id) return;
+        var definition = Options.Devices.Concat(Options.CatalogDevices).FirstOrDefault(d => d.Matches(id));
+        if (definition is not null) Attach(node, definition, id.ToString());
+    }
+
+    /// <summary>
+    /// The device of a node. A node without a handler of its own gets <see cref="ZWaveDriverOptions.DefaultDevice"/>; null when
+    /// that is not set.
+    /// </summary>
+    public DeviceHandler? GetDevice(ZWaveNode node)
+    {
+        ArgumentNullException.ThrowIfNull(node);
+        if (node.Device is null) AttachDevice(node);
+        if (node.Device is null && Options.DefaultDevice is { } definition)
+        {
+            lock (_defaultDeviceLock)
+            {
+                if (node.Device is null) Attach(node, definition, "default");
+            }
+        }
+        return node.Device;
+    }
+
+    /// <summary>The device of a node: a known device, or a <see cref="GenericDevice"/>.</summary>
+    /// <param name="nodeId">The node.</param>
+    public Result<Device> GetDevice(ushort nodeId)
+    {
+        if (!_nodes.TryGetValue(nodeId, out var node)) return Error.NotFound(ZWaveErrors.PayloadInvalid, $"Node {nodeId} is not in the network.");
+        return GetDevice(node) switch
+        {
+            Device device => device,
+            null => Error.Validation(ZWaveErrors.PayloadInvalid, $"Node {nodeId} has no device, and there is no default one."),
+            var other => Error.Validation(ZWaveErrors.PayloadInvalid, $"Node {nodeId} has the handler {other.GetType().Name}, which is not a Device."),
+        };
+    }
+
+    private readonly Lock _defaultDeviceLock = new();
+
+    private bool HasDefaultDevice(ZWaveNode node) => Options.DefaultDevice is { } d && ReferenceEquals(node.Device?.Definition, d);
+
+    private void Attach(ZWaveNode node, DeviceDefinition definition, string id)
+    {
         try
         {
             var handler = definition.Create();
@@ -300,7 +336,7 @@ public sealed partial class ZWaveDriver
     /// <item>A Basic Report is mapped onto the CC the endpoint's device class stands for (Binary Sensor, Binary Switch
     /// or Multilevel Switch) when the node supports it, else stored as Basic values.</item>
     /// <item>A Basic Set is read as a report of the node's state: the Basic current value. Devices that mean something
-    /// else set <c>compat.basicSet</c> in their device file.</item>
+    /// else have a handler with <see cref="DeviceHandler.MapValues"/>.</item>
     /// </list>
     /// </summary>
     private static List<ValueUpdate>? MapBasic(ZWaveNode node, CommandClass command)

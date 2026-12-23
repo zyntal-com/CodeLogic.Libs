@@ -103,7 +103,7 @@ public sealed partial class ZWaveDriver
         var own = Context.OwnNodeId;
         var nodes = _nodes.Values.OrderBy(n => n.Id).Select(n => new MeshNode(
             n.Id,
-            n.Id == own ? "Controller" : n.DeviceFile is { } f ? $"{f.Manufacturer} {f.Name}" : $"Node {n.Id}",
+            n.Id == own ? "Controller" : n.Device?.DisplayName ?? $"Node {n.Id}",
             n.Id == own,
             n.Id == own || n.Protocol is { IsListening: true, IsRouting: true },
             n.IsSleeping,

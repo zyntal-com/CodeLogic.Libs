@@ -31,9 +31,8 @@ public sealed class ZWaveNode(ushort id)
     public NodeProtocolInfo? Protocol { get; set; }
 
     /// <summary>
-    /// The device-specific handler, when one matches this node's manufacturer and product IDs (a code handler from
-    /// <c>ZWaveDriverOptions.Devices</c>, else a <see cref="Devices.DeviceFileHandler"/> for a device file); attached
-    /// once Manufacturer Specific is known.
+    /// What knows this device: the handler from <c>ZWaveDriverOptions.Devices</c> or <c>CatalogDevices</c> for its manufacturer
+    /// and product IDs, attached once Manufacturer Specific is known, else the one from <c>DefaultDevice</c>, or null.
     /// </summary>
     public Devices.DeviceHandler? Device { get; internal set; }
 
@@ -42,16 +41,6 @@ public sealed class ZWaveNode(ushort id)
 
     /// <summary>How a command class works on this node: its device's own definition, else the standard one, or null.</summary>
     public CcDefinition? DefinitionOf(CommandClasses cc) => Device?.DefinitionFor(cc) ?? CcRegistry.Get(cc);
-
-    /// <summary>The device file applied to this node, or null.</summary>
-    public Devices.Files.DeviceFile? DeviceFile => (Device as Devices.DeviceFileHandler)?.File;
-
-    /// <summary>The app file of this node's device file, or null.</summary>
-    public Devices.Files.DeviceAppFile? AppFile => (Device as Devices.DeviceFileHandler)?.Entry.App;
-
-    /// <summary>A feature of the device file as <typeparamref name="T"/>, or null.</summary>
-    /// <param name="id">The feature ID from the device file.</param>
-    public T? GetFeature<T>(string id) where T : Devices.Features.DeviceFeature => (Device as Devices.DeviceFileHandler)?.GetFeature<T>(id);
 
     /// <summary>Device class.</summary>
     public DeviceClass? DeviceClass { get; set; }

@@ -40,7 +40,9 @@ implements are here, with the same versions and commands, and 8 more. Product-sp
 - **Device libs:** `DeviceHandler.GetDefinition` gives a device its own version of a command class: extra commands, another way to
   set, read or interview it, or a class of the manufacturer. Its values work like all others, also with `SetValueAsync` and in
   groups. Other devices keep the standard version. Security and wrapper classes are locked, and encryption cannot be turned off.
-  Features of device files have the same method.
+- **Devices as classes:** `GetDevice` gives a `Device` for every node, with `Info`, `Settings` (by name, checked before they are
+  sent) and `Functions` that an application can list and run. `GenericDevice` is for devices that no class knows. Derive from
+  `Device` for your own.
 - `RawCommand` sends any command as bytes and can wait for an answer.
 - `FirmwareFile.Register` adds firmware file formats.
 - `ValueMetadata.MinLength` and `MaxLength` for codes and hex colors.
@@ -59,8 +61,15 @@ implements are here, with the same versions and commands, and 8 more. Product-sp
 
 ### Changed
 
-- **Breaking:** the reader for Aeotec's firmware updaters (`.exe`, `.ex_`) is no longer in CL.ZWave, and
-  `FirmwareFileFormat.Aeotec` is gone. It is in the separate `CL.ZWave.Aeotec`: call `AeotecFirmwareFormat.Register()`.
+- **Breaking: no more JSON device files.** `DeviceRepository`, `deviceFolders`, `DeviceFile`, `FeatureRegistry` and the folder
+  `CL.ZWave/devices` are gone. The six devices are classes in the new package CodeLogic.ZWave.Devices: install it and call
+  `zwave.UseDevices()` before Start. Turn a file of your own into a class that derives from `Device`.
+  - `node.DeviceFile` → `node.GetDevice<LC13>()` or `GetDevice(nodeId)`; `GetFeature<CredentialSlotsFeature>("slots")` →
+    `GetDevice<MiniKeypadRfid>().Slots`.
+  - `ZWaveFeatureEvent` → `ZWaveDeviceEvent`, `driver.FeatureEvent` → `driver.DeviceEvent`; `Feature` is now `Source`.
+  - `WidgetAction`: the kind `Feature` is now `Function`, with the name in `Function`.
+- **Breaking:** the reader for Aeotec's firmware updaters (`.exe`, `.ex_`) is in CodeLogic.ZWave.Devices too, and
+  `FirmwareFileFormat.Aeotec` is gone. `UseDevices()` turns it on.
 - `ZWaveDriver.NetworkJoined` comes after the key exchange, or after 30 s when the other controller starts none.
 - A supervised command gets `Fail` or `NoSupport` when that is the truth. It was always answered with success.
 - A node without Version CC is assumed to have the newest version of each class, as in zwave-js.

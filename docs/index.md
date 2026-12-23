@@ -61,6 +61,11 @@ var mail = Libraries.Get<CL.Mail.MailLibrary>();
     <div class="lib-pkg">CodeLogic.ZWave</div>
     <p class="lib-desc">Z-Wave controller for USB sticks or serial-over-TCP: Security S2 and S0, generic node interview, values and events, inclusion with PIN and SmartStart. Ported from zwave-js.</p>
   </a>
+  <a class="lib-card" href="libs/zwave-devices.md">
+    <div class="lib-name">CL.ZWave.Devices</div>
+    <div class="lib-pkg">CodeLogic.ZWave.Devices</div>
+    <p class="lib-desc">Classes for real Z-Wave devices of all manufacturers: settings, functions and fixes.</p>
+  </a>
   <a class="lib-card" href="libs/socialconnect.md">
     <div class="lib-name">CL.SocialConnect</div>
     <div class="lib-pkg">CodeLogic.SocialConnect</div>

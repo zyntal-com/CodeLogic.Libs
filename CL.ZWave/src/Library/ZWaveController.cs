@@ -29,7 +29,7 @@ public sealed partial class ZWaveController : IAsyncDisposable
     private readonly IEventBus? _events;
     private readonly Func<InclusionUserCallbacks?> _callbacks;
     private readonly Func<IReadOnlyList<DeviceDefinition>> _devices;
-    private readonly Devices.Files.DeviceRepository _repository;
+    private readonly Func<(IReadOnlyList<DeviceDefinition> Devices, DeviceDefinition? Default)> _catalog;
     private SerialApiHost? _host;
     private ZWaveDriver? _driver;
     private CancellationTokenSource? _cts;
@@ -45,11 +45,11 @@ public sealed partial class ZWaveController : IAsyncDisposable
     /// <param name="events">Event bus for the published events, or null.</param>
     /// <param name="inclusionCallbacks">Supplies default S2 inclusion callbacks when the driver is created.</param>
     /// <param name="devices">Supplies the application's device handlers when the driver is created.</param>
-    /// <param name="repository">The device files, or null for none.</param>
+    /// <param name="catalog">Supplies the device collection and the default device when the driver is created.</param>
     /// <param name="logsDirectory">Where the serial log file goes when <see cref="ZWaveControllerConfig.SerialLog"/> is on; null for no file.</param>
     public ZWaveController(ZWaveControllerConfig config, ZWaveKeyStore keys, string dataDirectory, ILogger? logger = null, IEventBus? events = null,
         Func<InclusionUserCallbacks?>? inclusionCallbacks = null, Func<IReadOnlyList<DeviceDefinition>>? devices = null,
-        Devices.Files.DeviceRepository? repository = null, string? logsDirectory = null)
+        Func<(IReadOnlyList<DeviceDefinition> Devices, DeviceDefinition? Default)>? catalog = null, string? logsDirectory = null)
     {
         ArgumentNullException.ThrowIfNull(config);
         ArgumentNullException.ThrowIfNull(keys);
@@ -60,7 +60,7 @@ public sealed partial class ZWaveController : IAsyncDisposable
         _events = events;
         _callbacks = inclusionCallbacks ?? (() => null);
         _devices = devices ?? (() => []);
-        _repository = repository ?? Devices.Files.DeviceRepository.Empty;
+        _catalog = catalog ?? (() => ([], GenericDevice.CatalogEntry));
         if (config.SerialLog && logsDirectory is not null)
         {
             _serialLog = new CodeLogic.Core.Logging.Logger($"zwave-serial-{config.Name}", logsDirectory, LogLevel.Trace,
@@ -201,27 +201,33 @@ public sealed partial class ZWaveController : IAsyncDisposable
     public Task<Result<object?>> PollValueAsync(ushort nodeId, ValueId valueId, CancellationToken cancellationToken = default) =>
         _driver is { } d ? d.PollValueAsync(nodeId, valueId, cancellationToken) : Task.FromResult<Result<object?>>(NotConnected());
 
+    /// <summary>The device of a node: a known device, or a <see cref="GenericDevice"/>.</summary>
+    /// <param name="nodeId">The node.</param>
+    public Result<Device> GetDevice(ushort nodeId) => _driver is { } d ? d.GetDevice(nodeId) : NotConnected();
+
+    /// <summary>What an application shows for a node: the views of its device, or a generic view made from its values.</summary>
+    /// <param name="nodeId">The node.</param>
+    public Result<Devices.Views.NodeView> GetViews(ushort nodeId)
+    {
+        var device = GetDevice(nodeId);
+        return device.IsFailure ? device.Error! : Devices.Views.ViewBuilder.Build(device.Value!);
+    }
+
+    /// <summary>Runs what a widget asks for: a value write or read, or a function of the device.</summary>
+    /// <param name="nodeId">The node.</param>
+    /// <param name="action">What to do.</param>
+    /// <param name="cancellationToken">Cancels waiting.</param>
+    public Task<Result<object?>> InvokeAsync(ushort nodeId, Devices.Views.WidgetAction action, CancellationToken cancellationToken = default)
+    {
+        var device = GetDevice(nodeId);
+        return device.IsFailure ? Task.FromResult<Result<object?>>(device.Error!) : Devices.Views.WidgetActions.InvokeAsync(device.Value!, action, cancellationToken);
+    }
+
     /// <summary>The users and credentials of a lock or keypad (see <see cref="ZWaveDriver.GetAccessControl"/>).</summary>
     /// <param name="nodeId">The node.</param>
     /// <param name="endpoint">The endpoint.</param>
     public Result<CL.ZWave.AccessControl.AccessControlApi> GetAccessControl(ushort nodeId, byte endpoint = 0) =>
         _driver is { } d ? d.GetAccessControl(nodeId, endpoint) : NotConnected();
-
-    /// <summary>
-    /// What an application shows for a node: the views of its app file resolved against its values, or a generic view
-    /// (see <see cref="Devices.Views.ViewBuilder"/>).
-    /// </summary>
-    public Result<Devices.Views.NodeView> GetViews(ushort nodeId)
-    {
-        if (_driver is not { } d) return NotConnected();
-        return d.Nodes.TryGetValue(nodeId, out var node)
-            ? Devices.Views.ViewBuilder.Build(node)
-            : Error.NotFound(ZWaveErrors.PayloadInvalid, $"Node {nodeId} is not in the network of '{Name}'.");
-    }
-
-    /// <summary>Runs a widget action: a value write or read, or a feature action (see <see cref="Devices.Views.WidgetActions"/>).</summary>
-    public Task<Result<object?>> InvokeAsync(ushort nodeId, Devices.Views.WidgetAction action, CancellationToken cancellationToken = default) =>
-        _driver is { } d ? Devices.Views.WidgetActions.InvokeAsync(d, nodeId, action, cancellationToken) : Task.FromResult<Result<object?>>(NotConnected());
 
     /// <summary>Saves the network cache now.</summary>
     public async Task<Result> SaveCacheAsync(CancellationToken cancellationToken = default) =>
@@ -249,6 +255,7 @@ public sealed partial class ZWaveController : IAsyncDisposable
                 _lastError = started.Error!.Message;
                 return started;
             }
+            var catalog = _catalog();
             var driver = new ZWaveDriver(host, new ZWaveDriverOptions
             {
                 NetworkKeys = Keys.NetworkKeys,
@@ -258,7 +265,8 @@ public sealed partial class ZWaveController : IAsyncDisposable
                 MaxSendAttempts = Config.SendAttempts,
                 InclusionUserCallbacks = _callbacks(),
                 Devices = _devices(),
-                DeviceRepository = _repository,
+                CatalogDevices = catalog.Devices,
+                DefaultDevice = catalog.Default,
                 RefreshStaleValues = Config.RefreshStaleValues,
                 LookupUserIdInNotificationEvents = Config.LookupUserIdInNotificationEvents,
                 BootloaderMode = EffectiveBootloaderMode,
@@ -342,7 +350,7 @@ public sealed partial class ZWaveController : IAsyncDisposable
         driver.NodeStatusChanged += (n, s) => events.Publish(new ZWaveNodeStatusEvent(Name, n.Id, s));
         driver.NodeAdded += r => events.Publish(new ZWaveNodeAddedEvent(Name, r.Node.Id, r.LowSecurity));
         driver.NodeRemoved += id => events.Publish(new ZWaveNodeRemovedEvent(Name, id));
-        driver.FeatureEvent += e => events.Publish(new ZWaveFeatureEvent(Name, e.Node.Id, e.Feature, e.Name, e.Data));
+        driver.DeviceEvent += e => events.Publish(new ZWaveDeviceEvent(Name, e.Node.Id, e.Name, e.Data, e.Source));
         driver.NodeReady += n =>
         {
             events.Publish(new ZWaveNodeReadyEvent(Name, n.Id));

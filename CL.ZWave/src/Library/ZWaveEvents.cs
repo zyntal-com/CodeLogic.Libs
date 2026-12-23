@@ -155,10 +155,10 @@ public sealed record ZWaveNodeAddedEvent(string Controller, ushort NodeId, bool 
 /// <param name="NodeId">The removed node.</param>
 public sealed record ZWaveNodeRemovedEvent(string Controller, ushort NodeId) : IEvent;
 
-/// <summary>A device-file feature of a node reported something (e.g. <c>credentialRead</c> when a keypad read a tag).</summary>
+/// <summary>A device reported something of its own (e.g. <c>credentialRead</c> when a keypad read a tag).</summary>
 /// <param name="Controller">The controller's name.</param>
 /// <param name="NodeId">The node.</param>
-/// <param name="Feature">The feature ID from the device file.</param>
-/// <param name="Name">The event name, defined by the feature type.</param>
+/// <param name="Name">The event name, defined by the device.</param>
 /// <param name="Data">Event data, or null.</param>
-public sealed record ZWaveFeatureEvent(string Controller, ushort NodeId, string Feature, string Name, object? Data) : IEvent;
+/// <param name="Source">The part of the device it comes from, or null.</param>
+public sealed record ZWaveDeviceEvent(string Controller, ushort NodeId, string Name, object? Data, string? Source) : IEvent;

@@ -16,7 +16,7 @@ namespace CL.ZWave.Cc.Management;
 public static class AssociationLifeline
 {
     /// <summary>
-    /// The lifeline groups: those of the node's device file, else by spec defaults: group 1 when the node supports
+    /// The lifeline groups: those of the node's device handler, else by spec defaults: group 1 when the node supports
     /// Z-Wave Plus Info (zwave-js <c>getLifelineGroupIds</c>).
     /// </summary>
     public static IReadOnlyList<int> LifelineGroupIds(ICcInterviewContext ctx)

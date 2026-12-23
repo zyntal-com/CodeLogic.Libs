@@ -875,7 +875,7 @@ public sealed partial class ZWaveDriver : IAsyncDisposable
             if (!IsAbsorbed(node, command))
             {
                 // zwave-js: a controller must not support Basic; devices that report with a Basic Set send it unsupervised.
-                var refused = command is BasicSet && command.Encapsulation.HasFlag(EncapsulationFlags.Supervision) && node.DeviceFile?.Compat.BasicSet is null;
+                var refused = command is BasicSet && command.Encapsulation.HasFlag(EncapsulationFlags.Supervision) && node.Device?.UsesBasicSet != true;
                 var handled = !refused && RunDeviceHook(node, d => d.OnCommandReceived(command));
                 if (!handled && !refused)
                 {

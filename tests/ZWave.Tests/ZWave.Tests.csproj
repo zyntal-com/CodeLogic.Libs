@@ -13,7 +13,7 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\CL.ZWave\CL.ZWave.csproj" />
-    <ProjectReference Include="..\..\CL.ZWave.Aeotec\CL.ZWave.Aeotec.csproj" />
+    <ProjectReference Include="..\..\CL.ZWave.Devices\CL.ZWave.Devices.csproj" />
     <ProjectReference Include="..\ZWave.TestDevice\ZWave.TestDevice.csproj" />
   </ItemGroup>
   <ItemGroup>
