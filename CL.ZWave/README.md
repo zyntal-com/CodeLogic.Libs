@@ -27,7 +27,7 @@ Libraries.Get<ZWaveLibrary>()!.UseDevices();   // know 2,375 products: package C
 await CodeLogic.StartAsync();
 
 var zwave = Libraries.Get<ZWaveLibrary>();
-foreach (var device in zwave.GetDevices()) logger.Info($"{device.Id}: {device.Room}/{device.Name}");
+foreach (var device in zwave.GetDevices()) logger.Info($"{device.Id}: {device.Path}");
 events.Subscribe<ZWaveStateChangedEvent>(e => logger.Info($"{e.Device.Name}: {e.State.Label} is {e.State.Value} {e.State.Unit}"));
 await zwave.RunAsync("Kitchen/Lamp", "turnOn");
 

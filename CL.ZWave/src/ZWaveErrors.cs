@@ -69,6 +69,12 @@ public static class ZWaveErrors
     /// <summary>There is no device with that name or number.</summary>
     public const string DeviceNotFound = "zwave.device_not_found";
 
+    /// <summary>There is no object of the home with that name or number, or several.</summary>
+    public const string ObjectNotFound = "zwave.object_not_found";
+
+    /// <summary>An object of the home cannot be like that, or could not be saved.</summary>
+    public const string ObjectInvalid = "zwave.object_invalid";
+
     /// <summary>The names of the devices could not be saved, or are not valid.</summary>
     public const string NamesInvalid = "zwave.names_invalid";
 

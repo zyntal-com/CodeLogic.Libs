@@ -47,9 +47,11 @@ public sealed partial class ZWaveController : IAsyncDisposable
     /// <param name="devices">Supplies the application's device handlers when the driver is created.</param>
     /// <param name="catalog">Supplies the device collection and the default device when the driver is created.</param>
     /// <param name="logsDirectory">Where the serial log file goes when <see cref="ZWaveControllerConfig.SerialLog"/> is on; null for no file.</param>
+    /// <param name="objects">The objects of the home, or null for its own, kept in <paramref name="dataDirectory"/>.</param>
     public ZWaveController(ZWaveControllerConfig config, ZWaveKeyStore keys, string dataDirectory, ILogger? logger = null, IEventBus? events = null,
         Func<InclusionUserCallbacks?>? inclusionCallbacks = null, Func<IReadOnlyList<DeviceDefinition>>? devices = null,
-        Func<(IReadOnlyList<DeviceDefinition> Devices, DeviceDefinition? Default)>? catalog = null, string? logsDirectory = null)
+        Func<(IReadOnlyList<DeviceDefinition> Devices, DeviceDefinition? Default)>? catalog = null, string? logsDirectory = null,
+        CL.ZWave.Home.HomeObjects? objects = null)
     {
         ArgumentNullException.ThrowIfNull(config);
         ArgumentNullException.ThrowIfNull(keys);
@@ -61,6 +63,9 @@ public sealed partial class ZWaveController : IAsyncDisposable
         _callbacks = inclusionCallbacks ?? (() => null);
         _devices = devices ?? (() => []);
         _catalog = catalog ?? (() => ([], GenericDevice.CatalogEntry));
+        Objects = objects ?? new CL.ZWave.Home.HomeObjects();
+        if (objects is null && Objects.Load(Path.Combine(dataDirectory, CL.ZWave.Home.HomeObjects.FileName)) is var loaded && loaded.IsFailure) _log.Error(loaded.Error!.Message);
+        Objects.Changed += DevicesChanged;
         if (config.SerialLog && logsDirectory is not null)
         {
             _serialLog = new CodeLogic.Core.Logging.Logger($"zwave-serial-{config.Name}", logsDirectory, LogLevel.Trace,
@@ -161,7 +166,11 @@ public sealed partial class ZWaveController : IAsyncDisposable
     }
 
     /// <inheritdoc/>
-    public async ValueTask DisposeAsync() => await StopAsync().ConfigureAwait(false);
+    public async ValueTask DisposeAsync()
+    {
+        Objects.Changed -= DevicesChanged; // they live longer
+        await StopAsync().ConfigureAwait(false);
+    }
 
     /// <summary>Healthy when connected; Degraded with dead nodes or a long queue; Unhealthy when not connected.</summary>
     public HealthStatus Health()
@@ -259,6 +268,7 @@ public sealed partial class ZWaveController : IAsyncDisposable
             var driver = new ZWaveDriver(host, new ZWaveDriverOptions
             {
                 Name = Name,
+                Objects = Objects,
                 NetworkKeys = Keys.NetworkKeys,
                 LongRangeNetworkKeys = Keys.LongRangeKeys,
                 LearnModePrivateKey = Keys.LearnModePrivateKey,

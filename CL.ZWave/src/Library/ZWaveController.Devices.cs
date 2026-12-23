@@ -10,6 +10,7 @@ using CL.ZWave.Controller;
 using CL.ZWave.Core;
 using CL.ZWave.Devices;
 using CL.ZWave.Driver;
+using CL.ZWave.Home;
 using CL.ZWave.Nodes;
 using CodeLogic.Core.Results;
 
@@ -33,8 +34,8 @@ public sealed record AddDeviceOptions
     /// <summary>What to call it, or null.</summary>
     public string? Name { get; init; }
 
-    /// <summary>The room it is in, or null.</summary>
-    public string? Room { get; init; }
+    /// <summary>The object of the home to put it in, e.g. a room, or null.</summary>
+    public HomeObject? Object { get; init; }
 
     /// <summary>How long to wait for the button of the device, and how to secure it. Without callbacks those of the library are used.</summary>
     public InclusionOptions Inclusion { get; init; } = new() { Timeout = TimeSpan.FromMinutes(2) };
@@ -43,7 +44,7 @@ public sealed record AddDeviceOptions
     public TimeSpan ReadTimeout { get; init; } = TimeSpan.FromMinutes(2);
 }
 
-// What an application works with: devices with names and rooms, their states and buttons, and adding and removing them.
+// What an application works with: devices with names in the objects of the home, their states and buttons, and adding and removing them.
 public sealed partial class ZWaveController
 {
     private const int MaxNameLength = 100;
@@ -64,29 +65,56 @@ public sealed partial class ZWaveController
         : [.. d.Nodes.Values.Where(n => n.Id != d.Context.OwnNodeId).OrderBy(n => n.Id).Select(d.GetDevice).OfType<Device>()];
 
     /// <summary>
-    /// A device by its name, in any case: "Lamp", or "Kitchen/Lamp" when several rooms have one. A number works too.
+    /// A device by its name, in any case: "Lamp", or with the objects it is in when there are several: "Kitchen/Lamp". A number works too.
     /// </summary>
-    /// <param name="name">The name, room and name, or the number.</param>
+    /// <param name="name">The name, the end of its path, or the number.</param>
     public Result<Device> FindDevice(string name)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         var all = GetDevices();
-        var found = all.Where(d => Same(d.Name, name) || (d.Room is { } room && Same($"{room}/{d.Name}", name))).ToList();
+        var found = all.Where(d => HomeObjects.EndsWith(d.Path, name)).ToList();
+        if (found.Count > 1 && found.Where(d => Same(d.Path, name)).ToList() is [var exact]) return exact;
         if (found.Count == 0 && ushort.TryParse(name, NumberStyles.None, CultureInfo.InvariantCulture, out var id)) found = [.. all.Where(d => d.Id == id)];
         return found.Count switch
         {
             1 => found[0],
             0 => Error.NotFound(ZWaveErrors.DeviceNotFound, $"There is no device \"{name}\"."),
-            _ => Error.Conflict(ZWaveErrors.DeviceNotFound, $"Several devices are called \"{name}\": {string.Join(", ", found.Select(d => d.Room is { } r ? $"{r}/{d.Name}" : $"{d.Id}"))}. Say the room, or the number."),
+            _ => Error.Conflict(ZWaveErrors.DeviceNotFound, $"Several devices are called \"{name}\": {string.Join(", ", found.Select(d => $"{d.Path} ({d.Id})"))}."),
         };
     }
 
-    /// <summary>The rooms that have devices.</summary>
-    public IReadOnlyList<string> Rooms => [.. GetDevices().Select(d => d.Room).OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.CurrentCultureIgnoreCase)];
+    /// <summary>The objects of the home: buildings, floors, rooms. With the library all controllers share them.</summary>
+    public HomeObjects Objects { get; }
 
-    /// <summary>The devices in a room.</summary>
-    /// <param name="room">The room, in any case.</param>
-    public IReadOnlyList<Device> GetDevicesIn(string room) => [.. GetDevices().Where(d => d.Room is { } r && Same(r, room))];
+    /// <summary>The devices in an object of the home, and in everything that is in it: a floor has those of its rooms.</summary>
+    /// <param name="item">The object, or null for devices that are in none.</param>
+    /// <param name="direct">Whether only what is directly in it counts.</param>
+    public IReadOnlyList<Device> GetDevicesIn(HomeObject? item, bool direct = false)
+    {
+        if (item is null) return [.. GetDevices().Where(d => d.Object is null)];
+        var ids = direct ? [item.Id] : Objects.Within(item).Select(o => o.Id).ToHashSet();
+        return [.. GetDevices().Where(d => d.Object is { } o && ids.Contains(o.Id))];
+    }
+
+    /// <summary>
+    /// What the devices of an object say together: how many are on, the average temperature, the power in all. Objects in it count too,
+    /// except those with <see cref="HomeObject.InSummary"/> off.
+    /// </summary>
+    /// <param name="item">The object, or null for the whole home.</param>
+    public IReadOnlyList<SummaryLine> GetSummary(HomeObject? item = null) => Summaries.Of(CountedIn(Objects, GetDevices(), item));
+
+    // The object itself always counts: it was asked for.
+    internal static IEnumerable<Device> CountedIn(HomeObjects objects, IReadOnlyList<Device> devices, HomeObject? item)
+    {
+        return devices.Where(d =>
+        {
+            for (var o = d.Object; ; o = objects.ParentOf(o))
+            {
+                if (o?.Id == item?.Id) return true;
+                if (o is not { InSummary: true }) return false;
+            }
+        });
+    }
 
     /// <summary>
     /// Everything in the network that can do something, with its device: <c>GetAll&lt;ISwitch&gt;()</c> has every switch and every outlet.
@@ -103,7 +131,7 @@ public sealed partial class ZWaveController
     /// Runs a function of a device by name, e.g. for a button on a page or a spoken command. It does not wait for a device that
     /// sleeps (see <see cref="Device.RunAsync"/>).
     /// </summary>
-    /// <param name="device">The name of the device, "room/name" or its number (see <see cref="FindDevice"/>).</param>
+    /// <param name="device">The name of the device, the end of its path or its number (see <see cref="FindDevice"/>).</param>
     /// <param name="function">The function, e.g. "turnOn".</param>
     /// <param name="arguments">Its arguments, or null.</param>
     /// <param name="cancellationToken">Cancels waiting.</param>
@@ -114,7 +142,7 @@ public sealed partial class ZWaveController
     }
 
     /// <summary>
-    /// Runs a function on every device that has it, e.g. "turnOff" on a whole room: <c>RunForAllAsync(controller.GetDevicesIn("Kitchen"),
+    /// Runs a function on every device that has it, e.g. "turnOff" on a whole floor: <c>RunForAllAsync(controller.GetDevicesIn(floor),
     /// "turnOff")</c>. Every output of a device is meant. Devices without the function are left out, and nothing waits for sleeping ones.
     /// </summary>
     /// <param name="devices">The devices, or null for all.</param>
@@ -144,21 +172,26 @@ public sealed partial class ZWaveController
         }
     }
 
-    // ── Names and rooms ─────────────────────────────────────────────────────
+    // ── Names and places ────────────────────────────────────────────────────
 
     /// <summary>
-    /// Gives a device a name and a room. They are kept in <c>names-&lt;home ID&gt;.json</c> in <see cref="DataDirectory"/>, and go when the
-    /// device is removed.
+    /// Gives a device a name. Names are kept in <c>names-&lt;home ID&gt;.json</c> in <see cref="DataDirectory"/>, and go when the device is
+    /// removed.
     /// </summary>
     /// <param name="nodeId">The device.</param>
     /// <param name="name">Its name, or null for the one of the product.</param>
-    /// <param name="room">Its room, or null for none.</param>
     /// <param name="cancellationToken">Cancels waiting for another change.</param>
-    public Task<Result> RenameDeviceAsync(ushort nodeId, string? name, string? room, CancellationToken cancellationToken = default) => ChangeNamesAsync(nodeId, node =>
-    {
-        node.CustomName = Clean(name);
-        node.Room = Clean(room);
-    }, [name, room], cancellationToken);
+    public Task<Result> RenameDeviceAsync(ushort nodeId, string? name, CancellationToken cancellationToken = default) =>
+        ChangeNamesAsync(nodeId, node => node.CustomName = Clean(name), name, cancellationToken);
+
+    /// <summary>Puts a device in an object of the home, e.g. a room.</summary>
+    /// <param name="nodeId">The device.</param>
+    /// <param name="item">The object, or null for none.</param>
+    /// <param name="cancellationToken">Cancels waiting for another change.</param>
+    public Task<Result> MoveDeviceAsync(ushort nodeId, HomeObject? item, CancellationToken cancellationToken = default) =>
+        item is not null && Objects.Get(item.Id) is null
+            ? Task.FromResult<Result>(Error.NotFound(ZWaveErrors.ObjectNotFound, $"There is no object {item.Id}."))
+            : ChangeNamesAsync(nodeId, node => node.ObjectId = item?.Id, null, cancellationToken);
 
     /// <summary>Gives an endpoint of a device a name, e.g. an outlet of a power strip.</summary>
     /// <param name="nodeId">The device.</param>
@@ -171,14 +204,14 @@ public sealed partial class ZWaveController
         if (Clean(name) is { } n) names[endpoint] = n;
         else names.Remove(endpoint);
         node.EndpointNames = names;
-    }, [name], cancellationToken);
+    }, name, cancellationToken);
 
     private static string? Clean(string? text) => string.IsNullOrWhiteSpace(text) ? null : text.Trim();
 
-    private async Task<Result> ChangeNamesAsync(ushort nodeId, Action<ZWaveNode> change, string?[] texts, CancellationToken ct)
+    private async Task<Result> ChangeNamesAsync(ushort nodeId, Action<ZWaveNode> change, string? name, CancellationToken ct)
     {
-        if (texts.Any(t => t is { } x && (x.Trim().Length > MaxNameLength || x.Any(char.IsControl))))
-            return Error.Validation(ZWaveErrors.NamesInvalid, $"A name can have up to {MaxNameLength} characters, on one line.");
+        if (name is not null && (name.Trim().Length > MaxNameLength || name.Contains('/') || name.Any(char.IsControl)))
+            return Error.Validation(ZWaveErrors.NamesInvalid, $"A name can have up to {MaxNameLength} characters, on one line and without \"/\".");
         if (_driver is not { Identity: not null } driver) return NotConnected();
         var device = driver.GetDevice(nodeId);
         if (device.IsFailure || nodeId == driver.Context.OwnNodeId) return Error.NotFound(ZWaveErrors.DeviceNotFound, $"There is no device {nodeId}.");
@@ -201,7 +234,7 @@ public sealed partial class ZWaveController
             {
                 var o = new JsonObject();
                 if (n.CustomName is { } name) o["name"] = name;
-                if (n.Room is { } room) o["room"] = room;
+                if (Objects.Resolve(n.ObjectId) is { } place) o["object"] = place.Id;
                 if (n.EndpointNames.Count > 0) o["endpoints"] = new JsonObject(n.EndpointNames.OrderBy(e => e.Key).Select(e => KeyValuePair.Create(e.Key.ToString(CultureInfo.InvariantCulture), (JsonNode?)e.Value)));
                 if (o.Count > 0) root[n.Id.ToString(CultureInfo.InvariantCulture)] = o;
             }
@@ -231,13 +264,13 @@ public sealed partial class ZWaveController
             {
                 if (!ushort.TryParse(id, NumberStyles.None, CultureInfo.InvariantCulture, out var nodeId) || !driver.Nodes.TryGetValue(nodeId, out var node) || value is not JsonObject o) continue;
                 node.CustomName = Clean((string?)o["name"]);
-                node.Room = Clean((string?)o["room"]);
+                node.ObjectId = (int?)o["object"];
                 if (o["endpoints"] is JsonObject endpoints)
                     node.EndpointNames = endpoints.Where(e => byte.TryParse(e.Key, NumberStyles.None, CultureInfo.InvariantCulture, out _) && e.Value is not null)
                         .ToDictionary(e => byte.Parse(e.Key, CultureInfo.InvariantCulture), e => (string)e.Value!);
             }
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException or FormatException)
         {
             // Kept, so that the next change does not overwrite what may only have a comma too many.
             _log.Error($"Z-Wave {Name}: the names in {path} could not be read; the file is kept as {Path.GetFileName(path)}.bad", ex);
@@ -252,21 +285,21 @@ public sealed partial class ZWaveController
     /// Adds a device: waits for its button, secures it, reads it and gives it a name. <see cref="ZWaveAddDeviceEvent"/> tells how far it is.
     /// A PIN is asked for with <see cref="ZWaveLibrary.InclusionUserCallbacks"/>.
     /// </summary>
-    /// <param name="options">Name, room and time, or null.</param>
+    /// <param name="options">Name, place and time, or null.</param>
     /// <param name="cancellationToken">Stops waiting for the button, like <see cref="CancelAddDevice"/>.</param>
     public Task<Result<AddedDevice>> AddDeviceAsync(AddDeviceOptions? options = null, CancellationToken cancellationToken = default) =>
         AddAsync(options ?? new AddDeviceOptions(), (d, o, ct) => d.IncludeNodeAsync(o, ct), cancellationToken);
 
     /// <summary>
-    /// Puts a new device in the place of one that is broken: it gets the same number, name and room. The old one must not answer any more.
+    /// Puts a new device in the place of one that is broken: it gets the same number, name and place. The old one must not answer any more.
     /// </summary>
     /// <param name="nodeId">The broken device.</param>
-    /// <param name="options">Name, room and time, or null to keep them.</param>
+    /// <param name="options">Name, place and time, or null to keep them.</param>
     /// <param name="cancellationToken">Stops waiting for the button.</param>
     public Task<Result<AddedDevice>> ReplaceDeviceAsync(ushort nodeId, AddDeviceOptions? options = null, CancellationToken cancellationToken = default)
     {
         options ??= new AddDeviceOptions();
-        if (_driver?.Nodes.GetValueOrDefault(nodeId) is { } old) options = options with { Name = options.Name ?? old.CustomName, Room = options.Room ?? old.Room };
+        if (_driver?.Nodes.GetValueOrDefault(nodeId) is { } old) options = options with { Name = options.Name ?? old.CustomName, Object = options.Object ?? Objects.Resolve(old.ObjectId) };
         return AddAsync(options, (d, o, ct) => d.ReplaceFailedNodeAsync(nodeId, o, ct), cancellationToken);
     }
 
@@ -300,11 +333,9 @@ public sealed partial class ZWaveController
                 }
                 var node = added.Value!.Node;
                 Tell(AddDeviceStage.Reading, node.Id, "Found it. Reading what it can do.");
-                if (options.Name is not null || options.Room is not null)
-                {
-                    var named = await RenameDeviceAsync(node.Id, options.Name, options.Room, CancellationToken.None).ConfigureAwait(false);
-                    if (named.IsFailure) _log.Warning($"Z-Wave {Name}: {named.Error!.Message}");
-                }
+                var named = options.Name is null ? Result.Success() : await RenameDeviceAsync(node.Id, options.Name, CancellationToken.None).ConfigureAwait(false);
+                var placed = options.Object is null ? Result.Success() : await MoveDeviceAsync(node.Id, options.Object, CancellationToken.None).ConfigureAwait(false);
+                foreach (var r in new[] { named, placed }) if (r.IsFailure) _log.Warning($"Z-Wave {Name}: {r.Error!.Message}");
                 // The device is in the network now, so stopping does not undo anything: it only ends the waiting.
                 using var limit = CancellationTokenSource.CreateLinkedTokenSource(stop.Token);
                 limit.CancelAfter(options.ReadTimeout);

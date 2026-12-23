@@ -122,7 +122,7 @@ var house = zwave.Controller().ValueOrThrow();
 // Every device, what it is now and what it can do
 foreach (var device in zwave.GetDevices())
 {
-    Console.WriteLine($"{device.Room}/{device.Name}");
+    Console.WriteLine(device.Path);                       // House/Kitchen/Lamp
     foreach (var s in device.States) Console.WriteLine($"  {s.Label}: {s.Text ?? s.Value} {s.Unit}");
     foreach (var f in device.Functions) Console.WriteLine($"  {f.Name}: {f.Label}");
 }
@@ -130,22 +130,24 @@ foreach (var device in zwave.GetDevices())
 // Do something
 await zwave.RunAsync("Kitchen/Lamp", "turnOn");
 await zwave.RunAsync("Radiator", "setTemperature", new() { ["temperature"] = 21 });
-await house.RunForAllAsync(house.GetDevicesIn("Kitchen"), "turnOff");
+var floor = zwave.Objects.Find("First floor").ValueOrThrow();
+await zwave.RunForAllAsync(zwave.GetDevicesIn(floor), "turnOff");   // with every room on it
 
 // React
 events.SubscribeAsync<ZWaveStateChangedEvent>(async e =>
 {
-    if (e.Is(StateNames.Motion, true) && e.Device.Room == "Hall") await zwave.RunAsync("Hall/Lamp", "turnOn");
+    if (e.Is(StateNames.Motion, true) && e.Device.Object?.Name == "Hall") await zwave.RunAsync("Hall/Lamp", "turnOn");
 });
 events.Subscribe<ZWaveButtonEvent>(e => logger.Info($"{e.Device.Name}: {e.Button.Label} {e.Action} x{e.Presses}"));
 ```
 
 | For | Use |
 |---|---|
-| All devices | `GetDevices()` on the library or a controller; `GetDevicesIn(room)`; `Rooms` |
+| All devices | `GetDevices()` on the library or a controller |
+| The home | `zwave.Objects`, `GetDevicesIn(object)`, `GetSummary(object)` (see [Objects of the home](#objects-of-the-home)) |
 | One device | `FindDevice("Lamp")`, `FindDevice("Kitchen/Lamp")` or by number |
 | Everything that can do something | `GetAll<ISwitch>()`: every switch and outlet, with its device |
-| Names | `RenameDeviceAsync(node, name, room)`, `RenameEndpointAsync(node, endpoint, name)` |
+| Names | `RenameDeviceAsync(node, name)`, `MoveDeviceAsync(node, object)`, `RenameEndpointAsync(node, endpoint, name)` |
 | What it is now | `device.States`, `device.State(StateNames.Temperature)`; `IsOnline`, `IsReady`, `IsSleeping`, `LastSeen` |
 | All of it as JSON | `DeviceSnapshot.ToJson(zwave.GetDevices())` |
 | Do something | `RunAsync(device, function, arguments)`, `RunForAllAsync(devices, function)`, or a [contract](#what-devices-can-do) |
@@ -157,17 +159,49 @@ open), `water`, `smoke`, `carbonMonoxide`, `carbonDioxide`, `heat` and `tamper`.
 
 - **One event per change:** `ZWaveStateChangedEvent`, also when several command classes report the same. Reading a new device is not
   a change.
-- **Names and rooms** are in `names-<home ID>.json` in the controller's data folder. The file can be edited while the application is
+- **Names** are in `names-<home ID>.json` in the controller's data folder. The file can be edited while the application is
   stopped. A name goes when its device is removed; a replaced device keeps it.
 - **Sleeping devices** do not keep an application waiting: the result says `IsQueued`, and `ZWaveQueuedFunctionEvent` tells when it was
   done. Set `waitForSleeping` on `device.RunAsync` to wait instead.
-- **A whole room** means every output, and leaves out devices that do not have the function or do not answer.
+- **`RunForAllAsync`** means every output, and leaves out devices that do not have the function or do not answer.
 
 ```csharp
 // Add a device: press its button after "Waiting"
 events.Subscribe<ZWaveAddDeviceEvent>(e => ShowOnPage(e.Stage, e.Message));
-var added = await house.AddDeviceAsync(new AddDeviceOptions { Name = "Plug", Room = "Office" });
+var added = await house.AddDeviceAsync(new AddDeviceOptions { Name = "Plug", Object = office });
 ```
+
+### Objects of the home
+
+Objects are the parts of the home: buildings, floors, rooms, the garden. They form a tree, and a device belongs to one of them or to none.
+
+```csharp
+var home = (await zwave.Objects.AddAsync("House")).ValueOrThrow();
+var floor = (await zwave.Objects.AddAsync("First floor", home)).ValueOrThrow();
+var bath = (await zwave.Objects.AddAsync("Bathroom", floor)).ValueOrThrow();
+await house.MoveDeviceAsync(5, bath);
+
+foreach (var o in zwave.Objects)                                        // in the order of the tree
+    Console.WriteLine($"{zwave.Objects.PathOf(o)}: {string.Join(", ", zwave.GetSummary(o))}");   // House/First floor: On: 2 of 5, Temperature: 21.5 °C
+
+await zwave.Objects.SaveAsync(bath with { Icon = "bath", Color = "#2a9d8f" });   // change
+await zwave.Objects.SaveAsync(bath with { ParentId = home.Id });                 // move, with everything in it
+await zwave.Objects.RemoveAsync(floor);                                          // its content goes to "House"
+```
+
+| Property | Meaning |
+|---|---|
+| `ParentId`, `Order` | Where it is in the tree, and its place there. |
+| `Icon`, `Color`, `TextColor`, `Image` | For your pages. The library only keeps them. |
+| `IsVisible`, `OnDashboard` | Whether your pages show it; the library does not hide anything itself. |
+| `InSummary` | Whether it counts in the summaries of what is above it. |
+
+- **A summary** counts what is on, open or moving, adds up power, energy and current, takes the lowest battery, and the average of
+  the rest. Devices that do not answer are left out.
+- **Names** are unique within the same parent. Find an object by its name, or by the end of its path when several have it:
+  `Objects.Find("Cottage/Kitchen")`.
+- The tree is in `objects.json` in the library's data folder, one for all controllers. Nothing in it is about Z-Wave: your other devices
+  can use the same objects. `ZWaveObjectsChangedEvent` tells when it changed.
 
 Rules, schedules, scenes and history belong to the application: they usually cover more than Z-Wave.
 
@@ -247,7 +281,8 @@ information as .NET events (`ValueChanged`, `ValueNotification`, `NodeStatusChan
 | `ZWaveStateChangedEvent` | What a device is or measures changed, in plain words: `on`, `temperature`, `motion`. Usually the one an application needs. |
 | `ZWaveButtonEvent` | A button was pressed (once to five times), held or released. |
 | `ZWaveQueuedFunctionEvent` | A function that waited for a sleeping device was done. |
-| `ZWaveAddDeviceEvent`, `ZWaveDeviceRenamedEvent` | Adding a device went on; a device got another name or room. |
+| `ZWaveAddDeviceEvent`, `ZWaveDeviceRenamedEvent` | Adding a device went on; a device got another name or place. |
+| `ZWaveObjectsChangedEvent` | An [object of the home](#objects-of-the-home) was added, changed or removed. |
 | `ZWaveNewDevicesEvent` | There is a newer package with devices. |
 | `ZWaveDeviceEvent` | A [device](#devices) reported something of its own, e.g. `credentialRead` when a keypad read a tag. |
 

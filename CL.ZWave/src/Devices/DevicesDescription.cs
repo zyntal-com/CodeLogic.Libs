@@ -4,6 +4,7 @@ using System.Text.Json.Serialization;
 using CL.ZWave.Cc;
 using CL.ZWave.Core;
 using CL.ZWave.Devices.Views;
+using CL.ZWave.Home;
 
 namespace CL.ZWave.Devices;
 
@@ -20,6 +21,9 @@ public sealed record DevicesDescription(DateTimeOffset Generated, string Control
     /// <summary>The version of the format. It goes up when something changes that readers must know about.</summary>
     public int Version { get; init; } = 1;
 
+    /// <summary>The objects of the home, each one before what is in it.</summary>
+    public IReadOnlyList<HomeObject> Objects { get; init; } = [];
+
     /// <summary>The description as JSON.</summary>
     public string ToJson() => JsonSerializer.Serialize(this, DescriptionJson.Readable.DevicesDescription);
 }
@@ -30,8 +34,11 @@ public sealed record DevicesDescription(DateTimeOffset Generated, string Control
 /// <param name="Name">What the user calls it, else manufacturer and product, or "Node 5".</param>
 public sealed record DeviceDescription(ushort Node, string? Id, string Name)
 {
-    /// <summary>The room it is in.</summary>
-    public string? Room { get; init; }
+    /// <summary>The number of the object it belongs to (see <see cref="DevicesDescription.Objects"/>).</summary>
+    public int? Object { get; init; }
+
+    /// <summary>Its name with the objects it is in, e.g. "House/Kitchen/Lamp".</summary>
+    public string? Path { get; init; }
 
     /// <summary>The manufacturer.</summary>
     public string? Manufacturer { get; init; }
@@ -92,7 +99,8 @@ public sealed record DeviceDescription(ushort Node, string? Id, string Name)
         var (info, node, view) = (device.Info, device.Node, ViewBuilder.Build(device));
         return new DeviceDescription(node.Id, info.Id, device.Name)
         {
-            Room = device.Room,
+            Object = device.Object?.Id,
+            Path = device.Path,
             Manufacturer = info.Manufacturer,
             Product = info.Manufacturer is null ? null : info.Name,
             Description = info.Description,
@@ -136,17 +144,18 @@ public sealed record StateDescription(string Name, string Label, byte Endpoint, 
 /// <summary>A device and what it is right now, in plain data, for a page or another application.</summary>
 /// <param name="Node">The node ID.</param>
 /// <param name="Name">Its name.</param>
-/// <param name="Room">Its room.</param>
+/// <param name="Object">The number of the object it belongs to.</param>
+/// <param name="Path">Its name with the objects it is in.</param>
 /// <param name="Online">Whether it answers.</param>
 /// <param name="LastSeen">When it was last heard.</param>
 /// <param name="States">What it is and measures.</param>
-public sealed record DeviceSnapshot(ushort Node, string Name, string? Room, bool Online, DateTimeOffset? LastSeen, IReadOnlyList<DeviceState> States)
+public sealed record DeviceSnapshot(ushort Node, string Name, int? Object, string Path, bool Online, DateTimeOffset? LastSeen, IReadOnlyList<DeviceState> States)
 {
     /// <summary>The current state of a device.</summary>
     public static DeviceSnapshot Of(Device device)
     {
         ArgumentNullException.ThrowIfNull(device);
-        return new(device.Id, device.Name, device.Room, device.IsOnline, device.LastSeen, device.States);
+        return new(device.Id, device.Name, device.Object?.Id, device.Path, device.IsOnline, device.LastSeen, device.States);
     }
 
     /// <summary>Some of them as JSON.</summary>

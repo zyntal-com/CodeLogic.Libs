@@ -167,7 +167,7 @@ public sealed record ZWaveDeviceEvent(string Controller, ushort NodeId, string N
 /// Something about a device changed, in terms that are the same for every device: a lamp went on, a door opened, the temperature
 /// changed. For applications this is easier than <see cref="ZWaveValueChangedEvent"/>.
 /// </summary>
-/// <param name="Device">The device: its name, its room, and what it can do.</param>
+/// <param name="Device">The device: its name, where it is, and what it can do.</param>
 /// <param name="State">What it is now, e.g. <c>on</c> with the value true.</param>
 /// <param name="Previous">The value before, or null when it was not known.</param>
 public sealed record ZWaveStateChangedEvent(CL.ZWave.Devices.Device Device, CL.ZWave.Devices.DeviceState State, object? Previous) : IEvent
@@ -228,7 +228,10 @@ public enum AddDeviceStage
 /// <param name="Message">What to tell the user.</param>
 public sealed record ZWaveAddDeviceEvent(string Controller, AddDeviceStage Stage, ushort? NodeId, string Message) : IEvent;
 
-/// <summary>A device got another name or room.</summary>
+/// <summary>An object of the home was added, changed, moved or removed (<see cref="ZWaveLibrary.Objects"/>).</summary>
+public sealed record ZWaveObjectsChangedEvent : IEvent;
+
+/// <summary>A device got another name, or was put in another object of the home.</summary>
 /// <param name="Device">The device.</param>
 public sealed record ZWaveDeviceRenamedEvent(CL.ZWave.Devices.Device Device) : IEvent;
 

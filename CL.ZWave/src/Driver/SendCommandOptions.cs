@@ -69,6 +69,9 @@ public sealed record ZWaveDriverOptions
     /// <summary>The name of the controller, for devices (<see cref="Devices.Device.Controller"/>) and events.</summary>
     public string Name { get; init; } = "Default";
 
+    /// <summary>The objects of the home, for <see cref="Devices.Device.Object"/>.</summary>
+    public Home.HomeObjects Objects { get; init; } = new();
+
     /// <summary>Report timeout after delivery (zwave-js <c>timeouts.report</c>).</summary>
     public TimeSpan ReportTimeout { get; init; } = TimeSpan.FromSeconds(1);
 

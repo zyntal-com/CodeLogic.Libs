@@ -45,8 +45,8 @@ public sealed class ZWaveNode(ushort id)
     /// <summary>What the user calls the device, or null.</summary>
     public string? CustomName { get; internal set; }
 
-    /// <summary>The room it is in, or null.</summary>
-    public string? Room { get; internal set; }
+    /// <summary>The number of the object of the home it was put in (<see cref="Devices.Device.Object"/>), or null.</summary>
+    public int? ObjectId { get; internal set; }
 
     /// <summary>What the user calls its endpoints, e.g. the outlets of a power strip.</summary>
     public IReadOnlyDictionary<byte, string> EndpointNames { get; internal set; } = new Dictionary<byte, string>();

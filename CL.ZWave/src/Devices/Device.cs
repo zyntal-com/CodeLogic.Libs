@@ -2,6 +2,7 @@ using CL.ZWave.Cc;
 using CL.ZWave.Cc.Application;
 using CL.ZWave.Core;
 using CL.ZWave.Devices.Views;
+using CL.ZWave.Home;
 using CL.ZWave.Nodes;
 using CodeLogic.Core.Results;
 
@@ -47,8 +48,11 @@ public abstract class Device : DeviceHandler
     /// <summary>What to call it: the name the user gave it (<c>controller.RenameDeviceAsync</c>), else manufacturer and product.</summary>
     public string Name => Node.CustomName ?? Info.FullName;
 
-    /// <summary>The room it is in, or null.</summary>
-    public string? Room => Node.Room;
+    /// <summary>The object of the home it belongs to, e.g. a room, or null (<c>controller.MoveDeviceAsync</c>).</summary>
+    public HomeObject? Object => Driver.Options.Objects.Resolve(Node.ObjectId);
+
+    /// <summary>Its name with the objects it is in, e.g. "House/Kitchen/Lamp".</summary>
+    public string Path => Object is { } o ? $"{Driver.Options.Objects.PathOf(o)}/{Name}" : Name;
 
     /// <summary>Whether it was read completely and can be used.</summary>
     public bool IsReady => Node.IsReady;

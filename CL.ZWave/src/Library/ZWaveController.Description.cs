@@ -70,7 +70,7 @@ public sealed partial class ZWaveController
                 list.Add(new DeviceDescription(node.Id, null, $"Node {node.Id}") { Ready = node.IsReady, Sleeps = node.IsSleeping });
             }
         }
-        return new DevicesDescription(DateTimeOffset.UtcNow, Name, list);
+        return new DevicesDescription(DateTimeOffset.UtcNow, Name, list) { Objects = [.. Objects] };
     }
 
     private async Task WriteDevicesFileAsync()

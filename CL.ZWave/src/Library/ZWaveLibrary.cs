@@ -2,6 +2,7 @@ using CL.ZWave.Serial.Host;
 using CL.ZWave.Cc;
 using CL.ZWave.Controller;
 using CL.ZWave.Devices;
+using CL.ZWave.Home;
 using CodeLogic.Core.Results;
 using CodeLogic.Framework.Libraries;
 
@@ -128,6 +129,11 @@ public sealed class ZWaveLibrary : ILibrary, IAsyncDisposable
         if (!validation.IsValid)
             throw new InvalidOperationException($"{Manifest.Name} configuration is invalid: {string.Join("; ", validation.Errors)}");
 
+        var objects = Objects.Load(Path.Combine(context.DataDirectory, HomeObjects.FileName));
+        if (objects.IsFailure) context.Logger.Error($"{Manifest.Name}: {objects.Error!.Message}");
+        Objects.Changed -= OnObjectsChanged; // the library can be started again
+        Objects.Changed += OnObjectsChanged;
+
         foreach (var c in config.EnabledControllers)
         {
             if (!c.IsConfigured)
@@ -138,7 +144,7 @@ public sealed class ZWaveLibrary : ILibrary, IAsyncDisposable
             var folder = Path.Combine(context.DataDirectory, c.Name);
             var keys = ZWaveKeyStore.LoadOrCreate(Path.Combine(folder, ZWaveKeyStore.FileName));
             if (keys.IsFailure) throw new InvalidOperationException($"{Manifest.Name} ({c.Name}): {keys.Error!.Message}");
-            var controller = new ZWaveController(c, keys.Value!, folder, context.Logger, context.Events, () => InclusionUserCallbacks, () => [.. Devices], () => ([.. CatalogDevices], DefaultDevice), context.LogsDirectory);
+            var controller = new ZWaveController(c, keys.Value!, folder, context.Logger, context.Events, () => InclusionUserCallbacks, () => [.. Devices], () => ([.. CatalogDevices], DefaultDevice), context.LogsDirectory, Objects);
             var name = c.Name;
             controller.ForwardSerial(e => SerialTraced?.Invoke(name, e), () => SerialTraced is not null);
             controller.ForwardLog(e => LogWritten?.Invoke(e), () => LogWritten is not null);
@@ -165,6 +171,8 @@ public sealed class ZWaveLibrary : ILibrary, IAsyncDisposable
         context.Logger.Info($"{Manifest.Name} started ({_controllers.Count} controller(s))");
         if (_config is { Enabled: true, CheckForNewDevices: true }) _ = Task.Run(() => CheckForNewDevicesAsync(context), CancellationToken.None);
     }
+
+    private void OnObjectsChanged() => _context?.Events.Publish(new ZWaveObjectsChangedEvent());
 
     // In the background: without internet everything else works the same.
     private async Task CheckForNewDevicesAsync(LibraryContext context)
@@ -229,10 +237,36 @@ public sealed class ZWaveLibrary : ILibrary, IAsyncDisposable
         return c.IsFailure ? Task.FromResult<Result>(c.Error!) : c.Value!.SetValueAsync(nodeId, valueId, value, options, cancellationToken);
     }
 
+    /// <summary>
+    /// The objects of the home: buildings, floors, rooms, the garden. One tree for the devices of all controllers. Read when the library
+    /// is initialized.
+    /// </summary>
+    public HomeObjects Objects { get; } = new();
+
+    /// <summary>The devices of every network in an object of the home, and in everything that is in it.</summary>
+    /// <param name="item">The object, or null for devices that are in none.</param>
+    /// <param name="direct">Whether only what is directly in it counts.</param>
+    public IReadOnlyList<Device> GetDevicesIn(HomeObject? item, bool direct = false) => [.. _controllers.Values.SelectMany(c => c.GetDevicesIn(item, direct))];
+
+    /// <summary>What the devices of an object say together, over all networks (see <see cref="ZWaveController.GetSummary"/>).</summary>
+    /// <param name="item">The object, or null for the whole home.</param>
+    public IReadOnlyList<SummaryLine> GetSummary(HomeObject? item = null) => Summaries.Of(ZWaveController.CountedIn(Objects, GetDevices(), item));
+
+    /// <summary>Runs a function on every device that has it, over all networks (see <see cref="ZWaveController.RunForAllAsync"/>).</summary>
+    /// <param name="devices">The devices, or null for all.</param>
+    /// <param name="function">The function.</param>
+    /// <param name="arguments">Its arguments, or null.</param>
+    /// <param name="cancellationToken">Cancels waiting.</param>
+    public async Task<IReadOnlyList<DeviceRunResult>> RunForAllAsync(IEnumerable<Device>? devices, string function, DeviceArguments? arguments = null, CancellationToken cancellationToken = default)
+    {
+        var controller = Controller();
+        return controller.IsFailure ? [] : await controller.Value!.RunForAllAsync(devices ?? GetDevices(), function, arguments, cancellationToken).ConfigureAwait(false);
+    }
+
     /// <summary>Every device of every network, also those that no class knows. <see cref="Device.Controller"/> tells which network it is in.</summary>
     public IReadOnlyList<Device> GetDevices() => [.. _controllers.Values.SelectMany(c => c.GetDevices())];
 
-    /// <summary>A device by its name, "room/name", or its number in the default network (see <see cref="ZWaveController.FindDevice"/>).</summary>
+    /// <summary>A device by its name, the end of its path ("Kitchen/Lamp"), or its number in the default network (see <see cref="ZWaveController.FindDevice"/>).</summary>
     /// <param name="name">The name.</param>
     public Result<Device> FindDevice(string name)
     {
@@ -246,7 +280,7 @@ public sealed class ZWaveLibrary : ILibrary, IAsyncDisposable
     }
 
     /// <summary>Runs a function of a device by name (see <see cref="ZWaveController.RunAsync"/>).</summary>
-    /// <param name="device">The device: its name, "room/name" or number.</param>
+    /// <param name="device">The device: its name, the end of its path or its number.</param>
     /// <param name="function">The function, e.g. "turnOn".</param>
     /// <param name="arguments">Its arguments, or null.</param>
     /// <param name="cancellationToken">Cancels waiting.</param>
