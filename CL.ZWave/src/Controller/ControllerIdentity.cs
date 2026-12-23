@@ -71,7 +71,7 @@ public sealed record ControllerIdentity
     public IEnumerable<ushort> AllNodeIds => InitData.NodeIds.Concat(LongRangeNodeIds);
 
     /// <summary>
-    /// Runs the identification queries and stores the results in <see cref="SerialApiHost.Context"/>
+    /// Runs the identification queries, sets the width of node IDs (16 bits for Long Range) and stores the results in <see cref="SerialApiHost.Context"/>
     /// (supported functions, SDK version, home ID, own node ID).
     /// </summary>
     /// <remarks>
@@ -117,6 +117,16 @@ public sealed record ControllerIdentity
                 maxLrPayload = (await host.SendAsync(new SerialApiSetupGetMaximumPayloadSizeRequest(longRange: true), ct).ConfigureAwait(false)).Value?.MaxPayloadSize;
         }
         ct.ThrowIfCancellationRequested();
+
+        // Long Range nodes have IDs above 255. The controller keeps the width until it restarts, so it is set in any case: an
+        // earlier program may have changed it (zwave-js does this before it reads the controller's ID, too).
+        if (setupCommands.Contains(SerialApiSetupCommand.SetNodeIdType))
+        {
+            var width = region is RFRegion.UsaLongRange or RFRegion.EuropeLongRange
+                || (region is null && (ctx.NodeIdType == NodeIdType.Long || ctx.Supports(FunctionType.GetLongRangeNodes))) ? NodeIdType.Long : NodeIdType.Short;
+            if ((await host.SendAsync(new SerialApiSetupSetNodeIdTypeRequest(width), ct).ConfigureAwait(false)).IsSuccess) ctx.NodeIdType = width;
+            ct.ThrowIfCancellationRequested();
+        }
 
         var id = await host.SendAsync(new GetControllerIdRequest(), ct).ConfigureAwait(false);
         if (id.IsFailure) return id.Error!;

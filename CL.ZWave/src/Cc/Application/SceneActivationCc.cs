@@ -1,4 +1,5 @@
 using CL.ZWave.Core;
+using CodeLogic.Core.Results;
 
 namespace CL.ZWave.Cc.Application;
 
@@ -28,10 +29,22 @@ public static class SceneActivationCc
         [Set] = SceneActivationSet.Parse,
     })
     {
+        Interviewer = new Interviewer(),
         SetValue = (id, value, options) => id.Property == "sceneId"
-            ? new SceneActivationSet((byte)Cch.ToInt(value), options.TransitionDuration)
+            ? new SceneActivationSet(Group1Helpers.ToByte(value, min: 1), options.TransitionDuration)
             : null,
     };
+
+    private sealed class Interviewer : ICcInterviewer
+    {
+        // The CC is write-only, so nothing is asked; zwave-js creates the writeable values automatically.
+        public Task<Result> InterviewAsync(ICcInterviewContext ctx, CancellationToken ct)
+        {
+            ctx.SetMetadata(SceneId(ctx.EndpointIndex), SceneIdMetadata);
+            ctx.SetMetadata(DimmingDuration(ctx.EndpointIndex), DimmingDurationMetadata);
+            return Task.FromResult(Result.Success());
+        }
+    }
 }
 
 /// <summary>Activates a scene.</summary>

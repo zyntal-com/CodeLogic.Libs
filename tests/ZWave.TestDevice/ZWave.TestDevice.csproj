@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- A device lib for a manufacturer that does not exist. It has no access to the internals of CL.ZWave on purpose: if it
+       builds, a separate device lib can do the same. -->
+  <PropertyGroup>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+    <Version>1.0.0</Version>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\CL.ZWave\CL.ZWave.csproj" />
+  </ItemGroup>
+</Project>

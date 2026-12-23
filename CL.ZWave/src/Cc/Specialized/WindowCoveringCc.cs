@@ -78,7 +78,12 @@ public static class WindowCoveringCc
 
     /// <summary>Metadata of "targetValue" for a parameter (writeable only with position support).</summary>
     public static ValueMetadata TargetValueMetadata(int parameter) =>
-        ValueMetadata.Number($"Target value - {ParameterName(parameter)}", 0, 99) with { Writeable = HasPosition(parameter), States = MetadataStates(parameter) };
+        ValueMetadata.Number($"Target value - {ParameterName(parameter)}", 0, 99) with 
+        {
+            Writeable = HasPosition(parameter),
+            AllowManualEntry = HasPosition(parameter),
+            States = MetadataStates(parameter),
+        };
 
     /// <summary>Metadata of "duration" for a parameter.</summary>
     public static ValueMetadata DurationMetadata(int parameter) =>
@@ -108,9 +113,9 @@ public static class WindowCoveringCc
                 case "targetValue":
                     if (id.KeyAsInt() is not { } parameter || !HasPosition(parameter))
                         throw new ArgumentException($"Window Covering targetValue has no writeable property key {id.PropertyKey ?? "null"}.");
-                    return new WindowCoveringSet([new WindowCoveringTarget(parameter, (byte)Cch.ToInt(value))], options.TransitionDuration);
+                    return new WindowCoveringSet([new WindowCoveringTarget(Parameter(id), Sg1.ToByte(value, "Window Covering targetValue"))], options.TransitionDuration);
                 case "levelChangeUp" or "levelChangeDown":
-                    if (id.KeyAsInt() is not { } p) throw new ArgumentException($"Window Covering {id.Property} needs a parameter as property key.");
+                    var p = Parameter(id);
                     return Cch.ToBool(value)
                         ? new WindowCoveringStartLevelChange(p, id.Property == "levelChangeUp" ? LevelChangeDirection.Up : LevelChangeDirection.Down, options.TransitionDuration)
                         : new WindowCoveringStopLevelChange(p);
@@ -119,10 +124,14 @@ public static class WindowCoveringCc
             }
         },
         PollValue = id => id.Property is "currentValue" or "targetValue" or "duration"
-            ? id.KeyAsInt() is { } p ? new WindowCoveringGet(p) : throw new ArgumentException($"Window Covering {id.Property} needs a parameter as property key.")
+            ? new WindowCoveringGet(Parameter(id))
             : null,
         CurrentValueFor = id => id.Property == "targetValue" && id.KeyAsInt() is { } p ? CurrentValue(p, id.Endpoint) : null,
     };
+
+    private static int Parameter(ValueId id) => id.KeyAsInt() is { } p && p >= 0 && p < ParameterNames.Count
+        ? p
+        : throw new ArgumentException($"Window Covering {id.Property} needs a parameter as property key, got {id.PropertyKey ?? "null"}.");
 
     private sealed class Interviewer : ICcInterviewer
     {
@@ -257,7 +266,7 @@ public sealed class WindowCoveringReport(int parameter, byte currentValue, byte 
 
     /// <inheritdoc/>
     protected override void WritePayload(PayloadWriter writer, CcContext context) =>
-        writer.Byte((byte)parameter).Byte(currentValue).Byte(targetValue).Byte(duration.Encode());
+        writer.Byte((byte)parameter).Byte(currentValue).Byte(targetValue).Byte(Sg1.EncodeReport(duration));
 
     /// <inheritdoc/>
     public override IEnumerable<ValueUpdate> GetValues()

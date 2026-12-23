@@ -87,4 +87,15 @@ public class DoorLockLoggingCcTests
         Assert.Contains("supports 1 record", ctx.Logs);
         Assert.Null(CcRegistry.Get(CommandClasses.DoorLockLogging)!.SetValue);
     }
+
+    [Theory]
+    [InlineData("0000" + "00" + "00", 1899, 11, 30)] // clock never set
+    [InlineData("07E9" + "02" + "1E", 2025, 3, 2)]    // February 30th
+    [InlineData("07E9" + "0D" + "01", 2026, 1, 1)]    // month 13
+    public void Records_with_an_impossible_date_are_read_like_a_javascript_date(string date, int year, int month, int day)
+    {
+        var report = CcTest.Parse<DoorLockLoggingRecordReport>("4C0401" + date + "200000" + "080000");
+        Assert.Equal(new DateTime(year, month, day), report.Record!.Timestamp);
+        Assert.Equal(DoorLockLoggingEventType.LockManual, report.Record.EventType);
+    }
 }

@@ -28,6 +28,12 @@ public sealed record CcDefinition(CommandClasses CommandClass, byte ImplementedV
     public Func<ValueId, CommandClass?>? PollValue { get; init; }
 
     /// <summary>
+    /// Writeable values that are only remembered, for use by a later command; nothing is sent. The second argument reads
+    /// the stored values of the node.
+    /// </summary>
+    public Func<ValueId, Func<ValueId, object?>, bool>? StoreOnly { get; init; }
+
+    /// <summary>
     /// For "split state" targets: the value that reflects a target once it is reached (e.g. targetValue →
     /// currentValue), updated optimistically after a successful set.
     /// </summary>
@@ -35,6 +41,16 @@ public sealed record CcDefinition(CommandClasses CommandClass, byte ImplementedV
 
     /// <summary>Maps a Basic CC value onto this CC (zwave-js <c>setMappedBasicValue</c>), for actuator CCs.</summary>
     public Func<byte, int, IEnumerable<ValueUpdate>>? MapBasicValue { get; init; }
+
+    /// <summary>A copy with more commands, or other parsers for the ones it has. For devices that add commands to a class.</summary>
+    /// <param name="commands">Parsers per command byte.</param>
+    public CcDefinition WithCommands(IReadOnlyDictionary<byte, CcParser> commands)
+    {
+        ArgumentNullException.ThrowIfNull(commands);
+        var all = new Dictionary<byte, CcParser>(Commands);
+        foreach (var (command, parser) in commands) all[command] = parser;
+        return this with { Commands = all };
+    }
 }
 
 /// <summary>Builds the command for setting a value.</summary>
@@ -51,6 +67,9 @@ public sealed record ValueSetOptions
 
     /// <summary>Transition duration for CCs that support one.</summary>
     public Duration? TransitionDuration { get; init; }
+
+    /// <summary>How the node differs from the specification. Set by the driver.</summary>
+    internal Devices.DeviceQuirks Quirks { get; init; } = Devices.DeviceQuirks.None;
 
     /// <summary>Volume for Sound Switch and similar.</summary>
     public int? Volume { get; init; }
@@ -81,6 +100,26 @@ public static partial class CcRegistry
     /// <summary>The definition of a CC, or null.</summary>
     public static CcDefinition? Get(CommandClasses cc) => Table.Value.GetValueOrDefault(cc);
 
+    // Security, wrappers and the protocol itself: a device cannot change these.
+    private static readonly HashSet<CommandClasses> Locked =
+    [
+        CommandClasses.Security, CommandClasses.Security2, CommandClasses.TransportService, CommandClasses.Supervision,
+        CommandClasses.MultiChannel, CommandClasses.MultiCommand, CommandClasses.CRC16Encapsulation, CommandClasses.NoOperation,
+        CommandClasses.ZWaveProtocol, CommandClasses.ZWaveLongRange,
+    ];
+
+    /// <summary>
+    /// Whether devices can have their own definition of the CC. Not for security, encapsulation and protocol classes.
+    /// </summary>
+    public static bool CanBeOverridden(CommandClasses cc) => !Locked.Contains(cc);
+
+    /// <summary>The definition of a CC for one node: its device's own (<see cref="CcContext.GetDefinition"/>), else the standard one, or null.</summary>
+    /// <param name="cc">The CC.</param>
+    /// <param name="nodeId">The node.</param>
+    /// <param name="context">Knows the devices.</param>
+    public static CcDefinition? Get(CommandClasses cc, ushort nodeId, CcContext context) =>
+        (CanBeOverridden(cc) ? context.GetDefinition(nodeId, cc) : null) ?? Get(cc);
+
     /// <summary>Whether the CC is implemented.</summary>
     public static bool IsImplemented(CommandClasses cc) => Table.Value.ContainsKey(cc);
 
@@ -107,9 +146,15 @@ public static partial class CcRegistry
         return Parse(frame, context);
     }
 
-    private static byte[] FrameBytes(CcFrame frame)
+    // The bytes a split frame was made from.
+    internal static byte[] FrameBytes(CcFrame frame)
     {
         var id = (ushort)frame.CommandClass;
+        // The frame as it was received: CcFrame.Parse gives these a command that is not in the bytes, or splits it.
+        if (frame.CommandClass == CommandClasses.NoOperation) return [(byte)id];
+        if (frame.CommandClass == CommandClasses.ManufacturerProprietary) return [(byte)id, .. frame.Payload.Span];
+        if (frame is { CommandClass: CommandClasses.TransportService, Payload.Length: > 0 })
+            return [(byte)id, (byte)(frame.Command | frame.Payload.Span[0]), .. frame.Payload.Span[1..]];
         var header = id >= 0xF100 ? 3 : 2;
         var bytes = new byte[header + frame.Payload.Length];
         if (id >= 0xF100)
@@ -130,7 +175,7 @@ public static partial class CcRegistry
     public static CommandClass Parse(CcFrame frame, CcContext context)
     {
         CommandClass cc;
-        var def = Get(frame.CommandClass);
+        var def = Get(frame.CommandClass, frame.NodeId, context);
         if (def is null || !def.Commands.TryGetValue(frame.Command, out var parser))
         {
             cc = new UnknownCommand(frame);

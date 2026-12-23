@@ -104,12 +104,11 @@ public static class IrrigationCc
 
     /// <summary>The definition.</summary>
     /// <remarks>
-    /// zwave-js fills the other fields of a System Config Set or Valve Config Set from the stored values, and reads the
-    /// run duration of a valve from its stored "duration" value. A setter here has no access to stored values, so:
-    /// the system config properties take an <see cref="IrrigationSystemConfig"/>, the valve config keys an
-    /// <see cref="IrrigationValveConfig"/> (anything else throws <see cref="ArgumentException"/>, as zwave-js does when
-    /// a stored value is missing); "startStop" takes false (stop) or a run duration in seconds (start); "duration" only
-    /// stores the value in zwave-js and is not writeable here (null).
+    /// A System Config Set and a Valve Config Set carry the whole configuration, so setting one value fills the others from
+    /// the stored values and throws <see cref="ArgumentException"/> when one is not known yet, as zwave-js does. An
+    /// <see cref="IrrigationSystemConfig"/> or <see cref="IrrigationValveConfig"/> sets everything at once. "startStop"
+    /// takes true (run for the stored "duration"), false (stop) or, only here, a run duration in seconds. "duration" is
+    /// only stored, never sent.
     /// </remarks>
     public static CcDefinition Definition { get; } = new(CommandClasses.Irrigation, 1, new Dictionary<byte, CcParser>
     {
@@ -136,35 +135,65 @@ public static class IrrigationCc
         Interviewer = new Interviewer(),
         SetValue = SetValueFor,
         PollValue = PollValueFor,
+        StoreOnly = (id, stored) => id.PropertyKey == "duration" && IrrigationValveId.TryParse(id.Property, out _),
     };
 
     private static CommandClass? SetValueFor(ValueId id, object? value, ValueSetOptions options)
     {
         if (SystemConfigProperties.Contains(id.Property))
         {
-            if (value is not IrrigationSystemConfig config)
-                throw new ArgumentException($"The \"{id.Property}\" property cannot be changed without the other system config values! Pass an IrrigationSystemConfig.");
-            return new IrrigationSystemConfigSet(config);
+            return new IrrigationSystemConfigSet(value as IrrigationSystemConfig ?? SystemConfigWith(id, value, options));
         }
         if (id.Property == "shutoff") return new IrrigationSystemShutoff(0);
         if (!IrrigationValveId.TryParse(id.Property, out var valve)) return null;
         if (id.PropertyKey is null) throw new ArgumentException($"\"{id.Property}\" must be further specified by a property key");
         if (ValveConfigKeys.Contains(id.PropertyKey))
         {
-            if (value is not IrrigationValveConfig config)
-                throw new ArgumentException($"The \"{id.Property}_{id.PropertyKey}\" property cannot be changed without the other valve config values! Pass an IrrigationValveConfig.");
-            return new IrrigationValveConfigSet(valve, config);
+            return new IrrigationValveConfigSet(valve, value as IrrigationValveConfig ?? ValveConfigWith(id, id.PropertyKey, value, options));
         }
         if (id.PropertyKey == "startStop")
         {
             if (value is bool start)
             {
-                if (start) throw new ArgumentException("Cannot start a valve run without specifying a duration first! Pass the duration in seconds.");
-                return new IrrigationValveRun(valve, 0);
+                if (!start) return new IrrigationValveRun(valve, 0);
+                var duration = Sg2.Stored(options, id with { PropertyKey = "duration" })
+                    ?? throw new ArgumentException("Cannot start a valve run without specifying a duration first!");
+                return new IrrigationValveRun(valve, (ushort)Sg2.InRange(duration, 0, ushort.MaxValue, "The run duration"));
             }
             return new IrrigationValveRun(valve, (ushort)Math.Clamp(Cch.ToInt(value), 0, ushort.MaxValue));
         }
         return null;
+    }
+
+    // The stored system configuration with one value replaced.
+    private static IrrigationSystemConfig SystemConfigWith(ValueId id, object? value, ValueSetOptions options)
+    {
+        object? Known(string property) => property == id.Property ? value : Sg2.Stored(options, id with { Property = property });
+        object Get(string property) => Known(property)
+            ?? throw new ArgumentException($"The \"{id.Property}\" property cannot be changed before {property} is known!");
+
+        var delay = (byte)Sg2.InRange(Get("masterValveDelay"), 0, 255, "The master valve delay");
+        var high = Cch.ToNumber(Get("highPressureThreshold"));
+        var low = Cch.ToNumber(Get("lowPressureThreshold"));
+        // A device that reports its polarities as not valid stores neither. zwave-js then refuses every change; here the
+        // other values can still be set, and the command marks the polarities as not valid too.
+        if (Known("rainSensorPolarity") is null && Known("moistureSensorPolarity") is null)
+            return new IrrigationSystemConfig(delay, high, low);
+        return new IrrigationSystemConfig(delay, high, low, Sg2.Member(PolarityNames, Get("rainSensorPolarity"), "sensor polarity"),
+            Sg2.Member(PolarityNames, Get("moistureSensorPolarity"), "sensor polarity"));
+    }
+
+    // The stored configuration of a valve with one value replaced.
+    private static IrrigationValveConfig ValveConfigWith(ValueId id, string key, object? value, ValueSetOptions options)
+    {
+        object Get(string property) => (property == key ? value : Sg2.Stored(options, id with { PropertyKey = property }))
+            ?? throw new ArgumentException($"The \"{id.Property}_{key}\" property cannot be changed before {id.Property}_{property} is known!");
+
+        return new IrrigationValveConfig(
+            Sg2.InRange(Get("nominalCurrentHighThreshold"), 0, 2550, "The high current threshold"),
+            Sg2.InRange(Get("nominalCurrentLowThreshold"), 0, 2550, "The low current threshold"),
+            Cch.ToNumber(Get("maximumFlow")), Cch.ToNumber(Get("highFlowThreshold")), Cch.ToNumber(Get("lowFlowThreshold")),
+            Cch.ToBool(Get("useRainSensor")), Cch.ToBool(Get("useMoistureSensor")));
     }
 
     private static CommandClass? PollValueFor(ValueId id)

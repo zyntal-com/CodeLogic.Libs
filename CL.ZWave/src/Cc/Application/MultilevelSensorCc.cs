@@ -46,10 +46,20 @@ public static class MultilevelSensorCc
         Interviewer = new Interviewer(),
         // zwave-js polls with the sensor type and scale stored in the value's metadata; without it the scale of the
         // reading is unknown here, so the first scale (0) is requested; devices answer with their default scale if needed.
-        PollValue = id => id.PropertyKey is null && MultilevelSensorTypes.FindByName(id.Property) is { } type
-            ? new MultilevelSensorGet((byte)type.Key, 0)
-            : null,
+        PollValue = id => id.PropertyKey is null && FindType(id.Property) is { } type ? new MultilevelSensorGet(type, 0) : null,
     };
+
+    /// <summary>The sensor type a reading's property stands for, also for types that are not in the table ("UNKNOWN (0x7f)").</summary>
+    private static byte? FindType(string property)
+    {
+        if (MultilevelSensorTypes.FindByName(property) is { } known) return (byte)known.Key;
+        const string prefix = "UNKNOWN (0x";
+        return property.StartsWith(prefix, StringComparison.Ordinal) && property.EndsWith(')')
+            && byte.TryParse(property.AsSpan(prefix.Length, property.Length - prefix.Length - 1), System.Globalization.NumberStyles.AllowHexSpecifier,
+                System.Globalization.CultureInfo.InvariantCulture, out var type)
+            ? type
+            : null;
+    }
 
     /// <summary>
     /// The scale to request for a sensor type (zwave-js <c>getPreferredSensorScale</c> without user preferences or
@@ -202,7 +212,7 @@ public sealed class MultilevelSensorReport(byte sensorType, byte scale, double v
     /// in the stored supported lists, when known). A reading that fails validation reports nothing.
     /// </summary>
     /// <param name="storedValue">Reads a stored value of the node.</param>
-    public IEnumerable<ValueUpdate> GetValues(Func<ValueId, object?> storedValue)
+    public override IEnumerable<ValueUpdate> GetValues(Func<ValueId, object?> storedValue)
     {
         if (!IsKnownMeasurement) yield break;
         if (_version >= 5)

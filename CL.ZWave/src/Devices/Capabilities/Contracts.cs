@@ -1,0 +1,216 @@
+using CL.ZWave.Cc;
+using CodeLogic.Core.Results;
+
+namespace CL.ZWave.Devices;
+
+/// <summary>
+/// Something a device can do, the same for every device that can. Get one with <see cref="Device.As{T}"/>, or all of them from
+/// <see cref="Device.Capabilities"/>. They work for devices that no class knows as well; a device class may implement a contract
+/// itself when its device needs something special.
+/// </summary>
+public interface IDeviceCapability
+{
+    /// <summary>The endpoint, e.g. the outlet of a power strip; 0 for the device itself.</summary>
+    byte Endpoint { get; }
+}
+
+/// <summary>Can be on and off.</summary>
+public interface ISwitch : IDeviceCapability
+{
+    /// <summary>Whether it is on, or null when it is not known.</summary>
+    bool? IsOn { get; }
+
+    /// <summary>Switches it on.</summary>
+    /// <param name="cancellationToken">Cancels waiting.</param>
+    Task<Result> TurnOnAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>Switches it off.</summary>
+    /// <param name="cancellationToken">Cancels waiting.</param>
+    Task<Result> TurnOffAsync(CancellationToken cancellationToken = default);
+}
+
+/// <summary>Can be dimmed. Switching it on gives the brightness it had before.</summary>
+public interface IDimmer : ISwitch
+{
+    /// <summary>The brightness from 0 to 100, or null when it is not known.</summary>
+    int? Level { get; }
+
+    /// <summary>Sets the brightness.</summary>
+    /// <param name="level">0 to 100.</param>
+    /// <param name="duration">How long the change takes, or null for the setting of the device.</param>
+    /// <param name="cancellationToken">Cancels waiting.</param>
+    Task<Result> SetLevelAsync(int level, TimeSpan? duration = null, CancellationToken cancellationToken = default);
+}
+
+/// <summary>A light with colours.</summary>
+public interface IColorLight : IDeviceCapability
+{
+    /// <summary>The colour as six hexadecimal digits (rrggbb), or null when it is not known.</summary>
+    string? Color { get; }
+
+    /// <summary>Sets the colour.</summary>
+    /// <param name="color">Six hexadecimal digits (rrggbb), with or without #.</param>
+    /// <param name="cancellationToken">Cancels waiting.</param>
+    Task<Result> SetColorAsync(string color, CancellationToken cancellationToken = default);
+}
+
+/// <summary>A blind, a curtain or a garage door.</summary>
+public interface ICover : IDeviceCapability
+{
+    /// <summary>How far it is open, from 0 (closed) to 100 (open), or null when it is not known.</summary>
+    int? Position { get; }
+
+    /// <summary>Opens it.</summary>
+    /// <param name="cancellationToken">Cancels waiting.</param>
+    Task<Result> OpenAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>Closes it.</summary>
+    /// <param name="cancellationToken">Cancels waiting.</param>
+    Task<Result> CloseAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>Stops it where it is. Fails for a cover that cannot stop.</summary>
+    /// <param name="cancellationToken">Cancels waiting.</param>
+    Task<Result> StopAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>Moves it. Fails for a cover that can only be open or closed.</summary>
+    /// <param name="position">0 (closed) to 100 (open).</param>
+    /// <param name="cancellationToken">Cancels waiting.</param>
+    Task<Result> SetPositionAsync(int position, CancellationToken cancellationToken = default);
+}
+
+/// <summary>Heats or cools to a temperature.</summary>
+public interface IThermostat : IDeviceCapability
+{
+    /// <summary>The temperature it measures, or null when it has none.</summary>
+    double? Temperature { get; }
+
+    /// <summary>The temperature it is set to (in its current mode), or null when it is not known.</summary>
+    double? TargetTemperature { get; }
+
+    /// <summary>Unit of <see cref="TargetTemperature"/>, e.g. "°C".</summary>
+    string? Unit { get; }
+
+    /// <summary>Lowest temperature that can be set, or null when it is not known.</summary>
+    double? Min { get; }
+
+    /// <summary>Highest temperature that can be set, or null when it is not known.</summary>
+    double? Max { get; }
+
+    /// <summary>The modes it has, by number; empty when it has only one.</summary>
+    IReadOnlyDictionary<long, string> Modes { get; }
+
+    /// <summary>The number of the current mode, or null when it is not known.</summary>
+    long? Mode { get; }
+
+    /// <summary>Sets the temperature. A device that sleeps gets it at its next wake-up.</summary>
+    /// <param name="temperature">In <see cref="Unit"/>.</param>
+    /// <param name="cancellationToken">Cancels waiting.</param>
+    Task<Result> SetTemperatureAsync(double temperature, CancellationToken cancellationToken = default);
+
+    /// <summary>Sets the mode.</summary>
+    /// <param name="mode">One of <see cref="Modes"/>.</param>
+    /// <param name="cancellationToken">Cancels waiting.</param>
+    Task<Result> SetModeAsync(long mode, CancellationToken cancellationToken = default);
+}
+
+/// <summary>A lock.</summary>
+public interface ILock : IDeviceCapability
+{
+    /// <summary>Whether it is locked, or null when it is not known.</summary>
+    bool? IsLocked { get; }
+
+    /// <summary>Locks it.</summary>
+    /// <param name="cancellationToken">Cancels waiting.</param>
+    Task<Result> LockAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>Unlocks it.</summary>
+    /// <param name="cancellationToken">Cancels waiting.</param>
+    Task<Result> UnlockAsync(CancellationToken cancellationToken = default);
+}
+
+/// <summary>Something that was measured.</summary>
+/// <param name="Id">The value.</param>
+/// <param name="Name">What it is, e.g. "Air temperature".</param>
+/// <param name="Value">The number, or null when it is not known yet.</param>
+/// <param name="Unit">Unit.</param>
+public sealed record Reading(ValueId Id, string Name, double? Value, string? Unit);
+
+/// <summary>Measures things such as temperature, humidity or light.</summary>
+public interface ISensor : IDeviceCapability
+{
+    /// <summary>What it measures.</summary>
+    IReadOnlyList<Reading> Readings { get; }
+}
+
+/// <summary>Measures consumption.</summary>
+public interface IMeter : IDeviceCapability
+{
+    /// <summary>What it measures.</summary>
+    IReadOnlyList<Reading> Readings { get; }
+
+    /// <summary>Power in watts, or null.</summary>
+    double? Power { get; }
+
+    /// <summary>Energy in kWh, or null.</summary>
+    double? Energy { get; }
+
+    /// <summary>Starts counting from zero. Fails for a meter that cannot.</summary>
+    /// <param name="cancellationToken">Cancels waiting.</param>
+    Task<Result> ResetAsync(CancellationToken cancellationToken = default);
+}
+
+/// <summary>Something that is detected or not.</summary>
+/// <param name="Id">The value.</param>
+/// <param name="Name">What it is, e.g. "Motion" or "Door state".</param>
+/// <param name="IsActive">Whether it is detected; for a door, whether it is open. Null when it is not known.</param>
+/// <param name="State">The state in words, or null.</param>
+public sealed record Detection(ValueId Id, string Name, bool? IsActive, string? State);
+
+/// <summary>Detects things such as motion, an open door, water or smoke.</summary>
+public interface IDetector : IDeviceCapability
+{
+    /// <summary>What it detects.</summary>
+    IReadOnlyList<Detection> Detections { get; }
+}
+
+/// <summary>Runs on a battery.</summary>
+public interface IBattery : IDeviceCapability
+{
+    /// <summary>What is left, from 0 to 100, or null when it is not known.</summary>
+    int? Level { get; }
+
+    /// <summary>Whether it must be replaced or charged, or null when it is not known.</summary>
+    bool? IsLow { get; }
+}
+
+/// <summary>A siren or a doorbell.</summary>
+public interface ISiren : IDeviceCapability
+{
+    /// <summary>The names of its tones, by number.</summary>
+    IReadOnlyDictionary<long, string> Tones { get; }
+
+    /// <summary>Whether it is playing, or null when it is not known.</summary>
+    bool? IsPlaying { get; }
+
+    /// <summary>Plays a tone.</summary>
+    /// <param name="tone">One of <see cref="Tones"/>, or null for its default one.</param>
+    /// <param name="cancellationToken">Cancels waiting.</param>
+    Task<Result> PlayAsync(int? tone = null, CancellationToken cancellationToken = default);
+
+    /// <summary>Stops the tone.</summary>
+    /// <param name="cancellationToken">Cancels waiting.</param>
+    Task<Result> StopAsync(CancellationToken cancellationToken = default);
+}
+
+/// <summary>A button of a remote or a wall switch.</summary>
+/// <param name="Number">Its number: the scene in the events of the controller.</param>
+/// <param name="Label">Its name.</param>
+/// <param name="Description">What it is for, or null.</param>
+public sealed record DeviceButton(int Number, string Label, string? Description = null);
+
+/// <summary>Has buttons that applications can react to. Pressing one is an event of the controller (Central Scene).</summary>
+public interface IButtons : IDeviceCapability
+{
+    /// <summary>The buttons.</summary>
+    IReadOnlyList<DeviceButton> Buttons { get; }
+}

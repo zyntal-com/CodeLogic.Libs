@@ -405,4 +405,201 @@ public class UserCredentialCcTests
         Assert.Equal("8303", CcTest.Hex(new UserCredentialCredentialCapabilitiesGet()));
         CcTest.Parse<UserCredentialUserCapabilitiesGet>("8301");
     }
+
+    // ---- interview and refresh against a small lock ----
+
+    private sealed class Lock
+    {
+        public SortedDictionary<ushort, List<(UserCredentialType Type, ushort Slot, string Pin)>> Users { get; } = [];
+        public bool Checksums { get; init; }
+        public ushort AllUsersChecksum { get; set; } = 1;
+        public ushort UserChecksum { get; set; } = 1;
+        /// <summary>Gets that are not answered.</summary>
+        public Func<CL.ZWave.Cc.CommandClass, bool> Silent { get; set; } = _ => false;
+
+        public string? Respond(CL.ZWave.Cc.CommandClass get)
+        {
+            if (Silent(get)) return null;
+            CL.ZWave.Cc.CommandClass? report = get switch
+            {
+                UserCredentialUserCapabilitiesGet => new UserCredentialUserCapabilitiesReport(ushort.MaxValue, [UserCredentialRule.Single], 32, false, Checksums, Checksums,
+                    [UserCredentialNameEncoding.ASCII], [UserCredentialUserType.General]),
+                UserCredentialCredentialCapabilitiesGet => new UserCredentialCredentialCapabilitiesReport(false, false, false,
+                    [new(UserCredentialType.PINCode, new(ushort.MaxValue, 4, 10, 0, false))]),
+                UserCredentialAllUsersChecksumGet => new UserCredentialAllUsersChecksumReport(AllUsersChecksum),
+                UserCredentialUserChecksumGet g => new UserCredentialUserChecksumReport(g.UserId, UserChecksum),
+                UserCredentialUserGet g => User(g.UserId),
+                UserCredentialCredentialGet g => Credential(g),
+                _ => null,
+            };
+            return report is null ? null : CcTest.Hex(report, 1);
+        }
+
+        private UserCredentialUserReport User(ushort userId)
+        {
+            var id = userId == 0 ? Users.Keys.FirstOrDefault() : userId;
+            return new(UserCredentialUserReportType.ResponseToGet, id == 0 ? UserCredentialModifierType.DoesNotExist : UserCredentialModifierType.ZWave, 1, id,
+                UserCredentialUserType.General, true, UserCredentialRule.Single, 0, UserCredentialNameEncoding.ASCII, "", Users.Keys.FirstOrDefault(u => u > id));
+        }
+
+        private UserCredentialCredentialReport Credential(UserCredentialCredentialGet g)
+        {
+            var list = Users[g.UserId];
+            var index = g.CredentialSlot == 0 ? 0 : list.FindIndex(c => c.Slot == g.CredentialSlot);
+            if (list.Count == 0)
+                return new(UserCredentialCredentialReportType.ResponseToGet, g.UserId, UserCredentialType.None, 0, false, null, UserCredentialModifierType.DoesNotExist, 0);
+            var next = index + 1 < list.Count ? list[index + 1] : default;
+            return new(UserCredentialCredentialReportType.ResponseToGet, g.UserId, list[index].Type, list[index].Slot, true,
+                UserCredentialCc.EncodeCredentialData(list[index].Type, list[index].Pin), UserCredentialModifierType.ZWave, 1, next.Type, next.Slot);
+        }
+    }
+
+    private static (UserCredentialType, ushort, string) Pin(ushort slot, string pin) => (UserCredentialType.PINCode, slot, pin);
+
+    private static SpecializedGroup1InterviewContext Context(Lock device) => new(CommandClasses.UserCredential, 1, device.Respond);
+
+    private static async Task Interview(SpecializedGroup1InterviewContext ctx) =>
+        Assert.True((await CcRegistry.Get(CommandClasses.UserCredential)!.Interviewer!.InterviewAsync(ctx, CancellationToken.None)).IsSuccess);
+
+    private static async Task Refresh(SpecializedGroup1InterviewContext ctx)
+    {
+        ctx.Sent.Clear();
+        await CcRegistry.Get(CommandClasses.UserCredential)!.Interviewer!.RefreshValuesAsync(ctx, CancellationToken.None);
+    }
+
+    private static int[] StoredUsers(SpecializedGroup1InterviewContext ctx) =>
+        [.. ctx.Values.Where(v => v.Key.Property == "userType" && v.Value is not null).Select(v => v.Key.KeyAsInt()!.Value).Order()];
+
+    private static int[] StoredSlots(SpecializedGroup1InterviewContext ctx) =>
+        [.. ctx.Values.Where(v => v.Key.Property == "credentialOwner" && v.Value is not null).Select(v => v.Key.KeyAsInt()!.Value & 0xFFFF).Order()];
+
+    [Fact]
+    public async Task Interview_walks_users_and_credentials_up_to_id_65535()
+    {
+        var device = new Lock { Users = { [2] = [Pin(1, "1111"), Pin(65535, "2222")], [65535] = [Pin(7, "3333")] } };
+        var ctx = Context(device);
+        await Interview(ctx);
+        Assert.Equal([2, 65535], StoredUsers(ctx));
+        Assert.Equal([1, 7, 65535], StoredSlots(ctx));
+        Assert.Equal("2222", ctx.Values[UserCredentialCc.Credential(UserCredentialType.PINCode, 65535)]);
+        // The gaps between the users are not filled with null values.
+        Assert.DoesNotContain(ctx.Values, v => v.Value is null);
+        Assert.Equal(2, ctx.Sent.OfType<UserCredentialUserGet>().Count());
+        Assert.Equal(3, ctx.Sent.OfType<UserCredentialCredentialGet>().Count());
+    }
+
+    [Fact]
+    public async Task Refresh_purges_users_and_credentials_the_lock_no_longer_has()
+    {
+        var device = new Lock
+        {
+            Users = { [1] = [Pin(1, "1111"), Pin(2, "2222"), Pin(3, "3333"), Pin(4, "4444")], [2] = [Pin(5, "5555")], [3] = [Pin(6, "6666")], [4] = [Pin(7, "7777")] },
+        };
+        var ctx = Context(device);
+        await Interview(ctx);
+
+        device.Users.Remove(2); // in the middle; its credential moved to user 3
+        device.Users.Remove(4); // the last one
+        device.Users[1] = [Pin(2, "2222")];
+        device.Users[3] = [Pin(5, "5555"), Pin(6, "6666")];
+        await Refresh(ctx);
+        Assert.Equal([1, 3], StoredUsers(ctx));
+        Assert.Equal([2, 5, 6], StoredSlots(ctx));
+        Assert.Equal(3, ctx.Values[UserCredentialCc.CredentialOwner(UserCredentialType.PINCode, 5)]);
+        Assert.Null(ctx.Values[UserCredentialCc.Credential(UserCredentialType.PINCode, 7)]);
+
+        device.Users.Clear();
+        await Refresh(ctx);
+        Assert.Empty(StoredUsers(ctx));
+        Assert.Empty(StoredSlots(ctx));
+    }
+
+    [Fact]
+    public async Task Unanswered_gets_keep_the_rest_and_do_not_store_the_checksums()
+    {
+        var device = new Lock { Checksums = true, Users = { [1] = [Pin(1, "1111"), Pin(2, "2222"), Pin(3, "3333")], [2] = [Pin(4, "4444")], [3] = [] } };
+        var ctx = Context(device);
+        await Interview(ctx);
+        Assert.Equal(1, ctx.Values[UserCredentialCc.AllUsersChecksum()]);
+        Assert.Equal(1, ctx.Values[UserCredentialCc.UserChecksum(1)]);
+        await Refresh(ctx);
+        Assert.IsType<UserCredentialAllUsersChecksumGet>(Assert.Single(ctx.Sent)); // unchanged
+
+        device.AllUsersChecksum = device.UserChecksum = 2;
+        device.Silent = c => c is UserCredentialCredentialGet { UserId: 1, CredentialSlot: 2 } or UserCredentialUserGet { UserId: 2 };
+        await Refresh(ctx);
+        Assert.Equal([1, 2, 3], StoredUsers(ctx));
+        Assert.Equal([1, 2, 3, 4], StoredSlots(ctx));
+        Assert.Equal(1, ctx.Values[UserCredentialCc.AllUsersChecksum()]);
+        Assert.Equal(1, ctx.Values[UserCredentialCc.UserChecksum(1)]);
+
+        device.Silent = _ => false; // the next refresh repeats the walk
+        await Refresh(ctx);
+        Assert.Equal(2, ctx.Values[UserCredentialCc.AllUsersChecksum()]);
+        Assert.Equal(2, ctx.Values[UserCredentialCc.UserChecksum(1)]);
+    }
+
+    private static UserCredentialUserReport UserReport(UserCredentialUserReportType type, ushort userId,
+        UserCredentialModifierType modifier = UserCredentialModifierType.ZWave) =>
+        new(type, modifier, 1, userId, UserCredentialUserType.General, false, UserCredentialRule.Single, 0, UserCredentialNameEncoding.ASCII, "");
+
+    private static UserCredentialCredentialReport CredentialReport(UserCredentialCredentialReportType type, ushort userId, UserCredentialType credentialType,
+        ushort slot, UserCredentialModifierType modifier = UserCredentialModifierType.ZWave) =>
+        new(type, userId, credentialType, slot, false, null, modifier, 1);
+
+    // Stores a report the way the driver does.
+    private static void Receive(SpecializedGroup1InterviewContext ctx, CL.ZWave.Cc.CommandClass report)
+    {
+        foreach (var update in SpecializedGroup1InterviewContext.Persist(report, ctx.GetValue).ToList()) ctx.Values[update.Id] = update.Value;
+    }
+
+    [Fact]
+    public async Task A_deleted_user_loses_its_credentials()
+    {
+        var device = new Lock { Checksums = true, Users = { [1] = [Pin(1, "1111")], [2] = [Pin(2, "2222")], [3] = [Pin(3, "3333")], [4] = [] } };
+        var ctx = Context(device);
+        await Interview(ctx);
+
+        Receive(ctx, UserReport(UserCredentialUserReportType.UserDeleted, 1));
+        Assert.Equal([2, 3, 4], StoredUsers(ctx));
+        Assert.Equal([2, 3], StoredSlots(ctx));
+        Assert.Null(ctx.Values[UserCredentialCc.Credential(UserCredentialType.PINCode, 1)]);
+        Assert.Null(ctx.Values[UserCredentialCc.AllUsersChecksum()]);
+
+        // A User Get for a user that does not exist is answered with modifier type "does not exist".
+        Receive(ctx, UserReport(UserCredentialUserReportType.ResponseToGet, 2, UserCredentialModifierType.DoesNotExist));
+        Assert.Equal([3, 4], StoredUsers(ctx));
+        Assert.Equal([3], StoredSlots(ctx));
+        Receive(ctx, UserReport(UserCredentialUserReportType.ResponseToGet, 9, UserCredentialModifierType.DoesNotExist));
+        Assert.False(ctx.Values.ContainsKey(UserCredentialCc.UserType(9)));
+
+        Receive(ctx, UserReport(UserCredentialUserReportType.UserDeleted, 0)); // all of them
+        Assert.Empty(StoredUsers(ctx));
+        Assert.Empty(StoredSlots(ctx));
+        Assert.Null(ctx.Values[UserCredentialCc.UserChecksum(3)]);
+    }
+
+    [Fact]
+    public async Task Wildcard_deletes_and_empty_slots_clear_the_matching_credentials()
+    {
+        var device = new Lock { Users = { [1] = [Pin(1, "1111"), Pin(2, "2222")], [2] = [Pin(3, "3333")], [3] = [Pin(4, "4444")] } };
+        var ctx = Context(device);
+        await Interview(ctx);
+
+        Receive(ctx, CredentialReport(UserCredentialCredentialReportType.CredentialDeleted, 0, UserCredentialType.Password, 0));
+        Assert.Equal([1, 2, 3, 4], StoredSlots(ctx));
+        Receive(ctx, CredentialReport(UserCredentialCredentialReportType.CredentialDeleted, 1, UserCredentialType.PINCode, 0));
+        Assert.Equal([3, 4], StoredSlots(ctx));
+
+        // User 1 has no credential in slot 3, but user 2 has.
+        Receive(ctx, CredentialReport(UserCredentialCredentialReportType.ResponseToGet, 1, UserCredentialType.PINCode, 3, UserCredentialModifierType.DoesNotExist));
+        Assert.Equal([3, 4], StoredSlots(ctx));
+        Receive(ctx, CredentialReport(UserCredentialCredentialReportType.ResponseToGet, 2, UserCredentialType.PINCode, 3, UserCredentialModifierType.DoesNotExist));
+        Assert.Equal([4], StoredSlots(ctx));
+        Receive(ctx, CredentialReport(UserCredentialCredentialReportType.ResponseToGet, 0, UserCredentialType.PINCode, 9, UserCredentialModifierType.DoesNotExist));
+        Assert.False(ctx.Values.ContainsKey(UserCredentialCc.CredentialOwner(UserCredentialType.PINCode, 9)));
+
+        Receive(ctx, CredentialReport(UserCredentialCredentialReportType.CredentialDeleted, 0, UserCredentialType.None, 0));
+        Assert.Empty(StoredSlots(ctx));
+    }
 }

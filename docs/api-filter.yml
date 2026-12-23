@@ -1,0 +1,8 @@
+# The thousands of device classes of CL.ZWave.Devices (one namespace per brand) are left out of the API pages.
+apiRules:
+  - include:
+      uidRegex: ^CL\.ZWave\.Devices\.Views$
+      type: Namespace
+  - exclude:
+      uidRegex: ^CL\.ZWave\.Devices\.\w+$
+      type: Namespace

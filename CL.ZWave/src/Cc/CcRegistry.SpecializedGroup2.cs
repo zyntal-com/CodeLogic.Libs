@@ -17,5 +17,7 @@ public static partial class CcRegistry
         Specialized.IrrigationCc.Definition,
         Specialized.EnergyProductionCc.Definition,
         Specialized.ManufacturerProprietaryCc.Definition,
+        Specialized.ZWaveProtocolCc.Definition,
+        Specialized.ZWaveLongRangeCc.Definition,
     ];
 }

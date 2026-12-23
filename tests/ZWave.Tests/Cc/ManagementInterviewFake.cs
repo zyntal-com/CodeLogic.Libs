@@ -96,11 +96,11 @@ internal sealed class ManagementInterviewFake : ICcInterviewContext
     public void SetVersion(CommandClasses other, byte v) => Versions[other] = v;
     public void Log(string message) => LogLines.Add(message);
 
-    /// <summary>Runs the CC's interview and asserts success.</summary>
-    public void Interview()
+    /// <summary>Runs the CC's interview and asserts success, or a failure when that is expected.</summary>
+    public void Interview(bool fails = false)
     {
         var result = CcRegistry.Get(cc)!.Interviewer!.InterviewAsync(this, CancellationToken.None).GetAwaiter().GetResult();
-        Assert.False(result.IsFailure, string.Join("\n", LogLines));
+        Assert.True(result.IsFailure == fails, string.Join("\n", LogLines));
     }
 
     /// <summary>The commands of a type that were sent.</summary>

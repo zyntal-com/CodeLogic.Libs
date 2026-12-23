@@ -1,18 +1,17 @@
 using CL.ZWave.Cc;
-using CL.ZWave.Devices.Files;
 
 namespace CL.ZWave.Devices.Views;
 
 /// <summary>
-/// What an application shows for one node, resolved against the node's values: the views of its app file, or a
+/// What an application shows for one node, resolved against the node's values: the views of its device, or a
 /// generic view built from its values. Applications render it without knowing Z-Wave.
 /// </summary>
 /// <param name="NodeId">The node.</param>
-/// <param name="DeviceId">The device file ID, or null.</param>
-/// <param name="Name">Display name (device file name, else "Node n").</param>
-/// <param name="Icon">Icon name from the app file, or a guess for generic views.</param>
-/// <param name="Category">Category from the app file, or a guess for generic views.</param>
-/// <param name="IsGeneric">True when built from the values (no app file, or nothing of it applied).</param>
+/// <param name="DeviceId">The ID of the device, or null when it is not known.</param>
+/// <param name="Name">Display name (the device, else "Node n").</param>
+/// <param name="Icon">Icon name of the device, or a guess for generic views.</param>
+/// <param name="Category">Category of the device, or a guess for generic views.</param>
+/// <param name="IsGeneric">True when built from the values (the device has no views, or nothing of them applied).</param>
 /// <param name="Views">The views; the first is the main one.</param>
 public sealed record NodeView(ushort NodeId, string? DeviceId, string Name, string? Icon, string? Category, bool IsGeneric, IReadOnlyList<ViewModel> Views);
 
@@ -56,7 +55,7 @@ public sealed record WidgetModel
     /// <summary>Feature ID, or null.</summary>
     public string? Feature { get; init; }
 
-    /// <summary>Actions the application can run (feature actions).</summary>
+    /// <summary>The functions the application can run.</summary>
     public IReadOnlyList<string> Actions { get; init; } = [];
 
     /// <summary>States that mean "on" for a binary sensor.</summary>
@@ -68,7 +67,7 @@ public sealed record WidgetModel
     /// <summary>Static text or a hint.</summary>
     public string? Text { get; init; }
 
-    /// <summary>The value the device file recommends for this setting, or null.</summary>
+    /// <summary>The value recommended for this setting, or null.</summary>
     public WidgetRecommendation? Recommended { get; init; }
 
     /// <summary>Feature state (e.g. the credential slots).</summary>

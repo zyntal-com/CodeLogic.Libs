@@ -162,7 +162,7 @@ async function loadOptimized(btn) {
     await loadView();
   }
 }
-const featureAction = (feature, action, argument) => invoke({ kind: "feature", feature, action, argument });
+const runFunction = (name, argument) => invoke({ kind: "function", function: name, argument });
 const setButton = (onclick, text = "Set") => button("btn-solid theme-primary btn-sm", text, onclick);
 const quietButton = (text, onclick, extra) => button("btn-outline theme-secondary btn-sm", text, onclick, extra);
 
@@ -300,8 +300,8 @@ const renderers = {
           quietButton("Read", () => invoke({ kind: "refresh", value: w.value.id }), { title: "Read from the device" })) : null));
   },
   button(w) {
-    const actions = w.feature
-      ? w.actions.map((a) => quietButton(a, () => featureAction(w.feature, a)))
+    const actions = w.actions?.length
+      ? w.actions.map((a) => quietButton(w.actions.length > 1 ? a : "Run", () => runFunction(a)))
       : [button("btn-solid theme-primary btn-sm", w.label, () => setValue(w.target, w.press))];
     return card(w, toolbar(actions));
   },
@@ -338,7 +338,7 @@ const renderers = {
                 ? `The keypad knows this tag or code and reported it as user ${last.data?.slot}${last.data?.credential ? `: ${last.data.credential}` : " (read the slots to see its bytes)"}.`
                 : last.data?.slot ? `Known: stored in slot ${last.data.slot}.` : "Not stored in any slot."),
               !last.used && !last.data?.slot && free && can("store")
-                ? quietButton(`Store in slot ${free.slot}`, () => featureAction(w.feature, "store", { slot: free.slot, code: last.data.credential, verify: true }))
+                ? quietButton(`Store in slot ${free.slot}`, () => runFunction("store", { slot: free.slot, code: last.data.credential, verify: true }))
                 : null),
             scans.length > 1
               ? el("ul", { class: "fs-sm mb-0" }, scans.slice(1, 6).map((x) => el("li", {}, el("span", { class: "t" }, clock(x.time)), el("span", { class: "code" }, scanText(x)))))
@@ -351,7 +351,7 @@ const renderers = {
         el("h3", { class: "fs-md fw-semibold mb-0" }, w.label),
         toolbar(
           can("learn") && can("store") ? button("btn-solid theme-primary btn-sm", "Learn a tag (guided)", () => openWizard(w)) : null,
-          can("refresh") ? quietButton("Read all slots", () => featureAction(w.feature, "refresh")) : null))),
+          can("refresh") ? quietButton("Read all slots", () => runFunction("refresh")) : null))),
       el("div", { class: "card-body" },
         scanPanel,
         el("table", { class: "table table-sm mb-0" },
@@ -361,12 +361,12 @@ const renderers = {
             el("td", {}, slot.occupied ? el("span", { class: "code" }, slot.text) : el("span", { class: "fg-3" }, "empty")),
             el("td", {}, el("div", { class: "d-flex flex-wrap justify-content-end gap-3" },
               can("learn") && can("store") ? quietButton("Learn", () => openWizard(w, slot.slot)) : null,
-              can("clear") && slot.occupied ? button("btn-outline theme-danger btn-sm", "Clear", () => featureAction(w.feature, "clear", { slot: slot.slot })) : null)))))),
+              can("clear") && slot.occupied ? button("btn-outline theme-danger btn-sm", "Clear", () => runFunction("clear", { slot: slot.slot })) : null)))))),
         can("store")
           ? el("div", { class: "vstack gap-3" },
               el("label", { class: "form-label fs-sm mb-0", for: "store-code" }, "Store a known tag or code (e.g. exported from Jeedom)"),
               toolbar(codeInput, slotSelect,
-                quietButton("Store", () => featureAction(w.feature, "store", { slot: Number(slotSelect.value), code: codeInput.value, verify: true }))))
+                quietButton("Store", () => runFunction("store", { slot: Number(slotSelect.value), code: codeInput.value, verify: true }))))
           : null,
         hint(w.text)));
   },
@@ -435,7 +435,7 @@ async function runAction(action, argument, busyText) {
   Object.assign(wiz, { abort, busy: busyText, error: null });
   drawWizard();
   try {
-    const r = await post(wiz.controller, wiz.nodeId, { kind: "feature", feature: wiz.feature, action, argument }, abort.signal);
+    const r = await post(wiz.controller, wiz.nodeId, { kind: "function", function: action, argument }, abort.signal);
     return r?.result ?? {};
   } catch (e) {
     if (wiz && !abort.signal.aborted) wiz.error = e.message;
@@ -909,7 +909,6 @@ async function start() {
   const mode = $("#mode");
   mode.textContent = state.info.allowWrites ? "writes allowed" : "read-only";
   mode.className = `badge ${state.info.allowWrites ? "theme-warning" : "badge-subtle theme-secondary"}`;
-  if (state.info.deviceFileErrors.length) toast(`Device file problems: ${state.info.deviceFileErrors.join("; ")}`);
   await loadNodes();
   await Promise.all([
     startLog().catch((e) => toast(`Live log: ${e.message}`)),

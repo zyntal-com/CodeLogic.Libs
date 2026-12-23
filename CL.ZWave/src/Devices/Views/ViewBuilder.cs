@@ -4,44 +4,39 @@ using CL.ZWave.Cc.Application;
 using CL.ZWave.Cc.Management;
 using CL.ZWave.Cc.Specialized;
 using CL.ZWave.Core;
-using CL.ZWave.Devices.Files;
 using CL.ZWave.Nodes;
 
 namespace CL.ZWave.Devices.Views;
 
 /// <summary>
-/// Builds a <see cref="NodeView"/> for a node: from its app file when it has one, with each widget resolved against
-/// the node's values (widgets for values the node does not have are left out), else a generic view built from the
-/// values (<see cref="GenericViewBuilder"/>).
+/// Builds a <see cref="NodeView"/> for a device: its own views, with each widget resolved against the values of the node
+/// (widgets for values the node does not have are left out), else a generic view built from the values
+/// (<see cref="GenericViewBuilder"/>).
 /// </summary>
 public static class ViewBuilder
 {
-    /// <summary>Builds the views of a node.</summary>
-    public static NodeView Build(ZWaveNode node)
+    /// <summary>Builds the views of a device.</summary>
+    public static NodeView Build(Device device)
     {
-        ArgumentNullException.ThrowIfNull(node);
-        var handler = node.Device as DeviceFileHandler;
-        var name = handler is null ? $"Node {node.Id}" : $"{handler.File.Manufacturer} {handler.File.Name}";
-        if (handler?.Entry.App is { } app)
-        {
-            var views = app.Views
-                .Select(v => new ViewModel(v.Id, v.Title, Resolve(node, handler, v.Widgets)))
-                .Where(v => v.Widgets.Count > 0)
-                .ToList();
-            if (views.Count > 0) return WithRecommendations(new NodeView(node.Id, handler.File.Id, name, app.Icon, app.Category, false, views), node, handler);
-        }
-        var generic = GenericViewBuilder.Build(node);
-        return WithRecommendations(generic with { DeviceId = handler?.File.Id, Name = name }, node, handler);
+        ArgumentNullException.ThrowIfNull(device);
+        var info = device.Info;
+        var views = device.Views
+            .Select(v => new ViewModel(v.Id, v.Title, Resolve(device, v.Widgets)))
+            .Where(v => v.Widgets.Count > 0)
+            .ToList();
+        return WithRecommendations(views.Count > 0
+            ? new NodeView(device.Node.Id, info.Id, info.FullName, info.Icon, info.Category, false, views)
+            : GenericViewBuilder.Build(device) with { DeviceId = info.Id, Name = info.FullName }, device);
     }
 
     /// <summary>
-    /// Every device whose file recommends settings gets the "Optimized settings" widget: at the top of its first view,
-    /// unless the app file places it itself.
+    /// Every device with recommended settings gets the "Optimized settings" widget: at the top of its first view, unless a
+    /// view has it already.
     /// </summary>
-    private static NodeView WithRecommendations(NodeView view, ZWaveNode node, DeviceFileHandler? handler)
+    private static NodeView WithRecommendations(NodeView view, Device device)
     {
-        if (handler is null || view.Views.Count == 0 || Flatten(view.Views.SelectMany(v => v.Widgets)).Any(w => w.Type == WidgetType.Recommendations)) return view;
-        if (RecommendationsWidget(node, handler, null) is not { } widget) return view;
+        if (view.Views.Count == 0 || Flatten(view.Views.SelectMany(v => v.Widgets)).Any(w => w.Type == WidgetType.Recommendations)) return view;
+        if (RecommendationsWidget(device, null) is not { } widget) return view;
         var first = view.Views[0];
         return view with { Views = [first with { Widgets = [widget, .. first.Widgets] }, .. view.Views.Skip(1)] };
     }
@@ -49,31 +44,54 @@ public static class ViewBuilder
     private static IEnumerable<WidgetModel> Flatten(IEnumerable<WidgetModel> widgets) =>
         widgets.SelectMany(w => w.Widgets.Count > 0 ? Flatten(w.Widgets).Prepend(w) : [w]);
 
-    private static WidgetModel? RecommendationsWidget(ZWaveNode node, DeviceFileHandler handler, string? label)
+    private static WidgetModel? RecommendationsWidget(Device device, string? label)
     {
-        var settings = handler.Recommendations;
+        var settings = device.Recommendations;
         if (settings.Count == 0) return null;
         return new WidgetModel
         {
             Type = WidgetType.Recommendations,
             Label = label ?? "Optimized settings",
-            Text = $"Settings that make the {handler.File.Name} report reliably with CL.ZWave. {settings.Count(s => s.Applied)} of {settings.Count} in place.",
+            Text = $"Settings that make the {device.Info.Name} report reliably with CL.ZWave. {settings.Count(s => s.Applied)} of {settings.Count} in place.",
             State = settings,
             Actions = settings.All(s => s.Applied) ? [] : ["apply"],
         };
     }
 
-    /// <summary>Resolves widget definitions against a node; widgets that do not apply are left out.</summary>
-    public static IReadOnlyList<WidgetModel> Resolve(ZWaveNode node, DeviceFileHandler? handler, IEnumerable<WidgetDefinition> widgets)
+    /// <summary>Resolves widget definitions against a device; widgets that do not apply are left out.</summary>
+    public static IReadOnlyList<WidgetModel> Resolve(Device device, IEnumerable<WidgetDefinition> widgets)
     {
-        ArgumentNullException.ThrowIfNull(node);
+        ArgumentNullException.ThrowIfNull(device);
         ArgumentNullException.ThrowIfNull(widgets);
-        var list = new List<WidgetModel>();
-        foreach (var w in widgets) list.AddRange(Resolve(node, handler, w));
-        return list;
+        return [.. widgets.SelectMany(w => Resolve(device, w))];
     }
 
-    private static IEnumerable<WidgetModel> Resolve(ZWaveNode node, DeviceFileHandler? handler, WidgetDefinition w)
+    private static IEnumerable<WidgetModel> Resolve(Device device, WidgetDefinition w)
+    {
+        switch (w.Type)
+        {
+            case WidgetType.Parameter:
+                return ParameterWidget(device, w.Parameter!.Value, w.Label);
+            case WidgetType.Parameters:
+                return Parameters(device).SelectMany(p => ParameterWidget(device, p.Number, null, p.Endpoint));
+            case WidgetType.Recommendations:
+                return RecommendationsWidget(device, w.Label) is { } rw ? [rw] : [];
+            case WidgetType.Button:
+                return ButtonWidget(device, w);
+            case WidgetType.Section:
+                var children = Resolve(device, w.Widgets);
+                return children.Count == 0 ? [] : [new WidgetModel { Type = w.Type, Label = w.Label ?? "", Widgets = children, Text = w.Text }];
+            case WidgetType.CredentialSlots:
+                return FeatureWidget(device, w);
+            default:
+                return ResolveValues(device.Node, w);
+        }
+    }
+
+    // The widgets that only need the values of the node.
+    internal static IReadOnlyList<WidgetModel> ResolveValues(ZWaveNode node, WidgetDefinition w) => [.. ValueWidgets(node, w)];
+
+    private static IEnumerable<WidgetModel> ValueWidgets(ZWaveNode node, WidgetDefinition w)
     {
         switch (w.Type)
         {
@@ -95,24 +113,11 @@ public static class ViewBuilder
                 return EventWidget(node, w);
             case WidgetType.Thermostat:
                 return ThermostatWidget(node, w);
-            case WidgetType.Parameter:
-                return ParameterWidget(node, w.Parameter!.Value, w.Label);
-            case WidgetType.Parameters:
-                return ParameterNumbers(node, handler).SelectMany(n => ParameterWidget(node, n, null));
-            case WidgetType.Recommendations:
-                return handler is not null && RecommendationsWidget(node, handler, w.Label) is { } rw ? [rw] : [];
-            case WidgetType.Button:
-                return ButtonWidget(node, handler, w);
             case WidgetType.Info:
                 var info = w.Value is { } iv && Exists(node, iv) ? Bind(node, iv) : null;
                 return w.Value is not null && info is null && w.Text is null
                     ? []
                     : [new WidgetModel { Type = w.Type, Label = w.Label ?? info?.Metadata?.Label ?? "", Value = info, Text = w.Text, Unit = w.Unit ?? info?.Metadata?.Unit }];
-            case WidgetType.Section:
-                var children = Resolve(node, handler, w.Widgets);
-                return children.Count == 0 ? [] : [new WidgetModel { Type = w.Type, Label = w.Label ?? "", Widgets = children, Text = w.Text }];
-            case WidgetType.CredentialSlots:
-                return FeatureWidget(handler, w);
             default:
                 return [];
         }
@@ -187,18 +192,20 @@ public static class ViewBuilder
         }];
     }
 
-    internal static IEnumerable<WidgetModel> ParameterWidget(ZWaveNode node, int number, string? label)
+    internal static IEnumerable<WidgetModel> ParameterWidget(Device device, int number, string? label, byte endpoint = 0)
     {
-        var whole = ConfigurationCc.ParamValue(number);
+        var node = device.Node;
+        var whole = ConfigurationCc.ParamValue(number, null, endpoint);
+        var hidden = device.Settings.Where(s => s.IsHidden).Select(s => s.ValueId).ToHashSet();
         var partials = node.Metadata.Keys.Concat(node.Values.Keys)
-            .Where(k => k.CommandClass == CommandClasses.Configuration && k.Endpoint == 0 && k.Property == whole.Property && k.PropertyKey is not null)
+            .Where(k => k.CommandClass == CommandClasses.Configuration && k.Endpoint == endpoint && k.Property == whole.Property && k.PropertyKey is not null)
             .Distinct().OrderBy(k => long.Parse(k.PropertyKey!, CultureInfo.InvariantCulture)).ToList();
         var ids = partials.Count > 0 ? partials : Exists(node, whole) ? [whole] : [];
-        var recommended = (node.Device as DeviceFileHandler)?.Recommendations.ToDictionary(r => r.Value);
-        return ids.Select(id =>
+        var recommended = device.Recommendations.ToDictionary(r => r.Value);
+        return ids.Where(id => !hidden.Contains(id)).Select(id =>
         {
             var bound = Bind(node, id);
-            var rec = recommended?.GetValueOrDefault(id);
+            var rec = recommended.GetValueOrDefault(id);
             return new WidgetModel
             {
                 Type = WidgetType.Parameter,
@@ -213,28 +220,16 @@ public static class ViewBuilder
         });
     }
 
-    internal static IEnumerable<int> ParameterNumbers(ZWaveNode node, DeviceFileHandler? handler)
-    {
-        var numbers = new SortedSet<int>();
-        if (handler is not null)
-        {
-            foreach (var p in handler.Parameters) numbers.Add(p.Number);
-        }
-        foreach (var k in node.Values.Keys.Concat(node.Metadata.Keys))
-        {
-            if (k.CommandClass == CommandClasses.Configuration && k.Endpoint == 0
-                && int.TryParse(k.Property, NumberStyles.Integer, CultureInfo.InvariantCulture, out var n)) numbers.Add(n);
-        }
-        return numbers;
-    }
+    internal static IEnumerable<(byte Endpoint, int Number)> Parameters(Device device) =>
+        device.Settings.Where(s => s is { Parameter: not null, IsHidden: false }).Select(s => (s.ValueId.Endpoint, s.Parameter!.Value)).Distinct().Order();
 
-    private static IEnumerable<WidgetModel> ButtonWidget(ZWaveNode node, DeviceFileHandler? handler, WidgetDefinition w)
+    private static IEnumerable<WidgetModel> ButtonWidget(Device device, WidgetDefinition w)
     {
-        if (w.Feature is not null)
+        var node = device.Node;
+        if (w.Actions.Count > 0)
         {
-            if (handler?.Features.GetValueOrDefault(w.Feature) is not { } feature) return [];
-            var actions = w.Actions.Where(a => feature.Actions.Contains(a)).ToList();
-            return actions.Count == 0 ? [] : [new WidgetModel { Type = w.Type, Label = w.Label ?? actions[0], Feature = w.Feature, Actions = actions, Text = w.Text }];
+            var functions = w.Actions.Select(device.Functions.Find).OfType<DeviceFunction>().ToList();
+            return functions.Count == 0 ? [] : [new WidgetModel { Type = w.Type, Label = w.Label ?? functions[0].Label, Actions = [.. functions.Select(f => f.Name)], Text = w.Text }];
         }
         var target = (w.Target ?? w.Value)!.Value;
         if (!node.Supports(target.CommandClass, target.Endpoint) && !Exists(node, target)) return [];
@@ -243,21 +238,21 @@ public static class ViewBuilder
             Type = w.Type,
             Label = w.Label ?? LabelOf(Bind(node, target)),
             Target = target,
-            Press = w.Press is { } p ? DeviceFileHandler.ToValue(p) : true,
+            Press = w.Press ?? true,
             Text = w.Text,
         }];
     }
 
-    private static IEnumerable<WidgetModel> FeatureWidget(DeviceFileHandler? handler, WidgetDefinition w)
+    private static IEnumerable<WidgetModel> FeatureWidget(Device device, WidgetDefinition w)
     {
-        if (handler?.Features.GetValueOrDefault(w.Feature!) is not { } feature) return [];
-        var actions = w.Actions.Count == 0 ? feature.Actions : [.. w.Actions.Where(a => feature.Actions.Contains(a))];
+        if (device.Features.FirstOrDefault(f => f.Id == w.Feature) is not { } feature) return [];
+        var names = feature.Functions.Select(f => f.Name).ToList();
         return [new WidgetModel
         {
             Type = w.Type,
             Label = w.Label ?? feature.Id,
             Feature = feature.Id,
-            Actions = actions,
+            Actions = w.Actions.Count == 0 ? names : [.. w.Actions.Where(names.Contains)],
             State = feature.State,
             Text = w.Text,
         }];

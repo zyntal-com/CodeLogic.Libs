@@ -13,7 +13,6 @@ namespace CL.ZWave.Library;
 /// {
 ///   "enabled": true,
 ///   "defaultController": "House",
-///   "deviceFolders": [ "devices" ],
 ///   "controllers": [
 ///     { "name": "House",  "port": "COM3" },
 ///     { "name": "Garage", "tcpHost": "192.168.1.20", "tcpPort": 6638 }
@@ -32,16 +31,16 @@ public sealed partial class ZWaveConfig : ConfigModelBase
     [ConfigField(Label = "Default controller", Description = "Controller used when no name is given.", Group = "General", Order = 1)]
     public string DefaultController { get; set; } = "";
 
+    /// <summary>
+    /// Ask nuget.org at every start whether there is a newer version of the package with the devices, and tell it in the log and with
+    /// <see cref="ZWaveNewDevicesEvent"/>. Nothing is downloaded or changed.
+    /// </summary>
+    [ConfigField(Label = "Check for new devices", Description = "Ask nuget.org at every start whether a newer version of the device package exists. It is only told, not installed.", Group = "General", Order = 2)]
+    public bool CheckForNewDevices { get; set; }
+
     /// <summary>The controllers. Each is its own Z-Wave network with its own keys and cache.</summary>
     [ConfigField(Label = "Controllers", Group = "Controllers", Order = 10)]
     public List<ZWaveControllerConfig> Controllers { get; set; } = [new() { Name = "Default" }];
-
-    /// <summary>
-    /// Folders with device files (<c>&lt;manufacturer&gt;/&lt;device&gt;.json</c> + <c>.app.json</c>), relative to the
-    /// application's base directory; the first folder wins. Empty: no device files.
-    /// </summary>
-    [ConfigField(Label = "Device folders", Description = "Folders with device files, first wins (relative to the application).", Group = "General", Order = 2)]
-    public List<string> DeviceFolders { get; set; } = [];
 
     /// <summary>Enabled controllers (none when the library is disabled).</summary>
     public IEnumerable<ZWaveControllerConfig> EnabledControllers => Enabled ? Controllers.Where(c => c is { Enabled: true }) : [];
@@ -70,10 +69,6 @@ public sealed partial class ZWaveConfig : ConfigModelBase
             errors.AddRange(c.Validate(path));
             if (c.Endpoint is { } ep && !endpoints.Add(ep))
                 errors.Add(new(path, $"Two controllers use {ep}."));
-        }
-        for (var i = 0; i < DeviceFolders.Count; i++)
-        {
-            if (string.IsNullOrWhiteSpace(DeviceFolders[i])) errors.Add(new($"deviceFolders[{i}]", "The folder is empty."));
         }
         if (!string.IsNullOrWhiteSpace(DefaultController) && !names.Contains(DefaultController))
             errors.Add(new("defaultController", $"Default controller '{DefaultController}' is not configured."));
@@ -123,13 +118,25 @@ public sealed class ZWaveControllerConfig
     [ConfigField(Label = "Health check minutes", Description = "Ping a node that can be reached when nothing was heard from it for this long, so a dead node is noticed. 0 turns it off. Dead nodes are pinged again with back-off.", Group = "Behaviour", Order = 27)]
     public int HealthMinutes { get; set; } = 60;
 
-    /// <summary>Read values at the intervals device files ask for (the <c>poll</c> list), for devices that do not report them.</summary>
-    [ConfigField(Label = "Polling", Description = "Read the values that device files list under 'poll' at their interval. Values that were updated within the interval are skipped, and battery devices are never polled.", Group = "Behaviour", Order = 25)]
+    /// <summary>Read battery (after 7 days), meter, sensor and notification values (after 6 hours) that were not reported for that long.</summary>
+    [ConfigField(Label = "Refresh stale values", Description = "Read battery, meter, sensor and notification values again when a node has not reported them for days or hours. Battery devices are read when they wake up.", Group = "Behaviour", Order = 28)]
+    public bool RefreshStaleValues { get; set; } = true;
+
+    /// <summary>Tell the controller at every connect which node information to show to other nodes.</summary>
+    [ConfigField(Label = "Advertise node information", Description = "Set the controller's node information (what other nodes see) at every connect. The stick uses it after its next restart.", Group = "Behaviour", Order = 29)]
+    public bool AdvertiseNodeInformation { get; set; } = true;
+
+    /// <summary>Read values at the intervals devices ask for (<c>DeviceHandler.Polls</c>), for devices that do not report them.</summary>
+    [ConfigField(Label = "Polling", Description = "Read the values that devices ask to poll at their interval. Values that were updated within the interval are skipped, and battery devices are never polled.", Group = "Behaviour", Order = 25)]
     public bool Polling { get; set; }
 
     /// <summary>The most values read per minute by polling.</summary>
     [ConfigField(Label = "Polls per minute", Description = "The most values polling reads per minute, to protect the radio.", Group = "Behaviour", Order = 26)]
     public int PollsPerMinute { get; set; } = 6;
+
+    /// <summary>Add the stored status and code of the user to notification events that name one, e.g. an unlock at the keypad.</summary>
+    [ConfigField(Label = "User codes in notifications", Description = "Notification events that name a user (e.g. an unlock at the keypad) also carry the user's status and code. Codes are secrets: leave this off unless an application needs them.", Group = "Behaviour", Order = 34)]
+    public bool LookupUserIdInNotificationEvents { get; set; }
 
     /// <summary>Read the values of the nodes again after every connect, so cached or stale values are confirmed.</summary>
     [ConfigField(Label = "Refresh on connect", Description = "Read the changing values of every node after start-up and after the stick was reconnected. Sleeping nodes are read when they wake up.", Group = "Behaviour", Order = 22)]
@@ -138,6 +145,13 @@ public sealed class ZWaveControllerConfig
     /// <summary>Keep the interview results in the data directory so restarts do not re-interview the network.</summary>
     [ConfigField(Label = "Network cache", Description = "Store interview results between restarts.", Group = "Behaviour", Order = 21)]
     public bool UseCache { get; set; } = true;
+
+    /// <summary>
+    /// Write what every device is, its settings, functions and views to <c>devices.json</c> in the controller's data directory, for
+    /// applications that read JSON. Without live values, and without codes, tags or keys.
+    /// </summary>
+    [ConfigField(Label = "Devices file", Description = "Write devices.json with what every device is, its settings, functions and views, for other applications. It is written at every connect and when a device changes. It holds no live values and no codes.", Group = "Behaviour", Order = 36)]
+    public bool DevicesFile { get; set; }
 
     /// <summary>How long to wait for a node's report, in milliseconds (zwave-js <c>timeouts.report</c>).</summary>
     [ConfigField(Label = "Report timeout (ms)", Group = "Timeouts", Order = 30)]
@@ -150,6 +164,15 @@ public sealed class ZWaveControllerConfig
     /// <summary>Seconds between attempts to reach the controller when it is missing or was unplugged.</summary>
     [ConfigField(Label = "Reconnect interval (s)", Group = "Timeouts", Order = 32)]
     public int ReconnectSeconds { get; set; } = 10;
+
+    /// <summary>
+    /// What to do with a 700/800-series stick that is in its bootloader: <c>recover</c> starts its firmware and fails when
+    /// that is not possible, <c>allow</c> then connects in bootloader mode so a firmware can be flashed
+    /// (<see cref="ZWaveController.UpdateControllerFirmwareAsync(string, byte[], IProgress{CL.ZWave.Driver.ControllerFirmwareUpdateProgress}?, CancellationToken)"/>),
+    /// <c>stay</c> never leaves the bootloader on its own (zwave-js <c>bootloaderMode</c>).
+    /// </summary>
+    [ConfigField(Label = "Bootloader mode", Description = "When the stick is in its bootloader: 'recover' starts its firmware, 'allow' does the same but also connects when there is no working firmware so one can be flashed, 'stay' stays in the bootloader.", Group = "Behaviour", Order = 35)]
+    public Serial.Modes.BootloaderMode BootloaderMode { get; set; } = Serial.Modes.BootloaderMode.Recover;
 
     /// <summary>
     /// Write every serial frame and node command, decoded, to <c>zwave-serial-&lt;name&gt;.log</c> in the library's

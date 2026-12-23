@@ -314,8 +314,12 @@ public sealed class MultiChannelAssociationGet : CcGet<MultiChannelAssociationRe
 /// <param name="endpoints">Endpoint destinations.</param>
 /// <param name="reportsToFollow">Reports still to come.</param>
 public sealed class MultiChannelAssociationReport(int groupId, int maxNodes, IReadOnlyList<byte> nodeIds,
-    IReadOnlyList<EndpointAddress> endpoints, byte reportsToFollow = 0) : CommandClass
+    IReadOnlyList<EndpointAddress> endpoints, byte reportsToFollow = 0) : CommandClass, IPartialReport
 {
+    int IPartialReport.PartialSession => groupId;
+
+    CommandClass IPartialReport.Merge(IReadOnlyList<CommandClass> segments) => Merge([.. segments.Cast<MultiChannelAssociationReport>()]);
+
     /// <summary>The group.</summary>
     public int GroupId => groupId;
 

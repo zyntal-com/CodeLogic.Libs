@@ -2,13 +2,12 @@ using CL.ZWave.Cc;
 using CL.ZWave.Cc.Application;
 using CL.ZWave.Cc.Management;
 using CL.ZWave.Core;
-using CL.ZWave.Devices.Files;
 using CL.ZWave.Nodes;
 
 namespace CL.ZWave.Devices.Views;
 
 /// <summary>
-/// Builds a view from a node's values alone, for nodes without an app file: switches and dimmers, thermostats,
+/// Builds a view from a node's values alone, for devices without views: switches and dimmers, thermostats,
 /// sensors, meters, notification states and the battery on a main view, and every configuration parameter on a
 /// settings view.
 /// </summary>
@@ -22,17 +21,18 @@ public static class GenericViewBuilder
     };
 
     /// <summary>Builds the generic view.</summary>
-    public static NodeView Build(ZWaveNode node)
+    public static NodeView Build(Device device)
     {
-        ArgumentNullException.ThrowIfNull(node);
+        ArgumentNullException.ThrowIfNull(device);
+        var node = device.Node;
         var main = new List<WidgetModel>();
         var endpoints = new List<byte> { 0 };
         endpoints.AddRange(node.EndpointIndexes);
-        foreach (var ep in endpoints) main.AddRange(Endpoint(node, ep, endpoints.Count > 1));
+        foreach (var ep in endpoints) main.AddRange(Endpoint(device, ep, endpoints.Count > 1));
         main.AddRange(Resolve(node, new WidgetDefinition { Type = WidgetType.Battery }));
 
-        var settings = ViewBuilder.ParameterNumbers(node, node.Device as DeviceFileHandler)
-            .SelectMany(n => ViewBuilder.ParameterWidget(node, n, null)).ToList();
+        var settings = ViewBuilder.Parameters(device)
+            .SelectMany(p => ViewBuilder.ParameterWidget(device, p.Number, null, p.Endpoint)).ToList();
 
         var views = new List<ViewModel>();
         if (main.Count > 0) views.Add(new ViewModel("main", "Device", main));
@@ -41,9 +41,10 @@ public static class GenericViewBuilder
         return new NodeView(node.Id, null, $"Node {node.Id}", icon, category, true, views);
     }
 
-    private static IEnumerable<WidgetModel> Endpoint(ZWaveNode node, byte ep, bool multi)
+    private static IEnumerable<WidgetModel> Endpoint(Device device, byte ep, bool multi)
     {
-        string? Label(string label) => multi && ep > 0 ? $"{label} ({ep})" : null;
+        var node = device.Node;
+        string? Label(string label) => multi && ep > 0 ? device.Info.Endpoints.GetValueOrDefault(ep) ?? $"{label} ({ep})" : null;
         var list = new List<WidgetModel>();
         if (node.Supports(CommandClasses.BinarySwitch, ep))
             list.AddRange(Resolve(node, new WidgetDefinition { Type = WidgetType.Switch, Value = BinarySwitchCc.CurrentValue(ep), Label = Label("Switch") }));
@@ -89,7 +90,7 @@ public static class GenericViewBuilder
         return list;
     }
 
-    private static IReadOnlyList<WidgetModel> Resolve(ZWaveNode node, WidgetDefinition w) => ViewBuilder.Resolve(node, null, [w]);
+    private static IReadOnlyList<WidgetModel> Resolve(ZWaveNode node, WidgetDefinition w) => ViewBuilder.ResolveValues(node, w);
 
     private static (string Icon, string Category) Guess(ZWaveNode node)
     {

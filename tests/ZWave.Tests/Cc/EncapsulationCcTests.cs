@@ -11,9 +11,9 @@ public class EncapsulationCcTests
     public void Supervision_get_wraps_the_command_and_round_trips()
     {
         var get = new SupervisionGet(5, new BinarySwitchSet(true));
-        Assert.Equal("6C0185032501FF", CcTest.Hex(get));
+        Assert.Equal("6C0185042501FFFF", CcTest.Hex(get));
 
-        var parsed = CcTest.Parse<SupervisionGet>("6C0185032501FF");
+        var parsed = CcTest.Parse<SupervisionGet>("6C0185042501FFFF");
         Assert.Equal(5, parsed.SessionId);
         Assert.True(parsed.RequestStatusUpdates);
         var inner = Assert.IsType<BinarySwitchSet>(parsed.Encapsulated);
@@ -99,7 +99,7 @@ public class EncapsulationCcTests
     [Fact]
     public void Removed_dynamic_endpoint_clears_values()
     {
-        var r = CcTest.Parse<MultiChannelCapabilityReport>("600A82FFFF00");
+        var r = CcTest.Parse<MultiChannelCapabilityReport>("600A82FF00");
         Assert.True(r.WasRemoved);
         Assert.All(r.GetValues(), v => Assert.Null(v.Value));
     }
@@ -158,7 +158,7 @@ public class EncapsulationCcTests
     public void Multi_command_round_trip()
     {
         var multi = new MultiCommandEncapsulation([new BinarySwitchGet(), new BinarySwitchSet(false)]);
-        Assert.Equal("8F0102022502032501" + "00", CcTest.Hex(multi));
+        Assert.Equal("8F0102022502042501" + "00FF", CcTest.Hex(multi));
         var parsed = CcTest.Parse<MultiCommandEncapsulation>(CcTest.Hex(multi));
         Assert.Equal(2, parsed.EncapsulatedCommands.Count);
         Assert.IsType<BinarySwitchSet>(parsed.EncapsulatedCommands[1]);

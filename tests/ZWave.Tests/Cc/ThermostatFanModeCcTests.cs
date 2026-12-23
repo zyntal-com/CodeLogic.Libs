@@ -84,4 +84,29 @@ public class ThermostatFanModeCcTests
         Assert.IsType<ThermostatFanModeGet>(def.PollValue(ThermostatFanModeCc.TurnedOff()));
         Assert.Null(def.PollValue(ThermostatFanModeCc.SupportedFanModes()));
     }
+
+    [Fact]
+    public void Setting_one_value_keeps_the_stored_other_one()
+    {
+        var def = ThermostatFanModeCc.Definition;
+        var stored = new ValueSetOptions
+        {
+            StoredValues = new Dictionary<ValueId, object?> { [ThermostatFanModeCc.FanMode(1)] = 4, [ThermostatFanModeCc.TurnedOff(1)] = true },
+        };
+        Assert.Equal("440183", CcTest.Hex(def.SetValue!(ThermostatFanModeCc.FanMode(1), 3, stored)!));
+        Assert.Equal("440104", CcTest.Hex(def.SetValue(ThermostatFanModeCc.TurnedOff(1), false, stored)!));
+        // Another endpoint's values do not count.
+        Assert.Equal("440103", CcTest.Hex(def.SetValue(ThermostatFanModeCc.FanMode(), 3, stored)!));
+        Assert.Throws<ArgumentException>(() => def.SetValue(ThermostatFanModeCc.TurnedOff(), true, stored));
+        Assert.Throws<ArgumentException>(() => def.SetValue(ThermostatFanModeCc.FanMode(), 0x13, stored));
+    }
+
+    [Fact]
+    public void Report_restricts_the_states_to_the_stored_supported_modes()
+    {
+        var report = CcTest.Parse<ThermostatFanModeReport>("440301", version: 3);
+        var update = report.GetValues(id => id == ThermostatFanModeCc.SupportedFanModes() ? new[] { 0, 1 } : null).First();
+        Assert.Equal([0L, 1L], update.Metadata!.States!.Keys);
+        Assert.Equal(12, report.GetValues(_ => null).First().Metadata!.States!.Count);
+    }
 }

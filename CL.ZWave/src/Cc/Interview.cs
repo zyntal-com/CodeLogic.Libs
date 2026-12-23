@@ -29,26 +29,47 @@ public enum UserCodeAction
 }
 
 /// <summary>
-/// Device knowledge an interviewer may use instead of its spec defaults, supplied by the node's device file
+/// Device knowledge an interviewer may use instead of its spec defaults, supplied by the node's device handler
 /// (zwave-js uses its device config for the same purposes). Every member may answer "unknown".
 /// </summary>
 public interface IDeviceInterviewOverrides
 {
-    /// <summary>The lifeline association groups, or null when the device file does not say.</summary>
+    /// <summary>The lifeline association groups, or null when the device handler does not say.</summary>
     IReadOnlyList<int>? LifelineGroups => null;
 
     /// <summary>What to do with user codes on the first interview, or null for the global setting.</summary>
     UserCodeAction? UserCodes => null;
 
-    /// <summary>Whether the value was preset by the device file, so the interviewer must not probe it.</summary>
+    /// <summary>Whether the value was preset by the device handler, so the interviewer must not probe it.</summary>
     bool IsPreset(ValueId id) => false;
+
+    /// <summary>Whether the controller must be in a lifeline group without an endpoint, although the device takes one.</summary>
+    bool UsesNodeAssociation(int group) => false;
+
+    /// <summary>Whether the controller must be in a lifeline group with its endpoint 0, where a plain node would do.</summary>
+    bool UsesEndpointAssociation(int group) => false;
+
+    /// <summary>Whether the device handler knows every configuration parameter, so that the device is not asked to list them.</summary>
+    bool KnowsAllSettings => false;
+
+    /// <summary>Whether a value can be read; false for parameters that can only be written.</summary>
+    bool CanRead(ValueId id) => true;
 }
 
 /// <summary>What a CC interview can do: talk to the endpoint and read or write its values.</summary>
 public interface ICcInterviewContext
 {
-    /// <summary>Overrides from the node's device file, or null.</summary>
+    /// <summary>Overrides from the node's device handler, or null.</summary>
     IDeviceInterviewOverrides? Device => null;
+
+    /// <summary>
+    /// The same command class on the root device, for the few things an endpoint interview must do there; null on the
+    /// root device itself.
+    /// </summary>
+    ICcInterviewContext? Root => null;
+
+    /// <summary>Whether the node listens in short intervals (FLiRS).</summary>
+    bool IsFrequentListening => IsListeningOrFlirs;
 
     /// <summary>The node.</summary>
     ushort NodeId { get; }

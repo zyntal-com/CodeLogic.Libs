@@ -49,10 +49,9 @@ public static class ThermostatFanModeCc
 
     /// <summary>The definition.</summary>
     /// <remarks>
-    /// zwave-js keeps the stored "off" flag when "mode" is set and the stored mode when "off" is set. A setter here has
-    /// no access to stored values: a plain number for "mode" is sent with the off flag cleared, and "off" needs a
-    /// <see cref="ThermostatFanModeValue"/> (a plain bool throws <see cref="ArgumentException"/>, like zwave-js does
-    /// when the mode is not known). A <see cref="ThermostatFanModeValue"/> is accepted for both properties.
+    /// Both values travel in one command, so setting "mode" keeps the stored "off" flag and setting "off" keeps the
+    /// stored mode (<see cref="ArgumentException"/> when it is not known yet), as in zwave-js. A
+    /// <see cref="ThermostatFanModeValue"/> sets both at once and is accepted for either property.
     /// </remarks>
     public static CcDefinition Definition { get; } = new(CommandClasses.ThermostatFanMode, 5, new Dictionary<byte, CcParser>
     {
@@ -64,21 +63,21 @@ public static class ThermostatFanModeCc
     })
     {
         Interviewer = new Interviewer(),
-        SetValue = (id, value, _) => id.Property switch
+        SetValue = (id, value, options) => id.Property switch
         {
             "mode" or "off" when value is ThermostatFanModeValue v => new ThermostatFanModeSet(v.Mode, v.Off),
-            "mode" => new ThermostatFanModeSet((byte)Cch.ToInt(value)),
-            "off" => OffWithoutMode(value),
+            "mode" => new ThermostatFanModeSet(Sg2.Member(ModeNames, value, "thermostat fan mode"),
+                Sg2.Stored(options, TurnedOff(id.Endpoint)) as bool?),
+            "off" => SetOff(id, Cch.ToBool(value), options),
             _ => null,
         },
         PollValue = id => id.Property is "mode" or "off" ? new ThermostatFanModeGet() : null,
     };
 
-    private static CommandClass OffWithoutMode(object? value)
-    {
-        Cch.ToBool(value); // wrong type first, like zwave-js
-        throw new ArgumentException("The \"off\" property cannot be changed before the fan mode is known! Pass a ThermostatFanModeValue.");
-    }
+    private static ThermostatFanModeSet SetOff(ValueId id, bool off, ValueSetOptions options) =>
+        Sg2.Number(Sg2.Stored(options, FanMode(id.Endpoint))) is { } mode
+            ? new ThermostatFanModeSet((byte)mode, off)
+            : throw new ArgumentException("The \"off\" property cannot be changed before the fan mode is known!");
 
     private sealed class Interviewer : ICcInterviewer
     {
@@ -103,7 +102,7 @@ public static class ThermostatFanModeCc
             ctx.Log("querying current thermostat fan mode...");
             var report = await ctx.GetAsync(new ThermostatFanModeGet(), ct).ConfigureAwait(false);
             if (report.IsSuccess)
-                ctx.Log($"received current thermostat fan mode: {Sg2.Name(ModeNames, report.Value!.Mode)}{(report.Value.Off is not null ? " (turned off)" : "")}");
+                ctx.Log($"received current thermostat fan mode: {Sg2.Name(ModeNames, report.Value!.Mode)}{(report.Value.Off == true ? " (turned off)" : "")}");
             return Result.Success();
         }
     }
@@ -178,6 +177,15 @@ public sealed class ThermostatFanModeReport(byte mode, bool? off = null) : Comma
     {
         yield return new ValueUpdate(Value("mode"), (int)mode, ThermostatFanModeCc.FanModeMetadata());
         if (off is not null) yield return new ValueUpdate(Value("off"), off, ValueMetadata.Boolean("Thermostat fan turned off"));
+    }
+
+    /// <summary>The values with the mode states restricted to the stored supported modes (zwave-js keeps the metadata of the Supported Report).</summary>
+    /// <param name="storedValue">Reads a stored value of the node.</param>
+    public override IEnumerable<ValueUpdate> GetValues(Func<ValueId, object?> storedValue)
+    {
+        var supported = Sg2.Numbers(storedValue(Value("supportedModes")));
+        foreach (var update in GetValues())
+            yield return update.Id.Property == "mode" ? update with { Metadata = ThermostatFanModeCc.FanModeMetadata(supported) } : update;
     }
 
     internal static ThermostatFanModeReport Parse(CcFrame frame, CcContext context)

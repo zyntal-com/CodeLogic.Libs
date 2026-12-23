@@ -72,4 +72,13 @@ public class HumidityControlModeCcTests
         Assert.IsType<HumidityControlModeGet>(def.PollValue!(HumidityControlModeCc.Mode()));
         Assert.Null(def.PollValue(HumidityControlModeCc.SupportedModes()));
     }
+
+    [Fact]
+    public void Report_restricts_the_states_to_the_stored_supported_modes()
+    {
+        var report = CcTest.Parse<HumidityControlModeReport>("6D0301");
+        var update = report.GetValues(id => id == HumidityControlModeCc.SupportedModes() ? new[] { 0, 1 } : null).Single();
+        Assert.Equal([0L, 1L], update.Metadata!.States!.Keys);
+        Assert.Throws<ArgumentException>(() => HumidityControlModeCc.Definition.SetValue!(HumidityControlModeCc.Mode(), 17, ValueSetOptions.None));
+    }
 }

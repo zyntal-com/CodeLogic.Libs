@@ -175,10 +175,10 @@ public class DriverTests
         var received = new TaskCompletionSource<ReceivedCommand>();
         rig.Driver.CommandReceived += r => received.TrySetResult(r);
 
-        // Supervision Get (session 7) carrying a Basic Set.
-        rig.Network.SendToController(5, [0x6C, 0x01, 0x07, 0x03, 0x20, 0x01, 0xFF]);
+        // Supervision Get (session 7) carrying a Binary Switch Set.
+        rig.Network.SendToController(5, [0x6C, 0x01, 0x07, 0x03, 0x25, 0x01, 0xFF]);
 
-        Assert.IsType<BasicSet>((await received.Task.WaitAsync(TimeSpan.FromSeconds(2))).Command);
+        Assert.IsType<BinarySwitchSet>((await received.Task.WaitAsync(TimeSpan.FromSeconds(2))).Command);
         await WaitUntilAsync(() => node.Received.OfType<SupervisionReport>().Any());
         var report = node.Received.OfType<SupervisionReport>().Single();
         Assert.Equal(7, report.SessionId);
@@ -209,6 +209,19 @@ public class DriverTests
     }
 
     [Fact]
+    public async Task A_node_with_S2_is_asked_with_encryption_even_for_what_it_also_supports_without()
+    {
+        await using var rig = await StartAsync(keys: true);
+        var mock = rig.Network.Add(new MockNode(2, NodeKeys, SecurityClass.S2Unauthenticated) { Handler = cc => cc is BinarySwitchGet ? [new BinarySwitchReport(true)] : [] });
+        var node = rig.Driver.GetOrAddNode(2);
+        node.SetSecurityClass(SecurityClass.S2Unauthenticated, true);
+        node.SetCc(CommandClasses.BinarySwitch, new CcSupport(true, false, false, 1)); // listed in the NIF, not among the secure ones
+
+        Assert.True((await rig.Driver.GetAsync(new BinarySwitchGet { NodeId = 2 })).ValueOrThrow().CurrentValue);
+        Assert.All(mock.Frames, f => Assert.Equal(0x9F, f[0]));
+    }
+
+    [Fact]
     public async Task S2_resyncs_when_the_node_lost_the_span()
     {
         await using var rig = await StartAsync(keys: true);
@@ -218,6 +231,10 @@ public class DriverTests
 
         // The node reboots: new node, same keys, no SPAN.
         var rebooted = rig.Network.Add(new MockNode(2, NodeKeys, SecurityClass.S2Unauthenticated) { Handler = cc => cc is BinarySwitchGet ? [new BinarySwitchReport(false)] : [] });
+        // It starts at a random sequence number. When that is by chance its last one, the driver takes the frame for a repeated one.
+        var last = (byte)(rig.Driver.Context.SecurityManager2!.GetNextPeerSequenceNumber(2)!.Value - 1);
+        if ((byte)(rebooted.Context.SecurityManager2!.NextSequenceNumber(MockNetwork.ControllerId) + 1) == last)
+            rebooted.Context.SecurityManager2.NextSequenceNumber(MockNetwork.ControllerId);
 
         var report = (await rig.Driver.GetAsync(new BinarySwitchGet { NodeId = 2 })).ValueOrThrow();
 

@@ -405,6 +405,62 @@ public class NotificationCcTests
         Assert.False(timeout.Metadata.ContainsKey(NotificationCc.AlarmType()));
     }
 
+    [Fact]
+    public void Undefined_enum_values_are_ignored()
+    {
+        // "Replace": the enum value would be the state, so the report says nothing.
+        var valve = CcTest.Parse<NotificationReport>("7105000000FF0F010105");
+        Assert.Empty(NotificationValues(valve.ResolveValues(new FakeView(), 8)));
+        // "Extend": the state itself is still valid.
+        var door = NotificationValues(CcTest.Parse<NotificationReport>("7105000000FF06160105").ResolveValues(new FakeView(), 8));
+        Assert.Equal(0x16, door[DoorState]);
+        Assert.Equal(0x01, door[NotificationCc.OpeningState()]);
+    }
+
+    [Fact]
+    public void An_unknown_version_counts_as_the_implemented_one()
+    {
+        var unknown = CcTest.Parse<NotificationReport>("7105000000FF300100").ResolveValues(new FakeView(), 0);
+        Assert.NotNull(unknown.Single(u => u.Id == NotificationCc.UnknownNotificationType(0x30)).Metadata);
+        var view = new FakeView();
+        view.Values[NotificationCc.SupportedNotificationTypes()] = new List<int> { 7 };
+        view.Values[NotificationCc.SupportedNotificationEvents(7)] = new List<int> { 8 };
+        Assert.Contains(CcTest.Parse<NotificationReport>("71050708").ResolveValues(view, 0), u => u.Id == MotionStatus);
+    }
+
+    [Fact]
+    public void An_unknown_event_in_an_answer_means_idle()
+    {
+        var answer = CcTest.Parse<NotificationReport>("7105000000FF07FE00").AsGetResponse();
+        Assert.Equal((byte)0, answer.NotificationEvent);
+        Assert.Equal((ushort)2, answer.NodeId);
+        var view = new FakeView();
+        view.Values[MotionStatus] = 8;
+        Assert.Equal(0, Assert.Single(NotificationValues(answer.ResolveValues(view, 8))).Value);
+        var motion = CcTest.Parse<NotificationReport>("7105000000FF070800");
+        Assert.Same(motion, motion.AsGetResponse());
+    }
+
+    [Theory]
+    [InlineData(new byte[] { 0x05 }, "push")]
+    [InlineData(new byte[] { 0x01 }, "pull")]
+    public async Task Interview_takes_the_mode_from_the_association_groups(byte[] issued, string expected)
+    {
+        var ctx = new FakeInterviewContext(3, sent => sent switch
+        {
+            NotificationSupportedGet => CcTest.Parse<NotificationSupportedReport>("71080140"),
+            NotificationEventSupportedGet => CcTest.Parse<NotificationEventSupportedReport>("710206030008C0"),
+            _ => null,
+        });
+        ctx.SupportedCcs.Add(CommandClasses.Association);
+        ctx.Values[CL.ZWave.Cc.Management.AssociationCc.GroupCount()] = 1;
+        ctx.Values[CL.ZWave.Cc.Management.AssociationGroupInfoCc.IssuedCommands(1)] =
+            new Dictionary<CommandClasses, IReadOnlyList<byte>> { [CommandClasses.Notification] = issued };
+        Assert.True((await NotificationCc.Definition.Interviewer!.InterviewAsync(ctx, default)).IsSuccess);
+        Assert.Equal(expected, ctx.Values[NotificationCc.NotificationMode()]);
+        Assert.Equal(expected == "push" ? 1 : 0, ctx.Sent.Count(c => c is NotificationSet)); // no test, only the final enable
+    }
+
     /// <summary>The updates without the alarm bytes (stored as 0 by V2+ reports), as a dictionary.</summary>
     private static Dictionary<ValueId, object?> NotificationValues(IEnumerable<ValueUpdate> updates) =>
         updates.Where(u => u.Id.Property is not ("alarmType" or "alarmLevel")).ToDictionary(u => u.Id, u => u.Value);

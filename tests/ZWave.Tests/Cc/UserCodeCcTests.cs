@@ -117,7 +117,7 @@ public class UserCodeCcTests
         var values = CcTest.Values(caps);
         Assert.Equal(true, values[UserCodeCc.SupportsAdminCode()]);
         Assert.Equal("0123456789", values[UserCodeCc.SupportedAsciiChars()]);
-        Assert.Equal(caps.SupportedKeypadModes, values[UserCodeCc.SupportedKeypadModes()]);
+        Assert.Equal(new[] { 0, 1 }, values[UserCodeCc.SupportedKeypadModes()]);
         CcTest.Parse<UnknownCommand>("63078107C1");
     }
 
@@ -382,8 +382,15 @@ public class UserCodeCcTests
         ctx.Values[UserCodeCc.SupportedUsers()] = 2;
         ctx.Values[UserCodeCc.SupportsUserCodeChecksum()] = true;
         ctx.Values[UserCodeCc.UserCodeChecksum()] = 0x1234;
+        ctx.Values[UserCodeCc.UserIdStatusValue(2)] = 1;
         await CcRegistry.Get(CommandClasses.UserCode)!.Interviewer!.RefreshValuesAsync(ctx, CancellationToken.None);
         Assert.Single(ctx.Sent);
+
+        // The checksum is stored, but no code was ever read.
+        ctx.Sent.Clear();
+        ctx.Values.Remove(UserCodeCc.UserIdStatusValue(2));
+        await CcRegistry.Get(CommandClasses.UserCode)!.Interviewer!.RefreshValuesAsync(ctx, CancellationToken.None);
+        Assert.Equal(2, ctx.Sent.OfType<UserCodeGet>().Count());
     }
 
     [Fact]
@@ -404,5 +411,87 @@ public class UserCodeCcTests
         Assert.Equal("****", UserCodes.ToLogString("1234"));
         Assert.Equal("***", UserCodes.ToLogString(new byte[] { 1, 2, 3 }));
         Assert.Equal("#3: **** (status: Enabled)", new UserCodeEntry(3, UserIdStatus.Enabled, "1234").ToString());
+    }
+
+    [Fact]
+    public async Task V2_codes_left_alone_by_the_first_interview_are_read_by_a_refresh()
+    {
+        var ctx = new SpecializedGroup1InterviewContext(CommandClasses.UserCode, 2, cc => cc switch
+        {
+            UserCodeCapabilitiesGet => "6307" + "0107" + "8103" + "00",
+            UserCodeUsersNumberGet => "630502",
+            UserCodeUserCodeChecksumGet => "63121234",
+            UserCodeKeypadModeGet => "630A01",
+            UserCodeGet g => $"6303{g.UserId:X2}0131323334",
+            _ => null,
+        });
+        await Interview(ctx);
+        Assert.DoesNotContain(ctx.Sent, c => c is UserCodeUserCodeChecksumGet or UserCodeGet);
+        Assert.False(ctx.Values.ContainsKey(UserCodeCc.UserCodeChecksum()));
+        Assert.Contains(ctx.Sent, c => c is UserCodeKeypadModeGet);
+
+        await CcRegistry.Get(CommandClasses.UserCode)!.Interviewer!.RefreshValuesAsync(ctx, CancellationToken.None);
+        Assert.Equal("1234", ctx.Values[UserCodeCc.UserCode(2)]);
+        Assert.Equal(0x1234, ctx.Values[UserCodeCc.UserCodeChecksum()]);
+        Assert.Equal([0L, 1L, 2L], ctx.Metadata[UserCodeCc.UserIdStatusValue(2)].States!.Keys.Order());
+    }
+
+    [Fact]
+    public void Set_value_hook_uses_the_stored_values()
+    {
+        var def = CcRegistry.Get(CommandClasses.UserCode)!;
+        var stored = new Dictionary<ValueId, object?>
+        {
+            [UserCodeCc.SupportedUsers()] = 10,
+            [UserCodeCc.UserCode(4)] = "1357",
+            [UserCodeCc.UserIdStatusValue(4)] = 1,
+        };
+        var options = new ValueSetOptions { StoredValues = stored };
+
+        // Version 1: a status change resends the stored code.
+        Assert.Equal("6301040231333537", CcTest.Hex(def.SetValue!(UserCodeCc.UserIdStatusValue(4), 2, options)!));
+        Assert.Throws<ArgumentException>(() => def.SetValue(UserCodeCc.UserCode(11), "2468", options));
+        Assert.Throws<ArgumentException>(() => def.SetValue(UserCodeCc.UserIdStatusValue(4), 256, options)); // would wrap to "clear"
+        Assert.Throws<ArgumentException>(() => def.SetValue(UserCodeCc.UserIdStatusValue(4), 0xFE, options));
+        Assert.Throws<ArgumentException>(() => def.SetValue(UserCodeCc.KeypadModeValue(), 1, options));
+        Assert.Throws<ArgumentException>(() => def.SetValue(UserCodeCc.AdminCode(), "1234", options));
+
+        // Version 2 (capabilities stored): Extended User Code Set, checked against the capabilities.
+        foreach (var update in CcTest.Parse<UserCodeCapabilitiesReport>("6307" + "8107" + "0103" + "00", 2).GetValues())
+            stored[update.Id] = update.Value;
+        stored[UserCodeCc.SupportedAsciiChars()] = "0123456789";
+        Assert.Equal("630B0100040204" + "31333537", CcTest.Hex(def.SetValue(UserCodeCc.UserIdStatusValue(4), 2, options)!));
+        Assert.Equal("630B0100040000", CcTest.Hex(def.SetValue(UserCodeCc.UserIdStatusValue(4), 0, options)!));
+        Assert.Throws<ArgumentException>(() => def.SetValue(UserCodeCc.UserCode(4), "12AB", options));
+        Assert.Throws<ArgumentException>(() => def.SetValue(UserCodeCc.UserIdStatusValue(4), 4, options)); // passage mode not supported
+        Assert.IsType<UserCodeKeypadModeSet>(def.SetValue(UserCodeCc.KeypadModeValue(), 1, options));
+        Assert.Throws<ArgumentException>(() => def.SetValue(UserCodeCc.KeypadModeValue(), 2, options));
+        Assert.IsType<UserCodeAdminCodeSet>(def.SetValue(UserCodeCc.AdminCode(), "1234", options));
+        Assert.Throws<ArgumentException>(() => def.SetValue(UserCodeCc.AdminCode(), "", options)); // no deactivation
+    }
+
+    [Fact]
+    public void Report_values_with_stored_values()
+    {
+        var stored = new Dictionary<ValueId, object?>();
+        List<ValueUpdate> Persist(CL.ZWave.Cc.CommandClass report) => [.. SpecializedGroup1InterviewContext.Persist(report, id => stored.GetValueOrDefault(id))];
+
+        var v1 = Persist(CcTest.Parse<UserCodeReport>("6303050131323334", 1));
+        Assert.Equal(3, v1[0].Metadata!.States!.Count);
+        var v2 = Persist(CcTest.Parse<UserCodeReport>("6303050131323334", 2));
+        Assert.Equal(5, v2[0].Metadata!.States!.Count);
+        stored[UserCodeCc.SupportedUserIdStatuses()] = new[] { 0, 1 };
+        Assert.Equal(2, Persist(CcTest.Parse<UserCodeReport>("6303050131323334", 2))[0].Metadata!.States!.Count);
+
+        // A user ID the node does not support: nothing to store, and only stored values are cleared.
+        var unsupported = CcTest.Parse<UserCodeReport>("630305FE", 2);
+        Assert.Empty(Persist(unsupported));
+        stored[UserCodeCc.UserIdStatusValue(5)] = 1;
+        Assert.Equal(new ValueUpdate(UserCodeCc.UserIdStatusValue(5), null), Assert.Single(Persist(unsupported)));
+
+        var mode = CcTest.Parse<UserCodeKeypadModeReport>("630A01", 2);
+        Assert.Equal([1L], Assert.Single(Persist(mode)).Metadata!.States!.Keys);
+        stored[UserCodeCc.SupportedKeypadModes()] = new[] { 0, 1, 3 };
+        Assert.Equal([0L, 1L, 3L], Assert.Single(Persist(mode)).Metadata!.States!.Keys);
     }
 }

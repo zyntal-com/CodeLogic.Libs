@@ -50,6 +50,15 @@ public static class ThermostatSetpointCc
     /// <summary>"setpointScale" for a setpoint type (internal): the scale the device reported, used when setting.</summary>
     public static ValueId SetpointScale(int setpointType, byte endpoint = 0) => new(CommandClasses.ThermostatSetpoint, endpoint, "setpointScale", Cch.Key(setpointType));
 
+    /// <summary>"setpointMin" for a setpoint type (internal): the lowest value of the capabilities.</summary>
+    /// <remarks>
+    /// zwave-js keeps the range only in the metadata of "setpoint". Storing it lets every report rebuild that metadata,
+    /// also after a restart from the network cache.
+    /// </remarks>
+    public static ValueId SetpointMin(int setpointType, byte endpoint = 0) => new(CommandClasses.ThermostatSetpoint, endpoint, "setpointMin", Cch.Key(setpointType));
+    /// <summary>"setpointMax" for a setpoint type (internal): the highest value of the capabilities.</summary>
+    public static ValueId SetpointMax(int setpointType, byte endpoint = 0) => new(CommandClasses.ThermostatSetpoint, endpoint, "setpointMax", Cch.Key(setpointType));
+
     /// <summary>Metadata of a setpoint value.</summary>
     public static ValueMetadata SetpointMetadata(int setpointType, string? unit = null, double? min = null, double? max = null) =>
         ValueMetadata.Number($"Setpoint ({Sg2.Name(TypeNames, setpointType)})", min, max, unit);
@@ -59,9 +68,8 @@ public static class ThermostatSetpointCc
 
     /// <summary>The definition.</summary>
     /// <remarks>
-    /// <see cref="CcDefinition.SetValue"/> accepts a number (sent with scale 0, Celsius) or a <see cref="ThermostatSetpointValue"/>.
-    /// zwave-js reads the scale the device reported from the value DB ("setpointScale"); a setter here has no access to
-    /// stored values, so callers pass <see cref="ThermostatSetpointValue"/> with that scale to keep it.
+    /// <see cref="CcDefinition.SetValue"/> accepts a number, sent in the scale the device last reported for the setpoint
+    /// ("setpointScale"; Celsius when none is known), or a <see cref="ThermostatSetpointValue"/> with its own scale.
     /// </remarks>
     public static CcDefinition Definition { get; } = new(CommandClasses.ThermostatSetpoint, 3, new Dictionary<byte, CcParser>
     {
@@ -75,13 +83,14 @@ public static class ThermostatSetpointCc
     })
     {
         Interviewer = new Interviewer(),
-        SetValue = (id, value, _) =>
+        SetValue = (id, value, options) =>
         {
             if (id.Property != "setpoint") return null;
             var type = id.KeyAsInt() ?? throw new ArgumentException("\"setpoint\" must be further specified by a numeric property key");
             return value is ThermostatSetpointValue v
                 ? new ThermostatSetpointSet((byte)type, v.Value, v.Scale)
-                : new ThermostatSetpointSet((byte)type, Cch.ToNumber(value), 0);
+                : new ThermostatSetpointSet((byte)type, Cch.ToNumber(value),
+                    (byte)(Sg2.Number(Sg2.Stored(options, SetpointScale(type, id.Endpoint))) ?? 0));
         },
         PollValue = id =>
         {
@@ -95,11 +104,11 @@ public static class ThermostatSetpointCc
     {
         public async Task<Result> InterviewAsync(ICcInterviewContext ctx, CancellationToken ct)
         {
-            // A device file may preset the supported types for devices that cannot report them correctly
+            // A device handler may preset the supported types for devices that cannot report them correctly
             // (zwave-js compat "overrideQueries").
             if (ctx.Device?.IsPreset(SupportedSetpointTypes(ctx.EndpointIndex)) == true)
             {
-                ctx.Log("supported setpoint types preset by the device file");
+                ctx.Log("supported setpoint types preset by the device handler");
                 return await RefreshValuesAsync(ctx, ct).ConfigureAwait(false);
             }
             if (ctx.Version <= 2)
@@ -180,8 +189,8 @@ public readonly record struct ThermostatSetpointValue(double Value, byte Scale);
 /// <param name="value">The value.</param>
 /// <param name="scale">The scale (0 = Celsius, 1 = Fahrenheit).</param>
 /// <param name="precision">
-/// Decimal places to encode with (null: as few as the value needs). Some devices only accept one encoding; a device
-/// file sets it with <c>compat.floatEncoding</c> (zwave-js <c>overrideFloatEncoding</c>).
+/// Decimal places to encode with (null: as few as the value needs). Some devices only accept one encoding; a
+/// device handler sets it in <c>OnSendingCommand</c> (zwave-js <c>overrideFloatEncoding</c>).
 /// </param>
 public sealed class ThermostatSetpointSet(byte setpointType, double value, byte scale, int? precision = null) : CommandClass, IFloatEncoded
 {
@@ -274,6 +283,28 @@ public sealed class ThermostatSetpointReport(byte type, double value, byte scale
         yield return new ValueUpdate(Value("setpoint", Cch.Key(type)), value,
             ThermostatSetpointCc.SetpointMetadata(type, Sg2.Scale(Sg2.TemperatureScales, scale).Unit));
         yield return new ValueUpdate(Value("setpointScale", Cch.Key(type)), (int)scale);
+    }
+
+    /// <summary>
+    /// The values with the stored range of the setpoint in its metadata; only the unit follows the reported scale
+    /// (zwave-js <c>persistValues</c>).
+    /// </summary>
+    /// <param name="storedValue">Reads a stored value of the node.</param>
+    public override IEnumerable<ValueUpdate> GetValues(Func<ValueId, object?> storedValue)
+    {
+        var key = Cch.Key(type);
+        foreach (var update in GetValues())
+        {
+            yield return update.Id.Property switch
+            {
+                "setpoint" => update with
+                {
+                    Metadata = ThermostatSetpointCc.SetpointMetadata(type, update.Metadata?.Unit,
+                        Sg2.Number(storedValue(Value("setpointMin", key))), Sg2.Number(storedValue(Value("setpointMax", key)))),
+                },
+                _ => update,
+            };
+        }
     }
 
     internal static ThermostatSetpointReport Parse(CcFrame frame, CcContext context)
@@ -390,6 +421,14 @@ public sealed class ThermostatSetpointCapabilitiesReport(byte type, double minVa
 
     /// <inheritdoc/>
     public override byte Command => ThermostatSetpointCc.CapabilitiesReport;
+
+    /// <inheritdoc/>
+    public override IEnumerable<ValueUpdate> GetValues()
+    {
+        if (type == 0) yield break;
+        yield return new ValueUpdate(Value("setpointMin", Cch.Key(type)), minValue);
+        yield return new ValueUpdate(Value("setpointMax", Cch.Key(type)), maxValue);
+    }
 
     /// <summary>The setpoint metadata these capabilities define (zwave-js persistValues).</summary>
     public ValueMetadata SetpointMetadata()

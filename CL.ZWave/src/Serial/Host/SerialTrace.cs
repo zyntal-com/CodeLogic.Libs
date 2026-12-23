@@ -31,6 +31,12 @@ public enum TraceKind
 
     /// <summary>A command to or from a node, decoded by the driver (after decryption and unwrapping).</summary>
     Command,
+
+    /// <summary>Text or an XMODEM block or control byte to or from the bootloader of the controller stick.</summary>
+    Bootloader,
+
+    /// <summary>Text to or from the command line of an end device firmware.</summary>
+    Cli,
 }
 
 /// <summary>
@@ -85,6 +91,9 @@ public static class SerialTraceDecoder
         var summary = detail.Length > 0 ? $"{type} {functionName} {detail}" : $"{type} {functionName}";
         return new SerialTraceEntry(time, direction, TraceKind.Frame, summary, hex, node, functionName);
     }
+
+    internal static SerialTraceEntry Text(TraceDirection direction, TraceKind kind, string text, DateTimeOffset time, ReadOnlySpan<byte> bytes) =>
+        new(time, direction, kind, $"{(kind == TraceKind.Cli ? "CLI" : "Bootloader")}: {text}", Hex(bytes), null, null);
 
     /// <summary>Builds the trace entry for a node command as the driver decoded it.</summary>
     /// <param name="direction">In (received) or out (sent).</param>

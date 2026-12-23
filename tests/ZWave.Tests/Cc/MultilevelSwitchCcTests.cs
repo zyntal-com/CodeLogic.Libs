@@ -132,4 +132,63 @@ public class MultilevelSwitchCcTests
         Assert.True(v1.Metadata.ContainsKey(new ValueId(CommandClasses.MultilevelSwitch, 0, "Up")));
         Assert.DoesNotContain(v1.Sent, c => c is MultilevelSwitchSupportedGet);
     }
+
+    [Fact]
+    public void Reserved_values_do_not_replace_the_stored_level()
+    {
+        Assert.Empty(CcTest.Parse<MultilevelSwitchReport>("260364").GetValues()); // 100
+        Assert.Equal([MultilevelSwitchCc.CurrentValue(), MultilevelSwitchCc.DurationValue()],
+            CcTest.Parse<MultilevelSwitchReport>("2603006400").GetValues().Select(v => v.Id));
+        var unknownTarget = CcTest.Values(CcTest.Parse<MultilevelSwitchReport>("260300FE00"));
+        Assert.Null(unknownTarget[MultilevelSwitchCc.TargetValue()]);
+    }
+
+    [Fact]
+    public void Default_duration_of_a_received_set_stays_the_default()
+    {
+        var set = CcTest.Parse<MultilevelSwitchSet>("260137FF");
+        Assert.Null(set.Duration);
+        Assert.Equal("260137FF", CcTest.Hex(set));
+        var received = Assert.Single(set.GetValues());
+        Assert.Equal(MultilevelSwitchCc.EventValue(), received.Id);
+        Assert.Equal(55, received.Value);
+        Assert.True(received.IsEvent);
+    }
+
+    [Fact]
+    public void Levels_outside_a_byte_are_rejected()
+    {
+        Assert.Throws<ArgumentException>(() => Def.SetValue!(MultilevelSwitchCc.TargetValue(), 300, ValueSetOptions.None));
+        Assert.Throws<ArgumentException>(() => Def.SetValue!(MultilevelSwitchCc.TargetValue(), -1, ValueSetOptions.None));
+    }
+
+    [Fact]
+    public void Reports_of_a_window_covering_are_stored_there()
+    {
+        var report = CcTest.Parse<MultilevelSwitchReport>("2603374201");
+        var stored = new Dictionary<ValueId, object?>();
+        Assert.Contains(report.GetValues(id => stored.GetValueOrDefault(id)), v => v.Id == MultilevelSwitchCc.CurrentValue());
+
+        // Parameter 13 has a position (odd), 12 does not.
+        stored[CL.ZWave.Cc.Specialized.WindowCoveringCc.SupportedParameters()] = new[] { 12, 13 };
+        var values = report.GetValues(id => stored.GetValueOrDefault(id)).ToDictionary(v => v.Id, v => v.Value);
+        Assert.Equal(3, values.Count);
+        Assert.Equal(55, values[CL.ZWave.Cc.Specialized.WindowCoveringCc.CurrentValue(13)]);
+        Assert.Equal(66, values[CL.ZWave.Cc.Specialized.WindowCoveringCc.TargetValue(13)]);
+        Assert.Equal(Duration.FromTime(TimeSpan.FromSeconds(1)), values[CL.ZWave.Cc.Specialized.WindowCoveringCc.DurationValue(13)]);
+
+        stored[CL.ZWave.Cc.Specialized.WindowCoveringCc.SupportedParameters()] = new[] { 12 };
+        Assert.Contains(report.GetValues(id => stored.GetValueOrDefault(id)), v => v.Id == CL.ZWave.Cc.Specialized.WindowCoveringCc.CurrentValue(12));
+    }
+
+    [Fact]
+    public void Interview_makes_the_writeable_values_known()
+    {
+        var ctx = new Group1InterviewContext(CommandClasses.MultilevelSwitch, 1, _ => CcTest.Parse<MultilevelSwitchReport>("260300"));
+        Assert.True(ctx.Interview().IsSuccess);
+        Assert.Equal(99, ctx.Metadata[MultilevelSwitchCc.TargetValue()].Max);
+        var restore = ctx.Metadata[MultilevelSwitchCc.RestorePrevious()];
+        Assert.False(restore.Readable);
+        Assert.Equal("Restore", restore.States![1]);
+    }
 }

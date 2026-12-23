@@ -216,4 +216,84 @@ public class DoorLockCcTests
         Assert.Equal("6204021F001E00780005" + "00", CcTest.Hex(set));
         Assert.Throws<ArgumentException>(() => DoorLockCc.CreateConfigurationSet(DoorLockCc.CurrentMode(), 1, _ => null));
     }
+
+    private static Dictionary<ValueId, object?> Stored(CL.ZWave.Cc.CommandClass report, Dictionary<ValueId, object?> stored) =>
+        SpecializedGroup1InterviewContext.Persist(report, id => stored.GetValueOrDefault(id)).ToDictionary(v => v.Id, v => v.Value);
+
+    [Fact]
+    public void Target_mode_must_be_a_known_mode()
+    {
+        var def = CcRegistry.Get(CommandClasses.DoorLock)!;
+        // A cast to a byte would turn 256 into 0: unsecured.
+        Assert.Throws<ArgumentException>(() => def.SetValue!(DoorLockCc.TargetMode(), 256, ValueSetOptions.None));
+        Assert.Throws<ArgumentException>(() => def.SetValue!(DoorLockCc.TargetMode(), 2, ValueSetOptions.None));
+    }
+
+    [Fact]
+    public void Status_sensors_are_only_stored_when_supported()
+    {
+        var report = CcTest.Parse<DoorLockOperationReport>("6203FF0002FEFE", 4);
+        Assert.Equal("open", CcTest.Values(report)[DoorLockCc.DoorStatus()]); // without stored values: everything
+        var stored = Stored(report, new() { [DoorLockCc.DoorSupported()] = false, [DoorLockCc.BoltSupported()] = true });
+        Assert.Equal("unlocked", stored[DoorLockCc.BoltStatus()]);
+        Assert.False(stored.ContainsKey(DoorLockCc.DoorStatus()));
+        Assert.False(stored.ContainsKey(DoorLockCc.LatchStatus()));
+        Assert.Equal(255, stored[DoorLockCc.CurrentMode()]);
+    }
+
+    [Fact]
+    public void Version_4_settings_are_only_stored_when_supported()
+    {
+        var report = CcTest.Parse<DoorLockConfigurationReport>("620602823214FF01020301", 4);
+        var stored = Stored(report, new() { [DoorLockCc.Value("autoRelockSupported")] = true, [DoorLockCc.Value("twistAssistSupported")] = false });
+        Assert.Equal(0xFF01, stored[DoorLockCc.Value("autoRelockTime")]);
+        Assert.False(stored.ContainsKey(DoorLockCc.Value("holdAndReleaseTime")));
+        Assert.False(stored.ContainsKey(DoorLockCc.Value("twistAssist")));
+        Assert.False(stored.ContainsKey(DoorLockCc.Value("blockToBlock")));
+        Assert.Equal(2, stored[DoorLockCc.Value("operationType")]);
+    }
+
+    [Fact]
+    public async Task Reports_keep_the_states_the_lock_supports()
+    {
+        var ctx = new SpecializedGroup1InterviewContext(CommandClasses.DoorLock, 4, cc => cc switch
+        {
+            DoorLockCapabilitiesGet => "6208" + "0102" + "03" + "0010FF" + "00" + "02" + "00", // constant only, three modes, bolt
+            DoorLockConfigurationGet => "620601FFFEFE",
+            DoorLockOperationGet => "6203000002FEFEFF05", // carries the target mode
+            _ => null,
+        });
+        await CcRegistry.Get(CommandClasses.DoorLock)!.Interviewer!.InterviewAsync(ctx, CancellationToken.None);
+        Assert.Equal(255, ctx.Values[DoorLockCc.TargetMode()]);
+        Assert.Equal([0L, 0x10L, 0xFFL], ctx.Metadata[DoorLockCc.TargetMode()].States!.Keys.Order());
+        Assert.Equal([1L], ctx.Metadata[DoorLockCc.Value("operationType")].States!.Keys);
+        Assert.Equal("unlocked", ctx.Values[DoorLockCc.BoltStatus()]);
+        Assert.False(ctx.Values.ContainsKey(DoorLockCc.DoorStatus()));
+    }
+
+    [Fact]
+    public void Configuration_values_are_set_with_the_stored_configuration()
+    {
+        var def = CcRegistry.Get(CommandClasses.DoorLock)!;
+        var stored = new Dictionary<ValueId, object?>
+        {
+            [DoorLockCc.Value("operationType")] = 2,
+            [DoorLockCc.Value("lockTimeoutConfiguration")] = 30,
+            [DoorLockCc.Value("outsideHandlesCanOpenDoorConfiguration")] = new[] { true, false, false, false },
+            [DoorLockCc.Value("insideHandlesCanOpenDoorConfiguration")] = new[] { true, true, true, true },
+        };
+        var options = new ValueSetOptions { StoredValues = stored };
+        Assert.Equal("6204021F001E0078000000", CcTest.Hex(def.SetValue!(DoorLockCc.Value("autoRelockTime"), 120, options)!));
+        Assert.Equal("6204021F001E0000000002", CcTest.Hex(def.SetValue(DoorLockCc.Value("blockToBlock"), true, options)!));
+        Assert.Throws<ArgumentException>(() => def.SetValue(DoorLockCc.Value("operationType"), 3, options));
+        Assert.Throws<ArgumentException>(() => def.SetValue(DoorLockCc.Value("autoRelockTime"), 65536, options));
+        Assert.Throws<ArgumentException>(() => def.SetValue(DoorLockCc.Value("lockTimeoutConfiguration"), 15240, options));
+        Assert.Throws<ArgumentException>(() => def.SetValue(DoorLockCc.Value("outsideHandlesCanOpenDoorConfiguration"), new[] { true }, options));
+
+        // A configuration that is not (completely) known is not made up.
+        stored.Remove(DoorLockCc.Value("outsideHandlesCanOpenDoorConfiguration"));
+        Assert.Throws<ArgumentException>(() => def.SetValue(DoorLockCc.Value("autoRelockTime"), 120, options));
+        Assert.Throws<ArgumentException>(() => def.SetValue(DoorLockCc.Value("autoRelockTime"), 120, ValueSetOptions.None));
+        Assert.Equal("620401FFFEFE0000000000", CcTest.Hex(def.SetValue(DoorLockCc.Value("operationType"), 1, ValueSetOptions.None)!));
+    }
 }

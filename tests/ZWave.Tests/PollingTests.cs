@@ -3,7 +3,6 @@ using CL.ZWave.Cc;
 using CL.ZWave.Cc.Application;
 using CL.ZWave.Core;
 using CL.ZWave.Devices;
-using CL.ZWave.Devices.Files;
 using CL.ZWave.Driver;
 using CL.ZWave.Nodes;
 using CL.ZWave.Serial.Host;
@@ -11,15 +10,15 @@ using ZWave.Tests.Mocks;
 
 namespace ZWave.Tests;
 
-/// <summary>Tier I, step 3: opt-in polling from the device file's "poll" list.</summary>
+/// <summary>Tier I, step 3: opt-in polling of the values a device asks for.</summary>
 public class PollingTests
 {
     private static readonly DateTimeOffset T0 = new(2026, 12, 11, 12, 0, 0, TimeSpan.Zero);
 
-    private static DeviceFile PollFile(int seconds) => DeviceFileReader.ReadDevice($$"""
-        { "id": "test/poller", "manufacturer": "T", "name": "Poller", "match": [ { "manufacturerId": 1 } ],
-          "poll": [ { "value": { "cc": "BinarySwitch", "property": "currentValue" }, "seconds": {{seconds}} } ] }
-        """, "poll.json", []) ?? throw new InvalidOperationException("The test device file did not parse.");
+    private sealed class Poller : TestDevice
+    {
+        public Poller() => PollEvery(BinarySwitchCc.CurrentValue(), TimeSpan.FromMinutes(5));
+    }
 
     private static async Task<(FakeController, SerialApiHost, ZWaveDriver, MockNode, ZWaveNode)> StartAsync(bool sleeping = false)
     {
@@ -35,7 +34,7 @@ public class PollingTests
         node.SetCc(CommandClasses.BinarySwitch, new CcSupport(true, Version: 1));
         node.InterviewStage = InterviewStage.Complete;
         node.Status = sleeping ? NodeStatus.Asleep : NodeStatus.Alive;
-        node.Device = new DeviceFileHandler(new DeviceEntry(PollFile(300), null));
+        node.Device = new Poller();
         return (fake, host, driver, mock, node);
     }
 

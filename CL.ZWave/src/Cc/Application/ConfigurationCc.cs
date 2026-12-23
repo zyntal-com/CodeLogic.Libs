@@ -14,17 +14,15 @@ namespace CL.ZWave.Cc.Application;
 // - zwave-js stores valueSize, valueFormat, isAdvanced, noBulkSupport and requiresReInclusion in the
 //   parameter metadata. ValueMetadata has no room for them, so the interview keeps them in the internal value
 //   ConfigurationCc.ParameterInfoValue (a dictionary of ConfigurationParameterInfo by parameter number).
-// - Reports cannot read stored metadata, so ConfigurationReport / ConfigurationBulkReport report the value as a
-//   signed integer (as the spec says). During interview/refresh the values of discovered unsigned, enumerated
-//   and bit field parameters are re-interpreted and bit fields are split into their single-bit partial values
-//   (property = parameter, propertyKey = bit mask), like zwave-js persistValues does.
+// - ConfigurationReport / ConfigurationBulkReport.GetValues() report the value as a signed integer (as the spec
+//   says). GetValues(storedValue) and the interview/refresh re-interpret the values of discovered unsigned,
+//   enumerated and bit field parameters and split bit fields into their single-bit partial values (property =
+//   parameter, propertyKey = bit mask), like zwave-js persistValues does.
 // - Multi-segment reports (Name, Info, Bulk with reportsToFollow > 0): the driver hands GetAsync only the
 //   first segment. Bulk segments carry their own parameter values and are stored as they arrive; Name/Info
 //   segments can be combined with ConfigurationNameReport.Merge / ConfigurationInfoReport.Merge.
-// - The SetValue hook cannot read the stored value size, so it picks the smallest signed size that fits
-//   (zwave-js' fallback when no size is known). Use ConfigurationSet directly with the size from
-//   ConfigurationParameterInfo when it is known. Partial parameters (propertyKey set) cannot be composed
-//   without the stored values of the other partials, so the hook returns null for them.
+// - Before version 3 a report is the only source of a parameter's value size. It is kept in ParameterInfoValue as
+//   well, so SetValue sends that size; for a parameter never read, SetValue picks the smallest size that fits.
 
 /// <summary>How a configuration value is encoded (zwave-js <c>ConfigValueFormat</c>).</summary>
 public enum ConfigValueFormat : byte
@@ -41,14 +39,18 @@ public enum ConfigValueFormat : byte
 
 /// <summary>What the interview learned about one parameter beyond <see cref="ValueMetadata"/>.</summary>
 /// <param name="Parameter">The parameter number.</param>
-/// <param name="ValueSize">Value size in bytes (1, 2 or 4).</param>
+/// <param name="ValueSize">Value size in bytes (1, 2 or 4; a few devices use 3).</param>
 /// <param name="Format">Value format.</param>
 /// <param name="IsAdvanced">Advanced parameter (V4).</param>
 /// <param name="NoBulkSupport">Cannot be used with Bulk Set/Get (V4).</param>
 /// <param name="RequiresReInclusion">Changing it alters the node's capabilities (V4).</param>
 /// <param name="BitMasks">For bit fields: the single-bit partial parameters (masks), else empty.</param>
 public sealed record ConfigurationParameterInfo(int Parameter, int ValueSize, ConfigValueFormat Format, bool? IsAdvanced,
-    bool? NoBulkSupport, bool? RequiresReInclusion, IReadOnlyList<long> BitMasks);
+    bool? NoBulkSupport, bool? RequiresReInclusion, IReadOnlyList<long> BitMasks)
+{
+    /// <summary>Those of the <see cref="BitMasks"/> whose value has a sign: -1 is all bits set.</summary>
+    public IReadOnlyList<long> SignedBitMasks { get; init; } = [];
+}
 
 /// <summary>Configuration CC (0x70): device-specific parameters.</summary>
 public static class ConfigurationCc
@@ -125,8 +127,8 @@ public static class ConfigurationCc
             if (id.PropertyKey is { } key)
             {
                 var mask = long.Parse(key, System.Globalization.CultureInfo.InvariantCulture);
-                var max = mask >> System.Numerics.BitOperations.TrailingZeroCount(mask);
-                if (number < 0 || number > max) throw new ArgumentException($"The value {number} does not fit the bit field 0x{mask:x} of parameter {parameter}.");
+                var (min, max) = PartialLimits(mask, info?.SignedBitMasks.Contains(mask) == true);
+                if (number < min || number > max) throw new ArgumentException($"The value {number} does not fit the bit field 0x{mask:x} of parameter {parameter}.");
                 var others = (info?.BitMasks ?? []).Concat(stored?.Keys
                         .Where(k => k.CommandClass == CommandClasses.Configuration && k.Endpoint == id.Endpoint && k.Property == id.Property && k.PropertyKey is not null)
                         .Select(k => long.Parse(k.PropertyKey!, System.Globalization.CultureInfo.InvariantCulture)) ?? [])
@@ -147,7 +149,7 @@ public static class ConfigurationCc
                 target = (long)number;
             }
             var signed = format == ConfigValueFormat.SignedInteger;
-            var size = info?.ValueSize is (1 or 2 or 4) and var known ? known : MinIntegerSize(target, signed)
+            var size = info?.ValueSize is >= 1 and <= 4 and var known ? known : MinIntegerSize(target, signed)
                 ?? throw new ArgumentException($"The value {target} is not valid for configuration parameters!");
             var (lo, hi) = IntegerLimits(size, signed);
             if (target < lo || target > hi)
@@ -212,6 +214,16 @@ public static class ConfigurationCc
         if (signed && (ret & (1L << (width - 1))) != 0) ret = ~(~ret & (bitMask >> shift));
         return ret;
     }
+
+    /// <summary>The numbers that fit a partial value: with a sign when it has more than one bit and is not unsigned (zwave-js <c>isSignedPartial</c>).</summary>
+    public static (long Min, long Max) PartialLimits(long bitMask, bool signed)
+    {
+        var width = BitMaskWidth(bitMask);
+        return signed && width > 1 ? (-(1L << (width - 1)), (1L << (width - 1)) - 1) : (0, (1L << width) - 1);
+    }
+
+    /// <summary>Whether a partial value has a sign: it has more than one bit, and is not marked as unsigned.</summary>
+    public static bool IsSignedPartial(long bitMask, bool unsigned) => !unsigned && BitMaskWidth(bitMask) > 1;
 
     /// <summary>Puts a partial value into a full value (zwave-js <c>encodePartial</c>).</summary>
     public static long EncodePartial(long fullValue, long partialValue, long bitMask) =>
@@ -289,6 +301,18 @@ public static class ConfigurationCc
     }
 
     /// <summary>
+    /// The value updates for a reported raw (signed) value of a known parameter: re-interpreted with its format and split
+    /// into partial values for bit fields.
+    /// </summary>
+    internal static IEnumerable<ValueUpdate> KnownParameterValues(ConfigurationParameterInfo info, long reported, int reportedSize, byte endpoint)
+    {
+        var value = info.Format == ConfigValueFormat.SignedInteger ? reported : ToUnsigned(reported, reportedSize);
+        return info.BitMasks.Count == 0
+            ? [new ValueUpdate(ParamValue(info.Parameter, null, endpoint), value)]
+            : info.BitMasks.Select(mask => new ValueUpdate(ParamValue(info.Parameter, mask, endpoint), ParsePartial(value, mask, info.SignedBitMasks.Contains(mask))));
+    }
+
+    /// <summary>
     /// Stores a reported raw (signed) value of a discovered parameter the way zwave-js persists it: re-interpreted
     /// with the discovered format and split into partial values for bit fields.
     /// </summary>
@@ -298,7 +322,7 @@ public static class ConfigurationCc
         if (info.BitMasks.Count > 0)
         {
             foreach (var mask in info.BitMasks)
-                ctx.SetValue(ParamValue(info.Parameter, mask, ctx.EndpointIndex), ParsePartial(value, mask, signed: false));
+                ctx.SetValue(ParamValue(info.Parameter, mask, ctx.EndpointIndex), ParsePartial(value, mask, info.SignedBitMasks.Contains(mask)));
         }
         else if (value != reported)
         {
@@ -312,7 +336,7 @@ public static class ConfigurationCc
         public async Task<Result> InterviewAsync(ICcInterviewContext ctx, CancellationToken ct)
         {
             ctx.Log("Interviewing Configuration...");
-            if (ctx.Version >= 3)
+            if (ctx.Version >= 3 && ctx.Device?.KnowsAllSettings != true)
             {
                 ctx.Log("finding first configuration parameter...");
                 var param0 = await ctx.GetAsync(new ConfigurationPropertiesGet(0), ct).ConfigureAwait(false);
@@ -345,10 +369,18 @@ public static class ConfigurationCc
                     }
                     else
                     {
-                        var nameResult = await ctx.GetAsync(new ConfigurationNameGet(param), ct).ConfigureAwait(false);
-                        var name = nameResult.IsSuccess ? nameResult.Value!.Name : null;
-                        var infoResult = await ctx.GetAsync(new ConfigurationInfoGet(param), ct).ConfigureAwait(false);
-                        var description = infoResult.IsSuccess ? infoResult.Value!.Info : null;
+                        string? name = null, description = null;
+                        var quirks = ctx.CcContext.GetQuirks(ctx.NodeId);
+                        if (!quirks.NoParameterNames)
+                        {
+                            var nameResult = await ctx.GetAsync(new ConfigurationNameGet(param), ct).ConfigureAwait(false);
+                            if (nameResult.IsSuccess) name = nameResult.Value!.Name;
+                        }
+                        if (!quirks.NoParameterInfo)
+                        {
+                            var infoResult = await ctx.GetAsync(new ConfigurationInfoGet(param), ct).ConfigureAwait(false);
+                            if (infoResult.IsSuccess) description = infoResult.Value!.Info;
+                        }
                         infos[param] = StoreParameterMetadata(ctx, props, name, description);
                         ctx.Log($"received information for parameter #{param}: name = {name}, format = {props.ValueFormat}, " +
                                 $"size = {props.ValueSize} bytes, min = {props.MinValue}, max = {props.MaxValue}, default = {props.DefaultValue}");
@@ -374,6 +406,7 @@ public static class ConfigurationCc
                 return Result.Success();
             foreach (var (param, info) in infos.OrderBy(kv => kv.Key))
             {
+                if (ctx.Device?.CanRead(ParamValue(param, null, ctx.EndpointIndex)) == false) continue;
                 ctx.Log($"querying parameter #{param} value...");
                 if (param > 255)
                 {
@@ -401,7 +434,7 @@ public static class ConfigurationCc
             bool? isReadonly = v4 ? props.IsReadonly : null;
             bool? isAdvanced = v4 ? props.IsAdvanced : null;
             bool? noBulkSupport = v4 ? props.NoBulkSupport : null;
-            var baseMeta = new ValueMetadata { Kind = ValueKind.Number, Readable = true, Writeable = isReadonly != true };
+            var baseMeta = new ValueMetadata { Kind = ValueKind.Number, Readable = true, Writeable = isReadonly != true, AllowManualEntry = true };
 
             List<long> masks = [];
             if (props.ValueFormat != ConfigValueFormat.BitField)
@@ -606,17 +639,18 @@ public sealed class ConfigurationReport(int parameter, long value, int valueSize
     /// <summary>
     /// The values, with access to stored values (zwave-js <c>ConfigurationCCReport.persistValues</c>): with a known
     /// format the value is read unsigned where it should be, and a parameter with bit fields is stored as its partial
-    /// values.
+    /// values. Below version 3 the value size is remembered, since no other command tells it.
     /// </summary>
     /// <param name="storedValue">Reads a stored value of the node.</param>
-    public IEnumerable<ValueUpdate> GetValues(Func<ValueId, object?> storedValue)
+    public override IEnumerable<ValueUpdate> GetValues(Func<ValueId, object?> storedValue)
     {
         ArgumentNullException.ThrowIfNull(storedValue);
-        if ((storedValue(ConfigurationCc.ParameterInfoValue(EndpointIndex)) as IReadOnlyDictionary<int, ConfigurationParameterInfo>)?.GetValueOrDefault(parameter) is not { } info)
-            return GetValues();
-        var v = info.Format == ConfigValueFormat.SignedInteger ? value : ConfigurationCc.ToUnsigned(value, valueSize);
-        if (info.BitMasks.Count == 0) return [new ValueUpdate(ConfigurationCc.ParamValue(parameter, null, EndpointIndex), v)];
-        return [.. info.BitMasks.Select(mask => new ValueUpdate(ConfigurationCc.ParamValue(parameter, mask, EndpointIndex), ConfigurationCc.ParsePartial(v, mask, signed: false)))];
+        var infos = storedValue(ConfigurationCc.ParameterInfoValue(EndpointIndex)) as IReadOnlyDictionary<int, ConfigurationParameterInfo>;
+        if (infos?.GetValueOrDefault(parameter) is { } info) return ConfigurationCc.KnownParameterValues(info, value, valueSize, EndpointIndex);
+        if (_ccVersion is not (> 0 and < 3)) return GetValues();
+        var extended = infos is null ? [] : new Dictionary<int, ConfigurationParameterInfo>(infos);
+        extended[parameter] = new ConfigurationParameterInfo(parameter, valueSize, ConfigValueFormat.SignedInteger, null, null, null, []);
+        return GetValues().Append(new ValueUpdate(ConfigurationCc.ParameterInfoValue(EndpointIndex), extended));
     }
 
     internal static ConfigurationReport Parse(CcFrame frame, CcContext context)
@@ -628,7 +662,7 @@ public sealed class ConfigurationReport(int parameter, long value, int valueSize
         var value = ConfigurationCc.ReadValue(r.ReadBytes(size), size, ConfigValueFormat.SignedInteger);
         return new ConfigurationReport(parameter, value, size)
         {
-            _ccVersion = Math.Max((byte)1, context.GetSupportedVersion(frame.NodeId, frame.EndpointIndex, CommandClasses.Configuration)),
+            _ccVersion = Group1Helpers.EffectiveVersion(context, frame, 4),
         };
     }
 }
@@ -775,8 +809,12 @@ public sealed class ConfigurationBulkGet : CcGet<ConfigurationBulkReport>
 /// <param name="defaultValues">The values are the defaults.</param>
 /// <param name="isHandshakeResponse">Answer to a Bulk Set with handshake.</param>
 public sealed class ConfigurationBulkReport(IReadOnlyDictionary<int, long> values, int valueSize, byte reportsToFollow = 0,
-    bool defaultValues = false, bool isHandshakeResponse = false) : CommandClass
+    bool defaultValues = false, bool isHandshakeResponse = false) : CommandClass, IPartialReport
 {
+    int IPartialReport.PartialSession => 0;
+
+    CommandClass IPartialReport.Merge(IReadOnlyList<CommandClass> segments) => Merge([.. segments.Cast<ConfigurationBulkReport>()]);
+
     /// <summary>Values by parameter.</summary>
     public IReadOnlyDictionary<int, long> Values => values;
 
@@ -828,6 +866,20 @@ public sealed class ConfigurationBulkReport(IReadOnlyDictionary<int, long> value
     public override IEnumerable<ValueUpdate> GetValues() =>
         values.Select(kv => new ValueUpdate(Value(Cch.Key(kv.Key)), kv.Value));
 
+    /// <summary>
+    /// The values, with access to stored values: parameters with a known format are read unsigned where they should be, and
+    /// parameters with bit fields are stored as their partial values.
+    /// </summary>
+    /// <param name="storedValue">Reads a stored value of the node.</param>
+    public override IEnumerable<ValueUpdate> GetValues(Func<ValueId, object?> storedValue)
+    {
+        ArgumentNullException.ThrowIfNull(storedValue);
+        var infos = storedValue(ConfigurationCc.ParameterInfoValue(EndpointIndex)) as IReadOnlyDictionary<int, ConfigurationParameterInfo>;
+        return values.SelectMany(kv => infos?.GetValueOrDefault(kv.Key) is { } info
+            ? ConfigurationCc.KnownParameterValues(info, kv.Value, valueSize, EndpointIndex)
+            : [new ValueUpdate(ConfigurationCc.ParamValue(kv.Key, null, EndpointIndex), kv.Value)]);
+    }
+
     internal static ConfigurationBulkReport Parse(CcFrame frame, CcContext context)
     {
         var r = frame.Reader();
@@ -871,8 +923,12 @@ public sealed class ConfigurationNameGet(int parameter) : CcGet<ConfigurationNam
 /// <param name="parameter">The parameter.</param>
 /// <param name="name">The name (this segment).</param>
 /// <param name="reportsToFollow">Reports still to come.</param>
-public sealed class ConfigurationNameReport(int parameter, string name, byte reportsToFollow = 0) : CommandClass
+public sealed class ConfigurationNameReport(int parameter, string name, byte reportsToFollow = 0) : CommandClass, IPartialReport
 {
+    int IPartialReport.PartialSession => parameter;
+
+    CommandClass IPartialReport.Merge(IReadOnlyList<CommandClass> segments) => Merge([.. segments.Cast<ConfigurationNameReport>()]);
+
     private string? _rawName;
 
     /// <summary>The parameter.</summary>
@@ -940,8 +996,12 @@ public sealed class ConfigurationInfoGet(int parameter) : CcGet<ConfigurationInf
 /// <param name="parameter">The parameter.</param>
 /// <param name="info">The description (this segment).</param>
 /// <param name="reportsToFollow">Reports still to come.</param>
-public sealed class ConfigurationInfoReport(int parameter, string info, byte reportsToFollow = 0) : CommandClass
+public sealed class ConfigurationInfoReport(int parameter, string info, byte reportsToFollow = 0) : CommandClass, IPartialReport
 {
+    int IPartialReport.PartialSession => parameter;
+
+    CommandClass IPartialReport.Merge(IReadOnlyList<CommandClass> segments) => Merge([.. segments.Cast<ConfigurationInfoReport>()]);
+
     private string? _rawInfo;
 
     /// <summary>The parameter.</summary>

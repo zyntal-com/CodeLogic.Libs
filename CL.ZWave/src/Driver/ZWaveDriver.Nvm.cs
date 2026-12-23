@@ -3,6 +3,7 @@ using CL.ZWave.Core;
 using CL.ZWave.Controller;
 using CL.ZWave.Serial;
 using CL.ZWave.Serial.Api.Capability;
+using CL.ZWave.Serial.Api.Misc;
 using CL.ZWave.Serial.Api.Nvm;
 using CL.ZWave.Serial.Host;
 using CodeLogic.Core.Results;
@@ -38,7 +39,8 @@ public sealed record ExtendedNvmOpenResult(uint Size, IReadOnlySet<NvmOperations
 /// and <c>driver/Driver.ts</c> (<c>firmwareUpdateOTW500</c>, <c>softReset</c>, <c>ensureSerialAPI</c>).
 /// <para>
 /// Not ported: the NVM content parsers and converters (zwave-js <c>nvmedit</c>, <c>restoreNVM</c> with migration, the
-/// <c>nvm</c> adapter property) and the 700/800-series OTW update through the bootloader (<c>firmwareUpdateOTW700</c>).
+/// <c>nvm</c> adapter property). The 700/800-series OTW update through the bootloader is in <c>ZWaveDriver.ControllerFirmware.cs</c>.
+/// <c>restoreNVM</c> and the <c>nvm</c> property are in <c>ZWaveDriver.NvmConvert.cs</c>.
 /// zwave-js picks a smaller first 500-series chunk size for a few sticks by manufacturer/product ID; here no quirk
 /// depends on the device, so pass <c>maxChunkSize: 48</c> for sticks that misbehave with large reads (zwave-js lists
 /// the Aeotec Z-Stick Gen5 and the Z-Wave.me UZB). zwave-js also skips the soft reset on some 500-series sticks by
@@ -292,7 +294,10 @@ public sealed partial class ZWaveDriver
     /// The size shrinks to what the controller actually returns, and falls back to 48 when it returns nothing.
     /// </param>
     /// <param name="cancellationToken">Cancels the backup (the radio is still turned back on).</param>
-    /// <returns>The raw NVM. Restore it with <see cref="RestoreNvmRawAsync"/> on the same controller type.</returns>
+    /// <returns>
+    /// The raw NVM. <see cref="RestoreNvmAsync"/> restores it on any controller, <see cref="RestoreNvmRawAsync"/> on the same
+    /// controller type.
+    /// </returns>
     public async Task<Result<byte[]>> BackupNvmRawAsync(IProgress<(int Read, int Total)>? progress = null, int? maxChunkSize = null,
         CancellationToken cancellationToken = default)
     {
@@ -302,7 +307,7 @@ public sealed partial class ZWaveDriver
             _log.Info("Z-Wave: backing up the NVM");
             if (!await SetRadioAsync(false, ct).ConfigureAwait(false))
                 return Error.Conflict(ZWaveErrors.ResponseFailed, "Could not turn off the Z-Wave radio before creating the NVM backup.");
-            await StopWatchdogAsync(ct).ConfigureAwait(false);
+            await PauseWatchdogAsync(ct).ConfigureAwait(false);
 
             Result<byte[]> backup;
             try
@@ -325,6 +330,7 @@ public sealed partial class ZWaveDriver
             finally
             {
                 await SetRadioAsync(true, CancellationToken.None).ConfigureAwait(false);
+                await RestartWatchdogAsync().ConfigureAwait(false);
             }
             if (backup.IsSuccess) _log.Info($"Z-Wave: NVM backup completed ({backup.Value!.Length} bytes)");
             return backup;
@@ -435,8 +441,8 @@ public sealed partial class ZWaveDriver
     /// <para>
     /// The data is <b>not</b> checked for compatibility beyond its size: restoring a backup from a different controller
     /// type, SDK version or a corrupt file can leave the controller unusable ("bricked"). A failure or power loss part
-    /// way through leaves the NVM half written. Use at your own risk; there is no conversion between NVM formats
-    /// (zwave-js <c>restoreNVM</c> with <c>nvmedit</c> is not ported).
+    /// way through leaves the NVM half written. Use at your own risk; <see cref="RestoreNvmAsync"/> checks the data and
+    /// converts it to the controller's own format.
     /// </para>
     /// <para>
     /// The radio is off and the watchdog stopped during the write; no other transaction or network operation runs.
@@ -462,7 +468,7 @@ public sealed partial class ZWaveDriver
             _log.Warning("Z-Wave: restoring the NVM; the controller's network will be replaced");
             if (!await SetRadioAsync(false, ct).ConfigureAwait(false))
                 return Error.Conflict(ZWaveErrors.ResponseFailed, "Could not turn off the Z-Wave radio before restoring the NVM backup.");
-            await StopWatchdogAsync(ct).ConfigureAwait(false);
+            await PauseWatchdogAsync(ct).ConfigureAwait(false);
 
             Result restored;
             try
@@ -474,6 +480,7 @@ public sealed partial class ZWaveDriver
             finally
             {
                 await SetRadioAsync(true, CancellationToken.None).ConfigureAwait(false);
+                await RestartWatchdogAsync().ConfigureAwait(false);
             }
             if (restored.IsFailure)
             {
@@ -517,6 +524,23 @@ public sealed partial class ZWaveDriver
             }
         }
 
+        var probe = await ProbeWriteChunkSize500Async(maxChunkSize, ct).ConfigureAwait(false);
+        if (probe.IsFailure) return probe.Error!;
+        var chunkSize = probe.Value;
+
+        var total = nvmData.Length;
+        for (var offset = 0; offset < total; offset += chunkSize)
+        {
+            var chunk = nvmData.Slice(offset, Math.Min(chunkSize, total - offset));
+            var written = await ExternalNvmWriteBufferAsync((uint)offset, chunk, ct).ConfigureAwait(false);
+            if (written.IsFailure) return written;
+            progress?.Report((offset + chunk.Length, total));
+        }
+        return Result.Success();
+    }
+
+    private async Task<Result<int>> ProbeWriteChunkSize500Async(int? maxChunkSize, CancellationToken ct)
+    {
         // There is no command for the largest chunk the Serial API supports: read the maximum and see what comes back.
         // A write needs 5 bytes more than a read response, so subtract 5.
         var initialChunkSize = Math.Min(maxChunkSize ?? DefaultNvmChunkSize500, ushort.MaxValue);
@@ -532,16 +556,7 @@ public sealed partial class ZWaveDriver
         }
         if (chunkSize <= 0)
             return Error.Conflict(ZWaveErrors.NvmFailed, "Cannot restore the NVM: the controller did not return a usable chunk size.");
-
-        var total = nvmData.Length;
-        for (var offset = 0; offset < total; offset += chunkSize)
-        {
-            var chunk = nvmData.Slice(offset, Math.Min(chunkSize, total - offset));
-            var written = await ExternalNvmWriteBufferAsync((uint)offset, chunk, ct).ConfigureAwait(false);
-            if (written.IsFailure) return written;
-            progress?.Report((offset + chunk.Length, total));
-        }
-        return Result.Success();
+        return chunkSize;
     }
 
     private async Task<Result> RestoreNvmRaw700Async(ReadOnlyMemory<byte> nvmData, IProgress<(int Written, int Total)>? progress, CancellationToken ct)
@@ -564,6 +579,15 @@ public sealed partial class ZWaveDriver
         return result.IsSuccess && closeError is not null ? closeError : result;
     }
 
+    private async Task<Result<int>> ProbeWriteChunkSize700Async(bool ext, CancellationToken ct)
+    {
+        // There is no command for the largest chunk the Serial API supports. Writes take as much as a read returns;
+        // when a read returns nothing, fall back to a safe (but slow) size.
+        var probe = await ReadNvm700ChunkAsync(ext, 0, MaxNvmChunkSize700, ct).ConfigureAwait(false);
+        if (probe.IsFailure) return probe.Error!;
+        return probe.Value!.Data.Length is > 0 and var n ? n : FallbackNvmChunkSize;
+    }
+
     // Runs between open and the final close.
     private async Task<Result> WriteNvm700Async(bool ext, int size, ReadOnlyMemory<byte> nvmData, IProgress<(int Written, int Total)>? progress,
         CancellationToken ct)
@@ -573,11 +597,9 @@ public sealed partial class ZWaveDriver
         if (!ext && size > 0x1_0000)
             return Error.Validation(ZWaveErrors.NotSupported, $"The NVM has {size} bytes, more than NVMOperations can address.");
 
-        // There is no command for the largest chunk the Serial API supports. Writes take as much as a read returns;
-        // when a read returns nothing, fall back to a safe (but slow) size.
-        var probe = await ReadNvm700ChunkAsync(ext, 0, MaxNvmChunkSize700, ct).ConfigureAwait(false);
+        var probe = await ProbeWriteChunkSize700Async(ext, ct).ConfigureAwait(false);
         if (probe.IsFailure) return probe.Error!;
-        var chunkSize = probe.Value!.Data.Length is > 0 and var n ? n : FallbackNvmChunkSize;
+        var chunkSize = probe.Value;
 
         if (nvmData.Span[^1] != 0xFF)
             _log.Warning("Z-Wave: the last byte of the NVM backup is not 0xFF. On some controllers, restoring it erases the flash page after the NVM, which can hold the bootloader keys.");
@@ -627,7 +649,7 @@ public sealed partial class ZWaveDriver
     /// <para>
     /// <b>Warning:</b> a wrong image (another chip, region or controller type) can make the controller unusable. The
     /// image is not checked here beyond the controller's CRC check. 700/800-series controllers are updated through
-    /// their bootloader (zwave-js <c>firmwareUpdateOTW700</c>), which is not ported: they get <c>zwave.not_supported</c>.
+    /// their bootloader: they get <c>zwave.not_supported</c> here. <c>UpdateControllerFirmwareAsync</c> picks the method.
     /// </para>
     /// </summary>
     /// <param name="image">The firmware image (the raw bytes from the update file).</param>
@@ -642,7 +664,7 @@ public sealed partial class ZWaveDriver
         if (image.IsEmpty) throw new ArgumentException("The firmware image is empty.", nameof(image));
         var ctx = Host.Context;
         if (NvmAccess != NvmAccessKind.Legacy500)
-            return Error.Validation(ZWaveErrors.NotSupported, "OTW updates of 700/800-series controllers (through the bootloader) are not supported.");
+            return Error.Validation(ZWaveErrors.NotSupported, "OTW updates of 700/800-series controllers go through the bootloader; use UpdateControllerFirmwareAsync.");
         if (ctx.SdkVersion is { } sdk && sdk < OtwMinSdk500)
             return Error.Validation(ZWaveErrors.NotSupported, $"OTW updates need SDK 6.50 or newer; the controller runs {sdk}.");
         if (ctx.SupportedFunctions is { } functions && !functions.Contains(FunctionType.FirmwareUpdateNvm))
@@ -776,11 +798,12 @@ public sealed partial class ZWaveDriver
         return false;
     }
 
-    // zwave-js Controller.stopWatchdog: only when the controller lists the function; errors are logged.
-    private async Task StopWatchdogAsync(CancellationToken ct)
+    // zwave-js Controller.stopWatchdog: only when the controller lists the function; errors are logged. It is started again
+    // afterwards when the application wants it.
+    private async Task PauseWatchdogAsync(CancellationToken ct)
     {
         if (Host.Context.SupportedFunctions?.Contains(FunctionType.StopWatchdog) != true) return;
-        var r = await Host.ExecuteAsync(new NvmStopWatchdogRequest(), ct).ConfigureAwait(false);
+        var r = await Host.ExecuteAsync(new StopWatchdogRequest(), ct).ConfigureAwait(false);
         if (r.IsFailure) _log.Warning($"Z-Wave: stopping the hardware watchdog failed: {r.Error!.Message}");
     }
 
@@ -824,6 +847,7 @@ public sealed partial class ZWaveDriver
                 _log.Warning($"Z-Wave: could not switch back to 16-bit node IDs after the soft reset: {lr.Error!.Message}");
             }
         }
+        await ConfigureControllerAsync(ct).ConfigureAwait(false);
         return Result.Success();
     }
 

@@ -76,7 +76,7 @@ public sealed class SecurityManager2
     }
 
     /// <summary>Temporary keys per peer during bootstrapping.</summary>
-    public Dictionary<ushort, S2TempKeys> TempKeys { get; } = [];
+    public System.Collections.Concurrent.ConcurrentDictionary<ushort, S2TempKeys> TempKeys { get; } = new();
 
     /// <summary>Sets the network key of a class.</summary>
     public void SetKey(SecurityClass securityClass, ReadOnlySpan<byte> key)
@@ -187,6 +187,15 @@ public sealed class SecurityManager2
     public void ClearSpan(ushort peer)
     {
         lock (_gate) _span.Remove(peer);
+    }
+
+    /// <summary>Forgets the SPAN with a peer if it is established under this class.</summary>
+    public void ClearSpan(ushort peer, SecurityClass securityClass)
+    {
+        lock (_gate)
+        {
+            if (_span.TryGetValue(peer, out var e) && e.State == SpanState.Span && e.SecurityClass == securityClass) _span.Remove(peer);
+        }
     }
 
     /// <summary>Stores the peer's receiver EI from its Nonce Report.</summary>

@@ -3,6 +3,153 @@
 All notable changes to **CodeLogic.ZWave** are documented here. Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## 5.0 command class parity (unreleased)
+
+Every command class was compared with zwave-js, both what it sends and what it does. All 69 classes that zwave-js
+implements are here, with the same versions and commands, and 8 more. Product-specific behaviour is not part of this.
+
+### Security
+
+- Commands that come with less security than the node was granted are dropped. They were accepted, so a plain, forged
+  report could change the state of an S2 device.
+- An interview no longer forgets a node's security class when one answer gets lost.
+- A command for a node that was included with S2 or S0 fails with `zwave.security_not_initialized` when the network key for
+  it is missing. It was sent in plain, where anyone could read it: a door code, for one.
+
+### Added
+
+- **The controller answers other nodes:** Z-Wave Plus Info, Version, Manufacturer Specific, supported command classes, time,
+  associations, AGI, Indicator and Powerlevel. Before, such questions got no answer.
+- **Groups:** `SetGroupValueAsync` and `SendToGroupAsync` control several nodes, or all, with one multicast or broadcast,
+  also encrypted with S2. The result says what happened per node.
+- **Access control:** `GetAccessControl` gives one API for users, codes and other credentials on locks, for both User Credential
+  and User Code, with `ZWaveAccessControlEvent` for changes. New option `lookupUserIdInNotificationEvents`, off.
+- **Firmware of the stick:** `UpdateControllerFirmwareAsync` updates 700/800-series sticks through their bootloader and 500-series
+  sticks as before. A stick found in its bootloader is started again (`bootloaderMode`); `Mode` tells what it runs.
+- **NVM conversion:** `RestoreNvmAsync` restores a backup from any 500, 700 or 800-series stick on any other. `EditNvmAsync`
+  changes single values. `CL.ZWave.Nvm` reads, writes and converts backup files.
+- **Joining another network:** `JoinNetworkAsync` lets another controller include this one, with S2 or S0. The received keys go
+  to `keys-<homeid>.json`; `keys.json` is not changed. `Dsk` is what the other user enters, `ZWaveNetworkJoinedEvent` tells how
+  it ended. `keys.json` gets a new entry `LearnModePrivateKey`, which belongs to the DSK.
+- **Leaving it again:** `LeaveNetworkAsync` lets the other controller exclude this one; `ZWaveNetworkLeftEvent` tells how it ended.
+- Transmit reports (route, signal strength and time of each frame) are switched on at every connect, for sticks that need it.
+- **Controller commands:** `GetLongRangeChannelAsync` and `SetLongRangeChannelAsync`, `StartWatchdogAsync` and
+  `StopWatchdogAsync`, and `ShutdownAsync` before the stick is unplugged.
+- **Command classes that zwave-js does not have**, built from the public Z-Wave specification: HRV Status and HRV Control
+  (heat recovery ventilation), Schedule (versions 1 to 4), Simple AV Control, and for old devices All Switch, Pulse Meter,
+  Move To Position Window Covering and Sensor Configuration. Not tried on real devices. Nodes that were interviewed before
+  need a new interview to get their values.
+- **Device libs:** `DeviceHandler.GetDefinition` gives a device its own version of a command class: extra commands, another way to
+  set, read or interview it, or a class of the manufacturer. Its values work like all others, also with `SetValueAsync` and in
+  groups. Other devices keep the standard version. Security and wrapper classes are locked, and encryption cannot be turned off.
+- **Devices as classes:** `GetDevice` gives a `Device` for every node, with `Info`, `Settings` (by name, checked before they are
+  sent) and `Functions` that an application can list and run. `GenericDevice` is for devices that no class knows. Derive from
+  `Device` for your own.
+- **For home automation applications:** `GetDevices`, `FindDevice` by name, `GetAll<ISwitch>`, and names that are kept. Devices belong to
+  objects of the home (`zwave.Objects`): a tree of buildings, floors and rooms, with icons, colours and a summary for each (`GetSummary`).
+  `device.States` has what a device is now under the same names for every device, with one event per change
+  (`ZWaveStateChangedEvent`) and one for buttons (`ZWaveButtonEvent`). `RunAsync` and `RunForAllAsync` run functions by name, for a device,
+  a part of the home or all, and do not wait for sleeping devices. `AddDeviceAsync`, `RemoveDeviceAsync` and `ReplaceDeviceAsync` do the whole job in one call.
+  Example: `samples/ZWave.HomeAutomation`.
+- A device that a newer device package knows gets its class and its settings at the next start. `checkForNewDevices` tells when there
+  is a newer package; off by default.
+- **What devices can do, as contracts:** `device.As<IThermostat>()`, and `ISwitch`, `IDimmer`, `IColorLight`, `ICover`, `ILock`, `ISiren`,
+  `IMeter`, `ISensor`, `IDetector`, `IButtons` and `IBattery`. They work for every device, also unknown ones, and each endpoint has its own.
+  `Functions` has the same by name (`turnOn`, `setLevel`, `setTemperature` ...).
+- **Settings** know what they are for (`Settings.For(SettingPurpose.AutoOff)`), which firmware has them (`When`), values with gaps, and
+  whether they are hidden or can destroy something. `DeviceInfo` has the manual, instructions, and names of buttons and endpoints.
+- **`DeviceQuirks`:** 24 options for devices that break the rules, such as missing or faulty command classes, old alarm numbers and swapped
+  endpoints. `Answer` answers a question for a device that answers it wrongly.
+- Parameters whose answer got lost in the interview are read once more.
+- The network cache keeps the firmware versions. For a cache of an earlier version each device is asked once.
+- **Devices as JSON:** `DescribeDevices` gives every device of the network as plain data: what it is, its settings, functions and
+  views. With `devicesFile` each controller keeps it in `devices.json`, for applications in other languages. Off by default. No live
+  values, no codes.
+- `RawCommand` sends any command as bytes and can wait for an answer.
+- `FirmwareFile.Register` adds firmware file formats.
+- `ValueMetadata.MinLength` and `MaxLength` for codes and hex colors.
+- `ScanConfigurationParametersAsync` finds the parameters of devices with Configuration version 1 or 2.
+- The controller's own associations are kept in the network cache.
+- **Events:** `ZWaveNodeNotificationEvent` (low battery, dimming by a button, users and credentials changed on a lock, link
+  tests) and `ZWaveIdentifyRequestedEvent`; `ZWaveDriver.NodeNotification` and `IdentifyRequested`.
+- **Options:** `refreshStaleValues` and `advertiseNodeInformation`, both on. The second one writes to the stick.
+- A set that nobody confirmed is read back (`VerifyDelay`, `VerifyDelayFast`).
+- A device that was reset is removed from the network. Nodes that another controller adds are secured and interviewed.
+- Z-Wave Protocol (0x01) and Long Range (0x04) commands, for reading traces.
+- The controller joins the association group that sends Central Scene or Entry Control commands.
+- `IPartialReport`: reports split over several frames are merged. Only the first frame was used, which cut off long
+  parameter names and association lists.
+- The network cache keeps value metadata and more value types, so labels, ranges and parameter formats survive a restart.
+
+### Changed
+
+- **Breaking: no more JSON device files.** `DeviceRepository`, `deviceFolders`, `DeviceFile`, `FeatureRegistry` and the folder
+  `CL.ZWave/devices` are gone. The six devices are classes in the new package CodeLogic.ZWave.Devices: install it and call
+  `zwave.UseDevices()` before Start. Turn a file of your own into a class that derives from `Device`.
+  - `node.DeviceFile` → `node.GetDevice<LC13>()` or `GetDevice(nodeId)`; `GetFeature<CredentialSlotsFeature>("slots")` →
+    `GetDevice<MiniKeypadRfid>().Slots`.
+  - `ZWaveFeatureEvent` → `ZWaveDeviceEvent`, `driver.FeatureEvent` → `driver.DeviceEvent`; `Feature` is now `Source`.
+  - `WidgetAction`: the kind `Feature` is now `Function`, with the name in `Function`.
+  - `DeviceFileHandler` → `Device`, which has `Recommendations` and `ApplyRecommendedAsync`; `DeviceCompat` → `DeviceQuirks`;
+    `BasicSetMapping` and `BasicSetMapper` → `BasicSetMeaning`; `FloatEncoding` and `FloatEncodingOverride` → `NumberEncoding`.
+  - Gone with the files: `DeviceFileReader`, `DeviceFileError`, `DeviceAppFile`, `IDeviceFeatureType`, `FeatureEventArgs`,
+    `FeatureActionResult`, `FeatureMessage` and `FeatureJson`.
+- **Breaking:** `SecurityManager2.TempKeys` is a `ConcurrentDictionary`: it is read while frames are received.
+- **Breaking:** the reader for Aeotec's firmware updaters (`.exe`, `.ex_`) is in CodeLogic.ZWave.Devices too, and
+  `FirmwareFileFormat.Aeotec` is gone. `UseDevices()` turns it on.
+- `ZWaveDriver.NetworkJoined` comes after the key exchange, or after 30 s when the other controller starts none.
+- A supervised command gets `Fail` or `NoSupport` when that is the truth. It was always answered with success.
+- A node without Version CC is assumed to have the newest version of each class, as in zwave-js.
+- Multilevel Switch is not offered next to Window Covering. Basic is tried when nothing better exists.
+- The device ID keys of Manufacturer Specific are `SerialNumber` and `PseudoRandom`.
+- `BatteryReport` keeps the last level when the device only says "low".
+
+### Fixed
+
+- **Settings that are a part of a parameter:**
+  - A part with more than one bit has a sign unless it is unsigned, as in zwave-js: -1 can be set and is read as -1.
+  - The parts a parameter has follow the firmware once that is known, and after a firmware update. Parts that only some
+    versions have were left out, and written as 0 with the next change of another part.
+- Parameters of 3 bytes are written with 3 bytes.
+- The firmware version has its patch number when the device tells it (Version CC version 3), so settings, fixes and device
+  classes for e.g. 1.0.24 to 1.0.26 apply.
+- A battery device whose wake-up interval could not be read in the interview gets this controller as the destination of its
+  wake-up notifications when it is next seen awake. The interval is never guessed.
+- Lifelines: a device class can ask for an association with endpoint 0 (`DeviceAssociation.EndpointOnly`), and the endpoint
+  association on the root no longer replaces a node association that the class asks for.
+- Locks with User Code CC:
+  - When a change was sent and reading it back failed, the result is `ErrorUnknown`, not an error that reads as "nothing happened".
+  - Deleting all codes without Supervision reads one known code back before it counts as done.
+  - Reading all users forgets the stored ones that a lock with bulk reports no longer has.
+- A damaged network cache or names file gives its error instead of an exception at start.
+- A handler of `JoinNetworkFinished`, `NetworkJoined`, `NetworkLeft` or `LeavingNetworkFailed` that throws no longer stops the rest.
+
+- **Door Lock:** a target mode of 256 wrapped to 0 and unlocked the door. Values out of range are refused, here and in
+  all other classes. Lock settings can be written.
+- **Notification:** the lock state follows Access Control events, "idle" resets only what is active, and "all user codes
+  deleted" clears the stored codes.
+- **Central Scene and Entry Control:** repeated commands are raised once. A held key whose release got lost is released.
+- **Thermostat and Humidity setpoints:** a value was always sent as Celsius; it goes out in the unit the device uses.
+- **Protection:** setting one of `local` and `rf` reset the other, and timeouts in minutes were off by one.
+- **User Code and User Credential:** codes are read again after an incomplete walk, and removed users disappear.
+- **Configuration:** versions 1 and 2 keep the size of a parameter.
+- **Switches:** 255 ("last level") is sent as 255 and not stored as a level.
+- A command that a device works on for long, like moving a blind, no longer blocks the commands to other nodes.
+- **Long Range:** the stick was never switched to 16-bit node IDs, so commands to Long Range nodes went to a wrong ID. It is
+  switched at every start in a Long Range region, and again after the stick restarted on its own.
+- A stick without its own protocol version (500 series) did not answer when a node asked the controller for its version.
+- **Interviews that were cut off** (the application stopped, the stick was unplugged, the node stopped answering) marked the
+  node as complete, with the missing values never read. They continue later now. A node that was affected needs a new interview
+  (`reinterviewOnStart`).
+- When a battery device did not report its wake-up interval during the interview, 6 hours were written to it. It is asked three
+  times now, and then left as it is.
+- S2 nodes were asked without encryption for command classes they also support without it, and the plain answer was dropped.
+- An S2 key exchange with a public key that gives a predictable secret is refused.
+- Long Range nodes get frames up to their own maximum size, and a frame just too long for an explorer frame is sent without it.
+- A busy node is asked again after the time it names; a node that rejects a command gives an error at once.
+- After a reconnect, the health, polling and refresh loops of the old connection stop.
+- Many smaller differences in optional fields, reserved values and stored states.
+
 ## 5.0 dependency updates (December 2026)
 
 - Upgrade System.IO.Ports from 11.0.0 to 11.0.1.
@@ -100,8 +247,8 @@ comes from JSON device files that the application supplies.
     series), `FirmwareUpdateNVM`.
   - `ZWaveDriver.BackupNvmRawAsync` and `RestoreNvmRawAsync` (destructive), with chunked transfer and progress; the
     radio is off meanwhile and the controller restarts afterwards. The low-level `ExternalNvm*` methods are public too.
-  - `ZWaveDriver.FirmwareUpdateOtw500Async`: OTW update of 500-series controllers. 700/800-series OTW through the
-    bootloader and NVM content conversion (zwave-js `nvmedit`) are not included.
+  - `ZWaveDriver.FirmwareUpdateOtw500Async`: OTW update of 500-series controllers. See above for the
+    700/800 series.
 
 - **Network maintenance:**
   - `ZWaveDriver.RequestNodeNeighborUpdateAsync`, `GetNodeNeighborsAsync` and `RebuildNodeRoutesAsync`.

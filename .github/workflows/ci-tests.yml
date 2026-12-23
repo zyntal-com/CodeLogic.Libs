@@ -62,6 +62,10 @@ jobs:
       - name: Run the CL.Data learning-path tutorial
         run: dotnet run --project samples/Data.Tutorial -c Release -p:CodeLogicFromNuGet=true
 
+      # It needs a stick to run.
+      - name: Build the Z-Wave home automation sample
+        run: dotnet build samples/ZWave.HomeAutomation -c Release -p:CodeLogicFromNuGet=true
+
       - name: Verify SQLite reflection mapping
         env:
           CL_DATA_FORCE_REFLECTION: '1'

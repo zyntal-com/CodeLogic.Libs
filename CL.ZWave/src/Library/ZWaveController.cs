@@ -4,6 +4,7 @@ using CL.ZWave.Devices;
 using CL.ZWave.Driver;
 using CL.ZWave.Nodes;
 using CL.ZWave.Serial.Host;
+using CL.ZWave.Serial.Modes;
 using CL.ZWave.Transport;
 using CodeLogic.Core.Events;
 using CodeLogic.Core.Logging;
@@ -21,18 +22,19 @@ namespace CL.ZWave.Library;
 /// Each controller has its own folder in the library's data directory (<c>&lt;name&gt;/keys.json</c> and the network
 /// cache), because each one is a separate network with its own keys.
 /// </remarks>
-public sealed class ZWaveController : IAsyncDisposable
+public sealed partial class ZWaveController : IAsyncDisposable
 {
     private readonly SemaphoreSlim _connectLock = new(1, 1);
     private readonly ObservableLogger _log;
     private readonly IEventBus? _events;
     private readonly Func<InclusionUserCallbacks?> _callbacks;
     private readonly Func<IReadOnlyList<DeviceDefinition>> _devices;
-    private readonly Devices.Files.DeviceRepository _repository;
+    private readonly Func<(IReadOnlyList<DeviceDefinition> Devices, DeviceDefinition? Default)> _catalog;
     private SerialApiHost? _host;
     private ZWaveDriver? _driver;
     private CancellationTokenSource? _cts;
     private Task? _background;
+    private CancellationTokenSource? _connection;
     private string? _lastError;
 
     /// <summary>Creates the controller service. Nothing connects before <see cref="StartAsync"/>.</summary>
@@ -43,11 +45,13 @@ public sealed class ZWaveController : IAsyncDisposable
     /// <param name="events">Event bus for the published events, or null.</param>
     /// <param name="inclusionCallbacks">Supplies default S2 inclusion callbacks when the driver is created.</param>
     /// <param name="devices">Supplies the application's device handlers when the driver is created.</param>
-    /// <param name="repository">The device files, or null for none.</param>
+    /// <param name="catalog">Supplies the device collection and the default device when the driver is created.</param>
     /// <param name="logsDirectory">Where the serial log file goes when <see cref="ZWaveControllerConfig.SerialLog"/> is on; null for no file.</param>
+    /// <param name="objects">The objects of the home, or null for its own, kept in <paramref name="dataDirectory"/>.</param>
     public ZWaveController(ZWaveControllerConfig config, ZWaveKeyStore keys, string dataDirectory, ILogger? logger = null, IEventBus? events = null,
         Func<InclusionUserCallbacks?>? inclusionCallbacks = null, Func<IReadOnlyList<DeviceDefinition>>? devices = null,
-        Devices.Files.DeviceRepository? repository = null, string? logsDirectory = null)
+        Func<(IReadOnlyList<DeviceDefinition> Devices, DeviceDefinition? Default)>? catalog = null, string? logsDirectory = null,
+        CL.ZWave.Home.HomeObjects? objects = null)
     {
         ArgumentNullException.ThrowIfNull(config);
         ArgumentNullException.ThrowIfNull(keys);
@@ -58,7 +62,10 @@ public sealed class ZWaveController : IAsyncDisposable
         _events = events;
         _callbacks = inclusionCallbacks ?? (() => null);
         _devices = devices ?? (() => []);
-        _repository = repository ?? Devices.Files.DeviceRepository.Empty;
+        _catalog = catalog ?? (() => ([], GenericDevice.CatalogEntry));
+        Objects = objects ?? new CL.ZWave.Home.HomeObjects();
+        if (objects is null && Objects.Load(Path.Combine(dataDirectory, CL.ZWave.Home.HomeObjects.FileName)) is var loaded && loaded.IsFailure) _log.Error(loaded.Error!.Message);
+        Objects.Changed += DevicesChanged;
         if (config.SerialLog && logsDirectory is not null)
         {
             _serialLog = new CodeLogic.Core.Logging.Logger($"zwave-serial-{config.Name}", logsDirectory, LogLevel.Trace,
@@ -120,8 +127,8 @@ public sealed class ZWaveController : IAsyncDisposable
     /// <summary>The driver while the controller is connected, else null.</summary>
     public ZWaveDriver? Driver => _driver;
 
-    /// <summary>Whether the controller is connected and started.</summary>
-    public bool IsConnected => _driver is not null && _host is not null;
+    /// <summary>Whether the controller is connected and started. False in bootloader mode (see <see cref="Mode"/>).</summary>
+    public bool IsConnected => _host is not null && _driver is { Mode: SerialMode.SerialApi };
 
     /// <summary>The last connection error, if any.</summary>
     public string? LastError => _lastError;
@@ -159,7 +166,11 @@ public sealed class ZWaveController : IAsyncDisposable
     }
 
     /// <inheritdoc/>
-    public async ValueTask DisposeAsync() => await StopAsync().ConfigureAwait(false);
+    public async ValueTask DisposeAsync()
+    {
+        Objects.Changed -= DevicesChanged; // they live longer
+        await StopAsync().ConfigureAwait(false);
+    }
 
     /// <summary>Healthy when connected; Degraded with dead nodes or a long queue; Unhealthy when not connected.</summary>
     public HealthStatus Health()
@@ -167,6 +178,7 @@ public sealed class ZWaveController : IAsyncDisposable
         if (!Config.IsConfigured) return HealthStatus.Degraded($"{Name}: no port or TCP host configured");
         var driver = _driver;
         if (driver is null) return HealthStatus.Unhealthy($"{Name}: not connected: {_lastError ?? "starting"}");
+        if (ModeHealth(driver) is { } unusable) return unusable;
         var nodes = driver.Nodes.Values.Where(n => n.Id != driver.Context.OwnNodeId).ToList();
         var dead = nodes.Where(n => n.Status == NodeStatus.Dead).Select(n => n.Id).ToList();
         var summary = $"{Name}: home {driver.Context.HomeId:X8}, {nodes.Count} node(s), {nodes.Count(n => n.IsReady)} ready";
@@ -179,29 +191,56 @@ public sealed class ZWaveController : IAsyncDisposable
     public Task<Result> SetValueAsync(ushort nodeId, ValueId valueId, object? value, ValueSetOptions? options = null, CancellationToken cancellationToken = default) =>
         _driver is { } d ? d.SetValueAsync(nodeId, valueId, value, options, cancellationToken) : Task.FromResult<Result>(NotConnected());
 
-    /// <summary>Refreshes a value from the node (see <see cref="ZWaveDriver.PollValueAsync"/>).</summary>
+    /// <summary>Sets a value on several nodes with as few radio frames as possible (see <see cref="ZWaveDriver.SetGroupValueAsync"/>).</summary>
+    /// <param name="nodeIds">The nodes; null for every node of the network.</param>
+    /// <param name="valueId">The value; the target value of Basic reaches all kinds of devices.</param>
+    /// <param name="value">The new value.</param>
+    /// <param name="options">Options, e.g. the transition duration.</param>
+    /// <param name="cancellationToken">Stops sending.</param>
+    /// <returns>What happened per node.</returns>
+    public async Task<Result<GroupSendResult>> SetGroupValueAsync(IEnumerable<ushort>? nodeIds, ValueId valueId, object? value, ValueSetOptions? options = null,
+        CancellationToken cancellationToken = default)
+    {
+        if (_driver is not { } d) return NotConnected();
+        var group = nodeIds is null ? d.GetBroadcastGroup() : d.GetMulticastGroup(nodeIds);
+        return group.IsFailure ? group.Error! : await d.SetGroupValueAsync(group.Value!, valueId, value, options, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Refreshes a value from the node (see <see cref="ZWaveDriver.PollValueAsync(ushort, ValueId, CancellationToken)"/>).</summary>
     public Task<Result<object?>> PollValueAsync(ushort nodeId, ValueId valueId, CancellationToken cancellationToken = default) =>
         _driver is { } d ? d.PollValueAsync(nodeId, valueId, cancellationToken) : Task.FromResult<Result<object?>>(NotConnected());
 
-    /// <summary>
-    /// What an application shows for a node: the views of its app file resolved against its values, or a generic view
-    /// (see <see cref="Devices.Views.ViewBuilder"/>).
-    /// </summary>
+    /// <summary>The device of a node: a known device, or a <see cref="GenericDevice"/>.</summary>
+    /// <param name="nodeId">The node.</param>
+    public Result<Device> GetDevice(ushort nodeId) => _driver is { } d ? d.GetDevice(nodeId) : NotConnected();
+
+    /// <summary>What an application shows for a node: the views of its device, or a generic view made from its values.</summary>
+    /// <param name="nodeId">The node.</param>
     public Result<Devices.Views.NodeView> GetViews(ushort nodeId)
     {
-        if (_driver is not { } d) return NotConnected();
-        return d.Nodes.TryGetValue(nodeId, out var node)
-            ? Devices.Views.ViewBuilder.Build(node)
-            : Error.NotFound(ZWaveErrors.PayloadInvalid, $"Node {nodeId} is not in the network of '{Name}'.");
+        var device = GetDevice(nodeId);
+        return device.IsFailure ? device.Error! : Devices.Views.ViewBuilder.Build(device.Value!);
     }
 
-    /// <summary>Runs a widget action: a value write or read, or a feature action (see <see cref="Devices.Views.WidgetActions"/>).</summary>
-    public Task<Result<object?>> InvokeAsync(ushort nodeId, Devices.Views.WidgetAction action, CancellationToken cancellationToken = default) =>
-        _driver is { } d ? Devices.Views.WidgetActions.InvokeAsync(d, nodeId, action, cancellationToken) : Task.FromResult<Result<object?>>(NotConnected());
+    /// <summary>Runs what a widget asks for: a value write or read, or a function of the device.</summary>
+    /// <param name="nodeId">The node.</param>
+    /// <param name="action">What to do.</param>
+    /// <param name="cancellationToken">Cancels waiting.</param>
+    public Task<Result<object?>> InvokeAsync(ushort nodeId, Devices.Views.WidgetAction action, CancellationToken cancellationToken = default)
+    {
+        var device = GetDevice(nodeId);
+        return device.IsFailure ? Task.FromResult<Result<object?>>(device.Error!) : Devices.Views.WidgetActions.InvokeAsync(device.Value!, action, cancellationToken);
+    }
+
+    /// <summary>The users and credentials of a lock or keypad (see <see cref="ZWaveDriver.GetAccessControl"/>).</summary>
+    /// <param name="nodeId">The node.</param>
+    /// <param name="endpoint">The endpoint.</param>
+    public Result<CL.ZWave.AccessControl.AccessControlApi> GetAccessControl(ushort nodeId, byte endpoint = 0) =>
+        _driver is { } d ? d.GetAccessControl(nodeId, endpoint) : NotConnected();
 
     /// <summary>Saves the network cache now.</summary>
     public async Task<Result> SaveCacheAsync(CancellationToken cancellationToken = default) =>
-        _driver is { } d ? await d.SaveCacheAsync(CachePath(d), cancellationToken).ConfigureAwait(false) : NotConnected();
+        _driver is { Identity: not null } d ? await d.SaveCacheAsync(CachePath(d), cancellationToken).ConfigureAwait(false) : NotConnected();
 
     private Error NotConnected() => Error.Unavailable(ZWaveErrors.NotConnected, $"Z-Wave controller '{Name}' is not connected.");
 
@@ -213,10 +252,10 @@ public sealed class ZWaveController : IAsyncDisposable
         try
         {
             if (_driver is not null) return Result.Success();
-            IZWaveTransport transport = string.IsNullOrWhiteSpace(Config.Port)
+            IZWaveTransport transport = TransportFactory is { } factory ? factory() : string.IsNullOrWhiteSpace(Config.Port)
                 ? new TcpTransport(Config.TcpHost.Trim(), Config.TcpPort)
                 : new SerialPortTransport(Config.Port.Trim());
-            var host = new SerialApiHost(transport, logger: _log);
+            var host = new SerialApiHost(transport, HostTimeouts, _log);
             host.FrameTraced += OnSerialTrace;
             var started = await host.StartAsync(ct).ConfigureAwait(false);
             if (started.IsFailure)
@@ -225,42 +264,80 @@ public sealed class ZWaveController : IAsyncDisposable
                 _lastError = started.Error!.Message;
                 return started;
             }
+            var catalog = _catalog();
             var driver = new ZWaveDriver(host, new ZWaveDriverOptions
             {
+                Name = Name,
+                Objects = Objects,
                 NetworkKeys = Keys.NetworkKeys,
                 LongRangeNetworkKeys = Keys.LongRangeKeys,
+                LearnModePrivateKey = Keys.LearnModePrivateKey,
                 ReportTimeout = TimeSpan.FromMilliseconds(Config.ReportTimeoutMs),
                 MaxSendAttempts = Config.SendAttempts,
                 InclusionUserCallbacks = _callbacks(),
                 Devices = _devices(),
-                DeviceRepository = _repository,
+                CatalogDevices = catalog.Devices,
+                DefaultDevice = catalog.Default,
+                RefreshStaleValues = Config.RefreshStaleValues,
+                LookupUserIdInNotificationEvents = Config.LookupUserIdInNotificationEvents,
+                BootloaderMode = EffectiveBootloaderMode,
             }, _log);
             driver.CommandTraced += OnSerialTrace;
             var identity = await driver.StartAsync(ct).ConfigureAwait(false);
+            if (identity.IsSuccess) identity = UseJoinedKeys(driver);
             if (identity.IsFailure)
             {
                 await driver.DisposeAsync().ConfigureAwait(false);
                 await host.DisposeAsync().ConfigureAwait(false);
                 _lastError = identity.Error!.Message;
+                ReportStuckInBootloader(identity.Error!);
                 return identity;
             }
             Wire(driver);
             _host = host;
             _driver = driver;
             _lastError = null;
+            _stuckReported = false;
+            if (driver.Mode != SerialMode.SerialApi)
+            {
+                OnConnectedInOtherMode(driver);
+                return Result.Success();
+            }
+            _firmwareUpdateFailed = false;
             if (Config.UseCache)
             {
                 var cache = await driver.LoadCacheAsync(CachePath(driver), ct).ConfigureAwait(false);
                 if (cache.IsFailure) _log.Warning($"Z-Wave {Name}: network cache ignored: {cache.Error!.Message}");
             }
+            LoadNames(driver);
+            foreach (var n in driver.Nodes.Values.Where(n => n.IsReady)) Guard(() => Remember(driver, n));
+            if (Config.DevicesFile) await WriteDevicesFileAsync().ConfigureAwait(false);
             var count = driver.Identity!.AllNodeIds.Count();
             _log.Info($"Z-Wave {Name}: controller ready, home {driver.Context.HomeId:X8}, node {driver.Context.OwnNodeId}, {count} node(s)");
             _events?.Publish(new ZWaveControllerReadyEvent(Name, driver.Context.HomeId, driver.Context.OwnNodeId, count));
+            // What runs in the background belongs to this connection; the next one starts its own.
+            _connection = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            var work = _connection.Token;
             // The refresh covers the nodes that are interviewed already (the interview reads the others), at the lowest priority.
-            if (Config.HealthMinutes > 0) _ = Task.Run(() => driver.RunHealthChecksAsync(TimeSpan.FromMinutes(Config.HealthMinutes), ct), CancellationToken.None);
-            if (Config.Polling) _ = Task.Run(() => driver.RunPollingAsync(Math.Clamp(Config.PollsPerMinute, 1, 60), ct), CancellationToken.None);
-            if (Config.RefreshOnConnect && !(Config.ReinterviewOnStart && !_reinterviewed)) _ = Task.Run(() => RefreshOnConnectAsync(driver, ct), CancellationToken.None);
-            if (Config.InterviewOnStart || Config.ReinterviewOnStart) _ = Task.Run(() => InterviewAsync(driver, ct, Config.ReinterviewOnStart && !_reinterviewed), CancellationToken.None);
+            if (Config.HealthMinutes > 0) _ = Task.Run(() => driver.RunHealthChecksAsync(TimeSpan.FromMinutes(Config.HealthMinutes), work), CancellationToken.None);
+            if (Config.AdvertiseNodeInformation)
+            {
+                var nif = await driver.SetControllerNodeInformationAsync(work).ConfigureAwait(false);
+                if (nif.IsFailure) _log.Warning($"Z-Wave {Name}: the controller's node information was not set: {nif.Error!.Message}");
+            }
+            if (Config.RefreshStaleValues) _ = Task.Run(() => driver.RunStaleRefreshAsync(work), CancellationToken.None);
+            if (Config.Polling) _ = Task.Run(() => driver.RunPollingAsync(Math.Clamp(Config.PollsPerMinute, 1, 60), work), CancellationToken.None);
+            if (Config.RefreshOnConnect && !(Config.ReinterviewOnStart && !_reinterviewed)) _ = Task.Run(() => RefreshOnConnectAsync(driver, work), CancellationToken.None);
+            if (Config.RefreshOnConnect)
+            {
+                _ = Task.Run(async () =>
+                {
+                    try { await driver.ReadMissingFirmwareAsync(node => { DevicesChanged(); if (Config.UseCache) _ = SaveCacheAsync(); }, work).ConfigureAwait(false); await ReadNewSettingsAsync(driver, work).ConfigureAwait(false); }
+                    catch (OperationCanceledException) { }
+                    catch (Exception ex) when (ex is not OutOfMemoryException) { _log.Error($"Z-Wave {Name}: reading what is new about the devices failed", ex); }
+                }, CancellationToken.None);
+            }
+            if (Config.InterviewOnStart || Config.ReinterviewOnStart) _ = Task.Run(() => InterviewAsync(driver, work, Config.ReinterviewOnStart && !_reinterviewed), CancellationToken.None);
             return Result.Success();
         }
         finally
@@ -271,7 +348,21 @@ public sealed class ZWaveController : IAsyncDisposable
 
     private void Wire(ZWaveDriver driver)
     {
+        driver.ControllerAssociationsChanged += () =>
+        {
+            if (Config.UseCache) _ = SaveCacheAsync();
+        };
+        driver.JoinNetworkFinished += r => OnJoinNetworkFinished(driver, r);
+        WireDevices(driver);
+        driver.NodeAdded += _ => DevicesChanged();
+        driver.NodeRemoved += _ => DevicesChanged();
+        driver.NodeReady += _ => DevicesChanged();
         if (_events is not { } events) return;
+        driver.NetworkLeft += () => events.Publish(new ZWaveNetworkLeftEvent(Name, true));
+        driver.LeavingNetworkFailed += () => events.Publish(new ZWaveNetworkLeftEvent(Name, false));
+        driver.ModeChanged += m => events.Publish(new ZWaveControllerModeEvent(Name, m, driver.Host.Bootloader?.Version));
+        driver.ControllerFirmwareUpdateProgressed += p => events.Publish(new ZWaveControllerFirmwareProgressEvent(Name, p.SentFragments, p.TotalFragments, p.Progress));
+        driver.ControllerFirmwareUpdateFinished += r => events.Publish(new ZWaveControllerFirmwareFinishedEvent(Name, r));
         driver.ValueChanged += e => events.Publish(new ZWaveValueChangedEvent(Name, e.Node.Id, e.Id, e.PreviousValue, e.Value, e.Source));
         driver.ValueConfirmed += e => events.Publish(new ZWaveValueConfirmedEvent(Name, e.Node.Id, e.Id, e.Value, e.Source));
         driver.NodeRoutesChanged += n => events.Publish(new ZWaveNodeRoutesChangedEvent(Name, n.Id));
@@ -280,10 +371,13 @@ public sealed class ZWaveController : IAsyncDisposable
         driver.HealProgressed += e => events.Publish(new ZWaveHealProgressEvent(Name, e.Done, e.Total, e.NodeId, e.Status?.ToString(), e.Message));
         driver.NodeRefreshed += e => events.Publish(new ZWaveNodeRefreshedEvent(Name, e.Node.Id, e.Success, e.Error?.Message));
         driver.ValueNotification += e => events.Publish(new ZWaveValueNotificationEvent(Name, e.Node.Id, e.Id, e.Value));
+        driver.NodeNotification += e => events.Publish(new ZWaveNodeNotificationEvent(Name, e.Node.Id, e.Endpoint, e.Name, e.Command));
+        driver.AccessControlChanged += e => events.Publish(new ZWaveAccessControlEvent(Name, e.Node.Id, e.Endpoint, e.Change));
+        driver.IdentifyRequested += n => events.Publish(new ZWaveIdentifyRequestedEvent(Name, n.Id));
         driver.NodeStatusChanged += (n, s) => events.Publish(new ZWaveNodeStatusEvent(Name, n.Id, s));
         driver.NodeAdded += r => events.Publish(new ZWaveNodeAddedEvent(Name, r.Node.Id, r.LowSecurity));
         driver.NodeRemoved += id => events.Publish(new ZWaveNodeRemovedEvent(Name, id));
-        driver.FeatureEvent += e => events.Publish(new ZWaveFeatureEvent(Name, e.Node.Id, e.Feature, e.Name, e.Data));
+        driver.DeviceEvent += e => events.Publish(new ZWaveDeviceEvent(Name, e.Node.Id, e.Name, e.Data, e.Source));
         driver.NodeReady += n =>
         {
             events.Publish(new ZWaveNodeReadyEvent(Name, n.Id));
@@ -377,6 +471,7 @@ public sealed class ZWaveController : IAsyncDisposable
             while (!ct.IsCancellationRequested)
             {
                 await Task.Delay(interval, ct).ConfigureAwait(false);
+                if (_restartingController) continue; // the port may close and the driver may be replaced meanwhile
                 if (_host is { IsRunning: false })
                 {
                     _lastError = "connection to the controller lost";
@@ -403,9 +498,16 @@ public sealed class ZWaveController : IAsyncDisposable
             var host = _host;
             _driver = null;
             _host = null;
+            if (_connection is { } connection)
+            {
+                _connection = null;
+                await connection.CancelAsync().ConfigureAwait(false);
+                connection.Dispose();
+            }
             if (driver is not null)
             {
-                if (saveCache && Config.UseCache)
+                // Without an identity (bootloader mode only) there is no network to save.
+                if (saveCache && Config.UseCache && driver.Identity is not null)
                 {
                     var saved = await driver.SaveCacheAsync(CachePath(driver)).ConfigureAwait(false);
                     if (saved.IsFailure) _log.Warning($"Z-Wave {Name}: {saved.Error!.Message}");

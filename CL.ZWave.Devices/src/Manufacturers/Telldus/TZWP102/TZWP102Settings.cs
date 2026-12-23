@@ -1,0 +1,144 @@
+namespace CL.ZWave.Devices.Telldus;
+
+// Parameters from the zwave-js device database (0x0176/tzwp-102.json), MIT license.
+
+/// <summary>The settings of the Telldus TZWP-102 plug-in switch.</summary>
+public class TZWP102Settings : DeviceSettings
+{
+    /// <summary>Creates the settings.</summary>
+    public TZWP102Settings()
+    {
+        OvercurrentProtection = Add(new DeviceSetting(1, nameof(OvercurrentProtection))
+        {
+            Label = "Overcurrent Protection",
+            Description = "If current exceeds 16A load will be switched off",
+            Default = 1,
+            IsUnsigned = true,
+            Options = new Dictionary<long, string> { [0] = "Disable", [1] = "Enable" },
+            OnlyOptions = true,
+        });
+        StateAfterPowerFailure = Add(new DeviceSetting(2, nameof(StateAfterPowerFailure))
+        {
+            Label = "State After Power Failure",
+            Description = "State of the switch when the power comes back.",
+            Default = 0,
+            Options = new Dictionary<long, string> { [0] = "Previous state", [1] = "Always on", [2] = "Always off" },
+            OnlyOptions = true,
+        });
+        StatusReports = Add(new DeviceSetting(3, nameof(StatusReports))
+        {
+            Label = "Send Status When Load Changes",
+            Description = "Send the switch state to the controller when it changes, also when switched by hand.",
+            Default = 1,
+            Options = new Dictionary<long, string> { [0] = "Disabled", [1] = "Send Basic Report", [2] = "Basic Report when load status not changed by Z-Wave" },
+            OnlyOptions = true,
+            Recommended = new(1, "Without status reports the switch state in CL.ZWave only changes when it is read."),
+        });
+        LedMode = Add(new DeviceSetting(4, nameof(LedMode))
+        {
+            Label = "Configure LED Mode",
+            Description = "What the LED shows.",
+            Default = 0,
+            Options = new Dictionary<long, string> { [0] = "The LED follows the load status", [1] = "When operating plug, the LED is lit for 5 seconds" },
+            OnlyOptions = true,
+        });
+        PowerChangeThreshold = Add(new DeviceSetting(16, nameof(PowerChangeThreshold))
+        {
+            Label = "Power Consumption Reports: Change Threshold",
+            Description = "Send a power report when the power changes by this many watts (0: off).",
+            Size = 2,
+            Min = 0,
+            Max = 2500,
+            Default = 50,
+            Unit = "W",
+            Options = new Dictionary<long, string> { [0] = "Disabled" },
+            Recommended = new(10, "The power follows the load within 10 W."),
+        });
+        PowerChangePercentage = Add(new DeviceSetting(17, nameof(PowerChangePercentage))
+        {
+            Label = "Power Consumption Reports: Relative Change Threshold",
+            Description = "Send a power report when the power changes by this percentage (0: off).",
+            Min = 0,
+            Max = 100,
+            Default = 10,
+            Unit = "%",
+            Options = new Dictionary<long, string> { [0] = "Disabled" },
+        });
+        PowerReportInterval = Add(new DeviceSetting(101, nameof(PowerReportInterval))
+        {
+            Label = "Power (W) Report Interval",
+            Description = "Seconds between power (W) reports: 5 to 2678400 (31 days), or 0 (off).",
+            Size = 4,
+            Min = 0,
+            Max = 2678400,
+            Default = 600,
+            Unit = "seconds",
+            Options = new Dictionary<long, string> { [0] = "Disabled" },
+            Recommended = new(300, "The power is at most 5 minutes old, besides the change reports."),
+        });
+        EnergyReportInterval = Add(new DeviceSetting(102, nameof(EnergyReportInterval))
+        {
+            Label = "Energy (kWh) Report Interval",
+            Description = "Seconds between energy (kWh) reports: 5 to 2678400 (31 days), or 0 (off).",
+            Size = 4,
+            Min = 0,
+            Max = 2678400,
+            Default = 3600,
+            Unit = "seconds",
+            Options = new Dictionary<long, string> { [0] = "Disabled" },
+            Recommended = new(600, "The energy meter is at most 10 minutes old."),
+        });
+        VoltageReportInterval = Add(new DeviceSetting(103, nameof(VoltageReportInterval))
+        {
+            Label = "Voltage (V) Report Interval",
+            Description = "Seconds between voltage (V) reports: 5 to 2678400 (31 days), or 0 (off).",
+            Size = 4,
+            Min = 0,
+            Max = 2678400,
+            Default = 0,
+            Unit = "seconds",
+            Options = new Dictionary<long, string> { [0] = "Disabled" },
+        });
+        CurrentReportInterval = Add(new DeviceSetting(104, nameof(CurrentReportInterval))
+        {
+            Label = "Current (A) Report Interval",
+            Description = "Seconds between current (A) reports: 5 to 2678400 (31 days), or 0 (off).",
+            Size = 4,
+            Min = 0,
+            Max = 2678400,
+            Default = 0,
+            Unit = "seconds",
+            Options = new Dictionary<long, string> { [0] = "Disabled" },
+        });
+    }
+
+    /// <summary>If current exceeds 16A load will be switched off.</summary>
+    public DeviceSetting OvercurrentProtection { get; }
+
+    /// <summary>State of the switch when the power comes back.</summary>
+    public DeviceSetting StateAfterPowerFailure { get; }
+
+    /// <summary>Send the switch state to the controller when it changes, also when switched by hand.</summary>
+    public DeviceSetting StatusReports { get; }
+
+    /// <summary>What the LED shows.</summary>
+    public DeviceSetting LedMode { get; }
+
+    /// <summary>Send a power report when the power changes by this many watts (0: off).</summary>
+    public DeviceSetting PowerChangeThreshold { get; }
+
+    /// <summary>Send a power report when the power changes by this percentage (0: off).</summary>
+    public DeviceSetting PowerChangePercentage { get; }
+
+    /// <summary>Seconds between power (W) reports: 5 to 2678400 (31 days), or 0 (off).</summary>
+    public DeviceSetting PowerReportInterval { get; }
+
+    /// <summary>Seconds between energy (kWh) reports: 5 to 2678400 (31 days), or 0 (off).</summary>
+    public DeviceSetting EnergyReportInterval { get; }
+
+    /// <summary>Seconds between voltage (V) reports: 5 to 2678400 (31 days), or 0 (off).</summary>
+    public DeviceSetting VoltageReportInterval { get; }
+
+    /// <summary>Seconds between current (A) reports: 5 to 2678400 (31 days), or 0 (off).</summary>
+    public DeviceSetting CurrentReportInterval { get; }
+}

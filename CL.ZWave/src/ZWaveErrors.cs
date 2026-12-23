@@ -62,6 +62,24 @@ public static class ZWaveErrors
     public const string NodeTimeout = "zwave.node_timeout";
     /// <summary>The network cache is missing parts, corrupt or from another network.</summary>
     public const string CacheInvalid = "zwave.cache_invalid";
+
+    /// <summary>The code of a device failed.</summary>
+    public const string DeviceFailed = "zwave.device_failed";
+
+    /// <summary>There is no device with that name or number.</summary>
+    public const string DeviceNotFound = "zwave.device_not_found";
+
+    /// <summary>There is no object of the home with that name or number, or several.</summary>
+    public const string ObjectNotFound = "zwave.object_not_found";
+
+    /// <summary>An object of the home cannot be like that, or could not be saved.</summary>
+    public const string ObjectInvalid = "zwave.object_invalid";
+
+    /// <summary>The names of the devices could not be saved, or are not valid.</summary>
+    public const string NamesInvalid = "zwave.names_invalid";
+
+    /// <summary>The file with the devices could not be written.</summary>
+    public const string DevicesFileFailed = "zwave.devices_file_failed";
     /// <summary>The key file cannot be read, written or has an invalid key.</summary>
     public const string KeysInvalid = "zwave.keys_invalid";
     /// <summary>A node did not send a nonce.</summary>
@@ -116,6 +134,9 @@ public static class ZWaveErrors
     /// <summary>Joining another network (learn mode) is not permitted, failed or is not running. Kind: <see cref="ConflictError"/>.</summary>
     public const string JoinNetworkFailed = "zwave.join_network_failed";
 
+    /// <summary>Leaving the network (learn mode) is not permitted, failed or is not running. Kind: <see cref="ConflictError"/>.</summary>
+    public const string LeaveNetworkFailed = "zwave.leave_network_failed";
+
     /// <summary>A firmware file is not in a supported format or is damaged (also: encrypted formats, which are not supported). Kind: <see cref="ValidationError"/>.</summary>
     public const string FirmwareFileInvalid = "zwave.firmware_file_invalid";
 
@@ -140,9 +161,33 @@ public static class ZWaveErrors
     /// <summary>NVM data to restore does not match the controller's NVM size. Kind: <see cref="ValidationError"/>.</summary>
     public const string NvmSizeMismatch = "zwave.nvm_size_mismatch";
 
+    /// <summary>NVM data is not a Z-Wave controller NVM, or is damaged. Kind: <see cref="ValidationError"/>.</summary>
+    public const string NvmInvalid = "zwave.nvm_invalid";
+
+    /// <summary>NVM data has a version that cannot be read or converted, or the NVM cannot hold the value. Kind: <see cref="ValidationError"/>.</summary>
+    public const string NvmNotSupported = "zwave.nvm_not_supported";
+
+    /// <summary>A file or value is not in the NVM. Kind: <see cref="NotFoundError"/>.</summary>
+    public const string NvmObjectNotFound = "zwave.nvm_object_not_found";
+
+    /// <summary>The NVM has no room for the files to write. Kind: <see cref="ConflictError"/>.</summary>
+    public const string NvmNoSpace = "zwave.nvm_no_space";
+
+    /// <summary>An NVM model or its JSON has values that cannot be written to an NVM. Kind: <see cref="ValidationError"/>.</summary>
+    public const string NvmModelInvalid = "zwave.nvm_model_invalid";
+
     /// <summary>A controller firmware update (OTW) failed, e.g. the written image has an invalid CRC. Kind: <see cref="ConflictError"/>.</summary>
     public const string OtwFailed = "zwave.otw_failed";
 
     /// <summary>The controller did not come back after a soft reset. Kind: <see cref="UnavailableError"/>.</summary>
     public const string ControllerRestartFailed = "zwave.controller_restart_failed";
+
+    /// <summary>The module does not talk Serial API now: it is in its bootloader, or runs an end device firmware. Kind: <see cref="ConflictError"/>.</summary>
+    public const string WrongMode = "zwave.wrong_mode";
+
+    /// <summary>The controller stays in its bootloader because it has no working firmware. Kind: <see cref="UnavailableError"/>.</summary>
+    public const string StuckInBootloader = "zwave.stuck_in_bootloader";
+
+    /// <summary>The controller did not show its bootloader menu. Kind: <see cref="TimeoutError"/>.</summary>
+    public const string BootloaderTimeout = "zwave.bootloader_timeout";
 }

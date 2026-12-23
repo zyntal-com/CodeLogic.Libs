@@ -11,20 +11,21 @@ namespace CL.ZWave.Cc.Management;
 /// Ported from zwave-js cc/src/lib/utils.ts (<c>getLifelineGroupIds</c>, <c>configureLifelineAssociations</c>), without
 /// device config: group 1 is the lifeline when the node supports Z-Wave Plus Info, or when AGI reports the "General:
 /// Lifeline" profile for group 1. Not ported: lifeline groups and the node/multi channel strategy from device config
-/// files, and the last fallback for endpoints (a multi channel association on the root device), which needs to
-/// address the root from an endpoint interview.
+/// files.
 /// </remarks>
 public static class AssociationLifeline
 {
     /// <summary>
-    /// The lifeline groups: those of the node's device file, else by spec defaults: group 1 when the node supports
+    /// The lifeline groups: those of the node's device handler, and by spec defaults group 1 when the node supports
     /// Z-Wave Plus Info (zwave-js <c>getLifelineGroupIds</c>).
     /// </summary>
     public static IReadOnlyList<int> LifelineGroupIds(ICcInterviewContext ctx)
     {
         ArgumentNullException.ThrowIfNull(ctx);
-        if (ctx.Device?.LifelineGroups is { Count: > 0 } fromFile) return fromFile;
-        return ctx.Supports(CommandClasses.ZWavePlusInfo) ? [1] : [];
+        // Z-Wave Plus is a property of the node: endpoints may leave the CC out (zwave-js asks the root device).
+        IReadOnlyList<int> standard = ctx.Supports(CommandClasses.ZWavePlusInfo)
+            || (ctx.EndpointIndex > 0 && ctx.CcContext.GetSupportedVersion(ctx.NodeId, 0, CommandClasses.ZWavePlusInfo) > 0) ? [1] : [];
+        return ctx.Device?.LifelineGroups is { Count: > 0 } known ? [.. known.Union(standard).Order()] : standard;
     }
 
     /// <summary>
@@ -67,9 +68,9 @@ public static class AssociationLifeline
         foreach (var group in lifelineGroups)
         {
             var groupSupportsMultiChannel = group <= mcGroupCount;
-            var mustUseNodeAssociation = !groupSupportsMultiChannel || !nodeSupportsMultiChannel;
-            var mustUseMultiChannelAssociation = false;
-            if (groupSupportsMultiChannel && nodeSupportsMultiChannel && ep == 0)
+            var mustUseNodeAssociation = !groupSupportsMultiChannel || !nodeSupportsMultiChannel || ctx.Device?.UsesNodeAssociation(group) == true;
+            var mustUseMultiChannelAssociation = !mustUseNodeAssociation && ep == 0 && ctx.Device?.UsesEndpointAssociation(group) == true;
+            if (!mustUseNodeAssociation && !mustUseMultiChannelAssociation && ep == 0)
             {
                 // A multi channel device whose endpoints don't support associations needs an endpoint association on the root.
                 var others = ctx.EndpointIndexes.Where(e => e != 0).ToList();
@@ -168,12 +169,66 @@ public static class AssociationLifeline
                 }
             }
 
+            // Last try, for real Z-Wave Plus lifelines: an endpoint association on the root device. Endpoints are interviewed
+            // after the root, so this replaces what was set up there.
+            // Not when the root must have a plain node association: that one would be taken away here.
+            if (!hasLifeline && group == 1 && ctx.Root is { } root && root.Supports(CommandClasses.ZWavePlusInfo)
+                && nodeSupportsMultiChannel && root.Device?.UsesNodeAssociation(group) != true)
+                hasLifeline = await AssignOnRootAsync(root, group, ownNodeId, ct).ConfigureAwait(false);
+
             if (!hasLifeline) ctx.Log($"All attempts to assign lifeline group #{group} failed, skipping...");
         }
 
         // Remember that the association assignment was done.
         ctx.SetValue(AssociationCc.HasLifeline(ep), true);
         return Result.Success();
+    }
+
+    /// <summary>
+    /// Makes sure the controller is in the first group of the node that sends a command, when AGI says which one that is
+    /// and it is not the lifeline (zwave-js <c>assignLifelineIssueingCommand</c>).
+    /// </summary>
+    public static async Task AssignGroupSendingAsync(ICcInterviewContext ctx, CommandClasses cc, byte command, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(ctx);
+        var root = ctx.Root ?? ctx;
+        if (!root.Supports(CommandClasses.AssociationGroupInformation)) return;
+        if (AssociationGroupInfoCc.FindGroupsForIssuedCommand(root, cc, command) is not [var group, ..]) return;
+        var own = (byte)root.CcContext.OwnNodeId;
+        if (McDestinations(root, group).Any(d => d.NodeId == own)
+            || (AssociationCc.AllDestinationsCached(root.GetValue).TryGetValue(group, out var nodes) && nodes.Contains(own))) return;
+
+        root.Log($"Joining association group #{group} to receive {cc} commands...");
+        if (root.Supports(CommandClasses.Association) && AssociationCc.MaxNodesCached(root.GetValue, group) > 0)
+        {
+            await root.SendAsync(new AssociationSet(group, [own]), cancellationToken).ConfigureAwait(false);
+            await root.GetAsync(new AssociationGet(group), cancellationToken).ConfigureAwait(false);
+        }
+        else if (root.Supports(CommandClasses.MultiChannelAssociation) && MultiChannelAssociationCc.MaxNodesCached(root.GetValue, group) > 0)
+        {
+            await root.SendAsync(new MultiChannelAssociationSet(group, nodeIds: [own]), cancellationToken).ConfigureAwait(false);
+            await root.GetAsync(new MultiChannelAssociationGet(group), cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    private static async Task<bool> AssignOnRootAsync(ICcInterviewContext root, int group, byte ownNodeId, CancellationToken ct)
+    {
+        if (IsAssignedAsEndpointAssociation(root, group, ownNodeId)) return true;
+        if (!root.Supports(CommandClasses.MultiChannelAssociation)) return false;
+        root.Log($"Assigning lifeline group #{group} with a multi channel association on the root device...");
+        if (IsAssignedAsNodeAssociation(root, group, true, ownNodeId))
+        {
+            // A node association may be in the way, in either of the two command classes.
+            await root.SendAsync(new MultiChannelAssociationRemove(group, nodeIds: [ownNodeId]), ct).ConfigureAwait(false);
+            if (root.Supports(CommandClasses.Association))
+            {
+                await root.SendAsync(new AssociationRemove(group, [ownNodeId]), ct).ConfigureAwait(false);
+                await root.GetAsync(new AssociationGet(group), ct).ConfigureAwait(false);
+            }
+        }
+        await root.SendAsync(new MultiChannelAssociationSet(group, endpoints: [new EndpointAddress(ownNodeId, 0)]), ct).ConfigureAwait(false);
+        var report = await root.GetAsync(new MultiChannelAssociationGet(group), ct).ConfigureAwait(false);
+        return report.IsSuccess && report.Value!.Endpoints.Any(a => a.NodeId == ownNodeId && a.EndpointMask is null && a.Endpoint == 0);
     }
 
     private static IReadOnlyList<(byte NodeId, byte? Endpoint)> McDestinations(ICcInterviewContext ctx, int group) =>
