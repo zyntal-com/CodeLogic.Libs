@@ -77,6 +77,23 @@ public sealed class CredentialSlots(string id, int from, int to) : ZWaveFeature(
     /// <inheritdoc/>
     public string? LearnHint { get; init; }
 
+    private CodeUse? _lastUse;
+
+    /// <inheritdoc/>
+    public CodeUse? LastUse
+    {
+        get
+        {
+            var last = Volatile.Read(ref _lastUse);
+            // It may have been stored since, or its slot read.
+            if (last is { Slot: null, Text: { } text }) return Slots.FirstOrDefault(s => s.IsUsed == true && s.Text == text) is { } holds ? last with { Slot = holds.Number } : last;
+            return last is { Text: null, Slot: { } slot } && StoredCredential(slot) is { } held ? last with { Text = Format(held), Typed = TypedOf(held) } : last;
+        }
+    }
+
+    // Keys that were typed arrive as their characters; the number of a tag is any bytes.
+    private static string? TypedOf(byte[] code) => code.AsSpan().TrimEnd((byte)0) is { Length: > 0 } digits && !digits.ContainsAnyExceptInRange((byte)'0', (byte)'9') ? System.Text.Encoding.ASCII.GetString(digits) : null;
+
     private const byte AccessControl = ZWaveCapabilities.AccessControl;
 
     // The user ID in Access Control event parameters: one byte, or an embedded User Code Report (0x63 0x03 id ...).
@@ -99,6 +116,11 @@ public sealed class CredentialSlots(string id, int from, int to) : ZWaveFeature(
         if (command is NotificationReport { NotificationType: AccessControl } n && UserIdOf(n.RawEventParameters) is { } user && user >= From && user <= To)
         {
             var held = StoredCredential(user);
+            var key = n.NotificationEvent switch { ZWaveCapabilities.KeypadLock => ZWaveCapabilities.AwayKey, ZWaveCapabilities.KeypadUnlock => ZWaveCapabilities.HomeKey, _ => 0 };
+            Volatile.Write(ref _lastUse, new CodeUse(DateTimeOffset.UtcNow, user, held is null ? null : Format(held))
+            {
+                Typed = held is null ? null : TypedOf(held), Button = Device.All<IButtons>().Where(b => b.NeedsCode).SelectMany(b => b.Buttons).FirstOrDefault(b => b.Number == key)?.Label,
+            });
             RaiseEvent("credentialUsed", new { slot = user, @event = (int?)n.NotificationEvent, credential = held is null ? null : Format(held) });
             return false; // the generic notification handling still runs
         }
@@ -112,6 +134,7 @@ public sealed class CredentialSlots(string id, int from, int to) : ZWaveFeature(
             pending = _pendingRead;
             _pendingRead = null;
         }
+        Volatile.Write(ref _lastUse, new CodeUse(DateTimeOffset.UtcNow, null, Format(credential)) { Typed = TypedOf(credential) });
         pending?.TrySetResult(credential);
         CredentialRead?.Invoke(credential);
         var known = Slots.FirstOrDefault(s => StoredCredential(s.Number) is { } c && c.AsSpan().SequenceEqual(credential));

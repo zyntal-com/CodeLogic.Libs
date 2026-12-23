@@ -170,6 +170,8 @@ internal sealed class SimulatedSlots(SimulatedLink link) : ICodeSlots, IButtons,
     public IReadOnlyList<CodeSlot> Slots { get { lock (_stored) return [.. Enumerable.Range(1, 10).Select(n => new CodeSlot(n, _stored.ContainsKey(n), _stored.GetValueOrDefault(n)))]; } }
     public bool CanLearn => true;
     public string? LearnHint => null;
+    private CodeUse? _last;
+    public CodeUse? LastUse => _last is { Slot: null } l && Slots.FirstOrDefault(s => s.Text == l.Text) is { } now ? l with { Slot = now.Number } : _last;
 
     public async Task<Result<string>> ReadNextAsync(CancellationToken cancellationToken = default)
     {
@@ -182,6 +184,7 @@ internal sealed class SimulatedSlots(SimulatedLink link) : ICodeSlots, IButtons,
     {
         int slot;
         lock (_stored) slot = _stored.FirstOrDefault(s => s.Value == tag).Key;
+        _last = new CodeUse(DateTimeOffset.UtcNow, slot > 0 ? slot : null, tag) { Button = slot > 0 ? Buttons[key - 1].Label : null };
         if (slot > 0)
         {
             link.Notice("credentialUsed", new { slot });

@@ -56,12 +56,22 @@ public sealed class ThreeProductsTests : IDisposable
         Assert.Equal("wintop.learn.read", run.Step.Text.Key);
         mock.Send(new UserCodeReport(0, UserIdStatus.Enabled, Tag)); // Home and the tag
         await Until(run, s => s.Text.Key == "wintop.learn.store");
+        Assert.Equal((null, Convert.ToHexString(Tag)), (keypad.Slots.LastUse!.Slot, keypad.Slots.LastUse.Text)); // the wake-up code did not count
         mock.WakeUp(); // Home, 1, Enter
 
         var end = await run.Completion.WaitAsync(TimeSpan.FromSeconds(10));
         Assert.Equal((GuideOutcome.Done, 3), (end.Outcome, end.Data));
         Assert.Equal(Tag, memory[3].Code);
         Assert.True(keypad.Slots.Slots[2].IsUsed);
+        Assert.Equal(3, keypad.Slots.LastUse!.Slot); // now it is known
+
+        mock.Send(new CL.Domotics.Protocols.ZWave.Cc.Application.NotificationReport(0, 0, 6, 5, 0xFF, [2])); // Away and the tag in slot 2
+        for (var i = 0; i < 100 && keypad.Slots.LastUse!.Slot != 2; i++) await Task.Delay(20);
+        Assert.Equal((2, "Away", Convert.ToHexString(StoredTag)), (keypad.Slots.LastUse!.Slot, keypad.Slots.LastUse.Button, keypad.Slots.LastUse.Text));
+        mock.Send(new UserCodeReport(0, UserIdStatus.Enabled, (byte[])[0x34, 0x37, 0x31, 0x31, 0, 0, 0, 0, 0, 0])); // typed: 4711
+        for (var i = 0; i < 100 && keypad.Slots.LastUse!.Slot is not null; i++) await Task.Delay(20);
+        Assert.Equal("4711", keypad.Slots.LastUse!.Typed);
+        Assert.DoesNotContain(Convert.ToHexString(StoredTag), DeviceJson.Snapshot(keypad).ToJsonString(), StringComparison.Ordinal); // a secret stays out of what is written for others
     }
 
     [Fact]

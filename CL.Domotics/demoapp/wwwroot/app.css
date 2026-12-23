@@ -309,3 +309,9 @@ code { font-variant-ligatures: none; }
 .link-button { font: inherit; padding: 0; border: 0; background: none; color: var(--bs-primary-fg); text-decoration: underline; text-underline-offset: .2em; }
 .progress { --bs-progress-bg: var(--well); }
 .progress-bar { transition: width .4s; }
+
+/* ── The last key at a keypad ── */
+.key-box { display: grid; gap: .4rem; padding: .625rem .75rem; border-radius: .375rem; background: var(--well); }
+.key-box.is-new { background: var(--lamp-soft); }
+.key-text { font-size: .9375rem; color: inherit; background: none; padding: 0; overflow-wrap: anywhere; }
+.key-eye { width: 1.9rem; height: 1.9rem; flex: none; }

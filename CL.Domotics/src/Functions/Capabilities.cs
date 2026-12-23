@@ -255,6 +255,19 @@ public interface IButtons : IDeviceCapability
 /// <param name="Text">What is stored, as text, or null.</param>
 public sealed record CodeSlot(int Number, bool? IsUsed, string? Text);
 
+/// <summary>A tag or code that was shown to a device. <see cref="Text"/> is a secret: whoever has it can copy the tag.</summary>
+/// <param name="At">When.</param>
+/// <param name="Slot">The slot that holds it, or null when the device does not know it.</param>
+/// <param name="Text">The tag or code as text, for <see cref="ICodeSlots.StoreAsync"/>, or null when only the slot is known.</param>
+public sealed record CodeUse(DateTimeOffset At, int? Slot, string? Text)
+{
+    /// <summary>The key it was used with, e.g. Away, or null when the device does not tell.</summary>
+    public string? Button { get; init; }
+
+    /// <summary>The digits, when it was typed and is no tag; else null.</summary>
+    public string? Typed { get; init; }
+}
+
 /// <summary>Holds tags or codes that it accepts, e.g. a keypad with a tag reader.</summary>
 public interface ICodeSlots : IDeviceCapability
 {
@@ -266,6 +279,9 @@ public interface ICodeSlots : IDeviceCapability
 
     /// <summary>What to do so that the device reads a tag or code, for people; null for the usual way.</summary>
     string? LearnHint { get; }
+
+    /// <summary>The last tag or code that was shown to it in this run, or null.</summary>
+    CodeUse? LastUse => null;
 
     /// <summary>Waits for the next tag or code that the device reads and does not know.</summary>
     /// <param name="cancellationToken">Stops waiting.</param>

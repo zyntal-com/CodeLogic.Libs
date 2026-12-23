@@ -160,6 +160,11 @@ internal static class HomeApi
         o["capabilities"] = new JsonArray([.. DeviceJson.Describe(d)["capabilities"]!.AsArray().Select(c => c!.DeepClone())]);
         o["endpoints"] = new JsonObject(d.Capabilities.Select(c => c.Endpoint).Where(e => e > 0).Distinct().Select(e => KeyValuePair.Create($"{e}", (JsonNode?)d.NameOfEndpoint(e))));
         if (d.As<IThermostat>() is { } t) (o["min"], o["max"]) = (t.Min, t.Max);
+        if (d.As<ICodeSlots>() is { } codes)
+        {
+            if (codes.Slots.FirstOrDefault(s => s.IsUsed == false) is { } free) o["freeSlot"] = free.Number;
+            if (codes.LastUse is { } use) o["lastUse"] = new JsonObject { ["at"] = use.At, ["slot"] = use.Slot, ["text"] = use.Text, ["typed"] = use.Typed, ["button"] = use.Button };
+        }
         if (d.Network is SimulatedNetwork) o["simulated"] = true;
         return o;
     }

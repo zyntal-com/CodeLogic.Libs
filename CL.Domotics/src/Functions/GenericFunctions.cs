@@ -62,6 +62,13 @@ internal static class GenericFunctions
                 new FunctionArgument("tone", ArgumentKind.Number, "Tone") { IsOptional = true, Options = sirens[0].Tones });
             yield return Make(device, sirens, "stopTone", "Stop the tone", "It is quiet.", (s, _, ct) => s.StopAsync(ct));
         }
+        if (device.All<ICodeSlots>() is { Count: > 0 } codes && codes[0].Slots is { Count: > 0 } slots)
+        {
+            var slot = new FunctionArgument("slot", ArgumentKind.Number, "Slot") { Min = slots.Min(s => s.Number), Max = slots.Max(s => s.Number) };
+            yield return Make(device, codes, "store", "Store a tag or code", "It is stored.", (c, a, ct) => c.StoreAsync(a.Whole("slot")!.Value, a.Text("code")!, ct),
+                slot, new FunctionArgument("code", ArgumentKind.Text, "Code") { IsSecret = true });
+            yield return Make(device, codes, "clear", "Clear a slot", "The slot is empty.", (c, a, ct) => c.ClearAsync(a.Whole("slot")!.Value, ct), slot);
+        }
         if (device.All<IMeter>() is { Count: > 0 } meters)
             yield return Make(device, meters, "resetMeter", "Set the meter to zero", "The meter counts from zero.", (m, _, ct) => m.ResetAsync(ct));
     }

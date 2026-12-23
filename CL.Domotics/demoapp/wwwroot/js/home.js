@@ -23,8 +23,23 @@ export function controls(d, full = false) {
     parts.push(el('div.d-flex.align-items-center.gap-4', press('−', `${d.name} colder`, e => set(-0.5), true), el('span.value.fw-semibold.fs-lg', `Set to ${show(t)}`), press('+', `${d.name} warmer`, e => set(0.5), true)));
   }
   if (has('lock')) { const locked = state(d, 'locked')?.value; parts.push(el('div', press(locked ? 'Unlock' : 'Lock', `${locked ? 'Unlock' : 'Lock'} ${d.name}`, e => run(d, locked ? 'unlock' : 'lock', {}, e.currentTarget)))); }
+  if (has('codeSlots') && d.lastUse) parts.push(lastKey(d));
   if (has('siren')) { const plays = state(d, 'playing')?.value; parts.push(el('div', press(plays ? 'Stop' : 'Play', d.name, e => run(d, plays ? 'stopTone' : 'play', {}, e.currentTarget)))); }
   return parts;
+}
+
+// The last tag or code at a keypad. Its middle is hidden until someone asks for it: who can read a tag here can copy it.
+const shown = new Set();
+function lastKey(d) {
+  const u = d.lastUse, all = u.typed ?? u.text?.replace(/(00)+$/, '') ?? '', open = shown.has(`${d.key} ${u.at}`), today = new Date(u.at).toDateString() === new Date().toDateString();
+  const hidden = u.typed ? '•'.repeat(all.length) : all.length > 8 ? `${all.slice(0, 4)} •••• ${all.slice(-2)}` : '••••';
+  const time = new Date(u.at).toLocaleString(undefined, today ? { hour: '2-digit', minute: '2-digit' } : { weekday: 'short', hour: '2-digit', minute: '2-digit' });
+  const text = el('code.key-text', open ? (u.typed ? all : all.replace(/(..)(?=.)/g, '$1 ')) : hidden);
+  const eye = el('button.press.press-round.key-eye', { type: 'button', 'aria-label': `Show the last key of ${d.name}`, 'aria-pressed': String(open), onclick: () => { const k = `${d.key} ${u.at}`; if (shown.has(k)) shown.delete(k); else shown.add(k); box.replaceWith(lastKey(d)); } }, icon(open ? 'eye-slash' : 'eye'));
+  const box = el('div.key-box', { class: u.slot ? '' : 'is-new' }, el('div.d-flex.align-items-baseline.justify-content-between.gap-3.fs-sm', el('strong', u.slot ? [u.button, `Slot ${u.slot}`].filter(Boolean).join(', ') : u.typed ? 'Unknown code' : 'Unknown tag'), el('span.fg-2.value', time)),
+    all && el('div.d-flex.align-items-center.justify-content-between.gap-3', text, eye),
+    !u.slot && u.text && el('div', el('button.press', { type: 'button', onclick: () => start(d.network, d.address, 'store', { code: u.text, slot: d.freeSlot }) }, 'Add it')));
+  return box;
 }
 
 function plate(d) {
@@ -33,7 +48,7 @@ function plate(d) {
   const more = [d.states.some(s => s.name === 'motion') && state(d, 'temperature') && (state(d, 'motion').value ? 'Someone is there' : null), power > 0 && show({ kind: 'number', value: power, unit: 'W' }), state(d, 'humidity') && `${show(state(d, 'humidity'))} humidity`, state(d, 'status') && `${state(d, 'status').label}: ${show(state(d, 'status')).toLowerCase()}`].filter(Boolean);
   const big = mainState(d);
   return el('article.plate', { 'data-key': d.key, class: `${lit ? 'is-lit' : ''} ${lit && level !== null && level < 100 ? 'is-dimmed' : ''} ${d.online ? '' : 'is-gone'}`, style: lit && level !== null ? `--fill: ${level / 100}` : '' },
-    el('div.d-flex.align-items-start.justify-content-between.gap-4', el('div.min-w-0', el('h3.plate-name.text-break', el('a', { href: `#/device/${pathOf(d.key)}` }, d.name)), big !== '–' ? el('p.plate-big.mt-3.mb-0', big) : d.online && el('p.fg-2.mb-0.mt-1', !d.ready ? 'Not known yet' : d.capabilities.includes('codeSlots') ? 'Waits for a tag or code' : d.capabilities.includes('buttons') ? 'Waits to be pressed' : d.product), more.length > 0 && el('p.fs-sm.fg-2.mb-0.mt-2', more.join(' · '))),
+    el('div.d-flex.align-items-start.justify-content-between.gap-4', el('div.min-w-0', el('h3.plate-name.text-break', el('a', { href: `#/device/${pathOf(d.key)}` }, d.name)), big !== '–' ? el('p.plate-big.mt-3.mb-0', big) : d.online && el('p.fg-2.mb-0.mt-1', !d.ready ? 'Not known yet' : d.capabilities.includes('codeSlots') ? (d.lastUse ? null : 'Waits for a tag or code') : d.capabilities.includes('buttons') ? 'Waits to be pressed' : d.product), more.length > 0 && el('p.fs-sm.fg-2.mb-0.mt-2', more.join(' · '))),
       d.online && single ? rocker(d.name, single.value, v => run(d, v ? 'turnOn' : 'turnOff')) : icon(iconOf(d), 'icon-lg')),
     el('div.plate-foot.vstack.gap-4', controls(d), (!d.online || ['battery', 'reading', 'waiting', 'unread'].includes(status.name)) && el('div.d-flex.gap-3', statusBadge(d))));
 }

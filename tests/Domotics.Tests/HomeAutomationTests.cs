@@ -637,9 +637,9 @@ public class HomeAutomationTests
         Assert.Equal(five.Skip(1).Select(r => r.Progress).Order(), five.Skip(1).Select(r => r.Progress)); // it never goes back
 
         // Once it is known it stays in use while it waits.
-        await Task.Delay(500);
+        await UntilAsync(() => !At(6).Link.IsAwake, "6 sleeps again"); // while it is awake it is read at once
         Assert.True(c.ReadDevices([At(6)]).IsSuccess);
-        await UntilAsync(() => At(6).Reading.State is ReadingState.WaitingToWake or ReadingState.Read, "6 waits again");
+        await UntilAsync(() => At(6).Reading.State == ReadingState.WaitingToWake, "6 waits again");
         Assert.True(At(6).IsReady);
         sleeper.WakeUp();
         await UntilAsync(() => At(6).Reading.State == ReadingState.Read, "6 is read again");
@@ -686,7 +686,7 @@ public class HomeAutomationTests
         run.Cancel();
         await run.Completion.WaitAsync(TimeSpan.FromSeconds(10));
 
-        await Task.Delay(500);
+        await UntilAsync(() => !c.GetDevice(6).ValueOrThrow().Link.IsAwake, "it sleeps again");
         var again = c.GetDevice(6).ValueOrThrow().Guides.Start("read").ValueOrThrow();
         await UntilAsync(() => again.Step.Text.Key == "read.start", "it tells what it does");
         Assert.True(again.Reply(GuideAction.Next, null, again.Step.Number).IsSuccess);
