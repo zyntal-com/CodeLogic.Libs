@@ -269,6 +269,78 @@ public class NodeTests
     }
 
     [Fact]
+    public async Task An_interview_that_is_cut_off_by_the_end_of_the_driver_is_not_complete()
+    {
+        var rig = await StartAsync();
+        var node = rig.Driver.GetOrAddNode(5);
+        var asked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        rig.Network.Add(new MockNode(5)
+        {
+            Nif = [CommandClasses.ManufacturerSpecific, CommandClasses.BinarySwitch, CommandClasses.Battery, CommandClasses.Security2],
+            Handler = cc =>
+            {
+                if (cc is BinarySwitchGet) asked.TrySetResult(); // and no answer
+                return cc is ManufacturerSpecificGet ? [new ManufacturerSpecificReport(0x0060, 0x0015, 0x0001)] : [];
+            },
+        });
+        var ready = false;
+        rig.Driver.NodeReady += _ => ready = true;
+        var interview = rig.Driver.InterviewNodeAsync(5); // without a token, as an application may do
+        await asked.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+        await rig.DisposeAsync();
+
+        Assert.Equal(ZWaveErrors.Cancelled, (await interview.WaitAsync(TimeSpan.FromSeconds(5))).Error!.Code);
+        Assert.Equal(InterviewStage.NodeInfo, node.InterviewStage);
+        Assert.False(ready);
+    }
+
+    [Fact]
+    public async Task A_node_that_stops_answering_is_not_complete_and_its_interview_continues_when_it_is_back()
+    {
+        await using var rig = await StartAsync();
+        var mock = SwitchNode(5);
+        var answer = mock.Handler;
+        mock.Handler = cc =>
+        {
+            if (cc is ManufacturerSpecificGet) mock.Acks = false; // unplugged after its first answer
+            return answer(cc);
+        };
+        rig.Network.Add(mock);
+        var node = rig.Driver.GetOrAddNode(5);
+
+        var r = await rig.Driver.InterviewNodeAsync(5).WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.Equal(ZWaveErrors.NodeTimeout, r.Error!.Code);
+        Assert.Equal((NodeStatus.Dead, false), (node.Status, node.IsReady));
+
+        mock.Handler = answer;
+        mock.Acks = true;
+        mock.Send(new BasicReport(0xFF));
+        await WaitUntilAsync(() => node.IsReady);
+        Assert.Equal(true, node.GetValue(BinarySwitchCc.CurrentValue()));
+    }
+
+    [Fact]
+    public async Task A_node_that_never_answers_is_dead()
+    {
+        await using var rig = await StartAsync();
+        rig.Network.Add(SwitchNode(5)).Acks = false;
+        rig.Network.Controller.OnRequest = Wrap(rig.Network.Controller.OnRequest!);
+        var node = rig.Driver.GetOrAddNode(5);
+        Assert.True((await rig.Driver.InterviewNodeAsync(5).WaitAsync(TimeSpan.FromSeconds(10))).IsFailure);
+        Assert.Equal(NodeStatus.Dead, node.Status);
+
+        // The node information request fails as well.
+        static Func<CL.ZWave.Serial.SerialMessage, FakeController, Task> Wrap(Func<CL.ZWave.Serial.SerialMessage, FakeController, Task> inner) => (m, c) =>
+        {
+            if (m.Function != CL.ZWave.Serial.FunctionType.RequestNodeInfo) return inner(m, c);
+            c.SendResponse(m.Function, 0x01);
+            c.SendRequest(CL.ZWave.Serial.FunctionType.ApplicationUpdateRequest, 0x81, 0x00);
+            return Task.CompletedTask;
+        };
+    }
+
+    [Fact]
     public async Task The_wake_up_wait_is_a_few_wake_up_intervals_or_the_fallback()
     {
         await using var rig = await StartAsync();

@@ -843,7 +843,7 @@ public sealed partial class ZWaveDriver
     }
 
     // zwave-js node.ping(): a No Operation frame; success means the node acknowledged it.
-    private async Task<bool> PingNodeAsync(ushort nodeId, CancellationToken ct)
+    internal async Task<bool> PingNodeAsync(ushort nodeId, CancellationToken ct)
     {
         var r = await SendCommandAsync(new NoOperation { NodeId = nodeId },
             new SendCommandOptions { Priority = MessagePriority.Controller, SendEvenIfAsleep = true, NoReport = true, MaxSendAttempts = 1 }, ct)

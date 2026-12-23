@@ -83,6 +83,8 @@ public sealed partial class ZWaveDriver
         if (status == NodeStatus.Dead) node.MarkValuesUnconfirmed(); // what we know may be out of date now
         else if (was == NodeStatus.Dead && node.IsReady && !node.IsSleeping && _cts is { } rcts)
             _ = Task.Run(() => RefreshNodeAsync(node, rcts.Token), CancellationToken.None); // back again: read it fresh
+        else if (was == NodeStatus.Dead && !node.IsReady && !node.IsSleeping && node.InterviewStage >= InterviewStage.ProtocolInfo && _cts is { } icts)
+            _ = Task.Run(() => new NodeInterview(this).InterviewAsync(node, icts.Token), CancellationToken.None); // it stopped answering during its interview
         NodeStatusChanged?.Invoke(node, status);
         if (status == NodeStatus.Awake)
         {
@@ -502,4 +504,14 @@ public sealed partial class ZWaveDriver
     }
 
     internal ILogger Logger => _log;
+
+    /// <summary>Cancelled when the driver stops.</summary>
+    internal CancellationToken Stopping
+    {
+        get
+        {
+            try { return _cts?.Token ?? CancellationToken.None; }
+            catch (ObjectDisposedException) { return new CancellationToken(true); }
+        }
+    }
 }

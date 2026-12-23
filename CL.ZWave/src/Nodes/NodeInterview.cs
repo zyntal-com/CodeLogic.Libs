@@ -57,14 +57,35 @@ public sealed class NodeInterview(ZWaveDriver driver)
     {
         if (node.Id == driver.Context.OwnNodeId) return Result.Success();
         if (!driver.TryBeginInterview(node.Id)) return Result.Success(); // one is running already; it carries on
+        // Also ends with the driver. Otherwise every question still open would fail at once, and the node would count as ready.
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, driver.Stopping);
         try
         {
-            return await InterviewCoreAsync(node, cancellationToken).ConfigureAwait(false);
+            return await InterviewCoreAsync(node, linked.Token).ConfigureAwait(false);
+        }
+        catch (NodeLostException)
+        {
+            return driver.Host.IsRunning
+                ? Error.Timeout(ZWaveErrors.NodeTimeout, $"Node {node.Id} stopped answering; its interview continues when it is back.")
+                : Error.Unavailable(ZWaveErrors.NotConnected, $"The connection to the controller was lost during the interview of node {node.Id}.");
+        }
+        catch (OperationCanceledException) when (linked.IsCancellationRequested)
+        {
+            return Error.Unavailable(ZWaveErrors.Cancelled, $"The interview of node {node.Id} was stopped; it starts over from its last completed stage.");
         }
         finally
         {
             driver.EndInterview(node.Id);
         }
+    }
+
+    // The node or the controller is gone: what is still to be asked would be recorded as "not supported".
+    private sealed class NodeLostException : Exception;
+
+    private void ThrowIfLost(ZWaveNode node, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        if (node.Status == NodeStatus.Dead || !driver.Host.IsRunning) throw new NodeLostException();
     }
 
     private async Task<Result> InterviewCoreAsync(ZWaveNode node, CancellationToken cancellationToken)
@@ -137,7 +158,12 @@ public sealed class NodeInterview(ZWaveDriver driver)
         var awake = await driver.WaitForWakeUpAsync(node, ct, driver.WakeUpTimeout(node)).ConfigureAwait(false);
         if (awake.IsFailure) return awake;
         var nif = await driver.Host.SendAsync(new RequestNodeInfoRequest(node.Id), ct).ConfigureAwait(false);
-        if (nif.IsFailure) return nif.Error!;
+        if (nif.IsFailure)
+        {
+            // A node that does not answer a ping either is dead: the interview continues when it is back.
+            if (node.CanBeReached) _ = await driver.PingNodeAsync(node.Id, ct).ConfigureAwait(false);
+            return nif.Error!;
+        }
         if (nif.Value is not ApplicationUpdateNodeInfo update)
             return Error.Timeout(ZWaveErrors.NodeTimeout, $"Node {node.Id} did not send its node information.");
         ApplyNodeInfo(node, update.Node);
@@ -268,9 +294,10 @@ public sealed class NodeInterview(ZWaveDriver driver)
         try
         {
             var r = await interviewer.InterviewAsync(context, ct).ConfigureAwait(false);
+            ThrowIfLost(node, ct);
             if (r.IsFailure) Log.Debug($"Z-Wave: node {node.Id} endpoint {endpoint}: {cc} interview failed: {r.Error!.Message}");
         }
-        catch (Exception ex) when (ex is not OperationCanceledException and not OutOfMemoryException)
+        catch (Exception ex) when (ex is not OperationCanceledException and not NodeLostException and not OutOfMemoryException)
         {
             Log.Error($"Z-Wave: node {node.Id} endpoint {endpoint}: {cc} interview threw", ex);
         }
@@ -303,6 +330,7 @@ public sealed class NodeInterview(ZWaveDriver driver)
                     if (r.IsSuccess || known is null || endpoint != 0 || attempt == DetectAttempts || r.Error!.Code == ZWaveErrors.Cancelled) break;
                     await Task.Delay(DetectRetryDelay, driver.Host.Time, ct).ConfigureAwait(false);
                 }
+                if (!r.IsSuccess) ThrowIfLost(node, ct); // no answer then says nothing about the class
                 if (r.IsSuccess && r.Value is Security2CommandsSupportedReport report)
                 {
                     MarkSecure(node, endpoint, report.SupportedCommandClasses);
@@ -338,6 +366,7 @@ public sealed class NodeInterview(ZWaveDriver driver)
                 if (r.IsSuccess || !known || endpoint != 0 || attempt == DetectAttempts || r.Error!.Code == ZWaveErrors.Cancelled) break;
                 await Task.Delay(DetectRetryDelay, driver.Host.Time, ct).ConfigureAwait(false);
             }
+            if (!r.IsSuccess) ThrowIfLost(node, ct); // no answer then says nothing about the class
             if (r.IsSuccess && r.Value is SecurityCommandsSupportedReport report)
             {
                 MarkSecure(node, endpoint, report.CommandClasses.Supported);

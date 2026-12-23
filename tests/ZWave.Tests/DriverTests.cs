@@ -209,6 +209,19 @@ public class DriverTests
     }
 
     [Fact]
+    public async Task A_node_with_S2_is_asked_with_encryption_even_for_what_it_also_supports_without()
+    {
+        await using var rig = await StartAsync(keys: true);
+        var mock = rig.Network.Add(new MockNode(2, NodeKeys, SecurityClass.S2Unauthenticated) { Handler = cc => cc is BinarySwitchGet ? [new BinarySwitchReport(true)] : [] });
+        var node = rig.Driver.GetOrAddNode(2);
+        node.SetSecurityClass(SecurityClass.S2Unauthenticated, true);
+        node.SetCc(CommandClasses.BinarySwitch, new CcSupport(true, false, false, 1)); // listed in the NIF, not among the secure ones
+
+        Assert.True((await rig.Driver.GetAsync(new BinarySwitchGet { NodeId = 2 })).ValueOrThrow().CurrentValue);
+        Assert.All(mock.Frames, f => Assert.Equal(0x9F, f[0]));
+    }
+
+    [Fact]
     public async Task S2_resyncs_when_the_node_lost_the_span()
     {
         await using var rig = await StartAsync(keys: true);

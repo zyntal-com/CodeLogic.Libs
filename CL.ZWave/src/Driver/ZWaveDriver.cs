@@ -396,9 +396,10 @@ public sealed partial class ZWaveDriver : IAsyncDisposable
         if (CcRegistry.Get(command.Cc)?.NeverSecure == true) return SecurityClass.None;
         var highest = node.HighestSecurityClass;
         if (highest is null or SecurityClass.None) return SecurityClass.None;
-        // A CC listed as supported non-securely in the NIF goes out plain unless it is also listed as secure.
+        // With S0, a CC listed as supported non-securely in the NIF goes out plain unless it is also listed as secure. A node with
+        // S2 supports all its CCs with encryption, and a plain answer from it would be dropped.
         var cc = node.GetCc(command.Cc, command.EndpointIndex);
-        if (cc is { Secure: false } && cc.IsSupported && command.Cc != CommandClasses.Security2 && command.Cc != CommandClasses.Security)
+        if (highest == SecurityClass.S0Legacy && cc is { Secure: false } && cc.IsSupported && command.Cc != CommandClasses.Security2 && command.Cc != CommandClasses.Security)
             return SecurityClass.None;
         if (highest == SecurityClass.S0Legacy && Context.SecurityManagerS0 is null) return SecurityClass.None;
         if (SecurityClasses.IsS2(highest.Value) && Context.SecurityManager2For(node.Id)?.HasKeysFor(highest.Value) != true) return SecurityClass.None;
