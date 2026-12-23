@@ -361,6 +361,7 @@ public static class NetworkCache
         string s => ("str", s),
         byte[] bytes => ("bytes", Convert.ToHexString(bytes)),
         IReadOnlyList<int> ints => ("i32[]", new JsonArray([.. ints.Select(i => (JsonNode)i)])), // int[] and List<int>: the CCs keep supported types and scales as lists
+        IReadOnlyList<string> texts => ("str[]", new JsonArray([.. texts.Select(t => (JsonNode)t)])), // firmware versions
         CommandClasses[] ccs => ("cc[]", new JsonArray([.. ccs.Select(c => (JsonNode)(ushort)c)])),
         DeviceClass dc => ("deviceClass", new JsonArray(dc.Basic, dc.Generic, dc.Specific)),
         Duration d => ("duration", new JsonArray((int)d.Kind, (int)d.Value.TotalSeconds)),
@@ -393,6 +394,7 @@ public static class NetworkCache
         "str" => (string)value!,
         "bytes" => Convert.FromHexString((string)value!),
         "i32[]" => value!.AsArray().Select(v => (int)v!).ToArray(),
+        "str[]" => value!.AsArray().Select(v => (string)v!).ToArray(),
         "cc[]" => value!.AsArray().Select(v => (CommandClasses)(ushort)v!).ToArray(),
         "deviceClass" => new DeviceClass((byte)value![0]!, (byte)value[1]!, (byte)value[2]!),
         "duration" => new Duration((DurationKind)(byte)(int)value![0]!, TimeSpan.FromSeconds((int)value[1]!)),

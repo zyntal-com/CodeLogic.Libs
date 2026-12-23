@@ -315,6 +315,14 @@ public sealed partial class ZWaveController : IAsyncDisposable
             if (Config.RefreshStaleValues) _ = Task.Run(() => driver.RunStaleRefreshAsync(work), CancellationToken.None);
             if (Config.Polling) _ = Task.Run(() => driver.RunPollingAsync(Math.Clamp(Config.PollsPerMinute, 1, 60), work), CancellationToken.None);
             if (Config.RefreshOnConnect && !(Config.ReinterviewOnStart && !_reinterviewed)) _ = Task.Run(() => RefreshOnConnectAsync(driver, work), CancellationToken.None);
+            if (Config.RefreshOnConnect)
+            {
+                _ = Task.Run(async () =>
+                {
+                    try { await driver.ReadMissingFirmwareAsync(node => { DevicesChanged(); if (Config.UseCache) _ = SaveCacheAsync(); }, work).ConfigureAwait(false); }
+                    catch (OperationCanceledException) { }
+                }, CancellationToken.None);
+            }
             if (Config.InterviewOnStart || Config.ReinterviewOnStart) _ = Task.Run(() => InterviewAsync(driver, work, Config.ReinterviewOnStart && !_reinterviewed), CancellationToken.None);
             return Result.Success();
         }

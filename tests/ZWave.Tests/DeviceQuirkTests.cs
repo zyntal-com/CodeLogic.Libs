@@ -371,6 +371,24 @@ public class DeviceQuirkTests
     }
 
     [Fact]
+    public async Task The_firmware_is_kept_and_asked_for_when_an_old_cache_does_not_have_it()
+    {
+        await using var rig = await DeviceHandlerTests.StartAsync();
+        var mock = Configurable(5, "2.20", (0x027A, 0x7000, 0xA002)); // ZEN72
+        var node = await InterviewAsync(rig, mock);
+        var restored = Assert.Single(NetworkCache.Deserialize(NetworkCache.Serialize(1, [node]), 1).ValueOrThrow());
+        Assert.Equal(new Version(2, 20), DeviceTraits.Of(restored).Firmware);
+
+        node.RemoveValue(new ValueId(CommandClasses.Version, 0, "firmwareVersions")); // as from an old cache
+        Assert.Null(((Device)node.Device!).Settings.Find("LEDIndicatorConfirmConfigurationChange"));
+        var found = new RecordedList<ushort>();
+        await rig.Driver.ReadMissingFirmwareAsync(n => found.Add(n.Id), default);
+        await rig.Driver.ReadMissingFirmwareAsync(n => found.Add(n.Id), default); // only once
+        Assert.Equal([5], found.ToList());
+        Assert.NotNull(((Device)node.Device!).Settings.Find("LEDIndicatorConfirmConfigurationChange"));
+    }
+
+    [Fact]
     public void Conditions_need_a_known_firmware_and_compare_numbers()
     {
         var unknown = new DeviceTraits(null, null);

@@ -30,6 +30,26 @@ public sealed partial class ZWaveDriver
         }
     }
 
+    /// <summary>
+    /// Asks ready nodes for their firmware when it is not known, once: network caches of earlier versions do not have it, and
+    /// settings and fixes can depend on it. A sleeping node is asked at its next wake-up.
+    /// </summary>
+    /// <param name="found">Called for each node whose firmware is known now.</param>
+    /// <param name="cancellationToken">Cancels waiting.</param>
+    internal Task ReadMissingFirmwareAsync(Action<ZWaveNode> found, CancellationToken cancellationToken) => Task.WhenAll(_nodes.Values
+        .Where(n => n.IsReady && n.Id != Context.OwnNodeId && n.Supports(CommandClasses.Version) && DeviceTraits.Of(n).Firmware is null)
+        .Select(async node =>
+        {
+            var r = await GetAsync(new Cc.Management.VersionGet { NodeId = node.Id }, new SendCommandOptions { Priority = MessagePriority.Poll }, cancellationToken).ConfigureAwait(false);
+            if (r.IsFailure)
+            {
+                _log.Debug($"Z-Wave: node {node.Id} did not say its firmware version: {r.Error!.Message}");
+                return;
+            }
+            AttachDevice(node); // it may be another device with this firmware
+            found(node);
+        }));
+
     // A device handler may answer a question itself. The answer is stored like one of the device.
     private CommandClass? AnswerForDevice(ZWaveNode node, CommandClass question)
     {
