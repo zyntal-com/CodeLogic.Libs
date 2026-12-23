@@ -1,7 +1,7 @@
 using System.Threading.Channels;
 using CL.Domotics.Protocols.ZWave.Core;
 using CL.Domotics.Protocols.ZWave.Serial.Modes;
-using CL.Domotics.Protocols.ZWave.Transport;
+using CL.Domotics.Transport;
 using CodeLogic.Core.Logging;
 using CodeLogic.Core.Results;
 
@@ -38,7 +38,7 @@ public sealed partial class SerialApiHost : IAsyncDisposable
     private static readonly TimeSpan CanRetryDelay = TimeSpan.FromMilliseconds(100);
     private static readonly TimeSpan SendDataAbortAckTimeout = TimeSpan.FromMilliseconds(500);
 
-    private readonly IZWaveTransport _transport;
+    private readonly IByteTransport _transport;
     private readonly ILogger _log;
     private readonly SerialFrameParser _parser = new();
     private readonly SemaphoreSlim _writeLock = new(1, 1);
@@ -62,7 +62,7 @@ public sealed partial class SerialApiHost : IAsyncDisposable
     /// <param name="timeouts">Timeouts and attempts; zwave-js defaults when null.</param>
     /// <param name="logger">Logs frames at Trace and problems at Warning.</param>
     /// <param name="time">Clock for timeouts; <see cref="TimeProvider.System"/> when null.</param>
-    public SerialApiHost(IZWaveTransport transport, ZWaveTimeouts? timeouts = null, ILogger? logger = null, TimeProvider? time = null)
+    public SerialApiHost(IByteTransport transport, ZWaveTimeouts? timeouts = null, ILogger? logger = null, TimeProvider? time = null)
     {
         _transport = transport;
         Timeouts = timeouts ?? new ZWaveTimeouts();

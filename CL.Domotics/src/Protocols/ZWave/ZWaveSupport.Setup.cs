@@ -7,7 +7,7 @@ using CL.Domotics.Protocols.ZWave.Nodes;
 using CL.Domotics.Protocols.ZWave.Security;
 using CL.Domotics.Protocols.ZWave.Serial.Api.Capability;
 using CL.Domotics.Protocols.ZWave.Serial.Host;
-using CL.Domotics.Protocols.ZWave.Transport;
+using CL.Domotics.Transport;
 using CodeLogic.Core.Logging;
 using CodeLogic.Core.Results;
 
@@ -20,7 +20,7 @@ public sealed partial class ZWaveSupport
     public const string GenericName = "Generic Z-Wave USB stick";
 
     // Another transport in tests.
-    internal Func<NetworkConfig, IZWaveTransport>? Transport { get; set; }
+    internal Func<NetworkConfig, IByteTransport>? Transport { get; set; }
 
     /// <inheritdoc/>
     public bool CanRead => true;

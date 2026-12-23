@@ -1,12 +1,12 @@
 using CodeLogic.Core.Results;
 
-namespace CL.Domotics.Protocols.ZWave.Transport;
+namespace CL.Domotics.Transport;
 
 /// <summary>
-/// A byte pipe to a Z-Wave controller: a serial port, a TCP bridge (ser2net, ESPHome) or a test double. The host
-/// reads it from one loop and writes to it under a lock, so implementations need no locking of their own.
+/// A byte pipe to a stick, whatever protocol it speaks: a serial port, a TCP bridge (ser2net, ESPHome) or a test double. One loop reads
+/// from it, and writes happen under a lock, so implementations need no locking of their own.
 /// </summary>
-public interface IZWaveTransport : IAsyncDisposable
+public interface IByteTransport : IAsyncDisposable
 {
     /// <summary>Where the transport connects to, for logs (port name or host:port).</summary>
     string Name { get; }

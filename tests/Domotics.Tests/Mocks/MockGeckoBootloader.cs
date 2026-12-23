@@ -2,7 +2,7 @@ using System.Text;
 using System.Threading.Channels;
 using CL.Domotics.Protocols.ZWave.Core;
 using CL.Domotics.Protocols.ZWave.Serial;
-using CL.Domotics.Protocols.ZWave.Transport;
+using CL.Domotics.Transport;
 using CodeLogic.Core.Results;
 
 namespace Domotics.Tests.Mocks;
@@ -33,7 +33,7 @@ internal enum XModemFault
 /// Its timeouts are the real ones divided by <see cref="Scale"/>. Can be opened again after it was closed.
 /// </summary>
 /// <remarks>Ported from zwave-js <c>test/mockGeckoBootloader.ts</c>, with a small Serial API added.</remarks>
-internal sealed class MockGeckoBootloader : IZWaveTransport
+internal sealed class MockGeckoBootloader : IByteTransport
 {
     public const int Scale = 10;
     private const int PacketSize = 133;

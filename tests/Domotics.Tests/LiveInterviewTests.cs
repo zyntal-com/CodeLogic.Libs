@@ -3,7 +3,7 @@ using CL.Domotics.Protocols.ZWave.Core;
 using CL.Domotics.Protocols.ZWave.Driver;
 using CL.Domotics.Protocols.ZWave.Nodes;
 using CL.Domotics.Protocols.ZWave.Serial.Host;
-using CL.Domotics.Protocols.ZWave.Transport;
+using CL.Domotics.Transport;
 using CodeLogic.Core.Logging;
 using Xunit.Abstractions;
 

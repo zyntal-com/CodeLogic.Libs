@@ -5,7 +5,7 @@ using CL.Domotics.Protocols.ZWave.Driver;
 using CL.Domotics.Protocols.ZWave.Nodes;
 using CL.Domotics.Protocols.ZWave.Serial.Host;
 using CL.Domotics.Protocols.ZWave.Serial.Modes;
-using CL.Domotics.Protocols.ZWave.Transport;
+using CL.Domotics.Transport;
 using CodeLogic.Core.Logging;
 using CodeLogic.Core.Results;
 using CodeLogic.Framework.Libraries;
@@ -182,7 +182,7 @@ public sealed partial class ZWaveNetwork : Network
         try
         {
             if (_driver is not null) return Result.Success();
-            IZWaveTransport transport = TransportFactory is { } factory ? factory() : string.IsNullOrWhiteSpace(_connectionConfig.Port)
+            IByteTransport transport = TransportFactory is { } factory ? factory() : string.IsNullOrWhiteSpace(_connectionConfig.Port)
                 ? new TcpTransport(_connectionConfig.TcpHost.Trim(), _connectionConfig.TcpPort)
                 : new SerialPortTransport(_connectionConfig.Port.Trim());
             var host = new SerialApiHost(transport, HostTimeouts, Log);

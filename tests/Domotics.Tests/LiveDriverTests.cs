@@ -10,7 +10,7 @@ using CL.Domotics.Protocols.ZWave.Nodes;
 using CL.Domotics.Protocols.ZWave.Serial.Api.Application;
 using CL.Domotics.Protocols.ZWave.Serial.Api.NetworkMgmt;
 using CL.Domotics.Protocols.ZWave.Serial.Host;
-using CL.Domotics.Protocols.ZWave.Transport;
+using CL.Domotics.Transport;
 using Xunit.Abstractions;
 
 namespace Domotics.Tests;

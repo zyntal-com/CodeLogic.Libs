@@ -1,6 +1,6 @@
 using System.Threading.Channels;
 using CL.Domotics.Protocols.ZWave.Serial;
-using CL.Domotics.Protocols.ZWave.Transport;
+using CL.Domotics.Transport;
 using CodeLogic.Core.Results;
 
 namespace Domotics.Tests.Mocks;
@@ -10,7 +10,7 @@ namespace Domotics.Tests.Mocks;
 /// (<see cref="HeaderReplies"/>, default ACK), and runs <see cref="OnRequest"/> for each data frame so a test can
 /// send responses and callbacks. Everything the host writes is recorded in <see cref="Written"/>.
 /// </summary>
-internal sealed class FakeController : IZWaveTransport
+internal sealed class FakeController : IByteTransport
 {
     private readonly Channel<byte[]> _toHost = Channel.CreateUnbounded<byte[]>();
     private readonly SerialFrameParser _parser = new();

@@ -1,13 +1,13 @@
 using System.Net.Sockets;
 using CodeLogic.Core.Results;
 
-namespace CL.Domotics.Protocols.ZWave.Transport;
+namespace CL.Domotics.Transport;
 
-/// <summary>A Z-Wave controller behind a TCP serial bridge (ser2net, ESPHome, a network stick).</summary>
+/// <summary>A stick behind a TCP serial bridge (ser2net, ESPHome, a network stick).</summary>
 /// <remarks>Ported from zwave-js <c>serial/src/serialport/NodeSocket.ts</c>.</remarks>
 /// <param name="host">Host name or address.</param>
 /// <param name="port">TCP port.</param>
-public sealed class TcpTransport(string host, int port) : IZWaveTransport
+public sealed class TcpTransport(string host, int port) : IByteTransport
 {
     private TcpClient? _client;
     private NetworkStream? _stream;

@@ -2,7 +2,7 @@ using CL.Domotics.Protocols.ZWave.Core;
 using CL.Domotics.Protocols.ZWave.Driver;
 using CL.Domotics.Protocols.ZWave.Serial.Host;
 using CL.Domotics.Protocols.ZWave.Serial.Modes;
-using CL.Domotics.Protocols.ZWave.Transport;
+using CL.Domotics.Transport;
 using CodeLogic.Core.Results;
 using CodeLogic.Framework.Libraries;
 
@@ -16,7 +16,7 @@ public sealed partial class ZWaveNetwork
     private bool _stuckReported;
 
     /// <summary>Replaces the serial port or TCP connection (tests).</summary>
-    internal Func<IZWaveTransport>? TransportFactory { get; set; }
+    internal Func<IByteTransport>? TransportFactory { get; set; }
 
     /// <summary>Replaces the timeouts of the host (tests).</summary>
     internal ZWaveTimeouts? HostTimeouts { get; set; }
