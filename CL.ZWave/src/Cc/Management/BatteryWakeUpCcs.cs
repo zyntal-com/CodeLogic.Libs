@@ -330,8 +330,6 @@ public static class WakeUpCc
     /// <summary>"controllerNodeId": the node that receives Wake Up Notifications.</summary>
     public static ValueId ControllerNodeId => new(CommandClasses.WakeUp, 0, "controllerNodeId");
 
-    /// <summary>The interval assumed when the node does not report one: 6 hours (zwave-js interview default).</summary>
-    public const uint DefaultInterval = 3600 * 6;
 
     /// <summary>
     /// Interview of Wake Up CC (zwave-js <c>WakeUpCC.interview</c>): reads the capabilities (version 2) and the current
@@ -341,6 +339,8 @@ public static class WakeUpCc
     /// </summary>
     private sealed class WakeUpInterviewer : ICcInterviewer
     {
+        private const int IntervalAttempts = 3;
+
         public async Task<Result> InterviewAsync(ICcInterviewContext ctx, CancellationToken ct)
         {
             ctx.Log($"Interviewing {ctx.CommandClass}...");
@@ -378,19 +378,18 @@ public static class WakeUpCc
             // SDS14223 prescribes an Interval Set followed by a check. The interval is kept; only the destination is set.
             ctx.Log("retrieving wakeup interval from the device...");
             var current = await ctx.GetAsync(new WakeUpIntervalGet(), ct).ConfigureAwait(false);
-            uint desiredInterval;
-            int currentControllerNodeId;
-            if (current.IsSuccess)
+            for (var attempt = 1; current.IsFailure && attempt < IntervalAttempts && !ct.IsCancellationRequested; attempt++)
+                current = await ctx.GetAsync(new WakeUpIntervalGet(), ct).ConfigureAwait(false);
+            if (current.IsFailure)
             {
-                desiredInterval = current.Value!.WakeUpInterval;
-                currentControllerNodeId = current.Value.ControllerNodeId;
-                ctx.Log($"received wakeup configuration: wakeup interval {desiredInterval} seconds, controller node {currentControllerNodeId}");
+                // zwave-js guesses 6 hours here. One lost answer would then change an interval the user has set, even to one the
+                // device does not allow.
+                ctx.Log("the device did not report its wakeup interval; leaving it as it is");
+                return current.Error!;
             }
-            else
-            {
-                desiredInterval = DefaultInterval;
-                currentControllerNodeId = 0; // assume not set
-            }
+            var desiredInterval = current.Value!.WakeUpInterval;
+            int currentControllerNodeId = current.Value.ControllerNodeId;
+            ctx.Log($"received wakeup configuration: wakeup interval {desiredInterval} seconds, controller node {currentControllerNodeId}");
 
             var ownNodeId = ctx.CcContext.OwnNodeId;
             if (currentControllerNodeId != ownNodeId)
@@ -399,7 +398,8 @@ public static class WakeUpCc
                 if (desiredInterval != 0 && minInterval is { } min && maxInterval is { } max)
                     desiredInterval = Math.Clamp(desiredInterval, min, Math.Max(min, max));
                 ctx.Log("configuring wakeup destination node");
-                await ctx.SendAsync(new WakeUpIntervalSet(desiredInterval, (byte)ownNodeId), ct).ConfigureAwait(false);
+                var set = await ctx.SendAsync(new WakeUpIntervalSet(desiredInterval, (byte)ownNodeId), ct).ConfigureAwait(false);
+                if (set.IsFailure) return set;
                 ctx.SetValue(ControllerNodeId, (int)ownNodeId);
                 ctx.Log("wakeup destination node changed!");
             }

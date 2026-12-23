@@ -75,6 +75,8 @@ implements are here, with the same versions and commands. Product-specific behav
 - **Interviews that were cut off** (the application stopped, the stick was unplugged, the node stopped answering) marked the
   node as complete, with the missing values never read. They continue later now. A node that was affected needs a new interview
   (`reinterviewOnStart`).
+- When a battery device did not report its wake-up interval during the interview, 6 hours were written to it. It is asked three
+  times now, and then left as it is.
 - S2 nodes were asked without encryption for command classes they also support without it, and the plain answer was dropped.
 - An S2 key exchange with a public key that gives a predictable secret is refused.
 - Long Range nodes get frames up to their own maximum size, and a frame just too long for an explorer frame is sent without it.

@@ -195,14 +195,13 @@ public class BatteryWakeUpInterviewTests
     }
 
     [Fact]
-    public void Wake_up_without_a_report_uses_six_hours()
+    public void Wake_up_without_a_report_leaves_the_interval_alone()
     {
+        // zwave-js writes 6 hours here; on a real LC-13 (at most 900 s) one lost answer was enough for that.
         var ctx = WakeUp(1, _ => null);
-        ctx.Interview();
-        Assert.Empty(ctx.SentOf<WakeUpIntervalCapabilitiesGet>());
-        var set = Assert.Single(ctx.SentOf<WakeUpIntervalSet>());
-        Assert.Equal(WakeUpCc.DefaultInterval, set.WakeUpInterval);
-        Assert.Equal(21600u, set.WakeUpInterval);
+        ctx.Interview(fails: true);
+        Assert.Equal(3, ctx.SentOf<WakeUpIntervalGet>().Count());
+        Assert.Empty(ctx.SentOf<WakeUpIntervalSet>());
     }
 
     [Fact]
