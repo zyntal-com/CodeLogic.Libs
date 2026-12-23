@@ -14,7 +14,7 @@ you should expect return `Result` / `Result<T>` with one of the `ZWaveErrors` co
 | **Package** | [`CodeLogic.ZWave`](https://www.nuget.org/packages/CodeLogic.ZWave) |
 | **Library class** | `CL.ZWave.Library.ZWaveLibrary` |
 | **Config file** | `config.zwave.json` |
-| **Data files** | Per controller, in `<data>/<name>/`: `keys.json` (network keys) and `zwave-<homeid>.json` (network cache) |
+| **Data files** | Per controller, in `<data>/<name>/`: `keys.json` (network keys), `zwave-<homeid>.json` (network cache) and `keys-<homeid>.json` (keys of a [joined network](#joining-another-network)) |
 | **Dependencies** | System.IO.Ports |
 
 ## Install & load
@@ -43,9 +43,10 @@ var garage = zwave.Controller("Garage").ValueOrThrow(); // by name
 - **Initialize:**
   - validates the configuration;
   - for each enabled controller, loads `<name>/keys.json` and creates any missing key. There are six keys: S2
-    Unauthenticated, S2 Authenticated, S2 Access Control, S0, LR S2 Authenticated and LR S2 Access Control.
+    Unauthenticated, S2 Authenticated, S2 Access Control, S0, LR S2 Authenticated and LR S2 Access Control. The private key
+    behind the controller's own DSK is in the file too.
 - **Start:** starts the controllers in parallel. For each one it:
-  1. opens it and reads its identity (read-only queries);
+  1. opens it and reads its identity. A stick in a Long Range region is also switched to 16-bit node IDs;
   2. restores its network cache;
   3. interviews nodes that are not ready, in the background.
 
@@ -170,6 +171,7 @@ information as .NET events (`ValueChanged`, `ValueNotification`, `NodeStatusChan
 | `ZWaveControllerModeEvent` | The stick entered or left its bootloader, or did not come back after a restart. |
 | `ZWaveControllerFirmwareProgressEvent`, `ZWaveControllerFirmwareFinishedEvent` | A firmware update of the stick. |
 | `ZWaveAccessControlEvent` | A user or credential of a lock was added, changed or deleted, or learning one went on. |
+| `ZWaveNetworkJoinedEvent` | [Joining another network](#joining-another-network) ended, with the granted security classes. |
 | `ZWaveNodeAddedEvent`, `ZWaveNodeRemovedEvent` | Inclusion, exclusion, another controller, or a device that was reset changed the network. |
 | `ZWaveFeatureEvent` | A [device-file feature](#features) reported something, e.g. `credentialRead` when a keypad read a tag. |
 
@@ -383,6 +385,29 @@ await driver.EnableSmartStartAsync();
 When a provisioned device powers up, it is included and secured with the listed classes without any user action.
 `QrCode.Parse` reads the DSK and requested classes from the QR code on the device.
 
+### Joining another network
+
+Another controller can include this one as a secondary controller, with S2 or S0:
+
+```csharp
+var r = await house.JoinNetworkAsync(new JoinNetworkOptions
+{
+    ShowDsk = dsk => Console.WriteLine($"Enter {dsk[..5]} at the other controller"),
+    HideDsk = () => Console.WriteLine("Done"),
+});
+// Now start the inclusion at the other controller. ZWaveNetworkJoinedEvent tells how it ended.
+```
+
+- Only a controller without nodes of its own can join (or a secondary one that is not the SUC). `StopJoiningNetworkAsync` stops
+  waiting.
+- The other controller only offers security when the stick's node information lists it. That needs `advertiseNodeInformation`
+  and one restart of the stick.
+- The other user decides which classes to grant. For S2 Authenticated and Access Control they enter the first five digits of
+  the DSK, also in `house.Dsk`.
+- The keys are stored in `keys-<homeid>.json`. **Back that file up:** the other controller does not send them again. `keys.json`
+  stays as it is and is used again when the stick is reset.
+- Without a key exchange the event comes after 30 seconds, with no classes and no failure.
+
 ## Mesh
 
 The library keeps what it learns about how nodes are reached, and can tell what is wrong and what would help.
@@ -434,6 +459,14 @@ picks the right way. Commands to nodes wait meanwhile, and the library connects 
 `Mode` tells what the stick runs. In the bootloader (`SerialMode.Bootloader`) only a firmware can be sent. After a failed update, start
 another one; the library keeps the stick reachable for that. If the application was restarted in between, set `bootloaderMode` to
 `allow` first. `EnterBootloaderAsync` and `LeaveBootloaderAsync` do the steps by hand.
+
+## Commands to the stick
+
+| Call | Meaning |
+|---|---|
+| `house.ShutdownAsync()` | Prepares a 700/800-series stick for being unplugged and stops the controller. |
+| `house.Driver.SetLongRangeChannelAsync(LongRangeChannel.A)` | Long Range channel A, B, or `Auto` when the stick supports it. `GetLongRangeChannelAsync` reads it. |
+| `house.Driver.StartWatchdogAsync()` | Restarts a 700/800-series stick that hangs. Recent firmware does this on its own. Call it after every connect; it is off after a restart of the application. |
 
 ## Moving a network to another stick
 
@@ -642,7 +675,9 @@ Get a node's handler with `node.Device` or `node.GetDevice<T>()`.
 - **No built-in device database:** the library ships no device files. The `CL.ZWave/devices` collection covers a few
   devices, converted from the zwave-js database. Of the zwave-js compat flags, only the ones device files can express
   are supported: lifeline groups, wake-up queries, preset query results, metadata overrides and [compat](#compat).
-- **Joining another network:** joining as a secondary controller with S2 is not supported.
+- **Leaving a network:** a joined stick has no command to leave it again; the other controller can exclude or remove it, or
+  `HardResetAsync` resets the stick.
+- **Zniffer:** listening to the radio traffic of other networks.
 
 ## Credits
 

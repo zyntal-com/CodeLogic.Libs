@@ -253,6 +253,7 @@ public sealed partial class ZWaveController : IAsyncDisposable
             {
                 NetworkKeys = Keys.NetworkKeys,
                 LongRangeNetworkKeys = Keys.LongRangeKeys,
+                LearnModePrivateKey = Keys.LearnModePrivateKey,
                 ReportTimeout = TimeSpan.FromMilliseconds(Config.ReportTimeoutMs),
                 MaxSendAttempts = Config.SendAttempts,
                 InclusionUserCallbacks = _callbacks(),
@@ -264,6 +265,7 @@ public sealed partial class ZWaveController : IAsyncDisposable
             }, _log);
             driver.CommandTraced += OnSerialTrace;
             var identity = await driver.StartAsync(ct).ConfigureAwait(false);
+            if (identity.IsSuccess) identity = UseJoinedKeys(driver);
             if (identity.IsFailure)
             {
                 await driver.DisposeAsync().ConfigureAwait(false);
@@ -319,6 +321,7 @@ public sealed partial class ZWaveController : IAsyncDisposable
         {
             if (Config.UseCache) _ = SaveCacheAsync();
         };
+        driver.JoinNetworkFinished += r => OnJoinNetworkFinished(driver, r);
         if (_events is not { } events) return;
         driver.ModeChanged += m => events.Publish(new ZWaveControllerModeEvent(Name, m, driver.Host.Bootloader?.Version));
         driver.ControllerFirmwareUpdateProgressed += p => events.Publish(new ZWaveControllerFirmwareProgressEvent(Name, p.SentFragments, p.TotalFragments, p.Progress));

@@ -232,8 +232,10 @@ public sealed partial class ZWaveDriver
         var library = typeof(ZWaveDriver).Assembly.GetName().Version ?? new Version(1, 0);
         var major = Math.Min(library.Major, 255).ToString(CultureInfo.InvariantCulture);
         var minor = Math.Min(library.Minor, 255).ToString(CultureInfo.InvariantCulture);
+        // Controllers without GetProtocolVersion (500 series) give the library version, e.g. "Z-Wave 6.07".
+        var protocol = (Identity?.ProtocolVersion ?? "0.0").Split(' ')[^1];
         // Firmware 0 is the Z-Wave chip, firmware 1 this library.
-        return new VersionReport(ZWaveLibraryType.StaticController, Identity?.ProtocolVersion ?? "0.0",
+        return new VersionReport(ZWaveLibraryType.StaticController, protocol,
             [Identity?.FirmwareVersion ?? "0.0", $"{major}.{minor}"], 0);
     }
 

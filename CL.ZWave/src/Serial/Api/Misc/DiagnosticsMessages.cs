@@ -142,3 +142,64 @@ public sealed record SendTestFrameTransmitReport(SerialMessage Raw, byte Callbac
         return new SendTestFrameTransmitReport(message, r.ReadByte(), (TransmitStatus)r.ReadByte());
     }
 }
+
+/// <summary>Starts the hardware watchdog of a 700/800-series controller. No ACK, no response.</summary>
+/// <remarks>Ported from zwave-js <c>serial/src/serialapi/misc/WatchdogMessages.ts</c>.</remarks>
+public sealed class StartWatchdogRequest : SerialApiRequest
+{
+    /// <inheritdoc/>
+    public override FunctionType Function => FunctionType.StartWatchdog;
+
+    /// <inheritdoc/>
+    public override MessagePriority Priority => MessagePriority.Controller;
+
+    /// <inheritdoc/>
+    public override bool ExpectsAck => false;
+
+    /// <inheritdoc/>
+    protected override void WritePayload(PayloadWriter writer, SerialApiContext context) { }
+}
+
+/// <summary>Stops the hardware watchdog. No ACK, no response.</summary>
+/// <remarks>Ported from zwave-js <c>serial/src/serialapi/misc/WatchdogMessages.ts</c>.</remarks>
+public sealed class StopWatchdogRequest : SerialApiRequest
+{
+    /// <inheritdoc/>
+    public override FunctionType Function => FunctionType.StopWatchdog;
+
+    /// <inheritdoc/>
+    public override MessagePriority Priority => MessagePriority.Controller;
+
+    /// <inheritdoc/>
+    public override bool ExpectsAck => false;
+
+    /// <inheritdoc/>
+    protected override void WritePayload(PayloadWriter writer, SerialApiContext context) { }
+}
+
+/// <summary>Shuts the Z-Wave API down, so the power can be removed safely.</summary>
+/// <remarks>Ported from zwave-js <c>serial/src/serialapi/application/ShutdownMessages.ts</c>.</remarks>
+public sealed class ShutdownRequest : SerialApiRequest<ShutdownResponse>
+{
+    /// <inheritdoc/>
+    public override FunctionType Function => FunctionType.Shutdown;
+
+    /// <inheritdoc/>
+    public override bool ExpectsResponse => true;
+
+    /// <inheritdoc/>
+    protected override void WritePayload(PayloadWriter writer, SerialApiContext context) { }
+
+    /// <inheritdoc/>
+    public override ISerialApiMessage ParseResponse(SerialMessage message, SerialApiContext context) =>
+        new ShutdownResponse(message, new PayloadReader(message.Payload.Span).ReadByte() != 0);
+}
+
+/// <summary>Whether the Z-Wave API was shut down.</summary>
+/// <param name="Raw">The frame.</param>
+/// <param name="Success">Whether it worked.</param>
+public sealed record ShutdownResponse(SerialMessage Raw, bool Success) : ISerialApiMessage, ISuccessIndicator
+{
+    /// <inheritdoc/>
+    public bool IsOk => Success;
+}

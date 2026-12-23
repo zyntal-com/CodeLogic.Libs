@@ -3,6 +3,7 @@ using CL.ZWave.Core;
 using CL.ZWave.Controller;
 using CL.ZWave.Serial;
 using CL.ZWave.Serial.Api.Capability;
+using CL.ZWave.Serial.Api.Misc;
 using CL.ZWave.Serial.Api.Nvm;
 using CL.ZWave.Serial.Host;
 using CodeLogic.Core.Results;
@@ -306,7 +307,7 @@ public sealed partial class ZWaveDriver
             _log.Info("Z-Wave: backing up the NVM");
             if (!await SetRadioAsync(false, ct).ConfigureAwait(false))
                 return Error.Conflict(ZWaveErrors.ResponseFailed, "Could not turn off the Z-Wave radio before creating the NVM backup.");
-            await StopWatchdogAsync(ct).ConfigureAwait(false);
+            await PauseWatchdogAsync(ct).ConfigureAwait(false);
 
             Result<byte[]> backup;
             try
@@ -329,6 +330,7 @@ public sealed partial class ZWaveDriver
             finally
             {
                 await SetRadioAsync(true, CancellationToken.None).ConfigureAwait(false);
+                await RestartWatchdogAsync().ConfigureAwait(false);
             }
             if (backup.IsSuccess) _log.Info($"Z-Wave: NVM backup completed ({backup.Value!.Length} bytes)");
             return backup;
@@ -466,7 +468,7 @@ public sealed partial class ZWaveDriver
             _log.Warning("Z-Wave: restoring the NVM; the controller's network will be replaced");
             if (!await SetRadioAsync(false, ct).ConfigureAwait(false))
                 return Error.Conflict(ZWaveErrors.ResponseFailed, "Could not turn off the Z-Wave radio before restoring the NVM backup.");
-            await StopWatchdogAsync(ct).ConfigureAwait(false);
+            await PauseWatchdogAsync(ct).ConfigureAwait(false);
 
             Result restored;
             try
@@ -478,6 +480,7 @@ public sealed partial class ZWaveDriver
             finally
             {
                 await SetRadioAsync(true, CancellationToken.None).ConfigureAwait(false);
+                await RestartWatchdogAsync().ConfigureAwait(false);
             }
             if (restored.IsFailure)
             {
@@ -795,11 +798,12 @@ public sealed partial class ZWaveDriver
         return false;
     }
 
-    // zwave-js Controller.stopWatchdog: only when the controller lists the function; errors are logged.
-    private async Task StopWatchdogAsync(CancellationToken ct)
+    // zwave-js Controller.stopWatchdog: only when the controller lists the function; errors are logged. It is started again
+    // afterwards when the application wants it.
+    private async Task PauseWatchdogAsync(CancellationToken ct)
     {
         if (Host.Context.SupportedFunctions?.Contains(FunctionType.StopWatchdog) != true) return;
-        var r = await Host.ExecuteAsync(new NvmStopWatchdogRequest(), ct).ConfigureAwait(false);
+        var r = await Host.ExecuteAsync(new StopWatchdogRequest(), ct).ConfigureAwait(false);
         if (r.IsFailure) _log.Warning($"Z-Wave: stopping the hardware watchdog failed: {r.Error!.Message}");
     }
 
@@ -843,6 +847,7 @@ public sealed partial class ZWaveDriver
                 _log.Warning($"Z-Wave: could not switch back to 16-bit node IDs after the soft reset: {lr.Error!.Message}");
             }
         }
+        await RestartWatchdogAsync().ConfigureAwait(false);
         return Result.Success();
     }
 

@@ -1,6 +1,7 @@
 using CL.ZWave.Cc.Application;
 using CL.ZWave.Core;
 using CL.ZWave.Serial;
+using CL.ZWave.Serial.Api.Application;
 using CL.ZWave.Serial.Api.Capability;
 using CL.ZWave.Serial.Api.Misc;
 using CL.ZWave.Serial.Host;
@@ -19,6 +20,11 @@ public sealed record ControllerPowerlevel(double Powerlevel, double Measured0dBm
 /// <param name="SupportsLongRange">Whether Long Range works in it.</param>
 /// <param name="IncludesRegion">A region this one includes, if any.</param>
 public sealed record RFRegionInfo(RFRegion Region, bool SupportsZWave, bool SupportsLongRange, RFRegion? IncludesRegion);
+
+/// <summary>The Long Range channel of the controller.</summary>
+/// <param name="Channel">The channel, or <see cref="LongRangeChannel.Auto"/> while the controller chooses it.</param>
+/// <param name="SupportsAutoChannelSelection">Whether the controller can choose the channel.</param>
+public sealed record LongRangeChannelInfo(LongRangeChannel Channel, bool SupportsAutoChannelSelection);
 
 // Controller diagnostics, TX power and region (zwave-js Controller.ts getBackgroundRSSI, toggleRF, getPowerlevel,
 // setPowerlevel, get/setMaxLongRangePowerlevel, querySupportedRFRegions, queryRFRegionInfo, get/setRFRegion, and
@@ -150,6 +156,113 @@ public sealed partial class ZWaveDriver
         if (r.IsFailure) return r.Error!;
         var v = r.Value!;
         return new RFRegionInfo(v.Region, v.SupportsZWave, v.SupportsLongRange, v.IncludesRegion);
+    }
+
+    /// <summary>Reads the Long Range channel and whether the controller can choose it on its own (zwave-js <c>getLongRangeChannel</c>).</summary>
+    public async Task<Result<LongRangeChannelInfo>> GetLongRangeChannelAsync(CancellationToken cancellationToken = default)
+    {
+        if (Unsupported(FunctionType.GetLongRangeChannel) is { } error) return error;
+        var r = await Host.SendAsync(new GetLongRangeChannelRequest(), cancellationToken).ConfigureAwait(false);
+        if (r.IsFailure) return r.Error!;
+        var v = r.Value!;
+        return new LongRangeChannelInfo(v is { AutoChannelSelectionActive: true, SupportsAutoChannelSelection: true } ? LongRangeChannel.Auto : v.Channel,
+            v.SupportsAutoChannelSelection);
+    }
+
+    /// <summary>
+    /// Sets the Long Range channel: A, B, or automatic when the controller supports that (zwave-js <c>setLongRangeChannel</c>).
+    /// The Long Range nodes must hear the controller on the new channel too.
+    /// </summary>
+    /// <param name="channel">The channel.</param>
+    /// <param name="cancellationToken">Cancels the command.</param>
+    public async Task<Result> SetLongRangeChannelAsync(LongRangeChannel channel, CancellationToken cancellationToken = default)
+    {
+        if (channel is not (LongRangeChannel.A or LongRangeChannel.B or LongRangeChannel.Auto))
+            return Error.Validation(ZWaveErrors.ArgumentInvalid, "The Long Range channel must be A, B or Auto.");
+        if (Unsupported(FunctionType.SetLongRangeChannel) is { } error) return error;
+        if (channel == LongRangeChannel.Auto)
+        {
+            var current = await GetLongRangeChannelAsync(cancellationToken).ConfigureAwait(false);
+            if (current.IsFailure) return current.Error!;
+            if (!current.Value!.SupportsAutoChannelSelection)
+                return Error.Validation(ZWaveErrors.NotSupported, "The controller does not support automatic Long Range channel selection.");
+        }
+        var r = await Host.SendAsync(new SetLongRangeChannelRequest(channel), cancellationToken).ConfigureAwait(false);
+        return r.IsFailure ? r.Error! : Result.Success();
+    }
+
+    private volatile bool _watchdogWanted;
+
+    /// <summary>
+    /// Starts the hardware watchdog of a 700/800-series controller: it restarts a controller that hangs (zwave-js
+    /// <c>startWatchdog</c>). Recent firmwares have their own; then this is not needed. The driver starts it again after it
+    /// restarted the controller, until <see cref="StopWatchdogAsync"/>. The controller does not confirm the command.
+    /// </summary>
+    public async Task<Result> StartWatchdogAsync(CancellationToken cancellationToken = default)
+    {
+        if (!Host.Context.SdkAtLeast(new Version(7, 0)))
+            return Error.Validation(ZWaveErrors.NotSupported, "Only 700/800-series controllers have a hardware watchdog that can be started.");
+        if (Unsupported(FunctionType.StartWatchdog) is { } error) return error;
+        var r = await Host.ExecuteAsync(new StartWatchdogRequest(), cancellationToken).ConfigureAwait(false);
+        if (r.IsFailure) return r.Error!;
+        _watchdogWanted = true;
+        return Result.Success();
+    }
+
+    /// <summary>Stops the hardware watchdog (zwave-js <c>stopWatchdog</c>). The controller does not confirm the command.</summary>
+    public async Task<Result> StopWatchdogAsync(CancellationToken cancellationToken = default)
+    {
+        if (Unsupported(FunctionType.StopWatchdog) is { } error) return error;
+        _watchdogWanted = false;
+        var r = await Host.ExecuteAsync(new StopWatchdogRequest(), cancellationToken).ConfigureAwait(false);
+        return r.IsFailure ? r.Error! : Result.Success();
+    }
+
+    // zwave-js restartWatchdog: after something stopped it, or the controller restarted.
+    private async Task RestartWatchdogAsync()
+    {
+        if (!_watchdogWanted) return;
+        var r = await StartWatchdogAsync(CancellationToken.None).ConfigureAwait(false);
+        if (r.IsFailure) _log.Warning($"Z-Wave: starting the hardware watchdog again failed: {r.Error!.Message}");
+    }
+
+    /// <summary>
+    /// Shuts the Z-Wave API of the controller down, so its power can be removed safely (zwave-js <c>shutdown</c>). It answers
+    /// nothing afterwards, until it is powered up again: dispose the driver.
+    /// </summary>
+    public async Task<Result> ShutdownAsync(CancellationToken cancellationToken = default)
+    {
+        if (Unsupported(FunctionType.Shutdown) is { } error) return error;
+        if (IsControllerFirmwareUpdateInProgress) return ControllerUpdateBusy();
+        if (!_firmwareSessions.IsEmpty) return Error.Conflict(ZWaveErrors.FirmwareUpdateBusy, "A firmware update of a node is in progress.");
+        return await WithNetworkLockAsync(async ct =>
+        {
+            var r = await Host.SendAsync(new ShutdownRequest(), ct).ConfigureAwait(false);
+            if (r.IsFailure) return r.Error!;
+            _log.Info("Z-Wave: the controller was shut down");
+            return Result.Success();
+        }, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// The controller restarted on its own (watchdog, power): it uses 8-bit node IDs again and its watchdog is off
+    /// (zwave-js <c>handleSerialAPIStartedUnexpectedly</c>).
+    /// </summary>
+    private void OnControllerRestarted(SerialApiStartedRequest started)
+    {
+        if (started.WakeUpReason is not (SerialApiWakeUpReason.Reset or SerialApiWakeUpReason.WatchdogReset or SerialApiWakeUpReason.SoftwareReset
+            or SerialApiWakeUpReason.PowerUp or SerialApiWakeUpReason.EmergencyWatchdogReset or SerialApiWakeUpReason.BrownoutCircuit)) return;
+        _log.Warning($"Z-Wave: the controller restarted ({started.WakeUpReason})");
+        // At once: the next frames are read with this width.
+        var wasLong = Host.Context.NodeIdType == NodeIdType.Long;
+        Host.Context.NodeIdType = NodeIdType.Short;
+        Context.NodeIdType = NodeIdType.Short;
+        _ = Task.Run(async () =>
+        {
+            if (wasLong && !await TrySetNodeIdTypeAsync(NodeIdType.Long, CancellationToken.None).ConfigureAwait(false))
+                _log.Warning("Z-Wave: could not switch back to 16-bit node IDs after the restart");
+            await RestartWatchdogAsync().ConfigureAwait(false);
+        });
     }
 
     private Error? Unsupported(FunctionType function) =>

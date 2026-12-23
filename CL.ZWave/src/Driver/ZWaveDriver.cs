@@ -72,7 +72,7 @@ public sealed partial class ZWaveDriver : IAsyncDisposable
             HasSecurityClass = (node, c) => _nodes.TryGetValue(node, out var n) ? n.HasSecurityClass(c) : null,
             SetSecurityClass = (node, c, granted) => GetOrAddNode(node).SetSecurityClass(c, granted),
         };
-        ApplyKeys();
+        UseNetworkKeys(Options.NetworkKeys, Options.LongRangeNetworkKeys);
         CommandReceived += OnFirmwareUpdateCommand;
     }
 
@@ -107,7 +107,8 @@ public sealed partial class ZWaveDriver : IAsyncDisposable
     public event Action<ushort, UnknownCommand>? CommandDropped;
 
     /// <summary>
-    /// Finds out whether a controller answers, reads its identity (read-only queries) and starts receiving. Also succeeds,
+    /// Finds out whether a controller answers, reads its identity and starts receiving. Only a
+    /// Long Range capable controller is changed: it is told how wide node IDs are. Also succeeds,
     /// without <see cref="Identity"/>, when the module stays in its bootloader (<see cref="ZWaveDriverOptions.BootloaderMode"/>)
     /// or runs an end device firmware: check <see cref="Mode"/>.
     /// </summary>
@@ -173,23 +174,27 @@ public sealed partial class ZWaveDriver : IAsyncDisposable
 
     private void ApplyKeys()
     {
-        var keys = Options.NetworkKeys;
+        SecurityManager2? classic = null, longRange = null;
+        var keys = NetworkKeys;
         if (keys.Any(k => SecurityClasses.IsS2(k.Key)))
         {
             var m = new SecurityManager2();
             foreach (var (c, k) in keys.Where(k => SecurityClasses.IsS2(k.Key))) m.SetKey(c, k);
             // During S2 bootstrapping the joining node verifies a granted S0 key with S2 encryption under that key.
             if (keys.TryGetValue(SecurityClass.S0Legacy, out var s0Key)) m.SetKey(SecurityClass.S0Legacy, s0Key);
-            Context.SecurityManager2 = m;
+            classic = m;
         }
-        if (Options.LongRangeNetworkKeys.Count > 0)
+        if (LongRangeNetworkKeys.Count > 0)
         {
             var lr = new SecurityManager2();
-            foreach (var (c, k) in Options.LongRangeNetworkKeys) lr.SetKey(c, k);
-            Context.SecurityManagerLongRange = lr;
+            foreach (var (c, k) in LongRangeNetworkKeys) lr.SetKey(c, k);
+            longRange = lr;
         }
-        if (keys.TryGetValue(SecurityClass.S0Legacy, out var s0))
-            Context.SecurityManagerS0 = new SecurityManagerS0(s0, Context.OwnNodeId, Options.S0NonceLifetime);
+        Context.SecurityManager2 = classic;
+        Context.SecurityManagerLongRange = longRange;
+        Context.SecurityManagerS0 = keys.TryGetValue(SecurityClass.S0Legacy, out var s0)
+            ? new SecurityManagerS0(s0, Context.OwnNodeId, Options.S0NonceLifetime)
+            : null;
     }
 
     // ── Sending ─────────────────────────────────────────────────────────────
@@ -356,8 +361,8 @@ public sealed partial class ZWaveDriver : IAsyncDisposable
 
         var result = securityClass switch
         {
-            SecurityClass.S0Legacy => await SendS0Async(node, payload, options, expected ? isAnswer : null, ct).ConfigureAwait(false),
-            { } c when SecurityClasses.IsS2(c) || c == SecurityClass.Temporary =>
+            SecurityClass.S0Legacy when !options.S0KeyWithS2 => await SendS0Async(node, payload, options, expected ? isAnswer : null, ct).ConfigureAwait(false),
+            { } c when SecurityClasses.IsS2(c) || c is SecurityClass.Temporary or SecurityClass.S0Legacy =>
                 await SendS2Async(node, payload, c, options, expected ? isAnswer : null, ct).ConfigureAwait(false),
             _ => await SendPlainAsync(node, options.UseCrc16 ? new Crc16Encapsulation(payload) : payload, options, expected ? isAnswer : null, ct)
                 .ConfigureAwait(false),
@@ -469,6 +474,7 @@ public sealed partial class ZWaveDriver : IAsyncDisposable
                  || inner is Security2NonceReport { Sos: true }));
             var sent = await SendFrameAsync(node, encap, options, ct).ConfigureAwait(false);
             if (sent.IsFailure) return sent.Error!;
+            if (isAnswer is null && options.SkipS2Verification) return (CommandClass?)null;
 
             // Without an expected report, a resync still has to be noticed: wait briefly for a Nonce Report.
             var timeout = isAnswer is null ? TimeSpan.FromMilliseconds(250) : options.ReportTimeout ?? Options.ReportTimeout;
@@ -738,6 +744,9 @@ public sealed partial class ZWaveDriver : IAsyncDisposable
         }
         switch (parsed.Value)
         {
+            case SerialApiStartedRequest started:
+                OnControllerRestarted(started);
+                break;
             case ApplicationUpdateSmartStartHomeId smartStart:
                 OnSmartStartRequest(smartStart);
                 break;
@@ -758,7 +767,7 @@ public sealed partial class ZWaveDriver : IAsyncDisposable
     {
         if (status.FromForeignHomeId) return;
         // The controller knows every node of its network; while it joins another one, the nodes there are still unknown.
-        if (Identity is not null && !_nodes.ContainsKey(source) && !IsJoiningNetwork)
+        if (Identity is not null && !_nodes.ContainsKey(source) && !IsJoiningNetwork && !_awaitingBootstrap)
         {
             _log.Debug($"Z-Wave: ignoring a command from unknown node {source}");
             return;

@@ -134,6 +134,11 @@ public sealed record ZWaveAccessControlEvent(string Controller, ushort NodeId, b
 /// <param name="NodeId">The node that asks.</param>
 public sealed record ZWaveIdentifyRequestedEvent(string Controller, ushort NodeId) : IEvent;
 
+/// <summary>Joining another network ended (see <see cref="ZWaveController.JoinNetworkAsync"/>).</summary>
+/// <param name="Controller">Name of the controller.</param>
+/// <param name="Result">How it ended, and which keys the controller got.</param>
+public sealed record ZWaveNetworkJoinedEvent(string Controller, CL.ZWave.Controller.JoinNetworkResult Result) : IEvent;
+
 /// <summary>A node was added to a controller's network.</summary>
 /// <param name="Controller">Name of the controller.</param>
 /// <param name="NodeId">The new node.</param>

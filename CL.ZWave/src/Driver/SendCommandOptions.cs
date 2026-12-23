@@ -44,6 +44,15 @@ public sealed record SendCommandOptions
     /// </summary>
     public byte[]? S0NetworkKeyOverride { get; init; }
 
+    /// <summary>
+    /// Do not wait whether the node could decrypt an S2 frame without a report (zwave-js <c>s2VerifyDelivery</c>), where the
+    /// timing matters.
+    /// </summary>
+    internal bool SkipS2Verification { get; init; }
+
+    /// <summary>Encrypts with S2 under the S0 key: how a joining node proves in an S2 key exchange that it got the S0 key.</summary>
+    internal bool S0KeyWithS2 { get; init; }
+
     /// <summary>The S2 multicast group this singlecast follows up on.</summary>
     internal byte? MulticastGroupId { get; init; }
 }
@@ -120,6 +129,17 @@ public sealed record ZWaveDriverOptions
 
     /// <summary>How long the user has to grant classes and to enter the PIN (TAI1, TAI2).</summary>
     public TimeSpan KexUserTimeout { get; init; } = TimeSpan.FromSeconds(240);
+
+    /// <summary>
+    /// How long to wait for the key exchange after joining another network (TB1). Without security, joining takes this long.
+    /// </summary>
+    public TimeSpan JoinBootstrapTimeout { get; init; } = TimeSpan.FromSeconds(30);
+
+    /// <summary>
+    /// The private key (32 bytes) behind the DSK of this controller, which another controller needs to include it with S2
+    /// Authenticated. Null: a new one every time.
+    /// </summary>
+    public byte[]? LearnModePrivateKey { get; init; }
 
     /// <summary>Timeout of each S0 bootstrapping step.</summary>
     public TimeSpan S0BootstrapTimeout { get; init; } = TimeSpan.FromSeconds(10);

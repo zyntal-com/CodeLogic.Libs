@@ -379,3 +379,34 @@ public sealed class GetLongRangeChannelRequest : ControllerQuery<GetLongRangeCha
 /// <param name="AutoChannelSelectionActive">Automatic selection active.</param>
 public sealed record GetLongRangeChannelResponse(SerialMessage Raw, LongRangeChannel Channel, bool SupportsAutoChannelSelection,
     bool AutoChannelSelectionActive) : ISerialApiMessage;
+
+/// <summary>Sets the Long Range channel.</summary>
+/// <remarks>Ported from zwave-js <c>SetLongRangeChannelRequest</c>.</remarks>
+/// <param name="channel">The channel; <see cref="LongRangeChannel.Auto"/> only when the controller supports it.</param>
+public sealed class SetLongRangeChannelRequest(LongRangeChannel channel) : SerialApiRequest<SetLongRangeChannelResponse>
+{
+    /// <inheritdoc/>
+    public override FunctionType Function => FunctionType.SetLongRangeChannel;
+
+    /// <inheritdoc/>
+    public override MessagePriority Priority => MessagePriority.Controller;
+
+    /// <inheritdoc/>
+    public override bool ExpectsResponse => true;
+
+    /// <inheritdoc/>
+    protected override void WritePayload(PayloadWriter writer, SerialApiContext context) => writer.Byte((byte)channel);
+
+    /// <inheritdoc/>
+    public override ISerialApiMessage ParseResponse(SerialMessage message, SerialApiContext context) =>
+        new SetLongRangeChannelResponse(message, new PayloadReader(message.Payload.Span).ReadByte() != 0);
+}
+
+/// <summary>Whether the Long Range channel was set.</summary>
+/// <param name="Raw">The frame.</param>
+/// <param name="Success">Whether it worked.</param>
+public sealed record SetLongRangeChannelResponse(SerialMessage Raw, bool Success) : ISerialApiMessage, ISuccessIndicator
+{
+    /// <inheritdoc/>
+    public bool IsOk => Success;
+}

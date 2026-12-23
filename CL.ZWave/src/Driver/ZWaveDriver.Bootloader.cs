@@ -320,6 +320,7 @@ public sealed partial class ZWaveDriver
         var current = Identity.AllNodeIds.ToHashSet();
         foreach (var gone in _nodes.Keys.Where(n => !current.Contains(n)).ToList()) RemoveNode(gone);
         foreach (var n in current) GetOrAddNode(n);
+        await RestartWatchdogAsync().ConfigureAwait(false);
         return Result.Success();
     }
 }

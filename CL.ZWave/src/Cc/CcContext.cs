@@ -37,7 +37,7 @@ public sealed class CcContext
     /// <summary>Marks a class as granted or not for a node. Set by the driver.</summary>
     public Action<ushort, SecurityClass, bool> SetSecurityClass { get; set; } = (_, _, _) => { };
 
-    /// <summary>The S2 manager for a node: the Long Range one for IDs above 255.</summary>
+    /// <summary>The S2 manager for a node: the Long Range one when the node or the controller itself has an ID above 255.</summary>
     public SecurityManager2? SecurityManager2For(ushort nodeId) =>
-        NodeIds.IsLongRange(nodeId) ? SecurityManagerLongRange : SecurityManager2;
+        NodeIds.IsLongRange(nodeId) || NodeIds.IsLongRange(OwnNodeId) ? SecurityManagerLongRange : SecurityManager2;
 }

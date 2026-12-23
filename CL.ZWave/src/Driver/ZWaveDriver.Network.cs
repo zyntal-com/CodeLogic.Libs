@@ -41,8 +41,8 @@ public sealed partial class ZWaveDriver
 
     /// <summary>The controller joined another network (learn mode completed). The argument is its new node ID.</summary>
     /// <remarks>
-    /// The driver has forgotten all nodes of the old network by then. When it was started with
-    /// <see cref="StartAsync"/>, it also reads the new home ID and node list (in the background).
+    /// The driver has forgotten all nodes of the old network by then, read the new home ID and node list, and finished the key
+    /// exchange. <see cref="JoinNetworkFinished"/> tells more.
     /// </remarks>
     public event Action<ushort>? NetworkJoined;
 
@@ -467,6 +467,7 @@ public sealed partial class ZWaveDriver
                 return r.Error!;
             }
             ForgetAllNodes();
+            UseNetworkKeys(Options.NetworkKeys, Options.LongRangeNetworkKeys); // keys of a joined network end with it
             _log.Info("Z-Wave: hard reset succeeded");
             return await RefreshIdentityAsync(cancellationToken).ConfigureAwait(false);
         }
@@ -494,6 +495,7 @@ public sealed partial class ZWaveDriver
         Identity = id.Value;
         Context.HomeId = id.Value!.HomeId;
         Context.OwnNodeId = id.Value.OwnNodeId;
+        Context.NodeIdType = Host.Context.NodeIdType;
         if (Context.SecurityManagerS0 is { } s0) s0.OwnNodeId = id.Value.OwnNodeId;
         foreach (var n in id.Value.AllNodeIds) GetOrAddNode(n);
         return Result.Success();
@@ -628,13 +630,28 @@ public sealed partial class ZWaveDriver
     /// leaves learn mode.
     /// </summary>
     /// <remarks>
-    /// Ported from zwave-js <c>beginJoiningNetwork</c> and <c>handleLearnModeCallback</c>: the learn mode flow only.
-    /// Being bootstrapped with S2 or S0 as the joining side (zwave-js <c>expectSecurityBootstrapS2/S0</c>) is not
-    /// ported, so the controller joins without security keys. Learn mode is only permitted for a primary controller
-    /// that has not included nodes yet, or for a secondary controller that is not the SUC.
+    /// Ported from zwave-js <c>beginJoiningNetwork</c> and <c>handleLearnModeCallback</c>. Learn mode is only permitted for a
+    /// primary controller that has not included nodes yet, or for a secondary controller that is not the SUC.
     /// </remarks>
-    public async Task<Result> BeginJoiningNetworkAsync(CancellationToken cancellationToken = default)
+    public Task<Result> BeginJoiningNetworkAsync(CancellationToken cancellationToken = default) =>
+        BeginJoiningNetworkAsync(new JoinNetworkOptions(), cancellationToken);
+
+    /// <summary>
+    /// Puts the controller into learn mode, so another network's controller can include it, and takes part in the S2 or S0 key
+    /// exchange the other controller starts. The outcome arrives through <see cref="JoinNetworkFinished"/>.
+    /// <para>
+    /// The controller forgets its present network and keys when it joins. The other controller offers security only when the
+    /// node information of this one lists it: see <see cref="SetControllerNodeInformationAsync"/>, which the controller uses after
+    /// its next restart.
+    /// </para>
+    /// </summary>
+    /// <param name="options">Which security classes to ask for, and how to show the DSK.</param>
+    /// <param name="cancellationToken">Cancels starting it. Use <see cref="StopJoiningNetworkAsync"/> afterwards.</param>
+    public async Task<Result> BeginJoiningNetworkAsync(JoinNetworkOptions options, CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(options);
+        if (!options.RequestedClasses.Any(SecurityClasses.Order.Contains))
+            return Error.Validation(ZWaveErrors.ArgumentInvalid, "At least one security class must be requested.");
         if (!await _networkLock.WaitAsync(0, cancellationToken).ConfigureAwait(false)) return Busy();
         if (Identity?.Capabilities is { } caps && (caps.IsSecondary ? caps.IsStaticUpdateController : !caps.NoNodesIncluded))
         {
@@ -643,6 +660,7 @@ public sealed partial class ZWaveDriver
         }
         lock (_learnModeLock)
         {
+            _joinOptions = options;
             _learnMode = LearnModeIntent.Inclusion;
             _learnModeStopping = false;
         }
@@ -668,7 +686,7 @@ public sealed partial class ZWaveDriver
         return Result.Success();
     }
 
-    /// <summary>Leaves learn mode started by <see cref="BeginJoiningNetworkAsync"/>.</summary>
+    /// <summary>Leaves learn mode started by <see cref="BeginJoiningNetworkAsync(JoinNetworkOptions, CancellationToken)"/>.</summary>
     /// <remarks>
     /// Ported from zwave-js <c>stopJoiningNetwork</c>: it sends the legacy stop, because current firmwares answer the
     /// new Stop intent negatively even though it works.
@@ -712,31 +730,17 @@ public sealed partial class ZWaveDriver
             case LearnModeStatus.Failed:
                 if (!EndLearnMode(releaseLock: true)) return;
                 _log.Warning("Z-Wave: joining the network failed");
+                JoinNetworkFinished?.Invoke(new JoinNetworkResult(false, 0, 0, [], null));
                 JoiningNetworkFailed?.Invoke();
                 return;
             case LearnModeStatus.Completed:
             case LearnModeStatus.ProtocolDone when intent >= LearnModeIntent.Inclusion:
-                // Keep the network lock until the old nodes are forgotten and the new identity is read.
+                // Keep the network lock until the new identity is read and the keys are exchanged.
                 if (!EndLearnMode(releaseLock: false)) return;
                 _log.Info($"Z-Wave: joined another network as node {callback.AssignedNodeId}");
-                _ = Task.Run(() => AfterJoiningNetworkAsync(callback.AssignedNodeId), CancellationToken.None);
+                StartAfterJoining(callback.AssignedNodeId);
                 return;
         }
-    }
-
-    private async Task AfterJoiningNetworkAsync(ushort assignedNodeId)
-    {
-        try
-        {
-            ForgetAllNodes();
-            await RefreshIdentityAsync(_cts?.Token ?? CancellationToken.None).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException) { }
-        finally
-        {
-            _networkLock.Release();
-        }
-        NetworkJoined?.Invoke(assignedNodeId);
     }
 
     // Leaves learn mode once; returns false when it was already left.

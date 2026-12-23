@@ -72,6 +72,7 @@ public class NetworkTests
             KexUserTimeout = TimeSpan.FromSeconds(3),
             S0BootstrapTimeout = TimeSpan.FromSeconds(1),
             MaxSendAttempts = 1,
+            JoinBootstrapTimeout = TimeSpan.FromMilliseconds(300),
         }, log);
         driver.Start(MockNetwork.HomeId, MockNetwork.ControllerId);
         return new Rig { Fake = fake, Network = network, Host = host, Driver = driver, Log = log };

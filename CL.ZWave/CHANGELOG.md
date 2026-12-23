@@ -26,6 +26,11 @@ implements are here, with the same versions and commands. Product-specific behav
   sticks as before. A stick found in its bootloader is started again (`bootloaderMode`); `Mode` tells what it runs.
 - **NVM conversion:** `RestoreNvmAsync` restores a backup from any 500, 700 or 800-series stick on any other. `EditNvmAsync`
   changes single values. `CL.ZWave.Nvm` reads, writes and converts backup files.
+- **Joining another network:** `JoinNetworkAsync` lets another controller include this one, with S2 or S0. The received keys go
+  to `keys-<homeid>.json`; `keys.json` is not changed. `Dsk` is what the other user enters, `ZWaveNetworkJoinedEvent` tells how
+  it ended. `keys.json` gets a new entry `LearnModePrivateKey`, which belongs to the DSK.
+- **Controller commands:** `GetLongRangeChannelAsync` and `SetLongRangeChannelAsync`, `StartWatchdogAsync` and
+  `StopWatchdogAsync`, and `ShutdownAsync` before the stick is unplugged.
 - `ValueMetadata.MinLength` and `MaxLength` for codes and hex colors.
 - `ScanConfigurationParametersAsync` finds the parameters of devices with Configuration version 1 or 2.
 - The controller's own associations are kept in the network cache.
@@ -42,6 +47,7 @@ implements are here, with the same versions and commands. Product-specific behav
 
 ### Changed
 
+- `ZWaveDriver.NetworkJoined` comes after the key exchange, or after 30 s when the other controller starts none.
 - A supervised command gets `Fail` or `NoSupport` when that is the truth. It was always answered with success.
 - A node without Version CC is assumed to have the newest version of each class, as in zwave-js.
 - Multilevel Switch is not offered next to Window Covering. Basic is tried when nothing better exists.
@@ -61,6 +67,10 @@ implements are here, with the same versions and commands. Product-specific behav
 - **Configuration:** versions 1 and 2 keep the size of a parameter.
 - **Switches:** 255 ("last level") is sent as 255 and not stored as a level.
 - A command that a device works on for long, like moving a blind, no longer blocks the commands to other nodes.
+- **Long Range:** the stick was never switched to 16-bit node IDs, so commands to Long Range nodes went to a wrong ID. It is
+  switched at every start in a Long Range region, and again after the stick restarted on its own.
+- A stick without its own protocol version (500 series) did not answer when a node asked the controller for its version.
+- An S2 key exchange with a public key that gives a predictable secret is refused.
 - Long Range nodes get frames up to their own maximum size, and a frame just too long for an explorer frame is sent without it.
 - A busy node is asked again after the time it names; a node that rejects a command gives an error at once.
 - After a reconnect, the health, polling and refresh loops of the old connection stop.

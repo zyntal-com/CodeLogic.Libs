@@ -81,6 +81,9 @@ internal sealed partial class MockNetwork
                 if (p[0] != ControllerId) c.SendRequest(FunctionType.SetSucNodeId, p[4], (byte)(Reachable(p[0]) ? 0x05 : 0x06));
                 return true;
             }
+            case FunctionType.GetControllerId:
+                c.SendResponse(FunctionType.GetControllerId, 0xC0, 0xFF, 0xEE, 0x01, (byte)(JoinAs ?? ControllerId));
+                return true;
             case FunctionType.IsFailedNode:
                 c.SendResponse(FunctionType.IsFailedNode, (byte)(FailedNodes.Contains(p[0]) ? 0x01 : 0x00));
                 return true;

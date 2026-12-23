@@ -222,7 +222,7 @@ public sealed partial class ZWaveDriver
         }
 
         var m = Context.SecurityManager2For(node.Id);
-        var keys = node.IsLongRange ? Options.LongRangeNetworkKeys : Options.NetworkKeys;
+        var keys = node.IsLongRange ? LongRangeNetworkKeys : NetworkKeys;
         if (m is null)
         {
             Ungrant();

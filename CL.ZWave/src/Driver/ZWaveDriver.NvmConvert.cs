@@ -99,7 +99,7 @@ public sealed partial class ZWaveDriver
         {
             if (!await SetRadioAsync(false, ct).ConfigureAwait(false))
                 return Error.Conflict(ZWaveErrors.ResponseFailed, $"Could not turn off the Z-Wave radio to {action} the NVM.");
-            await StopWatchdogAsync(ct).ConfigureAwait(false);
+            await PauseWatchdogAsync(ct).ConfigureAwait(false);
 
             var read = false;
             var written = false;
@@ -143,6 +143,7 @@ public sealed partial class ZWaveDriver
                     if (reset.IsFailure) _log.Warning($"Z-Wave: soft reset after reading the NVM failed: {reset.Error!.Message}");
                 }
                 await SetRadioAsync(true, CancellationToken.None).ConfigureAwait(false);
+                await RestartWatchdogAsync().ConfigureAwait(false);
             }
             if (failure is not null)
             {
