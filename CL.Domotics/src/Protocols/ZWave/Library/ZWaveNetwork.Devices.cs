@@ -124,6 +124,12 @@ public sealed partial class ZWaveNetwork
         {
             if (ButtonOf(e) is { } b) OnButton(driver.GetLink(e.Node), b.Number, b.Action, b.Presses);
         };
+        driver.NodeNotification += e =>
+        {
+            // The keypad of a door lock works the lock; one without a lock leaves it to the application.
+            if (e is { Name: NodeNotifications.KeypadUsed, Command: Cc.Application.NotificationReport n } && ZWaveCapabilities.IsKeypad(e.Node))
+                OnButton(driver.GetLink(e.Node), n.NotificationEvent == ZWaveCapabilities.KeypadLock ? ZWaveCapabilities.AwayKey : ZWaveCapabilities.HomeKey, ButtonAction.Pressed, 1, CredentialSlots.UserIdOf(n.RawEventParameters));
+        };
         driver.NodeReady += n =>
         {
             OnReady(driver.GetLink(n));

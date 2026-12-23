@@ -46,6 +46,8 @@ public sealed record RuleTrigger
 
     /// <summary>button: which one (null: any), and what is done with it.</summary>
     public int? Button { get; init; }
+    /// <summary>button of a keypad: only with the tag or code in this slot; null for any.</summary>
+    public int? Slot { get; init; }
     public string Action { get; init; } = "pressed";
     public int Presses { get; init; } = 1;
 

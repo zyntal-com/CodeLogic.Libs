@@ -94,9 +94,11 @@ export const state = (d, name, endpoint = 0) => d.states.find(s => s.name === na
 // What yes and no mean for a state.
 const Flags = { on: ['on', 'off'], door: ['open', 'closed'], motion: ['seen', 'not seen'], locked: ['locked', 'unlocked'], water: ['found', 'not found'], smoke: ['found', 'not found'], playing: ['playing', 'quiet'] };
 export const flagWord = (name, value, small) => { const w = (Flags[name] ?? ['yes', 'no'])[value ? 0 : 1]; return small ? w : w[0].toUpperCase() + w.slice(1); };
+// The same for a state, which may bring its own words, e.g. Armed and Disarmed.
+export const stateWord = (s, value, small) => { const own = s.options?.find(o => o.value === (value ? 1 : 0))?.label; return own ? (small ? own.toLowerCase() : own) : flagWord(s.name, value, small); };
 export function show(s) {
   if (!s || s.value === null || s.value === undefined) return '–';
-  if (s.kind === 'flag') return flagWord(s.name, s.value);
+  if (s.kind === 'flag') return stateWord(s, s.value);
   if (s.text) return s.text;
   if (s.kind === 'number') return `${new Intl.NumberFormat(undefined, { maximumFractionDigits: s.unit === 'kWh' ? 2 : 1 }).format(s.value)}${s.unit ? (s.unit === '%' || s.unit.startsWith('°') ? ` ${s.unit}` : ` ${s.unit}`) : ''}`;
   return String(s.value);

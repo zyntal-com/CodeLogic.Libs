@@ -83,6 +83,9 @@ public class ZWavePart : ProtocolPart, IDeviceInterviewOverrides
     /// <summary>What to do with the codes of the device on its first interview, or null for the usual way.</summary>
     public virtual UserCodeAction? UserCodes => null;
 
+    /// <summary>What to call the status of a device that keeps one (<see cref="IStatus"/>), when its manual has better words.</summary>
+    public virtual StatusText StatusText => StatusText.Standard;
+
     /// <summary>Whether the settings are read after the interview. Devices with Configuration version 1 or 2 cannot list them themselves.</summary>
     public virtual bool ReadsSettings => true;
 
@@ -395,4 +398,14 @@ public sealed record DevicePoll(ValueId Value, int Seconds)
 {
     /// <summary>The shortest interval allowed; it protects the radio.</summary>
     public const int MinSeconds = 60;
+}
+
+/// <summary>The words for a status (<see cref="IStatus"/>).</summary>
+/// <param name="Name">What it is.</param>
+/// <param name="Active">What it says when it is active.</param>
+/// <param name="Inactive">What it says when it is not.</param>
+public sealed record StatusText(string Name, string Active, string Inactive)
+{
+    /// <summary>For a device that nobody knows better.</summary>
+    public static StatusText Standard { get; } = new("Status", "On", "Off");
 }

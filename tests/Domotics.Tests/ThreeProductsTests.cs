@@ -51,6 +51,9 @@ public sealed class ThreeProductsTests : IDisposable
 
         step = await Until(run, s => s.Text.Key == "wintop.learn.read");
         Assert.Equal((GuideStepKind.Wait, true), (step.Kind, step.Until is not null));
+        mock.Send(new UserCodeReport(0, UserIdStatus.Enabled, (byte[])[0x31, 0, 0, 0, 0, 0, 0, 0, 0, 0])); // Home, 1, Enter only wakes it: that is no code to learn
+        await Task.Delay(200);
+        Assert.Equal("wintop.learn.read", run.Step.Text.Key);
         mock.Send(new UserCodeReport(0, UserIdStatus.Enabled, Tag)); // Home and the tag
         await Until(run, s => s.Text.Key == "wintop.learn.store");
         mock.WakeUp(); // Home, 1, Enter

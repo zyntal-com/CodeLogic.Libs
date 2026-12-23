@@ -77,7 +77,11 @@ public enum ButtonAction
 /// <param name="Button">The button.</param>
 /// <param name="Action">What was done with it.</param>
 /// <param name="Presses">How often it was pressed in a row; 0 when it was not pressed.</param>
-public sealed record ButtonEvent(Device Device, DeviceButton Button, ButtonAction Action, int Presses) : IEvent;
+public sealed record ButtonEvent(Device Device, DeviceButton Button, ButtonAction Action, int Presses) : IEvent
+{
+    /// <summary>The slot of the tag or code it was used with (<see cref="ICodeSlots"/>), or null.</summary>
+    public int? Slot { get; init; }
+}
 
 /// <summary>A device told something else that is neither a state nor a button, e.g. that a tag was used.</summary>
 /// <param name="Device">The device.</param>

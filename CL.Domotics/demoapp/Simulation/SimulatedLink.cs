@@ -117,7 +117,7 @@ internal sealed class SimulatedLink : DeviceLink
                 all.Add(new($"button:{b.Number}:1", $"Press {b.Label}"));
                 all.Add(new($"button:{b.Number}:2", $"Press {b.Label} twice"));
             }
-            if (_can.OfType<SimulatedSlots>().Any()) all.AddRange([new("tag:04A1B2C3D45E80", "Hold a blue tag at it"), new("tag:07F1E2D3C4B5A6", "Hold a red tag at it")]);
+            if (_can.OfType<SimulatedSlots>().Any()) all.AddRange([new("key:1", "Away, with a tag it knows"), new("key:2", "Home, with a tag it knows"), new("tag:04A1B2C3D45E80", "Hold a blue tag at it"), new("tag:07F1E2D3C4B5A6", "Hold a red tag at it")]);
             if (_can.OfType<SimulatedSensor>().Any(s => s.Has(StateNames.Temperature))) all.AddRange([new("warmer", "2 °C warmer"), new("colder", "2 °C colder")]);
             all.Add(new("power", _online ? "Take its power away" : "Give it power"));
             return all;
@@ -146,6 +146,9 @@ internal sealed class SimulatedLink : DeviceLink
             case ["tag", var tag] when _online && _can.OfType<SimulatedSlots>().FirstOrDefault() is { } slots:
                 slots.Show(tag);
                 return true;
+            case ["key", var key] when _online && _can.OfType<SimulatedSlots>().FirstOrDefault() is { } keypad:
+                keypad.Show(keypad.Slots.First(x => x.IsUsed == true).Text!, int.Parse(key));
+                return true;
             case ["warmer" or "colder"] when _online:
                 Set(StateNames.Temperature, Math.Round((Get<double?>(StateNames.Temperature) ?? 20) + (parts[0] == "warmer" ? 2 : -2), 1));
                 return true;
@@ -163,6 +166,7 @@ internal sealed class SimulatedLink : DeviceLink
         _awake = false;
     }
 
+    internal void Key(int number, int slot) => _network.Button(this, number, ButtonAction.Pressed, 1, slot);
     internal void Notice(string name, object data) => _network.Notice(this, name, data);
 
     /// <summary>What changes by itself.</summary>

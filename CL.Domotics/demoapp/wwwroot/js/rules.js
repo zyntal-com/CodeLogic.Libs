@@ -1,5 +1,5 @@
 // Rules: when, if, then, else. The editor asks the server what there is, so every device, state and function offers the input that fits its type.
-import { act, add, api, ask, badge, clock, crumbs, dialog, el, empty, flagWord, house, icon, menu, newId, on, post, rocker, room, toast, toggle } from './core.js';
+import { act, add, api, ask, badge, clock, crumbs, dialog, el, empty, flagWord, house, stateWord, icon, menu, newId, on, post, rocker, room, toast, toggle } from './core.js';
 
 let words = [];                 // what every device can tell and do
 const known = key => words.find(d => d.key === key);
@@ -13,13 +13,13 @@ const span = s => s >= 3600 && s % 3600 === 0 ? `${s / 3600} h` : s >= 60 && s %
 const stateOf = x => known(x.device?.key)?.states.find(s => s.name === x.state && (s.endpoint ?? 0) === (x.endpoint ?? 0));
 const say = (x, s = stateOf(x)) => {
   const label = `${(s?.label ?? x.state ?? '…')}${s?.output ? ` (${s.output})` : ''}`;
-  const value = s?.kind === 'flag' ? flagWord(s.name, x.value, true) : s?.options?.find(o => o.value === x.value)?.label ?? `${x.value ?? '…'}${s?.unit ? ` ${s.unit}` : ''}`;
+  const value = s?.kind === 'flag' ? stateWord(s, x.value, true) : s?.options?.find(o => o.value === x.value)?.label ?? `${x.value ?? '…'}${s?.unit ? ` ${s.unit}` : ''}`;
   return x.op === 'changes' ? `${label} changes` : `${label} ${{ is: 'is', isNot: 'is not', above: 'is above', below: 'is below' }[x.op] ?? 'is'} ${value}`;
 };
 // "Gate is locked", but "Sensor: Temperature is above 20 °C".
 const about = x => { const s = stateOf(x); return s?.kind === 'flag' && !s.output && x.op !== 'changes' && ['on', 'locked', 'door', 'playing'].includes(s.name) ? `${nameOf(x.device)} is ${flagWord(s.name, x.value, true)}` : `${nameOf(x.device)}: ${say(x)}`; };
 const sayDays = d => !d?.length ? 'every day' : d.length === 5 && [1, 2, 3, 4, 5].every(x => d.includes(x)) ? 'on weekdays' : d.length === 2 && d.includes(0) && d.includes(6) ? 'at the weekend' : `on ${week.filter(x => d.includes(x)).map(x => Days[x].slice(0, 3)).join(', ')}`;
-const sayWhen = t => t.kind === 'time' ? `${t.at ?? '…'} ${sayDays(t.days)}` : t.kind === 'button' ? `${nameOf(t.device)}: ${known(t.device?.key)?.buttons?.find(b => b.number === t.button)?.label ?? 'any button'} ${t.action}${t.presses > 1 ? ` ${t.presses} times` : ''}`
+const sayWhen = t => t.kind === 'time' ? `${t.at ?? '…'} ${sayDays(t.days)}` : t.kind === 'button' ? `${nameOf(t.device)}: ${known(t.device?.key)?.buttons?.find(b => b.number === t.button)?.label ?? 'any button'} ${t.action}${t.presses > 1 ? ` ${t.presses} times` : ''}${t.slot ? ` with slot ${t.slot}` : ''}`
   : t.kind === 'online' ? `${nameOf(t.device)} ${t.online ? 'answers again' : 'stops answering'}` : `${about(t)}${t.forSeconds ? ` for ${span(t.forSeconds)}` : ''}`;
 const sayIf = c => ['all', 'any', 'none'].includes(c.kind) ? (c.kind === 'none' ? 'none of ' : '') + (c.items ?? []).map(i => ['all', 'any', 'none'].includes(i.kind) ? `(${sayIf(i)})` : sayIf(i)).join(c.kind === 'all' ? ' and ' : ' or ')
   : c.kind === 'time' ? `it is ${c.from ?? '…'} to ${c.to ?? '…'}` : c.kind === 'days' ? `it is ${sayDays(c.days).replace(/^on /, '')}` : c.kind === 'online' ? `${nameOf(c.device)} ${c.online ? 'answers' : 'does not answer'}` : about(c);
@@ -143,7 +143,7 @@ export async function rulePage(page, id, query) {
       changed();
     }), s && pick('Compare', ops, x.op, v => { x.op = v; changed(); }), value];
   }
-  const yes = s => flagWord(s.name, true, true), no = s => flagWord(s.name, false, true);
+  const yes = s => stateWord(s, true, true), no = s => stateWord(s, false, true);
   const time = (label, value, set) => el('input.form-control', { type: 'time', value: value ?? '', 'aria-label': label, class: 'is-time', oninput: e => { set(e.target.value); validate(); } });
   const days = x => el('div.btn-group.flex-wrap', { role: 'group', 'aria-label': 'Days' }, week.map(n => {
     const b = el('label.btn-check.btn-outline.theme-secondary.btn-sm', el('input', { type: 'checkbox', checked: x.days?.includes(n), onchange: e => { x.days = e.target.checked ? [...(x.days ?? []), n] : x.days.filter(d => d !== n); validate(); } }), Days[n].slice(0, 3));
@@ -165,9 +165,10 @@ export async function rulePage(page, id, query) {
   const trigger = (t, i) => el('div.part', { 'data-at': `when[${i}]` },
     i > 0 && el('span.fw-semibold', 'or'),
     t.kind === 'time' ? [icon('clock', 'fg-3'), 'at', time('Time', t.at, v => { t.at = v; }), days(t)]
-      : t.kind === 'button' ? [icon('hand-index-thumb', 'fg-3'), devices(t.device, d => d.buttons, k => { t.device = ref(k); t.button = known(k).buttons[0]?.number; changed(); }), t.device && known(t.device.key) && [
+      : t.kind === 'button' ? [icon('hand-index-thumb', 'fg-3'), devices(t.device, d => d.buttons, k => { t.device = ref(k); t.button = known(k).buttons[0]?.number; t.slot = null; changed(); }), t.device && known(t.device.key) && [
         pick('Button', [['', 'any button'], ...known(t.device.key).buttons.map(b => [b.number, b.label])], t.button ?? '', v => { t.button = v === '' ? null : Number(v); changed(); }),
-        pick('What', [['1', 'pressed once'], ['2', 'pressed twice'], ['3', 'pressed three times'], ['held', 'held down'], ['released', 'let go']], t.action === 'pressed' ? t.presses : t.action, v => { Object.assign(t, /\d/.test(v) ? { action: 'pressed', presses: Number(v) } : { action: v, presses: 1 }); changed(); })]]
+        known(t.device.key).slots ? null : pick('What', [['1', 'pressed once'], ['2', 'pressed twice'], ['3', 'pressed three times'], ['held', 'held down'], ['released', 'let go']], t.action === 'pressed' ? t.presses : t.action, v => { Object.assign(t, /\d/.test(v) ? { action: 'pressed', presses: Number(v) } : { action: v, presses: 1 }); changed(); }),
+        known(t.device.key).slots && pick('Tag or code', [['', 'with any tag or code'], ...known(t.device.key).slots.map(n => [n, `with slot ${n}`])], t.slot ?? '', v => { t.slot = v === '' ? null : Number(v); changed(); })]]
       : t.kind === 'online' ? [icon('wifi', 'fg-3'), devices(t.device, () => true, k => { t.device = ref(k); changed(); }), pick('What', [['false', 'stops answering'], ['true', 'answers again']], t.online, v => { t.online = v === 'true'; changed(); })]
       : [icon('activity', 'fg-3'), devices(t.device, d => d.states.length, k => { t.device = ref(k); if (!stateOf(t)) Object.assign(t, { state: null, value: null }); changed(); }), comparison(t, true),
         t.state && t.op !== 'changes' && el('span.d-inline-flex.align-items-center.gap-3', 'for', duration(t, 'forSeconds', 'For how long'))],

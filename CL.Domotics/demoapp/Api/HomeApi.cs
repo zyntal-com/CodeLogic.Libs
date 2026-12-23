@@ -50,6 +50,7 @@ internal static class HomeApi
             var o = new JsonObject { ["key"] = d.Key, ["name"] = d.Name, ["product"] = d.Info.FullName, ["object"] = d.Object?.Id };
             foreach (var part in new[] { "states", "buttons", "functions" }) if (all[part] is { } p) o[part] = p.DeepClone();
             foreach (var s in o["states"]!.AsArray()) if (s!["endpoint"] is { } e) s["output"] = d.NameOfEndpoint(e.GetValue<byte>());
+            if (d.As<ICodeSlots>() is { } codes) o["slots"] = new JsonArray([.. codes.Slots.Where(x => x.IsUsed == true).Select(x => (JsonNode)x.Number)]);
             return (JsonNode)o;
         })]));
         app.MapGet("/api/tiles/{network}/{address}", (string network, string address) => With(home, network, address, d => Results.Json(Tile(d))));

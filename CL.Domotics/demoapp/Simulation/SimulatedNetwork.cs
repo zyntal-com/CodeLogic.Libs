@@ -132,7 +132,7 @@ internal sealed class SimulatedNetwork(NetworkSetup setup, string plays, bool is
     }
 
     internal void Tell(SimulatedLink link) => OnValuesChanged(link);
-    internal void Button(SimulatedLink link, int number, ButtonAction action, int presses) => OnButton(link, number, action, presses);
+    internal void Button(SimulatedLink link, int number, ButtonAction action, int presses, int? slot = null) => OnButton(link, number, action, presses, slot);
     internal void Notice(SimulatedLink link, string name, object? data) => OnNotice(link, name, data);
     internal void Online(SimulatedLink link, bool on) => OnOnline(link, on);
     internal void Write(string message) => Log.Debug($"{Name}: {message}");

@@ -1,3 +1,4 @@
+using CL.Domotics.Protocols.ZWave.Devices;
 using System.Collections.Concurrent;
 using CL.Domotics.Protocols.ZWave.Cc;
 using CL.Domotics.Protocols.ZWave.Cc.Application;
@@ -26,6 +27,8 @@ public static class NodeNotifications
     public const string LevelChangeStarted = "levelChangeStarted";
     /// <summary>A button stopped dimming (<see cref="MultilevelSwitchStopLevelChange"/>).</summary>
     public const string LevelChangeStopped = "levelChangeStopped";
+    /// <summary>A tag or code was used at a keypad, to lock or arm, or to unlock or disarm (<see cref="NotificationReport"/>).</summary>
+    public const string KeypadUsed = "keypadUsed";
     /// <summary>A link test finished (<see cref="PowerlevelTestNodeReport"/>).</summary>
     public const string PowerlevelTest = "powerlevelTest";
     /// <summary>A user was added on the lock (<see cref="UserCredentialUserReport"/>).</summary>
@@ -126,6 +129,8 @@ public sealed partial class ZWaveDriver
                 return Notify(node, NodeNotifications.LevelChangeStarted, command);
             case MultilevelSwitchStopLevelChange:
                 return Notify(node, NodeNotifications.LevelChangeStopped, command);
+            case NotificationReport { NotificationType: ZWaveCapabilities.AccessControl, NotificationEvent: ZWaveCapabilities.KeypadLock or ZWaveCapabilities.KeypadUnlock }:
+                return Notify(node, NodeNotifications.KeypadUsed, command);
             case PowerlevelTestNodeReport:
                 return Notify(node, NodeNotifications.PowerlevelTest, command);
 

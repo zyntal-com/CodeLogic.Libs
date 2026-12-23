@@ -24,7 +24,7 @@ internal static class ZWaveCapabilities
             if (IsMotor(node, endpoint)) yield return new MotorCover(link, endpoint);
             else yield return new Dimmer(link, endpoint);
         }
-        else if (Has(CommandClasses.BinarySwitch)) yield return new OnOff(link, endpoint);
+        else if (Has(CommandClasses.BinarySwitch)) yield return KeepsStatus(node, endpoint) ? new Status(link, endpoint) : new OnOff(link, endpoint);
         if (Has(CommandClasses.BarrierOperator)) yield return new Barrier(link, endpoint);
         if (Has(CommandClasses.ColorSwitch)) yield return new ColorLight(link, endpoint);
         if (Has(CommandClasses.ThermostatSetpoint)) yield return new Thermostat(link, endpoint);
@@ -39,8 +39,26 @@ internal static class ZWaveCapabilities
             if (detector.Detections.Count > 0) yield return detector;
         }
         if (Has(CommandClasses.CentralScene)) yield return new Buttons(link, endpoint);
+        else if (endpoint == 0 && IsKeypad(node)) yield return new Keypad(link);
         if (Has(CommandClasses.Battery)) yield return new Battery(link, endpoint);
     }
+
+    // Notification type Access Control, and what a keypad says with it.
+    internal const byte AccessControl = 6, KeypadLock = 5, KeypadUnlock = 6;
+
+    /// <summary>The numbers of the keys of a keypad, as buttons.</summary>
+    internal const int AwayKey = 1, HomeKey = 2;
+
+    /// <summary>Whether a node takes tags or codes, and has no lock that they work.</summary>
+    internal static bool IsKeypad(ZWaveNode node) => (node.Supports(CommandClasses.UserCode) || node.Supports(CommandClasses.UserCredential))
+        && !node.Supports(CommandClasses.DoorLock) && !node.Supports(CommandClasses.Lock);
+
+    /// <summary>
+    /// Whether Binary Switch is no switch but something the device only remembers, e.g. a keypad that shows whether the alarm is armed. Two things must be so: it sleeps, and
+    /// what sleeps could not switch when it is told to; and it says itself that it is something else than a switch (generic classes 0x10 to 0x13).
+    /// </summary>
+    private static bool KeepsStatus(ZWaveNode node, byte endpoint) => node.IsSleeping
+        && ((endpoint == 0 ? null : node.GetValue(MultiChannelCc.EndpointDeviceClass(endpoint)) as DeviceClass?) ?? node.DeviceClass) is { Generic: not (0x10 or 0x11 or 0x12 or 0x13) };
 
     // Multilevel Switch devices with a motor: generic class 0x11, specific class 3 and 5 to 7.
     private static bool IsMotor(ZWaveNode node, byte endpoint) =>
@@ -99,6 +117,17 @@ internal static class ZWaveCapabilities
         public bool? IsOn => Node.GetValue(BinarySwitchCc.CurrentValue(Endpoint)) as bool?;
         public Task<Result> TurnOnAsync(CancellationToken cancellationToken = default) => SetAsync(BinarySwitchCc.TargetValue(Endpoint), true, cancellationToken);
         public Task<Result> TurnOffAsync(CancellationToken cancellationToken = default) => SetAsync(BinarySwitchCc.TargetValue(Endpoint), false, cancellationToken);
+    }
+
+    private sealed class Status(ZWaveLink link, byte endpoint) : Part(link, endpoint), IStatus
+    {
+        private readonly StatusText _text = link.Part.StatusText;
+        protected override ValueId? Main => BinarySwitchCc.CurrentValue(Endpoint);
+        public string Name => _text.Name;
+        public string ActiveText => _text.Active;
+        public string InactiveText => _text.Inactive;
+        public bool? IsActive => Node.GetValue(BinarySwitchCc.CurrentValue(Endpoint)) as bool?;
+        public Task<Result> SetAsync(bool active, CancellationToken cancellationToken = default) => SetAsync(BinarySwitchCc.TargetValue(Endpoint), active, cancellationToken);
     }
 
     private sealed class Dimmer(ZWaveLink link, byte endpoint) : Part(link, endpoint), IDimmer
@@ -282,7 +311,10 @@ internal static class ZWaveCapabilities
         // A closed door is a state of its own, not "idle".
         private const int DoorClosed = 0x17;
 
-        public IReadOnlyList<Detection> Detections =>
+        // "Any" says the same as the others together, and nothing about what it is.
+        public IReadOnlyList<Detection> Detections => All() is var all && all.Any(d => d.State != ZWaveStates.Any) ? [.. all.Where(d => d.State != ZWaveStates.Any)] : all;
+
+        private List<Detection> All() =>
         [
             .. Ids(CommandClasses.BinarySensor).Where(k => k.Property != "supportedSensorTypes")
                 .Select(k => new Detection(ZWaveStates.NameOf(k), Node.GetMetadata(k)?.Label ?? k.Property, Node.GetValue(k) as bool?, null, UpdatedOf(k))),
@@ -312,6 +344,14 @@ internal static class ZWaveCapabilities
         }
     }
 
+    // A tag or code is used together with a key; the names are those on most keypads.
+    private sealed class Keypad(ZWaveLink link) : Part(link, 0), IButtons
+    {
+        private static readonly DeviceButton[] Standard = [new(AwayKey, "Away", "Used with a tag or code when people leave: lock, or arm."), new(HomeKey, "Home", "Used with a tag or code when people come home: unlock, or disarm.")];
+        public bool NeedsCode => true;
+        IReadOnlyList<DeviceButton> IButtons.Buttons => Device.Info.Buttons is { Count: > 0 } known ? known : Standard;
+    }
+
     private sealed class Battery(ZWaveLink link, byte endpoint) : Part(link, endpoint), IBattery
     {
         protected override ValueId? Main => BatteryCc.Level(Endpoint);
@@ -323,6 +363,9 @@ internal static class ZWaveCapabilities
 /// <summary>Which state a value of a sensor is.</summary>
 internal static class ZWaveStates
 {
+    /// <summary>A Binary Sensor that does not say what it detects.</summary>
+    public const string Any = "any";
+
     // Several command classes can tell the same: Binary Sensor and Notification for motion.
     private static readonly Dictionary<string, string> Known = new(StringComparer.OrdinalIgnoreCase)
     {

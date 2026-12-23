@@ -605,10 +605,10 @@ public class HomeAutomationTests
         },
     };
 
-    private static async Task UntilAsync(Func<bool> so, string what)
+    private static async Task UntilAsync(Func<bool> so, string what, GuideRun? run = null)
     {
         for (var i = 0; i < 400 && !so(); i++) await Task.Delay(25);
-        Assert.True(so(), what);
+        Assert.True(so(), run is null ? what : $"{what}, but it is at \"{run.Step.Text.Key}\" ({run.Step.Kind}: {run.Step.Text.Text} {run.Step.Problem?.Text})");
     }
 
     [Fact]
@@ -694,5 +694,89 @@ public class HomeAutomationTests
         sleeper.WakeUp();
         var end = await again.Completion.WaitAsync(TimeSpan.FromSeconds(15));
         Assert.Equal((GuideOutcome.Done, "read.done.unknown"), (end.Outcome, end.Text.Key));
+    }
+
+    // ── Keypads ─────────────────────────────────────────────────────────────
+
+    // Made up, so that no class of a product helps: it sleeps, takes codes, and remembers whether the alarm is armed.
+    private static MockNode AnyKeypad(ushort id, bool isLock = false, Func<bool>? armed = null) => new(id)
+    {
+        Protocol = new NodeProtocolInfo { IsListening = false, IsRouting = true, SupportedDataRates = DataRates.Rate40k, HasSpecificDeviceClass = true },
+        DeviceClass = new DeviceClass(0x04, 0x40, 0x00),
+        Nif = [CommandClasses.ManufacturerSpecific, CommandClasses.UserCode, CommandClasses.BinarySwitch, CommandClasses.Battery, CommandClasses.WakeUp, .. isLock ? [CommandClasses.Lock] : (CommandClasses[])[]],
+        Handler = cc => cc switch
+        {
+            ManufacturerSpecificGet => [new ManufacturerSpecificReport(0x7777, 4, 4)],
+            UserCodeUsersNumberGet => [new UserCodeUsersNumberReport(3)],
+            UserCodeGet g => [new UserCodeReport(g.UserId, UserIdStatus.Available, new byte[4])],
+            BinarySwitchGet => [new BinarySwitchReport(armed?.Invoke() ?? false)],
+            BatteryGet => [new BatteryReport(80)],
+            WakeUpIntervalGet => [new WakeUpIntervalReport(3600, 1)],
+            _ => [],
+        },
+    };
+
+    private static async Task<Device> ReadAsync(House house, MockNode sleeper)
+    {
+        Assert.True(house.Controller.ReadDevices([house.Controller.GetDevice(sleeper.Id).ValueOrThrow()]).IsSuccess);
+        await UntilAsync(() => house.Controller.GetDevice(sleeper.Id).ValueOrThrow().Reading.State == ReadingState.WaitingToWake, "it waits");
+        sleeper.WakeUp();
+        await UntilAsync(() => house.Controller.GetDevice(sleeper.Id).ValueOrThrow().Reading.State == ReadingState.Read, "it is read");
+        return house.Controller.GetDevice(sleeper.Id).ValueOrThrow();
+    }
+
+    [Fact]
+    public async Task A_keypad_is_no_switch_but_keeps_a_status_and_its_keys_are_buttons()
+    {
+        var mock = AnyKeypad(6, armed: () => true);
+        await using var house = await House.StartAsync(mock, Lamp(5, on: true));
+        var keypad = await ReadAsync(house, mock);
+        Assert.IsType<UnknownDevice>(keypad);
+        Assert.Null(keypad.As<ISwitch>());
+        Assert.Null(keypad.State(StateNames.On));
+        Assert.Null(keypad.Functions.Find("turnOn"));
+        var status = keypad.State(StateNames.Status)!;
+        Assert.Equal((true, "Status", "On", 2), (status.Flag, status.Label, status.Text, status.Options.Count));
+        Assert.Equal(["On", "Off"], keypad.Functions.Find("setStatus")!.Arguments.Single().Options.Values);
+        Assert.Equal(["Away", "Home"], keypad.As<IButtons>()!.Buttons.Select(b => b.Label));
+        // It is not one of the things that are on.
+        Assert.Equal((1, 1), house.Controller.Summary(null).Single(l => l.State == StateNames.On) is var on ? (on.Count, on.Active) : default);
+
+        mock.Send(new CL.Domotics.Protocols.ZWave.Cc.Application.NotificationReport(0, 0, 6, 5, 0xFF, [2]));
+        mock.Send(new CL.Domotics.Protocols.ZWave.Cc.Application.NotificationReport(0, 0, 6, 6, 0xFF, [0x63, 0x03, 1, 0x01]));
+        await UntilAsync(() => house.Events.OfType<ButtonEvent>().Count() == 2, "both keys were told");
+        Assert.Equal([("Away", 2), ("Home", 1)], house.Events.OfType<ButtonEvent>().Select(e => (e.Button.Label, e.Slot!.Value)));
+    }
+
+    [Fact]
+    public async Task The_keypad_of_a_lock_works_the_lock_and_is_no_button()
+    {
+        var mock = AnyKeypad(6, isLock: true);
+        await using var house = await House.StartAsync(mock);
+        var device = await ReadAsync(house, mock);
+        Assert.Null(device.As<IButtons>());
+        mock.Send(new CL.Domotics.Protocols.ZWave.Cc.Application.NotificationReport(0, 0, 6, 5, 0xFF, [2]));
+        await Task.Delay(300);
+        Assert.Empty(house.Events.OfType<ButtonEvent>());
+    }
+
+    [Fact]
+    public async Task The_setup_of_a_keypad_never_asks_whether_it_switched()
+    {
+        var mock = AnyKeypad(6);
+        await using var house = await House.StartAsync(mock);
+        var keypad = await ReadAsync(house, mock);
+        var run = keypad.Guides.Start("setup").ValueOrThrow();
+        await UntilAsync(() => run.Step.Text.Key == "setup.name", "it asks for the name", run);
+        Assert.True(run.Reply(GuideAction.Skip, null, run.Step.Number).IsSuccess);
+        await UntilAsync(() => run.Step.Text.Key == "try.keypad", "it lets people try it", run);
+        Assert.Contains("Away or Home", run.Step.Text.Text, StringComparison.Ordinal);
+        mock.Send(new CL.Domotics.Protocols.ZWave.Cc.Application.NotificationReport(0, 0, 6, 6, 0xFF, [1]));
+        await UntilAsync(() => run.Step.Text.Key == "try.keypad.seen", "it saw that", run);
+        Assert.Contains("\"Home\", with the tag or code in slot 1", run.Step.Text.Text, StringComparison.Ordinal);
+        Assert.True(run.Reply(GuideAction.Next, null, run.Step.Number).IsSuccess);
+        var end = await run.Completion.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.Equal(GuideOutcome.Done, end.Outcome);
+        Assert.Null(mock.Received.OfType<BinarySwitchSet>().FirstOrDefault());
     }
 }

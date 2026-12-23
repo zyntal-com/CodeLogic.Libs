@@ -150,9 +150,9 @@ public sealed partial class RuleEngine : IDisposable
     {
         foreach (var (rule, t, _) in Triggers("button"))
         {
-            if (t.Device?.Key != e.Device.Key || (t.Button is { } n && n != e.Button.Number) || !e.Action.ToString().Equals(t.Action, StringComparison.OrdinalIgnoreCase)) continue;
+            if (t.Device?.Key != e.Device.Key || (t.Button is { } n && n != e.Button.Number) || (t.Slot is { } slot && slot != e.Slot) || !e.Action.ToString().Equals(t.Action, StringComparison.OrdinalIgnoreCase)) continue;
             if (e.Action == ButtonAction.Pressed && e.Presses != Math.Max(t.Presses, 1)) continue;
-            Start(rule, $"{e.Device.Name}: {e.Button.Label} was {(e.Action == ButtonAction.Pressed && e.Presses > 1 ? $"pressed {e.Presses} times" : e.Action.ToString().ToLowerInvariant())}.");
+            Start(rule, $"{e.Device.Name}: {e.Button.Label} was {(e.Action == ButtonAction.Pressed && e.Presses > 1 ? $"pressed {e.Presses} times" : e.Action.ToString().ToLowerInvariant())}{(e.Slot is { } used ? $" with the tag or code in slot {used}" : "")}.");
         }
     }
 

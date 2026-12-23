@@ -37,6 +37,11 @@ public sealed class CredentialSlots(string id, int from, int to) : ZWaveFeature(
     /// <summary>Whether a slot is cleared by writing zeros, not only by its status.</summary>
     public bool ClearWithZeros { get; init; }
 
+    /// <summary>
+    /// A code that people only type to wake the device, e.g. "1", or null. It is neither learned nor told, or a guide that asks to wake the device would store it.
+    /// </summary>
+    public string? WakeUpCode { get; init; }
+
     /// <summary>Whether a credential may be in one slot only.</summary>
     public bool Unique { get; init; } = true;
 
@@ -72,10 +77,10 @@ public sealed class CredentialSlots(string id, int from, int to) : ZWaveFeature(
     /// <inheritdoc/>
     public string? LearnHint { get; init; }
 
-    private const byte AccessControl = 6;
+    private const byte AccessControl = ZWaveCapabilities.AccessControl;
 
     // The user ID in Access Control event parameters: one byte, or an embedded User Code Report (0x63 0x03 id ...).
-    private static int? UserIdOf(byte[]? p) => p switch
+    internal static int? UserIdOf(byte[]? p) => p switch
     {
         [var id] => id,
         [0x63, 0x03, var id, ..] => id,
@@ -99,7 +104,7 @@ public sealed class CredentialSlots(string id, int from, int to) : ZWaveFeature(
         }
         if (LearnUserId is not { } learnId || command is not UserCodeReport report || report.UserId != learnId) return false;
         var credential = Normalize(report.RawCode ?? UserCodes.ToBytes(report.UserCode));
-        if (IsEmpty(credential)) return true;
+        if (IsEmpty(credential) || (WakeUpCode is { } wake && credential.AsSpan().SequenceEqual(Normalize(UserCodes.ToBytes(wake))))) return true;
         TaskCompletionSource<byte[]>? pending;
         lock (_lock)
         {

@@ -54,6 +54,8 @@ public static class StateNames
 {
     /// <summary>On or off.</summary>
     public const string On = "on";
+    /// <summary>A yes or no that the device keeps for itself (<see cref="IStatus"/>).</summary>
+    public const string Status = "status";
     /// <summary>Brightness, 0 to 100.</summary>
     public const string Level = "level";
     /// <summary>Colour, rrggbb.</summary>
@@ -126,6 +128,11 @@ internal static class DeviceStates
             new(name, value) { Label = label, Kind = kind, Unit = unit, Text = text, Endpoint = c.Endpoint, UpdatedAt = c.UpdatedAt };
 
         if (c is ISwitch on) yield return Make(StateNames.On, "On", on.IsOn, StateKind.Flag);
+        if (c is IStatus status)
+        {
+            yield return Make(StateNames.Status, status.Name, status.IsActive, StateKind.Flag, null, status.IsActive switch { true => status.ActiveText, false => status.InactiveText, null => null })
+                with { Options = new Dictionary<long, string> { [1] = status.ActiveText, [0] = status.InactiveText } };
+        }
         if (c is IDimmer dimmer) yield return Make(StateNames.Level, "Brightness", dimmer.Level, StateKind.Number, "%");
         if (c is IColorLight light) yield return Make(StateNames.Color, "Colour", light.Color, StateKind.Text);
         if (c is ICover cover) yield return Make(StateNames.Position, "Position", cover.Position, StateKind.Number, "%");

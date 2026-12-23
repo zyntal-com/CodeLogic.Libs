@@ -15,6 +15,12 @@ internal static class GenericFunctions
             yield return Make(device, switches, "turnOn", "Turn on", "It is on.", (s, _, ct) => s.TurnOnAsync(ct));
             yield return Make(device, switches, "turnOff", "Turn off", "It is off.", (s, _, ct) => s.TurnOffAsync(ct));
         }
+        if (device.All<IStatus>() is { Count: > 0 } statuses)
+        {
+            var one = statuses[0];
+            yield return Make(device, statuses, "setStatus", $"Set \"{one.Name}\"", "It is set.", (s, a, ct) => s.SetAsync(a.Number("status") == 1, ct),
+                new FunctionArgument("status", ArgumentKind.Number, one.Name) { Options = new Dictionary<long, string> { [1] = one.ActiveText, [0] = one.InactiveText } });
+        }
         if (device.All<IDimmer>() is { Count: > 0 } dimmers)
         {
             yield return Make(device, dimmers, "setLevel", "Set the brightness", "The brightness is set.", (d, a, ct) => d.SetLevelAsync((int)a.Number("level")!.Value, null, ct),

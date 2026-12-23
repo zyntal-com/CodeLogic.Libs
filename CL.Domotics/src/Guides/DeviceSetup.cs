@@ -128,6 +128,7 @@ public class DeviceSetup : DeviceSection
         var detected = Device.States.Select(s => s.Name).ToHashSet();
         if (detected.Contains(StateNames.Motion)) await SeeAsync(g, StateNames.Motion, ("try.motion", "Walk past it."), ("try.motion.seen", "It saw you!"), s => s.Flag == true).ConfigureAwait(false);
         if (detected.Contains(StateNames.Door)) await SeeAsync(g, StateNames.Door, ("try.door", "Open the door or window, or close it."), ("try.door.seen", "It noticed!"), _ => true).ConfigureAwait(false);
+        if (Device.All<ICodeSlots>().Any(c => c.CanLearn)) await TeachAsync(g).ConfigureAwait(false);
         if (Device.All<IButtons>().Any(b => b.Buttons.Count > 0)) await PressAsync(g).ConfigureAwait(false);
         foreach (var s in Device.All<ISwitch>().Take(1))
         {
@@ -179,15 +180,33 @@ public class DeviceSetup : DeviceSection
         finally { Device.StateChanged -= On; }
     }
 
+    /// <summary>Offers to teach a keypad its tags and codes: without one it is of no use.</summary>
+    protected virtual async Task TeachAsync(GuideContext g)
+    {
+        ArgumentNullException.ThrowIfNull(g);
+        var question = Device.All<ICodeSlots>().Any(c => c.Slots.Any(s => s.IsUsed == true))
+            ? new GuideText("setup.teach.more", "It knows a tag or code already. Do you want to add another one?") : new GuideText("setup.teach", "Do you want to teach it a tag or a code now?");
+        while (Device.Guides.Find("learn") is { } learn && await g.ChooseAsync(question, (true, "Yes"), (false, "No")).ConfigureAwait(false))
+        {
+            await learn.RunAsync(g).ConfigureAwait(false);
+            question = ("setup.teach.next", "It is stored. Do you want to add another one?");
+        }
+    }
+
     private async Task PressAsync(GuideContext g)
     {
+        // The keys of a keypad only do something together with a tag or code.
+        var isKeypad = Device.All<IButtons>().Any(b => b.NeedsCode);
+        GuideText what = isKeypad ? new GuideText("try.keypad", "Use it once: press {key}, then show a tag or type a code that it knows.", ("key", string.Join(" or ", Device.All<IButtons>().SelectMany(b => b.Buttons).Select(b => b.Label))))
+            : ("try.button", "Press one of its buttons.");
         var used = new TaskCompletionSource<ButtonEvent>(TaskCreationOptions.RunContinuationsAsynchronously);
         void On(ButtonEvent e) => used.TrySetResult(e);
         Device.ButtonUsed += On;
         try
         {
-            var (done, e) = await g.TryWaitForAsync<ButtonEvent>(("try.button", "Press one of its buttons."), async ct => await used.Task.WaitAsync(ct).ConfigureAwait(false), TryFor).ConfigureAwait(false);
-            if (done) await g.ShowAsync(new GuideText("try.button.seen", "That was \"{button}\".", ("button", e!.Button.Label))).ConfigureAwait(false);
+            var (done, e) = await g.TryWaitForAsync<ButtonEvent>(what, async ct => await used.Task.WaitAsync(ct).ConfigureAwait(false), TryFor).ConfigureAwait(false);
+            if (done) await g.ShowAsync(e!.Slot is { } slot ? new GuideText("try.keypad.seen", "That was \"{button}\", with the tag or code in slot {slot}.", ("button", e.Button.Label), ("slot", slot))
+                : new GuideText("try.button.seen", "That was \"{button}\".", ("button", e.Button.Label))).ConfigureAwait(false);
         }
         finally { Device.ButtonUsed -= On; }
     }

@@ -367,10 +367,12 @@ public abstract class Network : IAsyncDisposable
     /// <param name="number">The number of the button.</param>
     /// <param name="action">What was done with it.</param>
     /// <param name="presses">How often it was pressed in a row.</param>
-    protected void OnButton(DeviceLink link, int number, ButtonAction action, int presses) => Guard(link, () =>
+    /// <param name="slot">The slot of the tag or code it was used with, or null.</param>
+    protected void OnButton(DeviceLink link, int number, ButtonAction action, int presses, int? slot = null) => Guard(link, () =>
     {
         var device = link.Device;
-        var e = new ButtonEvent(device, device.Info.Buttons.FirstOrDefault(b => b.Number == number) ?? new DeviceButton(number, $"Button {number}"), action, presses);
+        var button = device.Info.Buttons.FirstOrDefault(b => b.Number == number) ?? device.All<IButtons>().SelectMany(b => b.Buttons).FirstOrDefault(b => b.Number == number);
+        var e = new ButtonEvent(device, button ?? new DeviceButton(number, $"Button {number}"), action, presses) { Slot = slot };
         Guard(link, () => device.Raise(e));
         Events?.Publish(e);
     });

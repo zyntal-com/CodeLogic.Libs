@@ -12,7 +12,7 @@ public class MiniKeypadRfidZWave : ZWavePart
         Lifeline(1, maxNodes: 5, "Association");
 
         // It reports a tag that it does not know as user 0, and accepts the same bytes in a slot. A slot is emptied with zeros.
-        AddFeature(new CredentialSlots("slots", from: 1, to: 10) { LearnUserId = 0, CodeLength = 10, Raw = true, ClearWithZeros = true });
+        AddFeature(new CredentialSlots("slots", from: 1, to: 10) { LearnUserId = 0, CodeLength = 10, Raw = true, ClearWithZeros = true, WakeUpCode = "1" });
     }
 
     /// <summary>The first interview neither reads nor deletes the codes on the keypad.</summary>

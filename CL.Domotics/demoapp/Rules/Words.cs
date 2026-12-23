@@ -8,6 +8,7 @@ internal static class Words
 {
     public static string Of(DeviceState state) => state.Value switch
     {
+        bool on when state.Options.GetValueOrDefault(on ? 1 : 0) is { } word => word,
         bool on => Flag(state.Name, on),
         _ when state.Text is { } text => text,
         null => "not known",

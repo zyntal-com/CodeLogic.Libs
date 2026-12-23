@@ -31,6 +31,30 @@ public interface ISwitch : IDeviceCapability
     Task<Result> TurnOffAsync(CancellationToken cancellationToken = default);
 }
 
+/// <summary>
+/// Keeps a yes or no for itself and shows it, e.g. whether an alarm is armed. Nothing is switched by it, so it is no <see cref="ISwitch"/>: "turn everything off"
+/// leaves it alone, and it is not counted as something that is on.
+/// </summary>
+public interface IStatus : IDeviceCapability
+{
+    /// <summary>What it is, e.g. "Alarm".</summary>
+    string Name { get; }
+
+    /// <summary>What it says when it is active, e.g. "Armed".</summary>
+    string ActiveText { get; }
+
+    /// <summary>What it says when it is not, e.g. "Disarmed".</summary>
+    string InactiveText { get; }
+
+    /// <summary>Whether it is active, or null when it is not known.</summary>
+    bool? IsActive { get; }
+
+    /// <summary>Changes what the device shows. One that sleeps gets it at its next wake-up.</summary>
+    /// <param name="active">Whether it is active.</param>
+    /// <param name="cancellationToken">Cancels waiting.</param>
+    Task<Result> SetAsync(bool active, CancellationToken cancellationToken = default);
+}
+
 /// <summary>Can be dimmed. Switching it on gives the brightness it had before.</summary>
 public interface IDimmer : ISwitch
 {
@@ -212,11 +236,17 @@ public interface ISiren : IDeviceCapability
 /// <param name="Description">What it is for, or null.</param>
 public sealed record DeviceButton(int Number, string Label, string? Description = null);
 
-/// <summary>Has buttons that applications can react to. Pressing one is a <see cref="ButtonEvent"/>.</summary>
+/// <summary>
+/// Has buttons that applications can react to. Pressing one is a <see cref="ButtonEvent"/>. The keys of a keypad that need a tag or a code, e.g. Away and Home, are
+/// buttons too; the event then has the slot of the tag or code.
+/// </summary>
 public interface IButtons : IDeviceCapability
 {
     /// <summary>The buttons.</summary>
     IReadOnlyList<DeviceButton> Buttons { get; }
+
+    /// <summary>Whether they only do something together with a tag or a code, as on a keypad.</summary>
+    bool NeedsCode => false;
 }
 
 /// <summary>One slot for a tag or a code.</summary>

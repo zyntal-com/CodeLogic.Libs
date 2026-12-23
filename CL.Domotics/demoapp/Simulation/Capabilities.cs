@@ -154,8 +154,16 @@ internal sealed class SimulatedBattery(SimulatedLink link, int level) : IBattery
     public bool? IsLow => Level < 15;
 }
 
-internal sealed class SimulatedSlots(SimulatedLink link) : ICodeSlots
+internal sealed class SimulatedSlots(SimulatedLink link) : ICodeSlots, IButtons, IStatus
 {
+    public IReadOnlyList<DeviceButton> Buttons { get; } = [new(1, "Away"), new(2, "Home")];
+    public bool NeedsCode => true;
+    public string Name => "Alarm";
+    public string ActiveText => "Armed";
+    public string InactiveText => "Disarmed";
+    public bool? IsActive => link.Get<bool>("status");
+    public Task<Result> SetAsync(bool active, CancellationToken cancellationToken = default) => link.SendAsync($"alarm {(active ? "armed" : "disarmed")}", () => link.Set("status", active), cancellationToken);
+
     private readonly Dictionary<int, string> _stored = new() { [1] = "0102030405060708" };
     private TaskCompletionSource<string>? _waiting;
     public byte Endpoint => 0;
@@ -170,11 +178,16 @@ internal sealed class SimulatedSlots(SimulatedLink link) : ICodeSlots
         catch (OperationCanceledException) { return Error.Unavailable(DomoticsErrors.Cancelled, "Learning was cancelled."); }
     }
 
-    public void Show(string tag)
+    public void Show(string tag, int key = 2)
     {
         int slot;
         lock (_stored) slot = _stored.FirstOrDefault(s => s.Value == tag).Key;
-        if (slot > 0) link.Notice("credentialUsed", new { slot });
+        if (slot > 0)
+        {
+            link.Notice("credentialUsed", new { slot });
+            link.Set("status", key == 1);
+            link.Key(key, slot);
+        }
         else
         {
             link.Notice("credentialRead", new { slot = (int?)null });

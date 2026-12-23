@@ -145,6 +145,7 @@ public abstract class Device
     private static IEnumerable<string> Contracts(IDeviceCapability c)
     {
         if (c is ISwitch) yield return nameof(ISwitch);
+        if (c is IStatus) yield return nameof(IStatus);
         if (c is IColorLight) yield return nameof(IColorLight);
         if (c is ICover) yield return nameof(ICover);
         if (c is IThermostat) yield return nameof(IThermostat);
