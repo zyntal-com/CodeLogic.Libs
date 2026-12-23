@@ -43,6 +43,13 @@ implements are here, with the same versions and commands, and 8 more. Product-sp
 - **Devices as classes:** `GetDevice` gives a `Device` for every node, with `Info`, `Settings` (by name, checked before they are
   sent) and `Functions` that an application can list and run. `GenericDevice` is for devices that no class knows. Derive from
   `Device` for your own.
+- **For home automation applications:** `GetDevices`, `FindDevice` by name or room, `GetAll<ISwitch>`, and names and rooms that are kept.
+  `device.States` has what a device is now under the same names for every device, with one event per change
+  (`ZWaveStateChangedEvent`) and one for buttons (`ZWaveButtonEvent`). `RunAsync` and `RunForAllAsync` run functions by name, for a device,
+  a room or all, and do not wait for sleeping devices. `AddDeviceAsync`, `RemoveDeviceAsync` and `ReplaceDeviceAsync` do the whole job in one call.
+  Example: `samples/ZWave.HomeAutomation`.
+- A device that a newer device package knows gets its class and its settings at the next start. `checkForNewDevices` tells when there
+  is a newer package; off by default.
 - **What devices can do, as contracts:** `device.As<IThermostat>()`, and `ISwitch`, `IDimmer`, `IColorLight`, `ICover`, `ILock`, `ISiren`,
   `IMeter`, `ISensor`, `IDetector`, `IButtons` and `IBattery`. They work for every device, also unknown ones, and each endpoint has its own.
   `Functions` has the same by name (`turnOn`, `setLevel`, `setTemperature` ...).

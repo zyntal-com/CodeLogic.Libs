@@ -109,6 +109,72 @@ Each entry in `controllers`:
 Validation rejects duplicate names (ignoring case), two enabled controllers on the same port or host, and a
 `defaultController` that is not in the list.
 
+## Home automation
+
+What an application works with: devices with names, what they are right now, and what they can do. Node numbers and values are not
+needed. A complete example with rules, a scene and commands is `samples/ZWave.HomeAutomation`.
+
+```csharp
+var zwave = Libraries.Get<ZWaveLibrary>()!;
+zwave.UseDevices();                                       // package CodeLogic.ZWave.Devices, before Start
+var house = zwave.Controller().ValueOrThrow();
+
+// Every device, what it is now and what it can do
+foreach (var device in zwave.GetDevices())
+{
+    Console.WriteLine($"{device.Room}/{device.Name}");
+    foreach (var s in device.States) Console.WriteLine($"  {s.Label}: {s.Text ?? s.Value} {s.Unit}");
+    foreach (var f in device.Functions) Console.WriteLine($"  {f.Name}: {f.Label}");
+}
+
+// Do something
+await zwave.RunAsync("Kitchen/Lamp", "turnOn");
+await zwave.RunAsync("Radiator", "setTemperature", new() { ["temperature"] = 21 });
+await house.RunForAllAsync(house.GetDevicesIn("Kitchen"), "turnOff");
+
+// React
+events.SubscribeAsync<ZWaveStateChangedEvent>(async e =>
+{
+    if (e.Is(StateNames.Motion, true) && e.Device.Room == "Hall") await zwave.RunAsync("Hall/Lamp", "turnOn");
+});
+events.Subscribe<ZWaveButtonEvent>(e => logger.Info($"{e.Device.Name}: {e.Button.Label} {e.Action} x{e.Presses}"));
+```
+
+| For | Use |
+|---|---|
+| All devices | `GetDevices()` on the library or a controller; `GetDevicesIn(room)`; `Rooms` |
+| One device | `FindDevice("Lamp")`, `FindDevice("Kitchen/Lamp")` or by number |
+| Everything that can do something | `GetAll<ISwitch>()`: every switch and outlet, with its device |
+| Names | `RenameDeviceAsync(node, name, room)`, `RenameEndpointAsync(node, endpoint, name)` |
+| What it is now | `device.States`, `device.State(StateNames.Temperature)`; `IsOnline`, `IsReady`, `IsSleeping`, `LastSeen` |
+| All of it as JSON | `DeviceSnapshot.ToJson(zwave.GetDevices())` |
+| Do something | `RunAsync(device, function, arguments)`, `RunForAllAsync(devices, function)`, or a [contract](#what-devices-can-do) |
+| Add and remove | `AddDeviceAsync`, `CancelAddDevice`, `RemoveDeviceAsync`, `RemoveDeadDeviceAsync`, `ReplaceDeviceAsync` |
+
+**States** have the same names for every device: `on`, `level`, `color`, `position`, `temperature`, `targetTemperature`, `mode`,
+`locked`, `playing`, `battery`, `batteryLow`, `power`, `energy`, `voltage`, `current`, `humidity`, `illuminance`, `motion`, `door` (true is
+open), `water`, `smoke`, `carbonMonoxide`, `carbonDioxide`, `heat` and `tamper`. Other sensors have a name in the same style.
+
+- **One event per change:** `ZWaveStateChangedEvent`, also when several command classes report the same. Reading a new device is not
+  a change.
+- **Names and rooms** are in `names-<home ID>.json` in the controller's data folder. The file can be edited while the application is
+  stopped. A name goes when its device is removed; a replaced device keeps it.
+- **Sleeping devices** do not keep an application waiting: the result says `IsQueued`, and `ZWaveQueuedFunctionEvent` tells when it was
+  done. Set `waitForSleeping` on `device.RunAsync` to wait instead.
+- **A whole room** means every output, and leaves out devices that do not have the function or do not answer.
+
+```csharp
+// Add a device: press its button after "Waiting"
+events.Subscribe<ZWaveAddDeviceEvent>(e => ShowOnPage(e.Stage, e.Message));
+var added = await house.AddDeviceAsync(new AddDeviceOptions { Name = "Plug", Room = "Office" });
+```
+
+Rules, schedules, scenes and history belong to the application: they usually cover more than Z-Wave.
+
+**New products** come with new versions of `CodeLogic.ZWave.Devices`. A device that you have already gets its class and settings at the
+next start. With `checkForNewDevices` the library asks nuget.org at every start whether there is a newer version, and tells it in the log
+and with `ZWaveNewDevicesEvent`. It installs nothing.
+
 ## Library surface
 
 `ZWaveLibrary`:
@@ -118,6 +184,7 @@ Validation rejects duplicate names (ignoring case), two enabled controllers on t
 | `Controller()` | `Result<ZWaveController>`: the default controller, or `zwave.controller_not_found`. |
 | `Controller(name)` | `Result<ZWaveController>`: a configured, enabled controller by name (ignoring case). |
 | `Controllers` | Every started controller by name. |
+| `GetDevices()`, `FindDevice(name)`, `RunAsync(device, function)` | The devices of every controller (see [Home automation](#home-automation)). |
 | `SetValueAsync`, `PollValueAsync` | Shortcuts to the default controller. |
 | `InclusionUserCallbacks` | Default S2 callbacks for inclusions that do not pass their own, on every controller. Set them before Start. |
 | `Devices` | Your own [devices](#devices). They win over the collection. Add them before Start. |
@@ -136,7 +203,8 @@ Validation rejects duplicate names (ignoring case), two enabled controllers on t
 | `SetValueAsync(node, valueId, value)` | Writes a value (see [Values](#values)). |
 | `SetGroupValueAsync(nodes, valueId, value)` | Writes a value on several nodes, or on all (see [Groups of nodes](#groups-of-nodes)). |
 | `PollValueAsync(node, valueId)` | Reads a value from the node. |
-| `GetDevice(node)` | The node as a [`Device`](#devices). |
+| `GetDevice(node)` | The node as a [`Device`](#devices). All of them: `GetDevices()` (see [Home automation](#home-automation)). |
+| `AddDeviceAsync`, `RemoveDeviceAsync`, `RenameDeviceAsync` ... | Adding, removing and naming devices. |
 | `DescribeDevices()`, `SaveDevicesFileAsync()` | All devices as plain data, or [as a file](#devices-as-json). |
 | `GetViews(node)` | What an application shows for the node: the views of its device, or generic ones (see [Views](#views)). |
 | `InvokeAsync(node, action)` | Runs a widget action: a value write or read, or a function of the device. |
@@ -176,6 +244,11 @@ information as .NET events (`ValueChanged`, `ValueNotification`, `NodeStatusChan
 | `ZWaveAccessControlEvent` | A user or credential of a lock was added, changed or deleted, or learning one went on. |
 | `ZWaveNetworkJoinedEvent`, `ZWaveNetworkLeftEvent` | [Joining another network](#joining-another-network) ended, with the granted security classes, or leaving it. |
 | `ZWaveNodeAddedEvent`, `ZWaveNodeRemovedEvent` | Inclusion, exclusion, another controller, or a device that was reset changed the network. |
+| `ZWaveStateChangedEvent` | What a device is or measures changed, in plain words: `on`, `temperature`, `motion`. Usually the one an application needs. |
+| `ZWaveButtonEvent` | A button was pressed (once to five times), held or released. |
+| `ZWaveQueuedFunctionEvent` | A function that waited for a sleeping device was done. |
+| `ZWaveAddDeviceEvent`, `ZWaveDeviceRenamedEvent` | Adding a device went on; a device got another name or room. |
+| `ZWaveNewDevicesEvent` | There is a newer package with devices. |
 | `ZWaveDeviceEvent` | A [device](#devices) reported something of its own, e.g. `credentialRead` when a keypad read a tag. |
 
 ```csharp

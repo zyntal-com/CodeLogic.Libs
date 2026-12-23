@@ -31,6 +31,13 @@ public sealed partial class ZWaveConfig : ConfigModelBase
     [ConfigField(Label = "Default controller", Description = "Controller used when no name is given.", Group = "General", Order = 1)]
     public string DefaultController { get; set; } = "";
 
+    /// <summary>
+    /// Ask nuget.org at every start whether there is a newer version of the package with the devices, and tell it in the log and with
+    /// <see cref="ZWaveNewDevicesEvent"/>. Nothing is downloaded or changed.
+    /// </summary>
+    [ConfigField(Label = "Check for new devices", Description = "Ask nuget.org at every start whether a newer version of the device package exists. It is only told, not installed.", Group = "General", Order = 2)]
+    public bool CheckForNewDevices { get; set; }
+
     /// <summary>The controllers. Each is its own Z-Wave network with its own keys and cache.</summary>
     [ConfigField(Label = "Controllers", Group = "Controllers", Order = 10)]
     public List<ZWaveControllerConfig> Controllers { get; set; } = [new() { Name = "Default" }];

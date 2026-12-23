@@ -63,6 +63,15 @@ public static class ZWaveErrors
     /// <summary>The network cache is missing parts, corrupt or from another network.</summary>
     public const string CacheInvalid = "zwave.cache_invalid";
 
+    /// <summary>The code of a device failed.</summary>
+    public const string DeviceFailed = "zwave.device_failed";
+
+    /// <summary>There is no device with that name or number.</summary>
+    public const string DeviceNotFound = "zwave.device_not_found";
+
+    /// <summary>The names of the devices could not be saved, or are not valid.</summary>
+    public const string NamesInvalid = "zwave.names_invalid";
+
     /// <summary>The file with the devices could not be written.</summary>
     public const string DevicesFileFailed = "zwave.devices_file_failed";
     /// <summary>The key file cannot be read, written or has an invalid key.</summary>

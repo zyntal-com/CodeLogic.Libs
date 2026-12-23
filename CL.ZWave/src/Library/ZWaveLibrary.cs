@@ -77,6 +77,12 @@ public sealed class ZWaveLibrary : ILibrary, IAsyncDisposable
     /// </summary>
     public List<DeviceDefinition> CatalogDevices { get; } = [];
 
+    /// <summary>
+    /// Checks for a newer version of a package with devices, used with <see cref="ZWaveConfig.CheckForNewDevices"/>. <c>UseDevices()</c> adds
+    /// the one of CodeLogic.ZWave.Devices.
+    /// </summary>
+    public List<Func<CancellationToken, Task<Result<NewDevices?>>>> NewDevicesChecks { get; } = [];
+
     /// <summary>The handler for devices that nothing else matches, or null for none.</summary>
     public DeviceDefinition? DefaultDevice { get; set; } = GenericDevice.CatalogEntry;
 
@@ -157,6 +163,30 @@ public sealed class ZWaveLibrary : ILibrary, IAsyncDisposable
                 context.Logger.Warning($"{Manifest.Name}: controller '{c.Name}' not available yet ({started.Error!.Message}); retrying every {c.Config.ReconnectSeconds} s");
         })).ConfigureAwait(false);
         context.Logger.Info($"{Manifest.Name} started ({_controllers.Count} controller(s))");
+        if (_config is { Enabled: true, CheckForNewDevices: true }) _ = Task.Run(() => CheckForNewDevicesAsync(context), CancellationToken.None);
+    }
+
+    // In the background: without internet everything else works the same.
+    private async Task CheckForNewDevicesAsync(LibraryContext context)
+    {
+        foreach (var check in NewDevicesChecks.ToList())
+        {
+            try
+            {
+                using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+                var r = await check(limit.Token).ConfigureAwait(false);
+                if (r.IsFailure) context.Logger.Debug($"{Manifest.Name}: the check for new devices failed: {r.Error!.Message}");
+                else if (r.Value is { } found)
+                {
+                    context.Logger.Info($"{Manifest.Name}: {found.Package} {found.Latest} is there (in use: {found.Current}); it may know more devices");
+                    context.Events.Publish(new ZWaveNewDevicesEvent(found.Package, found.Current, found.Latest));
+                }
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                context.Logger.Debug($"{Manifest.Name}: the check for new devices failed: {ex.Message}");
+            }
+        }
     }
 
     // ── Phase 4: Stop ─────────────────────────────────────────────────────────
@@ -199,6 +229,33 @@ public sealed class ZWaveLibrary : ILibrary, IAsyncDisposable
         return c.IsFailure ? Task.FromResult<Result>(c.Error!) : c.Value!.SetValueAsync(nodeId, valueId, value, options, cancellationToken);
     }
 
+    /// <summary>Every device of every network, also those that no class knows. <see cref="Device.Controller"/> tells which network it is in.</summary>
+    public IReadOnlyList<Device> GetDevices() => [.. _controllers.Values.SelectMany(c => c.GetDevices())];
+
+    /// <summary>A device by its name, "room/name", or its number in the default network (see <see cref="ZWaveController.FindDevice"/>).</summary>
+    /// <param name="name">The name.</param>
+    public Result<Device> FindDevice(string name)
+    {
+        var byDefault = Controller();
+        if (byDefault.IsFailure) return byDefault.Error!;
+        var found = byDefault.Value!.FindDevice(name);
+        if (found.IsSuccess || _controllers.Count == 1) return found;
+        // Names of the other networks; numbers only mean something in one.
+        if (ushort.TryParse(name, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out _)) return found;
+        return _controllers.Values.Where(c => c != byDefault.Value).Select(c => c.FindDevice(name)).FirstOrDefault(r => r.IsSuccess) is { IsSuccess: true } other ? other : found;
+    }
+
+    /// <summary>Runs a function of a device by name (see <see cref="ZWaveController.RunAsync"/>).</summary>
+    /// <param name="device">The device: its name, "room/name" or number.</param>
+    /// <param name="function">The function, e.g. "turnOn".</param>
+    /// <param name="arguments">Its arguments, or null.</param>
+    /// <param name="cancellationToken">Cancels waiting.</param>
+    public async Task<Result<DeviceFunctionResult>> RunAsync(string device, string function, DeviceArguments? arguments = null, CancellationToken cancellationToken = default)
+    {
+        var found = FindDevice(device);
+        return found.IsFailure ? found.Error! : await found.Value!.RunAsync(function, arguments, cancellationToken: cancellationToken).ConfigureAwait(false);
+    }
+
     /// <summary>Polls a value on the default controller's network.</summary>
     public Task<Result<object?>> PollValueAsync(ushort nodeId, ValueId valueId, CancellationToken cancellationToken = default)
     {
@@ -206,3 +263,9 @@ public sealed class ZWaveLibrary : ILibrary, IAsyncDisposable
         return c.IsFailure ? Task.FromResult<Result<object?>>(c.Error!) : c.Value!.PollValueAsync(nodeId, valueId, cancellationToken);
     }
 }
+
+/// <summary>A newer version of a package with devices.</summary>
+/// <param name="Package">The package.</param>
+/// <param name="Current">The version in use.</param>
+/// <param name="Latest">The newest version.</param>
+public sealed record NewDevices(string Package, string Current, string Latest);

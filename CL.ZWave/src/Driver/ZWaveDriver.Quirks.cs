@@ -4,6 +4,7 @@ using CL.ZWave.Cc.Application;
 using CL.ZWave.Core;
 using CL.ZWave.Devices;
 using CL.ZWave.Nodes;
+using CodeLogic.Core.Results;
 
 namespace CL.ZWave.Driver;
 
@@ -14,6 +15,15 @@ public sealed partial class ZWaveDriver
     internal TimeSpan NotificationResetDelay { get; init; } = TimeSpan.FromMinutes(5);
 
     private readonly ConcurrentDictionary<(ushort Node, ValueId Id), CancellationTokenSource> _notificationTimers = new();
+
+    /// <summary>The name of the controller.</summary>
+    internal string Name => Options.Name;
+
+    /// <summary>A function that waited for a sleeping device ended.</summary>
+    internal event Action<Device, string, Result<DeviceFunctionResult>>? QueuedFunctionFinished;
+
+    internal void RaiseQueuedFunction(Device device, string function, Result<DeviceFunctionResult> result) =>
+        Raise(() => QueuedFunctionFinished?.Invoke(device, function, result), nameof(QueuedFunctionFinished));
 
     /// <summary>How a node differs from the specification.</summary>
     internal DeviceQuirks QuirksOf(ZWaveNode node)

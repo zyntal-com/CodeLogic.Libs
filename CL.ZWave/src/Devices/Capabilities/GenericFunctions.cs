@@ -68,7 +68,7 @@ internal static class GenericFunctions
             arguments = [.. arguments, new FunctionArgument("endpoint", ArgumentKind.Number, "Output")
             {
                 IsOptional = true,
-                Options = parts.ToDictionary(p => (long)p.Endpoint, p => device.Info.Endpoints.GetValueOrDefault(p.Endpoint) ?? $"Output {p.Endpoint}"),
+                Options = parts.ToDictionary(p => (long)p.Endpoint, p => device.NameOfEndpoint(p.Endpoint)),
             }];
         }
         return new DeviceFunction(name, label, async (a, ct) =>

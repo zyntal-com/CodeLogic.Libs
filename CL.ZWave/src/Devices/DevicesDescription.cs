@@ -27,9 +27,12 @@ public sealed record DevicesDescription(DateTimeOffset Generated, string Control
 /// <summary>A device in plain data.</summary>
 /// <param name="Node">The node ID.</param>
 /// <param name="Id">The ID of the device class, e.g. <c>acme/blind</c>; null for a device that no class knows.</param>
-/// <param name="Name">Manufacturer and name, or "Node 5".</param>
+/// <param name="Name">What the user calls it, else manufacturer and product, or "Node 5".</param>
 public sealed record DeviceDescription(ushort Node, string? Id, string Name)
 {
+    /// <summary>The room it is in.</summary>
+    public string? Room { get; init; }
+
     /// <summary>The manufacturer.</summary>
     public string? Manufacturer { get; init; }
 
@@ -69,6 +72,9 @@ public sealed record DeviceDescription(ushort Node, string? Id, string Name)
     /// <summary>Good to know.</summary>
     public IReadOnlyList<string> Notes { get; init; } = [];
 
+    /// <summary>What it tells about itself, without what it is now.</summary>
+    public IReadOnlyList<StateDescription> States { get; init; } = [];
+
     /// <summary>What can be set.</summary>
     public IReadOnlyList<SettingDescription> Settings { get; init; } = [];
 
@@ -84,8 +90,9 @@ public sealed record DeviceDescription(ushort Node, string? Id, string Name)
     {
         ArgumentNullException.ThrowIfNull(device);
         var (info, node, view) = (device.Info, device.Node, ViewBuilder.Build(device));
-        return new DeviceDescription(node.Id, info.Id, info.FullName)
+        return new DeviceDescription(node.Id, info.Id, device.Name)
         {
+            Room = device.Room,
             Manufacturer = info.Manufacturer,
             Product = info.Manufacturer is null ? null : info.Name,
             Description = info.Description,
@@ -97,7 +104,8 @@ public sealed record DeviceDescription(ushort Node, string? Id, string Name)
             Manual = info.Manual,
             Instructions = info.Instructions == DeviceInstructions.None ? null : info.Instructions,
             Buttons = info.Buttons.Count == 0 ? null : info.Buttons,
-            Endpoints = OptionDescription.Of(info.Endpoints.ToDictionary(e => (long)e.Key, e => e.Value)),
+            Endpoints = OptionDescription.Of(info.Endpoints.Keys.Union(node.EndpointNames.Keys.Select(e => (int)e)).ToDictionary(e => (long)e, e => device.NameOfEndpoint((byte)e))),
+            States = [.. device.States.Select(s => new StateDescription(s.Name, s.Label, s.Endpoint, s.Unit))],
             Notes = info.Notes,
             Settings = [.. device.Settings.Where(s => !s.IsHidden).Select(SettingDescription.Of)],
             Functions = [.. device.Functions.Select(FunctionDescription.Of)],
@@ -116,6 +124,34 @@ public sealed record DeviceDescription(ushort Node, string? Id, string Name)
 public sealed record ValueIdDescription(string CommandClass, int Endpoint, string Property, string? PropertyKey)
 {
     internal static ValueIdDescription Of(ValueId id) => new(DescriptionJson.Name(id.CommandClass), id.Endpoint, id.Property, id.PropertyKey);
+}
+
+/// <summary>A state in plain data, without its value.</summary>
+/// <param name="Name">The name, the same for every device: see <see cref="StateNames"/>.</param>
+/// <param name="Label">The name for people.</param>
+/// <param name="Endpoint">The endpoint.</param>
+/// <param name="Unit">Unit.</param>
+public sealed record StateDescription(string Name, string Label, byte Endpoint, string? Unit);
+
+/// <summary>A device and what it is right now, in plain data, for a page or another application.</summary>
+/// <param name="Node">The node ID.</param>
+/// <param name="Name">Its name.</param>
+/// <param name="Room">Its room.</param>
+/// <param name="Online">Whether it answers.</param>
+/// <param name="LastSeen">When it was last heard.</param>
+/// <param name="States">What it is and measures.</param>
+public sealed record DeviceSnapshot(ushort Node, string Name, string? Room, bool Online, DateTimeOffset? LastSeen, IReadOnlyList<DeviceState> States)
+{
+    /// <summary>The current state of a device.</summary>
+    public static DeviceSnapshot Of(Device device)
+    {
+        ArgumentNullException.ThrowIfNull(device);
+        return new(device.Id, device.Name, device.Room, device.IsOnline, device.LastSeen, device.States);
+    }
+
+    /// <summary>Some of them as JSON.</summary>
+    /// <param name="devices">The devices, e.g. <c>controller.GetDevices()</c>.</param>
+    public static string ToJson(IEnumerable<Device> devices) => JsonSerializer.Serialize([.. devices.Select(Of)], DescriptionJson.Readable.IReadOnlyListDeviceSnapshot);
 }
 
 /// <summary>A named number.</summary>
@@ -304,7 +340,9 @@ public sealed record WidgetDescription(string Type, string Label)
 }
 
 [JsonSerializable(typeof(DevicesDescription))]
+[JsonSerializable(typeof(IReadOnlyList<DeviceSnapshot>))]
 [JsonSerializable(typeof(bool))]
+[JsonSerializable(typeof(int))]
 [JsonSerializable(typeof(long))]
 [JsonSerializable(typeof(double))]
 [JsonSerializable(typeof(string))]

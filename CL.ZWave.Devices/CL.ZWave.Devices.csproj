@@ -14,6 +14,9 @@
   <ItemGroup>
     <ProjectReference Include="../CL.ZWave/CL.ZWave.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="ZWave.Tests" />
+  </ItemGroup>
   <!-- Writes the .g.cs files; run by hand. -->
   <ItemGroup>
     <Compile Remove="tools/**" />

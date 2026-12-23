@@ -61,8 +61,16 @@ internal static class GenericCapabilities
         _ => null,
     };
 
-    private abstract class Part(Device device, byte endpoint)
+    /// <summary>A contract that follows from command classes.</summary>
+    internal interface IPart
     {
+        /// <summary>The value that says how it is, or null.</summary>
+        ValueId? Main { get; }
+    }
+
+    private abstract class Part(Device device, byte endpoint) : IPart
+    {
+        public virtual ValueId? Main => null;
         public byte Endpoint => endpoint;
         protected Device Device => device;
         protected ZWaveNode Node => device.Node;
@@ -91,6 +99,7 @@ internal static class GenericCapabilities
 
     private sealed class OnOff(Device device, byte endpoint) : Part(device, endpoint), ISwitch
     {
+        public override ValueId? Main => BinarySwitchCc.CurrentValue(Endpoint);
         public bool? IsOn => Node.GetValue(BinarySwitchCc.CurrentValue(Endpoint)) as bool?;
         public Task<Result> TurnOnAsync(CancellationToken cancellationToken = default) => SetAsync(BinarySwitchCc.TargetValue(Endpoint), true, cancellationToken);
         public Task<Result> TurnOffAsync(CancellationToken cancellationToken = default) => SetAsync(BinarySwitchCc.TargetValue(Endpoint), false, cancellationToken);
@@ -98,6 +107,7 @@ internal static class GenericCapabilities
 
     private sealed class Dimmer(Device device, byte endpoint) : Part(device, endpoint), IDimmer
     {
+        public override ValueId? Main => MultilevelSwitchCc.CurrentValue(Endpoint);
         public int? Level => ToPercent(Node.GetValue(MultilevelSwitchCc.CurrentValue(Endpoint)));
         public bool? IsOn => Level is { } l ? l > 0 : null;
 
@@ -111,6 +121,7 @@ internal static class GenericCapabilities
 
     private sealed class MotorCover(Device device, byte endpoint) : Part(device, endpoint), ICover
     {
+        public override ValueId? Main => MultilevelSwitchCc.CurrentValue(Endpoint);
         public int? Position => ToPercent(Node.GetValue(MultilevelSwitchCc.CurrentValue(Endpoint)));
         public Task<Result> OpenAsync(CancellationToken cancellationToken = default) => SetPositionAsync(100, cancellationToken);
         public Task<Result> CloseAsync(CancellationToken cancellationToken = default) => SetPositionAsync(0, cancellationToken);
@@ -133,6 +144,7 @@ internal static class GenericCapabilities
                 ?? Preferred.Select(p => p - 1).Where(numbers.Contains).Cast<int?>().FirstOrDefault();
         }
 
+        public override ValueId? Main => WindowCoveringCc.CurrentValue(parameter, Endpoint);
         private bool HasPosition => WindowCoveringCc.HasPosition(parameter);
 
         public int? Position => ToPercent(Node.GetValue(WindowCoveringCc.CurrentValue(parameter, Endpoint)));
@@ -150,6 +162,8 @@ internal static class GenericCapabilities
 
     private sealed class Barrier(Device device, byte endpoint) : Part(device, endpoint), ICover
     {
+        public override ValueId? Main => BarrierOperatorCc.CurrentState(Endpoint);
+
         // The state is 0 (closed) or 255 (open), and others while it moves.
         public int? Position => ToPercent(Node.GetValue(BarrierOperatorCc.Position(Endpoint)))
             ?? Number(Node.GetValue(BarrierOperatorCc.CurrentState(Endpoint))) switch { 0 => 0, 255 => 100, _ => null };
@@ -192,6 +206,7 @@ internal static class GenericCapabilities
             }
         }
 
+        public override ValueId? Main => Setpoint;
         private ValueMetadata? Metadata => Node.GetMetadata(Setpoint);
 
         public double? Temperature => Number(Node.GetValue(MultilevelSensorCc.SensorValue(1, Endpoint)) ?? Node.GetValue(MultilevelSensorCc.SensorValue(1)));
@@ -214,6 +229,7 @@ internal static class GenericCapabilities
 
     private sealed class DoorLock(Device device, byte endpoint) : Part(device, endpoint), ILock
     {
+        public override ValueId? Main => DoorLockCc.CurrentMode(Endpoint);
         public bool? IsLocked => Node.GetValue(DoorLockCc.CurrentMode(Endpoint)) is { } v
             ? Convert.ToInt32(v, CultureInfo.InvariantCulture) switch { 0xFF => true, 0xFE => null, _ => false } : null;
         public Task<Result> LockAsync(CancellationToken cancellationToken = default) => SetAsync(DoorLockCc.TargetMode(Endpoint), 0xFF, cancellationToken);
@@ -294,6 +310,7 @@ internal static class GenericCapabilities
 
     private sealed class Battery(Device device, byte endpoint) : Part(device, endpoint), IBattery
     {
+        public override ValueId? Main => BatteryCc.Level(Endpoint);
         public int? Level => (int?)Number(Node.GetValue(BatteryCc.Level(Endpoint)));
         public bool? IsLow => Node.GetValue(BatteryCc.IsLow(Endpoint)) as bool?;
     }

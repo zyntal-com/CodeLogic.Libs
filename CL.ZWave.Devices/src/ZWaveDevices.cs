@@ -22,6 +22,7 @@ public static partial class ZWaveDevices
         ArgumentNullException.ThrowIfNull(library);
         library.CatalogDevices.AddRange((devices ?? All).Except(library.CatalogDevices));
         AeotecFirmwareFormat.Register();
+        if (!library.NewDevicesChecks.Contains(NewDevicesCheck.RunAsync)) library.NewDevicesChecks.Add(NewDevicesCheck.RunAsync);
         return library;
     }
 }

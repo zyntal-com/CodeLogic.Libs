@@ -42,6 +42,18 @@ public sealed class ZWaveNode(ushort id)
     /// <summary>How a command class works on this node: its device's own definition, else the standard one, or null.</summary>
     public CcDefinition? DefinitionOf(CommandClasses cc) => Device?.DefinitionFor(cc) ?? CcRegistry.Get(cc);
 
+    /// <summary>What the user calls the device, or null.</summary>
+    public string? CustomName { get; internal set; }
+
+    /// <summary>The room it is in, or null.</summary>
+    public string? Room { get; internal set; }
+
+    /// <summary>What the user calls its endpoints, e.g. the outlets of a power strip.</summary>
+    public IReadOnlyDictionary<byte, string> EndpointNames { get; internal set; } = new Dictionary<byte, string>();
+
+    /// <summary>The device class whose settings were read already, so that a new one gets them once.</summary>
+    internal string? SettingsReadFor { get; set; }
+
     /// <summary>Device class.</summary>
     public DeviceClass? DeviceClass { get; set; }
 

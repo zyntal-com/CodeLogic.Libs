@@ -23,12 +23,15 @@ using CL.ZWave.Library;
 
 await Libraries.LoadAsync<ZWaveLibrary>();
 await CodeLogic.ConfigureAsync();        // first run writes config.zwave.json: set the controller's "port" (e.g. "COM3")
+Libraries.Get<ZWaveLibrary>()!.UseDevices();   // know 2,375 products: package CodeLogic.ZWave.Devices
 await CodeLogic.StartAsync();
 
 var zwave = Libraries.Get<ZWaveLibrary>();
-events.Subscribe<ZWaveValueChangedEvent>(e => logger.Info($"{e.Controller} node {e.NodeId}: {e.ValueId} = {e.Value}"));
+foreach (var device in zwave.GetDevices()) logger.Info($"{device.Id}: {device.Room}/{device.Name}");
+events.Subscribe<ZWaveStateChangedEvent>(e => logger.Info($"{e.Device.Name}: {e.State.Label} is {e.State.Value} {e.State.Unit}"));
+await zwave.RunAsync("Kitchen/Lamp", "turnOn");
 
-// Switch node 5 on, on the default controller (Supervision is used when the node supports it).
+// Or closer to Z-Wave: switch node 5 on, on the default controller (Supervision is used when the node supports it).
 await zwave.SetValueAsync(5, BinarySwitchCc.TargetValue(), true);
 // Another stick by name.
 await zwave.Controller("Garage").ValueOrThrow().SetValueAsync(3, BinarySwitchCc.TargetValue(), false);

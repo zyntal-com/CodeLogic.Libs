@@ -66,6 +66,9 @@ public sealed record ZWaveDriverOptions
     /// <summary>Long Range network keys (S2 Authenticated and Access Control).</summary>
     public IReadOnlyDictionary<SecurityClass, byte[]> LongRangeNetworkKeys { get; init; } = new Dictionary<SecurityClass, byte[]>();
 
+    /// <summary>The name of the controller, for devices (<see cref="Devices.Device.Controller"/>) and events.</summary>
+    public string Name { get; init; } = "Default";
+
     /// <summary>Report timeout after delivery (zwave-js <c>timeouts.report</c>).</summary>
     public TimeSpan ReportTimeout { get; init; } = TimeSpan.FromSeconds(1);
 

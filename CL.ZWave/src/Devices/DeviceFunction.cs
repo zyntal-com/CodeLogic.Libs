@@ -8,7 +8,11 @@ namespace CL.ZWave.Devices;
 /// <summary>What a function did.</summary>
 /// <param name="Message">Text for people.</param>
 /// <param name="Data">What it found, e.g. the learned tag, or null.</param>
-public sealed record DeviceFunctionResult(string Message, object? Data = null);
+public sealed record DeviceFunctionResult(string Message, object? Data = null)
+{
+    /// <summary>Whether it was not done yet, because the device sleeps: it gets it when it wakes up.</summary>
+    public bool IsQueued { get; init; }
+}
 
 /// <summary>The kinds of arguments a function takes.</summary>
 public enum ArgumentKind

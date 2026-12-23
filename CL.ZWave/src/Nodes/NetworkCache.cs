@@ -176,6 +176,7 @@ public static class NetworkCache
             values.Add(v);
         }
         o["values"] = values;
+        if (node.SettingsReadFor is { } settings) o["settingsReadFor"] = settings;
         o["metadata"] = new JsonArray([.. node.Metadata.Select(m => (JsonNode)SerializeMetadata(m.Key, m.Value))]);
         WriteMesh(node, o);
         return o;
@@ -291,6 +292,7 @@ public static class NetworkCache
         }
         foreach (var item in o["metadata"]?.AsArray() ?? [])
             if (item is JsonObject m) node.SetMetadata(ReadId(m), DeserializeMetadata(m));
+        node.SettingsReadFor = (string?)o["settingsReadFor"];
         ReadMesh(node, o);
         // A restored node is not known to be alive yet; sleeping nodes are assumed asleep.
         node.Status = node.IsSleeping ? NodeStatus.Asleep : NodeStatus.Unknown;

@@ -36,6 +36,74 @@ public abstract class Device : DeviceHandler
     /// <summary>What the device is.</summary>
     public abstract DeviceInfo Info { get; }
 
+    // ── For applications ────────────────────────────────────────────────────
+
+    /// <summary>The name of the controller whose network it is in.</summary>
+    public string Controller => Driver.Name;
+
+    /// <summary>The number of the device in its network.</summary>
+    public ushort Id => Node.Id;
+
+    /// <summary>What to call it: the name the user gave it (<c>controller.RenameDeviceAsync</c>), else manufacturer and product.</summary>
+    public string Name => Node.CustomName ?? Info.FullName;
+
+    /// <summary>The room it is in, or null.</summary>
+    public string? Room => Node.Room;
+
+    /// <summary>Whether it was read completely and can be used.</summary>
+    public bool IsReady => Node.IsReady;
+
+    /// <summary>Whether it can be used: false when it does not answer any more.</summary>
+    public bool IsOnline => Node.Status != NodeStatus.Dead;
+
+    /// <summary>Whether it runs on a battery and is asleep most of the time: it gets commands when it wakes up.</summary>
+    public bool IsSleeping => Node.IsSleeping;
+
+    /// <summary>When it was last heard, or null when that was not in this run.</summary>
+    public DateTimeOffset? LastSeen => Node.LastSeen;
+
+    /// <summary>What it is and measures right now, under names that are the same for every device (<see cref="StateNames"/>).</summary>
+    public IReadOnlyList<DeviceState> States => DeviceStates.Of(this);
+
+    /// <summary>One of its states, or null when it does not have it.</summary>
+    /// <param name="name">The name, e.g. <see cref="StateNames.On"/>, in any case.</param>
+    /// <param name="endpoint">The endpoint, or null for the first one that has it.</param>
+    public DeviceState? State(string name, byte? endpoint = null) =>
+        States.FirstOrDefault(s => s.Name.Equals(name, StringComparison.OrdinalIgnoreCase) && (endpoint is null || s.Endpoint == endpoint));
+
+    /// <summary>What to call an endpoint: the name the user gave it, else the one of the product, else "Output 2".</summary>
+    /// <param name="endpoint">The endpoint.</param>
+    public string NameOfEndpoint(byte endpoint) => Node.EndpointNames.GetValueOrDefault(endpoint) ?? Info.Endpoints.GetValueOrDefault(endpoint) ?? (endpoint == 0 ? Name : $"Output {endpoint}");
+
+    /// <summary>
+    /// Runs one of its <see cref="Functions"/> by name. When the device sleeps this does not wait for it, unless
+    /// <paramref name="waitForSleeping"/> is set: the result then says <see cref="DeviceFunctionResult.IsQueued"/>, and
+    /// <c>ZWaveQueuedFunctionEvent</c> tells how it ended. Wrong arguments fail at once.
+    /// </summary>
+    /// <param name="function">The name, e.g. "turnOn", in any case.</param>
+    /// <param name="arguments">The arguments, or null for none.</param>
+    /// <param name="waitForSleeping">Whether to wait until a sleeping device woke up and did it.</param>
+    /// <param name="cancellationToken">Cancels waiting, or a queued call.</param>
+    public async Task<Result<DeviceFunctionResult>> RunAsync(string function, DeviceArguments? arguments = null, bool waitForSleeping = false, CancellationToken cancellationToken = default)
+    {
+        if (Functions.Find(function) is not { } f) return Error.NotFound(ZWaveErrors.NotSupported, $"{Name} cannot do \"{function}\".");
+        var run = f.InvokeAsync(arguments, cancellationToken);
+        if (waitForSleeping || run.IsCompleted || !IsSleeping || Node.Status == NodeStatus.Awake) return await run.ConfigureAwait(false);
+        _ = Task.Run(async () =>
+        {
+            Result<DeviceFunctionResult> done;
+            try { done = await run.ConfigureAwait(false); }
+            catch (OperationCanceledException) { done = Error.Unavailable(ZWaveErrors.Cancelled, "Cancelled."); }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                Logger.Error($"Z-Wave: \"{f.Name}\" of node {Id} failed", ex);
+                done = Error.Internal(ZWaveErrors.DeviceFailed, ex.Message);
+            }
+            Driver.RaiseQueuedFunction(this, f.Name, done);
+        }, CancellationToken.None);
+        return new DeviceFunctionResult($"{Name} is asleep; it gets this when it wakes up.") { IsQueued = true };
+    }
+
     /// <summary>
     /// What can be set. A device class overrides it with a settings class of its own, which has a property per setting; all
     /// of them can also be found by name.
@@ -327,8 +395,7 @@ public abstract class Device : DeviceHandler
         ApplyDescriptions();
         if (ReadsSettings && Node.Supports(CommandClasses.Configuration, 0))
         {
-            await Settings.ReadUnknownAsync(cancellationToken).ConfigureAwait(false);
-            ApplyDescriptions(); // the reports store their own metadata
+            await ReadSettingsAsync(cancellationToken).ConfigureAwait(false);
         }
         foreach (var feature in _features)
         {
@@ -366,6 +433,21 @@ public abstract class Device : DeviceHandler
                 if (r.IsFailure) Logger.Debug($"Z-Wave: node {Node.Id}: reading {id} at the wake-up failed: {r.Error!.Message}");
             }
         });
+    }
+
+    private string SettingsKey => $"{Info.Id}:{Settings.Defined.Count}";
+
+    /// <summary>
+    /// Whether this class has settings that were never read: the device was read before the class was known, e.g. before an
+    /// update of the package that brought it.
+    /// </summary>
+    internal bool HasUnreadSettings => ReadsSettings && Settings.Defined.Count > 0 && Node.Supports(CommandClasses.Configuration, 0) && Node.SettingsReadFor != SettingsKey;
+
+    internal async Task ReadSettingsAsync(CancellationToken cancellationToken)
+    {
+        await Settings.ReadUnknownAsync(cancellationToken).ConfigureAwait(false);
+        ApplyDescriptions(); // the reports store their own metadata
+        Node.SettingsReadFor = SettingsKey;
     }
 
     // After anything the interview stored.

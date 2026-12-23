@@ -258,6 +258,7 @@ public sealed partial class ZWaveController : IAsyncDisposable
             var catalog = _catalog();
             var driver = new ZWaveDriver(host, new ZWaveDriverOptions
             {
+                Name = Name,
                 NetworkKeys = Keys.NetworkKeys,
                 LongRangeNetworkKeys = Keys.LongRangeKeys,
                 LearnModePrivateKey = Keys.LearnModePrivateKey,
@@ -298,6 +299,8 @@ public sealed partial class ZWaveController : IAsyncDisposable
                 var cache = await driver.LoadCacheAsync(CachePath(driver), ct).ConfigureAwait(false);
                 if (cache.IsFailure) _log.Warning($"Z-Wave {Name}: network cache ignored: {cache.Error!.Message}");
             }
+            LoadNames(driver);
+            foreach (var n in driver.Nodes.Values.Where(n => n.IsReady)) Guard(() => Remember(driver, n));
             if (Config.DevicesFile) await WriteDevicesFileAsync().ConfigureAwait(false);
             var count = driver.Identity!.AllNodeIds.Count();
             _log.Info($"Z-Wave {Name}: controller ready, home {driver.Context.HomeId:X8}, node {driver.Context.OwnNodeId}, {count} node(s)");
@@ -319,8 +322,9 @@ public sealed partial class ZWaveController : IAsyncDisposable
             {
                 _ = Task.Run(async () =>
                 {
-                    try { await driver.ReadMissingFirmwareAsync(node => { DevicesChanged(); if (Config.UseCache) _ = SaveCacheAsync(); }, work).ConfigureAwait(false); }
+                    try { await driver.ReadMissingFirmwareAsync(node => { DevicesChanged(); if (Config.UseCache) _ = SaveCacheAsync(); }, work).ConfigureAwait(false); await ReadNewSettingsAsync(driver, work).ConfigureAwait(false); }
                     catch (OperationCanceledException) { }
+                    catch (Exception ex) when (ex is not OutOfMemoryException) { _log.Error($"Z-Wave {Name}: reading what is new about the devices failed", ex); }
                 }, CancellationToken.None);
             }
             if (Config.InterviewOnStart || Config.ReinterviewOnStart) _ = Task.Run(() => InterviewAsync(driver, work, Config.ReinterviewOnStart && !_reinterviewed), CancellationToken.None);
@@ -339,6 +343,7 @@ public sealed partial class ZWaveController : IAsyncDisposable
             if (Config.UseCache) _ = SaveCacheAsync();
         };
         driver.JoinNetworkFinished += r => OnJoinNetworkFinished(driver, r);
+        WireDevices(driver);
         driver.NodeAdded += _ => DevicesChanged();
         driver.NodeRemoved += _ => DevicesChanged();
         driver.NodeReady += _ => DevicesChanged();
