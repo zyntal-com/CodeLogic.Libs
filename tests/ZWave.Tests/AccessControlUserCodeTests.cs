@@ -149,6 +149,23 @@ public class AccessControlUserCodeTests
     }
 
     [Fact]
+    public async Task A_code_removed_at_the_keypad_is_forgotten_at_the_next_bulk_read()
+    {
+        var (rig, mock, api) = await StartAsync(setup: l =>
+        {
+            l.BulkReports = true;
+            l.Codes[1] = (UserIdStatus.Enabled, "1111");
+            l.Codes[4] = (UserIdStatus.Enabled, "4444");
+        });
+        await using var _r = rig;
+        Assert.Equal([1, 4], (await api.GetUsersAsync()).ValueOrThrow().Select(u => u.UserId));
+        mock.Codes.Remove(4); // without a report
+        Assert.Equal([1], (await api.GetUsersAsync()).ValueOrThrow().Select(u => u.UserId));
+        Assert.Equal([1], api.GetUsersCached().Select(u => u.UserId));
+        Assert.Null(api.GetCredentialCached(Pin, 4));
+    }
+
+    [Fact]
     public async Task Slots_without_an_answer_are_left_out_and_a_silent_lock_is_an_error()
     {
         var (rig, mock, api) = await StartAsync(setup: l =>

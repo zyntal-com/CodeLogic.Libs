@@ -89,6 +89,9 @@ public abstract class DeviceHandler : IDeviceInterviewOverrides
     public virtual bool UsesNodeAssociation(int group) => false;
 
     /// <inheritdoc/>
+    public virtual bool UsesEndpointAssociation(int group) => false;
+
+    /// <inheritdoc/>
     public virtual bool KnowsAllSettings => false;
 
     /// <inheritdoc/>

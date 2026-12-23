@@ -84,7 +84,9 @@ public class DeviceCatalogTests
             node.SetValue(ManufacturerSpecificCc.ProductType, (int)(m.ProductType ?? 0));
             node.SetValue(ManufacturerSpecificCc.ProductId, (int)(m.ProductId ?? 0));
             var firmware = definition.FirmwareMin ?? definition.FirmwareMax ?? new Version(1, 5);
-            node.SetValue(new ValueId(CommandClasses.Version, 0, "firmwareVersions"), new[] { firmware.ToString() });
+            // As a device tells it: two numbers in the Version report, and the patch number only in its application version.
+            node.SetValue(new ValueId(CommandClasses.Version, 0, "firmwareVersions"), new[] { firmware.ToString(2) });
+            if (firmware.Build >= 0) node.SetValue(new ValueId(CommandClasses.Version, 0, "applicationVersion"), firmware.ToString(3));
             node.InterviewStage = InterviewStage.Complete;
             try
             {

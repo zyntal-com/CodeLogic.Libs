@@ -19,6 +19,8 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 
+// Numbers and names are the same on every machine.
+CultureInfo.CurrentCulture = CultureInfo.DefaultThreadCurrentCulture = CultureInfo.InvariantCulture;
 if (args.Length != 1 || !Directory.Exists(Path.Combine(args[0], "packages/config/config/devices")))
 {
     Console.Error.WriteLine("Usage: dotnet run Generate.cs -- <folder of zwave-js>");
@@ -124,8 +126,9 @@ internal sealed partial class Generator(string zwaveJs, string output)
         }
         foreach (var (path, text) in written)
         {
-            var lines = text.Replace("\r\n", "\n").Replace("\n", "\r\n");
-            if (File.Exists(path) && File.ReadAllText(path) == lines) continue;
+            // Line feeds, as .editorconfig says. A checkout that turned them into CRLF is not written again for that alone.
+            var lines = text.Replace("\r\n", "\n");
+            if (File.Exists(path) && File.ReadAllText(path).Replace("\r\n", "\n") == lines) continue;
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
             File.WriteAllText(path, lines);
         }
@@ -291,7 +294,7 @@ internal sealed partial class Generator(string zwaveJs, string output)
                 var init = new List<string>();
                 if (o["description"] is { } text) init.Add($"Description = {Quote(Text(text))}");
                 if (endpoint != 0) init.Add($"Endpoint = {endpoint}");
-                if (o["multiChannel"]?.GetValue<bool>() == false) init.Add("NodeOnly = true");
+                if (o["multiChannel"]?.GetValue<bool>() is { } multiChannel) init.Add(multiChannel ? "EndpointOnly = true" : "NodeOnly = true");
                 if (Condition(d, o) is { } when) init.Add($"When = v => {when}");
                 var lifeline = o["isLifeline"]?.GetValue<bool>() == true;
                 Count("association groups");

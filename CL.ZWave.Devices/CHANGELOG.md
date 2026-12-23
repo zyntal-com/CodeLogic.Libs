@@ -10,3 +10,5 @@
   RFID. They were JSON device files next to CL.ZWave before; the settings are the same.
 - Venetian blinds with Fibaro's Roller Shutter 2 and 3: the function `setTilt`.
 - Reads the firmware from Aeotec's Windows updaters. This was in CL.ZWave.
+- Sigma PS9EP, Fibaro FGS-223 and MTLC ZWN-RSM2 get their lifeline with endpoint 0, as their zwave-js files ask for.
+- The MultiSensor 6 waits 2 s for a report, as its zwave-js file says.

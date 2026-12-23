@@ -76,7 +76,7 @@ public sealed class SecurityManager2
     }
 
     /// <summary>Temporary keys per peer during bootstrapping.</summary>
-    public Dictionary<ushort, S2TempKeys> TempKeys { get; } = [];
+    public System.Collections.Concurrent.ConcurrentDictionary<ushort, S2TempKeys> TempKeys { get; } = new();
 
     /// <summary>Sets the network key of a class.</summary>
     public void SetKey(SecurityClass securityClass, ReadOnlySpan<byte> key)

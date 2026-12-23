@@ -395,7 +395,7 @@ internal sealed class S2Joiner
     /// <summary>Ends bootstrapping on the node side: it talks with its highest granted key from now on.</summary>
     public void Finish()
     {
-        _node.Context.SecurityManager2!.TempKeys.Remove(MockNetwork.ControllerId);
+        _node.Context.SecurityManager2!.TempKeys.TryRemove(MockNetwork.ControllerId, out _);
         _node.Context.SecurityManager2.DeleteNonce(MockNetwork.ControllerId);
         _node.Granted = SecurityClasses.Order.First(ReceivedKeys.Contains);
     }

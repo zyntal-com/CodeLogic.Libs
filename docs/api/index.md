@@ -24,4 +24,6 @@ For task-oriented guides and examples, start with the [Libraries](../libs/index.
 | CL.Storage | `CL.Storage` | `CodeLogic.Storage` |
 | CL.SystemStats | `CL.SystemStats` | `CodeLogic.SystemStats` |
 | CL.TwoFactorAuth | `CL.TwoFactorAuth` | `CodeLogic.TwoFactorAuth` |
+| CL.ZWave | `CL.ZWave` | `CodeLogic.ZWave` |
+| CL.ZWave.Devices | `CL.ZWave.Devices` | `CodeLogic.ZWave.Devices` |
 | CL.GameNetQuery | `CL.GameNetQuery` | `CodeLogic.GameNetQuery` |

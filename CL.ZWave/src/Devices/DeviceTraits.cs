@@ -18,6 +18,13 @@ public readonly record struct DeviceTraits(DeviceId? Id, Version? Firmware, Vers
     {
         ArgumentNullException.ThrowIfNull(node);
         var firmware = node.GetValue(new ValueId(CommandClasses.Version, 0, "firmwareVersions")) is IEnumerable<string> all ? Parse(all.FirstOrDefault()) : null;
+        // The Version report has no patch number. The application version of newer devices has one, and is the firmware version
+        // when it starts with the same numbers (as zwave-js takes it).
+        if (firmware is not null && Parse(node.GetValue(new ValueId(CommandClasses.Version, 0, "applicationVersion")) as string) is { Build: >= 0 } application
+            && application.Major == firmware.Major && application.Minor == firmware.Minor)
+        {
+            firmware = application;
+        }
         return new DeviceTraits(DeviceId.Of(node), firmware, Parse(node.GetValue(new ValueId(CommandClasses.Version, 0, "sdkVersion")) as string));
     }
 
@@ -60,6 +67,8 @@ public readonly record struct DeviceTraits(DeviceId? Id, Version? Firmware, Vers
     // "1.2" and "1.2.0" are the same version here; System.Version sees a difference.
     internal static int? Compare(Version? version, int major, int minor, int patch) =>
         version is null ? null : new Version(version.Major, version.Minor, Math.Max(version.Build, 0)).CompareTo(new Version(major, minor, patch));
+
+    internal static int Compare(Version a, Version b) => Compare(a, b.Major, b.Minor, Math.Max(b.Build, 0))!.Value;
 
     private static Version? Parse(string? text) => Version.TryParse(text, out var v) ? v : null;
 }

@@ -234,7 +234,8 @@ public sealed partial class ZWaveController
             {
                 var o = new JsonObject();
                 if (n.CustomName is { } name) o["name"] = name;
-                if (Objects.Resolve(n.ObjectId) is { } place) o["object"] = place.Id;
+                // After an objects file that was not valid nothing resolves: the numbers stay, for when the file is repaired.
+                if ((Objects.Resolve(n.ObjectId)?.Id ?? (Objects.FileWasInvalid ? n.ObjectId : null)) is { } place) o["object"] = place;
                 if (n.EndpointNames.Count > 0) o["endpoints"] = new JsonObject(n.EndpointNames.OrderBy(e => e.Key).Select(e => KeyValuePair.Create(e.Key.ToString(CultureInfo.InvariantCulture), (JsonNode?)e.Value)));
                 if (o.Count > 0) root[n.Id.ToString(CultureInfo.InvariantCulture)] = o;
             }
@@ -270,7 +271,7 @@ public sealed partial class ZWaveController
                         .ToDictionary(e => byte.Parse(e.Key, CultureInfo.InvariantCulture), e => (string)e.Value!);
             }
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException or FormatException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException or FormatException or ArgumentException)
         {
             // Kept, so that the next change does not overwrite what may only have a comma too many.
             _log.Error($"Z-Wave {Name}: the names in {path} could not be read; the file is kept as {Path.GetFileName(path)}.bad", ex);

@@ -121,7 +121,18 @@ public sealed partial class AccessControlApi
                 var r = await GetAsync(new UserCodeExtendedUserCodeGet(userId, reportMore: true), ct).ConfigureAwait(false);
                 if (r.IsFailure) return r.Error!;
                 entries.AddRange(r.Value!.UserCodes);
-                if (r.Value.NextUserId <= userId) break; // the end, or a device that goes around in circles
+                if (r.Value.NextUserId <= userId)
+                {
+                    // At the end (not with a device that goes around in circles): a slot that was not reported is empty, also when
+                    // its code was removed at the keypad without a report.
+                    if (r.Value.NextUserId == 0)
+                    {
+                        var reported = entries.Select(e => e.UserId).ToHashSet();
+                        foreach (var gone in StoredUserCodeIds().Where(id => !reported.Contains(id) && StoredStatus(id) is { } s && !IsEmpty(s)).ToList())
+                            StoreCleared(gone);
+                    }
+                    break;
+                }
                 userId = r.Value.NextUserId;
             }
             return entries;
@@ -197,12 +208,14 @@ public sealed partial class AccessControlApi
         };
     }
 
-    /// <summary>The slot as the device reports it after a change; null when it does not answer.</summary>
+    /// <summary>
+    /// The slot as the device reports it after a change; null when that could not be read, for whatever reason. The change was sent
+    /// by then, so a failure here is not an error of the call: what the lock holds is simply not known.
+    /// </summary>
     private async Task<Result<UserCodeEntry?>> ReadBackAsync(int userId, CancellationToken ct)
     {
         var r = await ReadUserCodeAsync(userId, ct).ConfigureAwait(false);
-        if (r.IsSuccess) return r.Value;
-        return IsNoAnswer(r.Error!) ? Result<UserCodeEntry?>.Success(null) : r.Error!;
+        return r.IsSuccess ? r.Value : Result<UserCodeEntry?>.Success(null);
     }
 
     // Trailing zero bytes are padding and get lost when a code is read.
@@ -249,13 +262,22 @@ public sealed partial class AccessControlApi
         return true;
     }
 
-    /// <summary>Clears every slot. Reading them all back would take too long, so without a confirmation it counts as done.</summary>
+    /// <summary>
+    /// Clears every slot. Reading them all back would take too long: without a confirmation, one slot that was known to hold a code
+    /// is read back, and when none was known it counts as done.
+    /// </summary>
     private async Task<Result<bool>> ClearUserCodesAsync(CancellationToken ct)
     {
         using var mine = _driver.BeginUserCodeChange(Node.Id, Endpoint, 0);
+        int? occupied = StoredUserCodeIds().Where(id => StoredStatus(id) is { } s && !IsEmpty(s)).Select(id => (int?)id).FirstOrDefault();
         var written = await WriteUserCodeAsync(0, UserIdStatus.Available, null, ct).ConfigureAwait(false);
         if (written.IsFailure) return written.Error!;
         if (written.Value is Written.Refused or Written.Silent) return false;
+        if (written.Value == Written.Unconfirmed && occupied is { } check)
+        {
+            var read = await ReadBackAsync(check, ct).ConfigureAwait(false);
+            if (read.Value is not { } entry || !IsEmpty(entry.UserIdStatus)) return false; // still there, or not known
+        }
         StoreCleared(null);
         return true;
     }

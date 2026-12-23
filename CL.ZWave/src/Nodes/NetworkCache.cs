@@ -72,7 +72,7 @@ public static class NetworkCache
                 .Select(a => new ControllerAssociation((byte)a[0]!, a.Count > 1 ? (byte)a[1]! : null)).ToList();
             return new Content(nodes, associations);
         }
-        catch (Exception ex) when (ex is JsonException or InvalidOperationException or FormatException or ArgumentException or OverflowException)
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException or FormatException or ArgumentException or OverflowException or NullReferenceException or KeyNotFoundException or InvalidCastException)
         {
             return Error.Validation(ZWaveErrors.CacheInvalid, $"The network cache could not be read: {ex.Message}");
         }
@@ -369,7 +369,7 @@ public static class NetworkCache
         Duration d => ("duration", new JsonArray((int)d.Kind, (int)d.Value.TotalSeconds)),
         IReadOnlyList<bool> bools => ("bool[]", new JsonArray([.. bools.Select(b => (JsonNode)b)])),
         IReadOnlyDictionary<int, ConfigurationParameterInfo> parameters => ("parameters", new JsonArray([.. parameters.Values.Select(p => (JsonNode)new JsonArray(
-            p.Parameter, p.ValueSize, (int)p.Format, p.IsAdvanced, p.NoBulkSupport, p.RequiresReInclusion, new JsonArray([.. p.BitMasks.Select(m => (JsonNode)m)])))])),
+            p.Parameter, p.ValueSize, (int)p.Format, p.IsAdvanced, p.NoBulkSupport, p.RequiresReInclusion, new JsonArray([.. p.BitMasks.Select(m => (JsonNode)m)]), new JsonArray([.. p.SignedBitMasks.Select(m => (JsonNode)m)])))])),
         IReadOnlyDictionary<int, IReadOnlyList<CentralSceneKey>> keys => ("sceneKeys", new JsonObject(keys.Select(k =>
             KeyValuePair.Create(k.Key.ToString(CultureInfo.InvariantCulture), (JsonNode?)new JsonArray([.. k.Value.Select(x => (JsonNode)(int)x)]))))),
         AssociationGroupInfo g => ("agiInfo", new JsonArray(g.Mode, g.Profile, g.EventCode)),
@@ -402,7 +402,7 @@ public static class NetworkCache
         "duration" => new Duration((DurationKind)(byte)(int)value![0]!, TimeSpan.FromSeconds((int)value[1]!)),
         "bool[]" => value!.AsArray().Select(v => (bool)v!).ToArray(),
         "parameters" => value!.AsArray().Select(p => p!.AsArray()).Select(p => new ConfigurationParameterInfo((int)p[0]!, (int)p[1]!,
-            (ConfigValueFormat)(byte)(int)p[2]!, (bool?)p[3], (bool?)p[4], (bool?)p[5], [.. p[6]!.AsArray().Select(m => (long)m!)])).ToDictionary(p => p.Parameter),
+            (ConfigValueFormat)(byte)(int)p[2]!, (bool?)p[3], (bool?)p[4], (bool?)p[5], [.. p[6]!.AsArray().Select(m => (long)m!)]) { SignedBitMasks = p.Count > 7 ? [.. p[7]!.AsArray().Select(m => (long)m!)] : [] }).ToDictionary(p => p.Parameter),
         "sceneKeys" => value!.AsObject().ToDictionary(k => int.Parse(k.Key, CultureInfo.InvariantCulture),
             k => (IReadOnlyList<CentralSceneKey>)[.. k.Value!.AsArray().Select(x => (CentralSceneKey)(byte)(int)x!)]),
         "agiInfo" => new AssociationGroupInfo((byte)(int)value![0]!, (ushort)(int)value[1]!, (ushort)(int)value[2]!),

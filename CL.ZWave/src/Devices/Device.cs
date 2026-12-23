@@ -340,6 +340,9 @@ public abstract class Device : DeviceHandler
     public override bool UsesNodeAssociation(int group) => Associations.Any(a => a.Group == group && a is { Endpoint: 0, NodeOnly: true });
 
     /// <inheritdoc/>
+    public override bool UsesEndpointAssociation(int group) => Associations.Any(a => a.Group == group && a is { Endpoint: 0, EndpointOnly: true });
+
+    /// <inheritdoc/>
     public override bool IsPreset(ValueId id) => _presets.Any(p => p.Id == id && Applies(p.When));
 
     /// <inheritdoc/>
@@ -439,7 +442,8 @@ public abstract class Device : DeviceHandler
         });
     }
 
-    private string SettingsKey => $"{Info.Id}:{Settings.Defined.Count}";
+    // With the firmware: another one can have other settings, and other parts of a parameter.
+    private string SettingsKey => $"{Info.Id}:{Settings.Defined.Count}:{Traits.Firmware}";
 
     /// <summary>
     /// Whether this class has settings that were never read: the device was read before the class was known, e.g. before an
@@ -449,9 +453,10 @@ public abstract class Device : DeviceHandler
 
     internal async Task ReadSettingsAsync(MessagePriority priority, CancellationToken cancellationToken)
     {
-        await Settings.ReadUnknownAsync(priority, cancellationToken).ConfigureAwait(false);
+        var reached = await Settings.ReadUnknownAsync(priority, cancellationToken).ConfigureAwait(false);
         ApplyDescriptions(); // the reports store their own metadata
-        Node.SettingsReadFor = SettingsKey;
+        // Not when the device did not answer at all, or the work was stopped: then they are read at a later start.
+        if (reached) Node.SettingsReadFor = SettingsKey;
     }
 
     // After anything the interview stored.
@@ -528,6 +533,9 @@ public sealed record DeviceAssociation(int Group, string Label, int? MaxNodes, b
 
     /// <summary>Whether the controller must be in it without an endpoint, although the device takes one.</summary>
     public bool NodeOnly { get; init; }
+
+    /// <summary>Whether the controller must be in it with its endpoint 0: the device then tells which of its endpoints a report is from.</summary>
+    public bool EndpointOnly { get; init; }
 
     /// <summary>The versions of the device that have it, or null for all.</summary>
     public Func<DeviceTraits, bool>? When { get; init; }

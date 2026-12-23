@@ -214,12 +214,14 @@ public class HomeAutomationTests
             Assert.Equal(5, (await again.AddAsync("Have")).ValueOrThrow().Id); // numbers are not used again
             Assert.Contains("Køkken", await File.ReadAllTextAsync(file));
 
-            foreach (var bad in new[] { "{ oops", """{"objects":[{"id":1,"name":"A","parent":2},{"id":2,"name":"B","parent":1}]}""", """{"objects":[{"id":1}]}""", "[]" })
+            foreach (var bad in new[] { "{ oops", """{"objects":[{"id":1,"name":"A","parent":2},{"id":2,"name":"B","parent":1}]}""",
+                         """{"objects":[{"id":3,"name":"C","parent":1},{"id":1,"name":"A","parent":2},{"id":2,"name":"B","parent":1}]}""", """{"objects":[{"id":1}]}""", "[]" })
             {
                 await File.WriteAllTextAsync(file, bad);
                 var broken = new HomeObjects();
                 Assert.Equal(ZWaveErrors.ObjectInvalid, broken.Load(file).Error!.Code);
                 Assert.Empty(broken);
+                Assert.True(broken.FileWasInvalid);
                 Assert.Equal(bad, await File.ReadAllTextAsync(file + ".bad"));
             }
         }
@@ -569,6 +571,9 @@ public class HomeAutomationTests
     [InlineData("5.0.150-preview+abc", "5.0.150", "5.0.150")] // the release of the preview
     public void A_newer_package_is_noticed(string current, string published, string? latest) =>
         Assert.Equal(latest, NewDevicesCheck.Newer(current, ["5.0.1", published])?.Latest);
+
+    [Fact]
+    public void Only_previews_are_nothing_newer_for_a_release() => Assert.Null(NewDevicesCheck.Newer("5.0.0", ["5.0.1-preview"]));
 
     /// <summary>Asks nuget.org; only when wanted, as tests must not need the internet.</summary>
     [Fact]

@@ -46,7 +46,7 @@ public class MultiSensor6 : Device
     public override MultiSensor6Settings Settings { get; } = new();
 
     /// <summary>With its factory settings the sensor sends Basic Set for motion.</summary>
-    public override DeviceQuirks Quirks { get; } = new() { BasicSet = BasicSetMeaning.BinarySensor };
+    public override DeviceQuirks Quirks { get; } = new() { BasicSet = BasicSetMeaning.BinarySensor, ReportTimeout = TimeSpan.FromSeconds(2) };
 
     /// <inheritdoc/>
     public override IReadOnlyList<ViewDefinition> Views =>

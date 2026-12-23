@@ -39,14 +39,18 @@ public enum ConfigValueFormat : byte
 
 /// <summary>What the interview learned about one parameter beyond <see cref="ValueMetadata"/>.</summary>
 /// <param name="Parameter">The parameter number.</param>
-/// <param name="ValueSize">Value size in bytes (1, 2 or 4).</param>
+/// <param name="ValueSize">Value size in bytes (1, 2 or 4; a few devices use 3).</param>
 /// <param name="Format">Value format.</param>
 /// <param name="IsAdvanced">Advanced parameter (V4).</param>
 /// <param name="NoBulkSupport">Cannot be used with Bulk Set/Get (V4).</param>
 /// <param name="RequiresReInclusion">Changing it alters the node's capabilities (V4).</param>
 /// <param name="BitMasks">For bit fields: the single-bit partial parameters (masks), else empty.</param>
 public sealed record ConfigurationParameterInfo(int Parameter, int ValueSize, ConfigValueFormat Format, bool? IsAdvanced,
-    bool? NoBulkSupport, bool? RequiresReInclusion, IReadOnlyList<long> BitMasks);
+    bool? NoBulkSupport, bool? RequiresReInclusion, IReadOnlyList<long> BitMasks)
+{
+    /// <summary>Those of the <see cref="BitMasks"/> whose value has a sign: -1 is all bits set.</summary>
+    public IReadOnlyList<long> SignedBitMasks { get; init; } = [];
+}
 
 /// <summary>Configuration CC (0x70): device-specific parameters.</summary>
 public static class ConfigurationCc
@@ -123,8 +127,8 @@ public static class ConfigurationCc
             if (id.PropertyKey is { } key)
             {
                 var mask = long.Parse(key, System.Globalization.CultureInfo.InvariantCulture);
-                var max = mask >> System.Numerics.BitOperations.TrailingZeroCount(mask);
-                if (number < 0 || number > max) throw new ArgumentException($"The value {number} does not fit the bit field 0x{mask:x} of parameter {parameter}.");
+                var (min, max) = PartialLimits(mask, info?.SignedBitMasks.Contains(mask) == true);
+                if (number < min || number > max) throw new ArgumentException($"The value {number} does not fit the bit field 0x{mask:x} of parameter {parameter}.");
                 var others = (info?.BitMasks ?? []).Concat(stored?.Keys
                         .Where(k => k.CommandClass == CommandClasses.Configuration && k.Endpoint == id.Endpoint && k.Property == id.Property && k.PropertyKey is not null)
                         .Select(k => long.Parse(k.PropertyKey!, System.Globalization.CultureInfo.InvariantCulture)) ?? [])
@@ -145,7 +149,7 @@ public static class ConfigurationCc
                 target = (long)number;
             }
             var signed = format == ConfigValueFormat.SignedInteger;
-            var size = info?.ValueSize is (1 or 2 or 4) and var known ? known : MinIntegerSize(target, signed)
+            var size = info?.ValueSize is >= 1 and <= 4 and var known ? known : MinIntegerSize(target, signed)
                 ?? throw new ArgumentException($"The value {target} is not valid for configuration parameters!");
             var (lo, hi) = IntegerLimits(size, signed);
             if (target < lo || target > hi)
@@ -210,6 +214,16 @@ public static class ConfigurationCc
         if (signed && (ret & (1L << (width - 1))) != 0) ret = ~(~ret & (bitMask >> shift));
         return ret;
     }
+
+    /// <summary>The numbers that fit a partial value: with a sign when it has more than one bit and is not unsigned (zwave-js <c>isSignedPartial</c>).</summary>
+    public static (long Min, long Max) PartialLimits(long bitMask, bool signed)
+    {
+        var width = BitMaskWidth(bitMask);
+        return signed && width > 1 ? (-(1L << (width - 1)), (1L << (width - 1)) - 1) : (0, (1L << width) - 1);
+    }
+
+    /// <summary>Whether a partial value has a sign: it has more than one bit, and is not marked as unsigned.</summary>
+    public static bool IsSignedPartial(long bitMask, bool unsigned) => !unsigned && BitMaskWidth(bitMask) > 1;
 
     /// <summary>Puts a partial value into a full value (zwave-js <c>encodePartial</c>).</summary>
     public static long EncodePartial(long fullValue, long partialValue, long bitMask) =>
@@ -295,7 +309,7 @@ public static class ConfigurationCc
         var value = info.Format == ConfigValueFormat.SignedInteger ? reported : ToUnsigned(reported, reportedSize);
         return info.BitMasks.Count == 0
             ? [new ValueUpdate(ParamValue(info.Parameter, null, endpoint), value)]
-            : info.BitMasks.Select(mask => new ValueUpdate(ParamValue(info.Parameter, mask, endpoint), ParsePartial(value, mask, signed: false)));
+            : info.BitMasks.Select(mask => new ValueUpdate(ParamValue(info.Parameter, mask, endpoint), ParsePartial(value, mask, info.SignedBitMasks.Contains(mask))));
     }
 
     /// <summary>
@@ -308,7 +322,7 @@ public static class ConfigurationCc
         if (info.BitMasks.Count > 0)
         {
             foreach (var mask in info.BitMasks)
-                ctx.SetValue(ParamValue(info.Parameter, mask, ctx.EndpointIndex), ParsePartial(value, mask, signed: false));
+                ctx.SetValue(ParamValue(info.Parameter, mask, ctx.EndpointIndex), ParsePartial(value, mask, info.SignedBitMasks.Contains(mask)));
         }
         else if (value != reported)
         {

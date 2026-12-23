@@ -370,8 +370,8 @@ public class DeviceHandlerTests
     {
         public override DeviceSettings Settings { get; } = new TestSettings(
             new DeviceSetting(1, "Timeout") { Label = "Timeout", Size = 2, IsUnsigned = true, Unit = "s", Default = 60 },
-            new DeviceSetting(2, "Low", 0x0F) { Label = "Low nibble" },
-            new DeviceSetting(2, "High", 0xF0) { Label = "High nibble" },
+            new DeviceSetting(2, "Low", 0x0F) { Label = "Low nibble", IsUnsigned = true }, // else 0xA would be -6
+            new DeviceSetting(2, "High", 0xF0) { Label = "High nibble", IsUnsigned = true },
             new DeviceSetting(3, "Old") { Label = "Old firmware only", FirmwareMax = new Version(1, 0) });
     }
 

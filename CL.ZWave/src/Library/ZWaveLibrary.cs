@@ -276,7 +276,12 @@ public sealed class ZWaveLibrary : ILibrary, IAsyncDisposable
         if (found.IsSuccess || _controllers.Count == 1) return found;
         // Names of the other networks; numbers only mean something in one.
         if (ushort.TryParse(name, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out _)) return found;
-        return _controllers.Values.Where(c => c != byDefault.Value).Select(c => c.FindDevice(name)).FirstOrDefault(r => r.IsSuccess) is { IsSuccess: true } other ? other : found;
+        foreach (var other in _controllers.Values.Where(c => c != byDefault.Value))
+        {
+            var there = other.FindDevice(name);
+            if (there.IsSuccess) return there;
+        }
+        return found;
     }
 
     /// <summary>Runs a function of a device by name (see <see cref="ZWaveController.RunAsync"/>).</summary>

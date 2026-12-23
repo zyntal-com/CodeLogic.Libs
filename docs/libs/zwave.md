@@ -408,13 +408,15 @@ if (added.IsFailure) { /* the call was invalid, or the lock could not be reached
 else if (added.Value! is not { User: SetUserResult.Ok, Credential: SetCredentialResult.Ok }) { /* the lock refused it: occupied, duplicate code, ... */ }
 ```
 
-- **Check both.** An `Error` means that nothing was done. What the lock answered is the value, and a refusal is not an error.
+- **Check both.** An `Error` means that nothing was sent. What the lock answered is the value, and a refusal is not an error.
+  `ErrorUnknown` means the change was sent and its outcome is not known: read the user again before trusting either state.
 - With User Code CC, a user and its code are one thing: the slot is the user ID, and deleting either deletes both. There are
   no names or learning. A change the lock did not confirm is read back.
 - `AccessControlChanged` on the driver and `ZWaveAccessControlEvent` on the bus tell what was added, changed or deleted, also
   when it happened at the lock.
 - Codes are secrets. The types mask them in `ToString`, and this API does not log them. The [serial trace](#serial-trace)
-  shows the bytes of every command, codes included.
+  shows the bytes of every command, codes included. The [network cache](#network-cache) file holds the codes the lock reported,
+  in plain text, like every other value: protect the data folder accordingly.
 - `lookupUserIdInNotificationEvents` adds the stored status and code of the user to a notification such as "unlocked with
   the keypad". It is off, because the events then carry codes.
 
@@ -647,7 +649,7 @@ Interview results are saved as JSON in `<name>/zwave-<homeid>.json`:
 - protocol info and device classes;
 - supported CCs and their versions;
 - granted security classes;
-- the interview stage, the values and their metadata (labels, ranges, states);
+- the interview stage, the values and their metadata (labels, ranges, states), which includes the user codes of locks in plain text;
 - the controller's own associations.
 
 The cache is written after each node becomes ready, when the controller's associations change, and at stop. A cache from another network (different home ID) is

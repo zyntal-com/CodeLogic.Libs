@@ -15,7 +15,7 @@ public partial class FGS223 : Device
     /// <summary>Creates the device.</summary>
     public FGS223()
     {
-        Association(1, "Lifeline", maxNodes: 1, lifeline: true);
+        Association(new DeviceAssociation(1, "Lifeline", 1, true) { EndpointOnly = true });
         Association(new DeviceAssociation(2, "On/Off (S1)", 5, false) { Description = "Devices in this group will be switched on or off with the S1 switch (uses Basic command class)." });
         Association(new DeviceAssociation(3, "Dimmer (S1)", 5, false) { Description = "Devices in this group will change their level according to the operation of the S1 switch (uses Multilevel Switch command class)." });
         Association(new DeviceAssociation(4, "On/Off (S2)", 5, false) { Description = "Devices in this group will be switched on or off with the S2 switch (uses Basic command class)." });

@@ -202,8 +202,10 @@ public sealed class HomeObjects : IReadOnlyCollection<HomeObject>
         if (o.ParentId is { } parent)
         {
             if (!tree.All.ContainsKey(parent)) return Error.NotFound(ZWaveErrors.ObjectNotFound, $"There is no object {parent} to put it in.");
+            // A file that someone edited can have a circle further up, which this object is not part of: that ends here too.
+            var steps = 0;
             for (int? above = parent; above is { } a; above = tree.All.GetValueOrDefault(a)?.ParentId)
-                if (a == o.Id) return Invalid($"\"{o.Name}\" cannot be in itself, or in something that is in it.");
+                if (a == o.Id || ++steps > tree.All.Count) return Invalid($"\"{o.Name}\" cannot be in itself, or in something that is in it.");
         }
         return ChildrenOf(tree, o.ParentId).Any(other => other.Id != o.Id && Same(other.Name, o.Name)) ? Error.Conflict(ZWaveErrors.ObjectInvalid, $"There is a \"{o.Name}\" there already.") : null;
     }
@@ -264,10 +266,20 @@ public sealed class HomeObjects : IReadOnlyCollection<HomeObject>
     /// <summary>Reads the file, and keeps changes in it from now on.</summary>
     /// <returns>An error when the file is there but not valid: it is kept as <c>objects.json.bad</c>, and the tree starts empty.</returns>
     public Result Load(string path)
+        => LoadCore(path);
+
+    /// <summary>
+    /// Whether the file was there but not valid at the last <see cref="Load"/>. The devices then keep the numbers of their objects, so
+    /// that they are in their places again once the file is repaired.
+    /// </summary>
+    public bool FileWasInvalid { get; private set; }
+
+    private Result LoadCore(string path)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
         _path = path;
         _tree = Empty(1);
+        FileWasInvalid = false;
         if (!File.Exists(path)) return Result.Success();
         try
         {
@@ -291,8 +303,9 @@ public sealed class HomeObjects : IReadOnlyCollection<HomeObject>
             _tree = tree;
             return Result.Success();
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or FormatException or InvalidOperationException or NullReferenceException or OverflowException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or FormatException or InvalidOperationException or NullReferenceException or OverflowException or ArgumentException)
         {
+            FileWasInvalid = true;
             // New numbers far from the old ones: devices still have those, and must not end up somewhere else.
             _tree = Empty((int)(DateTimeOffset.UtcNow.ToUnixTimeSeconds() - 1_700_000_000));
             try { File.Copy(path, path + ".bad", overwrite: true); }

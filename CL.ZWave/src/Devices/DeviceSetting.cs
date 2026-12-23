@@ -1,6 +1,5 @@
 using System.Collections;
 using System.Globalization;
-using System.Numerics;
 using CL.ZWave.Cc;
 using CL.ZWave.Cc.Application;
 using CL.ZWave.Core;
@@ -148,7 +147,7 @@ public sealed class DeviceSetting
     /// <summary>Whether a firmware version has it. With an unknown firmware only settings of every version count.</summary>
     public bool AppliesTo(Version? firmware) => firmware is null
         ? FirmwareMin is null && FirmwareMax is null
-        : (FirmwareMin is null || firmware >= FirmwareMin) && (FirmwareMax is null || firmware <= FirmwareMax);
+        : (FirmwareMin is null || DeviceTraits.Compare(firmware, FirmwareMin) >= 0) && (FirmwareMax is null || DeviceTraits.Compare(firmware, FirmwareMax) <= 0);
 
     /// <summary>Sets it. A device that sleeps gets it at its next wake-up.</summary>
     /// <param name="value">A number, true or false, an enum member, or the name of one of the <see cref="Options"/>.</param>
@@ -204,11 +203,14 @@ public sealed class DeviceSetting
         ? (0, (1L << (8 * size)) - 1)
         : (-(1L << (8 * size - 1)), (1L << (8 * size - 1)) - 1);
 
+    // A part with more than one bit has a sign unless it is unsigned, as in zwave-js.
+    internal bool IsSignedPart => BitMask is { } mask && ConfigurationCc.IsSignedPartial(mask, IsUnsigned);
+
     internal (long Min, long Max) Range
     {
         get
         {
-            var (lo, hi) = BitMask is { } mask ? (0, mask >> BitOperations.TrailingZeroCount(mask)) : RangeOf(Size, IsUnsigned);
+            var (lo, hi) = BitMask is { } mask ? ConfigurationCc.PartialLimits(mask, IsSignedPart) : RangeOf(Size, IsUnsigned);
             return Allowed.Count > 0 ? (Allowed.Min(a => a.From), Allowed.Max(a => a.To)) : (Min ?? lo, Max ?? hi);
         }
     }
@@ -225,7 +227,7 @@ public sealed class DeviceSetting
                 Writeable = !IsReadOnly,
                 Label = Label,
                 Description = Description,
-                Min = Allowed.Count > 0 ? Range.Min : Min ?? (BitMask is null ? lo : 0),
+                Min = Allowed.Count > 0 ? Range.Min : Min ?? (BitMask is { } mask ? ConfigurationCc.PartialLimits(mask, IsSignedPart).Min : lo),
                 Max = Allowed.Count > 0 ? Range.Max : Max ?? (BitMask is null ? hi : null),
                 Unit = Unit,
                 States = Options.Count == 0 ? null : Options,
@@ -383,6 +385,7 @@ public class DeviceSettings : IEnumerable<DeviceSetting>
         {
             var infoId = ConfigurationCc.ParameterInfoValue(endpoint.Key);
             var infos = new Dictionary<int, ConfigurationParameterInfo>();
+            var changed = false;
             if (node.GetValue(infoId) is IReadOnlyDictionary<int, ConfigurationParameterInfo> known)
             {
                 foreach (var (k, v) in known) infos[k] = v;
@@ -390,22 +393,40 @@ public class DeviceSettings : IEnumerable<DeviceSetting>
             foreach (var group in endpoint.GroupBy(s => s.Parameter!.Value))
             {
                 foreach (var s in group) node.SetMetadata(s.ValueId, s.Metadata);
-                if (infos.ContainsKey(group.Key)) continue;
+                // What the class says counts, also over what was stored before: the firmware may be known only now, or be a new one,
+                // and it decides which parts a parameter has. Parts that are left out here would be written as 0.
                 var whole = group.FirstOrDefault(s => s.BitMask is null);
-                infos[group.Key] = new ConfigurationParameterInfo(group.Key, (whole ?? group.First()).Size,
+                var parts = group.Where(s => s.BitMask is not null).ToList();
+                var info = new ConfigurationParameterInfo(group.Key, (whole ?? group.First()).Size,
                     whole?.IsUnsigned ?? true ? ConfigValueFormat.UnsignedInteger : ConfigValueFormat.SignedInteger,
-                    group.Any(s => s.IsAdvanced), null, null, [.. group.Where(s => s.BitMask is not null).Select(s => s.BitMask!.Value)]);
+                    group.Any(s => s.IsAdvanced), null, null, [.. parts.Select(s => s.BitMask!.Value)])
+                {
+                    SignedBitMasks = [.. parts.Where(s => s.IsSignedPart).Select(s => s.BitMask!.Value)],
+                };
+                if (infos.TryGetValue(group.Key, out var before))
+                {
+                    if (Same(before, info)) continue;
+                    info = info with { NoBulkSupport = before.NoBulkSupport, RequiresReInclusion = before.RequiresReInclusion };
+                }
+                infos[group.Key] = info;
+                changed = true;
             }
-            device.DriverOfNode.StoreValue(node, new ValueUpdate(infoId, infos));
+            if (changed) device.DriverOfNode.StoreValue(node, new ValueUpdate(infoId, infos));
         }
     }
 
+    private static bool Same(ConfigurationParameterInfo a, ConfigurationParameterInfo b) =>
+        a.ValueSize == b.ValueSize && a.Format == b.Format && a.IsAdvanced == b.IsAdvanced
+        && a.BitMasks.SequenceEqual(b.BitMasks) && a.SignedBitMasks.SequenceEqual(b.SignedBitMasks);
+
     // Reads the parameters that have no value yet. Those without an answer are asked for once more at the end: one can get lost on
     // the radio. Not when the device answered none of them.
-    internal async Task ReadUnknownAsync(MessagePriority priority, CancellationToken ct)
+    // False when the device was not reached: nothing answered, or the work was stopped. Then it is to be done again.
+    internal async Task<bool> ReadUnknownAsync(MessagePriority priority, CancellationToken ct)
     {
         var (read, failed) = await ReadMissingAsync(priority, ct).ConfigureAwait(false);
         if (failed > 0 && read > 0) await ReadMissingAsync(priority, ct).ConfigureAwait(false);
+        return !ct.IsCancellationRequested && (read > 0 || failed == 0);
     }
 
     private async Task<(int Read, int Failed)> ReadMissingAsync(MessagePriority priority, CancellationToken ct)
@@ -433,13 +454,13 @@ public class DeviceSettings : IEnumerable<DeviceSetting>
             var value = setting.IsUnsigned && raw < 0 ? raw & ((1L << (8 * setting.Size)) - 1) : raw;
             if (value != raw) device.DriverOfNode.StoreValue(node, new ValueUpdate(whole, value));
             foreach (var p in parts)
-                device.DriverOfNode.StoreValue(node, new ValueUpdate(p.ValueId, (value & p.BitMask!.Value) >> BitOperations.TrailingZeroCount(p.BitMask.Value)));
+                device.DriverOfNode.StoreValue(node, new ValueUpdate(p.ValueId, ConfigurationCc.ParsePartial(value, p.BitMask!.Value, p.IsSignedPart)));
         }
         return (read, failed);
     }
 
     // Whether some firmware has both.
     private static bool Overlap(DeviceSetting a, DeviceSetting b) =>
-        (a.FirmwareMin is null || b.FirmwareMax is null || a.FirmwareMin <= b.FirmwareMax)
-        && (b.FirmwareMin is null || a.FirmwareMax is null || b.FirmwareMin <= a.FirmwareMax);
+        (a.FirmwareMin is null || b.FirmwareMax is null || DeviceTraits.Compare(a.FirmwareMin, b.FirmwareMax) <= 0)
+        && (b.FirmwareMin is null || a.FirmwareMax is null || DeviceTraits.Compare(b.FirmwareMin, a.FirmwareMax) <= 0);
 }

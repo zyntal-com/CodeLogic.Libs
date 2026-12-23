@@ -190,7 +190,8 @@ public class NvmConverterTests
             _ = NvmConverter.Read500(image);
             _ = NvmConverter.Migrate(image, images[(i + 1) % images.Length]);
             _ = NvmConverter.Migrate(images[(i + 1) % images.Length], image);
-            if (NvmEditor.Open(image) is { IsSuccess: var ok } opened && ok) _ = opened.Value!.Get(NvmProperties.SucUpdateEntries);
+            var opened = NvmEditor.Open(image);
+            if (opened.IsSuccess) _ = opened.Value!.Get(NvmProperties.SucUpdateEntries);
         }
     }
 

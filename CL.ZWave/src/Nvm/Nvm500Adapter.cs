@@ -115,8 +115,10 @@ internal sealed class Nvm500Adapter(Nvm500Image image) : NvmAdapter
             case NvmPropertyKind.NodeRoutes:
             {
                 var routes = (NvmRoutes?)value;
-                return image.Set(Nvm500Entry.RouteCache, node - 1, NvmEntries.EncodeRoute(routes?.LastWorking))
-                    && image.Set(Nvm500Entry.RouteCacheNlwr, node - 1, NvmEntries.EncodeRoute(routes?.NextToLastWorking));
+                // Both first: a route that cannot be written must not leave the other one changed.
+                var (lastWorking, nextToLast) = (NvmEntries.EncodeRoute(routes?.LastWorking), NvmEntries.EncodeRoute(routes?.NextToLastWorking));
+                return image.Set(Nvm500Entry.RouteCache, node - 1, lastWorking)
+                    && image.Set(Nvm500Entry.RouteCacheNlwr, node - 1, nextToLast);
             }
         }
 

@@ -46,6 +46,9 @@ public interface IDeviceInterviewOverrides
     /// <summary>Whether the controller must be in a lifeline group without an endpoint, although the device takes one.</summary>
     bool UsesNodeAssociation(int group) => false;
 
+    /// <summary>Whether the controller must be in a lifeline group with its endpoint 0, where a plain node would do.</summary>
+    bool UsesEndpointAssociation(int group) => false;
+
     /// <summary>Whether the device handler knows every configuration parameter, so that the device is not asked to list them.</summary>
     bool KnowsAllSettings => false;
 

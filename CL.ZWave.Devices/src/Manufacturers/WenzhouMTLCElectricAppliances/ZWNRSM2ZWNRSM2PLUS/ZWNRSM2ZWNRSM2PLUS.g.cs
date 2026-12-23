@@ -17,7 +17,7 @@ public partial class ZWNRSM2ZWNRSM2PLUS : Device
     /// <summary>Creates the device.</summary>
     public ZWNRSM2ZWNRSM2PLUS()
     {
-        Association(1, "Lifeline", maxNodes: 1, lifeline: true);
+        Association(new DeviceAssociation(1, "Lifeline", 1, true) { EndpointOnly = true });
         Association(2, "Binary Switch Report EP1", maxNodes: 3);
         Association(3, "Binary Switch Report EP2", maxNodes: 3);
         Customize();

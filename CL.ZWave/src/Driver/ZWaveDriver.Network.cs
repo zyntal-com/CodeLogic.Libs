@@ -771,11 +771,11 @@ public sealed partial class ZWaveDriver
                 if (intent == LearnModeIntent.NetworkWideExclusion)
                 {
                     _log.Warning("Z-Wave: leaving the network failed");
-                    LeavingNetworkFailed?.Invoke();
+                    Raise(() => LeavingNetworkFailed?.Invoke(), nameof(LeavingNetworkFailed));
                     return;
                 }
                 _log.Warning("Z-Wave: joining the network failed");
-                JoinNetworkFinished?.Invoke(new JoinNetworkResult(false, 0, 0, [], null));
+                Raise(() => JoinNetworkFinished?.Invoke(new JoinNetworkResult(false, 0, 0, [], null)), nameof(JoinNetworkFinished));
                 JoiningNetworkFailed?.Invoke();
                 return;
             case LearnModeStatus.Completed:
@@ -811,7 +811,7 @@ public sealed partial class ZWaveDriver
         {
             _networkLock.Release();
         }
-        NetworkLeft?.Invoke();
+        Raise(() => NetworkLeft?.Invoke(), nameof(NetworkLeft));
     }
 
     // Leaves learn mode once; returns false when it was already left.

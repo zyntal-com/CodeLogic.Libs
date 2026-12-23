@@ -23,7 +23,8 @@ namespace CL.ZWave.AccessControl;
 /// </para>
 /// <para>
 /// <b>Results.</b> An <see cref="Error"/> means that the call was invalid, is not supported, or the node could not be reached.
-/// What the device answered to a change is the value: check it too, a refused change is not an error.
+/// What the device answered to a change is the value: check it too, a refused change is not an error. When a change was sent and
+/// its outcome could not be read, the value is <c>ErrorUnknown</c>: the lock may or may not hold it.
 /// </para>
 /// <para>
 /// The methods ending in <c>Cached</c> read what is stored for the node; the others ask the node and update what is stored. Changes
@@ -156,7 +157,8 @@ public sealed partial class AccessControlApi
     public UserData? GetUserCached(int userId) => UsesUserCredentialCc ? StoredUserU3c(userId) : StoredUserUc(userId);
 
     /// <summary>
-    /// Reads all users from the device. Stored users that are gone are forgotten, with their credentials.
+    /// Reads all users from the device. Stored users that are gone are forgotten, with their credentials. On User Code CC that
+    /// needs a device that reports several slots at once; a slot that is asked for alone and does not answer keeps what was stored.
     /// </summary>
     /// <param name="cancellationToken">Cancels the read.</param>
     /// <returns>
@@ -237,7 +239,8 @@ public sealed partial class AccessControlApi
     }
 
     /// <summary>
-    /// Deletes every user and every credential. On User Code CC without Supervision it counts as done when the device received it.
+    /// Deletes every user and every credential. On User Code CC without Supervision, one slot that was known to hold a code is read
+    /// back; when none was known, it counts as done when the device received it.
     /// </summary>
     /// <param name="cancellationToken">Cancels waiting.</param>
     /// <returns>What the device answered.</returns>
@@ -371,7 +374,7 @@ public sealed partial class AccessControlApi
 
     /// <summary>
     /// Deletes all credentials that match; without filters, all credentials of the device. On User Code CC this deletes the users
-    /// too, and without a user it counts as done when the device received it.
+    /// too; without a user, one slot that was known to hold a code is read back when the device does not confirm.
     /// </summary>
     /// <param name="userId">Only those of this user; null (or 0) for every user.</param>
     /// <param name="type">Only those of this type; null (or None) for every type.</param>

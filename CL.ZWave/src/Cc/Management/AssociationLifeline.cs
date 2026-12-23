@@ -69,8 +69,8 @@ public static class AssociationLifeline
         {
             var groupSupportsMultiChannel = group <= mcGroupCount;
             var mustUseNodeAssociation = !groupSupportsMultiChannel || !nodeSupportsMultiChannel || ctx.Device?.UsesNodeAssociation(group) == true;
-            var mustUseMultiChannelAssociation = false;
-            if (!mustUseNodeAssociation && ep == 0)
+            var mustUseMultiChannelAssociation = !mustUseNodeAssociation && ep == 0 && ctx.Device?.UsesEndpointAssociation(group) == true;
+            if (!mustUseNodeAssociation && !mustUseMultiChannelAssociation && ep == 0)
             {
                 // A multi channel device whose endpoints don't support associations needs an endpoint association on the root.
                 var others = ctx.EndpointIndexes.Where(e => e != 0).ToList();
@@ -171,7 +171,9 @@ public static class AssociationLifeline
 
             // Last try, for real Z-Wave Plus lifelines: an endpoint association on the root device. Endpoints are interviewed
             // after the root, so this replaces what was set up there.
-            if (!hasLifeline && group == 1 && ctx.Root is { } root && root.Supports(CommandClasses.ZWavePlusInfo))
+            // Not when the root must have a plain node association: that one would be taken away here.
+            if (!hasLifeline && group == 1 && ctx.Root is { } root && root.Supports(CommandClasses.ZWavePlusInfo)
+                && nodeSupportsMultiChannel && root.Device?.UsesNodeAssociation(group) != true)
                 hasLifeline = await AssignOnRootAsync(root, group, ownNodeId, ct).ConfigureAwait(false);
 
             if (!hasLifeline) ctx.Log($"All attempts to assign lifeline group #{group} failed, skipping...");

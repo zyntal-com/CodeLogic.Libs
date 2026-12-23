@@ -13,6 +13,8 @@ implements are here, with the same versions and commands, and 8 more. Product-sp
 - Commands that come with less security than the node was granted are dropped. They were accepted, so a plain, forged
   report could change the state of an S2 device.
 - An interview no longer forgets a node's security class when one answer gets lost.
+- A command for a node that was included with S2 or S0 fails with `zwave.security_not_initialized` when the network key for
+  it is missing. It was sent in plain, where anyone could read it: a door code, for one.
 
 ### Added
 
@@ -88,6 +90,11 @@ implements are here, with the same versions and commands, and 8 more. Product-sp
     `GetDevice<MiniKeypadRfid>().Slots`.
   - `ZWaveFeatureEvent` → `ZWaveDeviceEvent`, `driver.FeatureEvent` → `driver.DeviceEvent`; `Feature` is now `Source`.
   - `WidgetAction`: the kind `Feature` is now `Function`, with the name in `Function`.
+  - `DeviceFileHandler` → `Device`, which has `Recommendations` and `ApplyRecommendedAsync`; `DeviceCompat` → `DeviceQuirks`;
+    `BasicSetMapping` and `BasicSetMapper` → `BasicSetMeaning`; `FloatEncoding` and `FloatEncodingOverride` → `NumberEncoding`.
+  - Gone with the files: `DeviceFileReader`, `DeviceFileError`, `DeviceAppFile`, `IDeviceFeatureType`, `FeatureEventArgs`,
+    `FeatureActionResult`, `FeatureMessage` and `FeatureJson`.
+- **Breaking:** `SecurityManager2.TempKeys` is a `ConcurrentDictionary`: it is read while frames are received.
 - **Breaking:** the reader for Aeotec's firmware updaters (`.exe`, `.ex_`) is in CodeLogic.ZWave.Devices too, and
   `FirmwareFileFormat.Aeotec` is gone. `UseDevices()` turns it on.
 - `ZWaveDriver.NetworkJoined` comes after the key exchange, or after 30 s when the other controller starts none.
@@ -98,6 +105,24 @@ implements are here, with the same versions and commands, and 8 more. Product-sp
 - `BatteryReport` keeps the last level when the device only says "low".
 
 ### Fixed
+
+- **Settings that are a part of a parameter:**
+  - A part with more than one bit has a sign unless it is unsigned, as in zwave-js: -1 can be set and is read as -1.
+  - The parts a parameter has follow the firmware once that is known, and after a firmware update. Parts that only some
+    versions have were left out, and written as 0 with the next change of another part.
+- Parameters of 3 bytes are written with 3 bytes.
+- The firmware version has its patch number when the device tells it (Version CC version 3), so settings, fixes and device
+  classes for e.g. 1.0.24 to 1.0.26 apply.
+- A battery device whose wake-up interval could not be read in the interview gets this controller as the destination of its
+  wake-up notifications when it is next seen awake. The interval is never guessed.
+- Lifelines: a device class can ask for an association with endpoint 0 (`DeviceAssociation.EndpointOnly`), and the endpoint
+  association on the root no longer replaces a node association that the class asks for.
+- Locks with User Code CC:
+  - When a change was sent and reading it back failed, the result is `ErrorUnknown`, not an error that reads as "nothing happened".
+  - Deleting all codes without Supervision reads one known code back before it counts as done.
+  - Reading all users forgets the stored ones that a lock with bulk reports no longer has.
+- A damaged network cache or names file gives its error instead of an exception at start.
+- A handler of `JoinNetworkFinished`, `NetworkJoined`, `NetworkLeft` or `LeavingNetworkFailed` that throws no longer stops the rest.
 
 - **Door Lock:** a target mode of 256 wrapped to 0 and unlocked the door. Values out of range are refused, here and in
   all other classes. Lock settings can be written.

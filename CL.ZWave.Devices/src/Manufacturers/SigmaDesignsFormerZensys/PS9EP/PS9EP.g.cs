@@ -15,7 +15,7 @@ public partial class PS9EP : Device
     /// <summary>Creates the device.</summary>
     public PS9EP()
     {
-        Association(1, "Lifeline", maxNodes: 5, lifeline: true);
+        Association(new DeviceAssociation(1, "Lifeline", 5, true) { EndpointOnly = true });
         Customize();
     }
 

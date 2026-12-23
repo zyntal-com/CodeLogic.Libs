@@ -164,11 +164,30 @@ public sealed partial class ZWaveDriver
         var now = Host.Time.GetUtcNow();
         var last = state.LastWakeUp;
         state.LastWakeUp = now;
-        if (last is not { } before || !node.IsReady || _cts is not { } cts) return;
+        if (!node.IsReady || _cts is not { } cts) return;
+        // The interview could not read the interval, so it did not point the notifications at us either (it never writes a guess).
+        // Whenever the node is seen awake after that, it is tried again.
+        if (node.Supports(CommandClasses.WakeUp) && !(node.GetValue(WakeUpCc.ControllerNodeId) is { } destination && Cch.ToInt(destination) == Context.OwnNodeId))
+        {
+            _ = Task.Run(() => PointWakeUpsHereAsync(node, cts.Token), CancellationToken.None);
+            return;
+        }
+        if (last is not { } before) return;
         // 0 means it only wakes up by hand.
         if (node.GetValue(WakeUpCc.WakeUpInterval) is not { } v || Cch.ToInt(v) is not (> 0 and var seconds)
             || now - before <= TimeSpan.FromSeconds(seconds) + TimeSpan.FromMinutes(5)) return;
         _ = Task.Run(() => SendCommandAsync(new WakeUpIntervalGet { NodeId = node.Id }, null, cts.Token), CancellationToken.None);
+    }
+
+    private async Task PointWakeUpsHereAsync(ZWaveNode node, CancellationToken ct)
+    {
+        var current = await GetAsync(new WakeUpIntervalGet { NodeId = node.Id }, null, ct).ConfigureAwait(false);
+        if (current.IsFailure || current.Value!.ControllerNodeId == Context.OwnNodeId || Context.OwnNodeId > byte.MaxValue) return;
+        // The interval stays as the device has it.
+        var set = await SendCommandAsync(new WakeUpIntervalSet(current.Value.WakeUpInterval, (byte)Context.OwnNodeId) { NodeId = node.Id }, null, ct).ConfigureAwait(false);
+        if (set.IsFailure) return;
+        StoreValue(node, new ValueUpdate(WakeUpCc.ControllerNodeId, (int)Context.OwnNodeId));
+        _log.Info($"Z-Wave: node {node.Id} now sends its wake-up notifications to this controller");
     }
 
     /// <summary>

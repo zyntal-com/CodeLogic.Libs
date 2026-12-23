@@ -33,7 +33,7 @@ internal static class NewDevicesCheck
     internal static NewDevices? Newer(string current, IEnumerable<string> versions)
     {
         var mine = Parse(current);
-        var latest = versions.Select(v => (Text: v, Version: Parse(v))).Where(v => !v.Version.IsPreview || mine.IsPreview).MaxBy(v => v.Version);
+        var latest = versions.Select(v => (Text: v, Version: Parse(v))).Where(v => !v.Version.IsPreview || mine.IsPreview).DefaultIfEmpty().MaxBy(v => v.Version);
         return latest.Text is not null && latest.Version.CompareTo(mine) > 0 ? new NewDevices(Package, current.Split('+')[0], latest.Text) : null;
     }
 

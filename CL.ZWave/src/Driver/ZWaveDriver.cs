@@ -337,6 +337,9 @@ public sealed partial class ZWaveDriver : IAsyncDisposable
     private async Task<Result<CommandClass?>> SendCoreAsync(CommandClass command, SendCommandOptions options, CancellationToken ct)
     {
         var node = GetOrAddNode(command.NodeId);
+        // Not in plain instead: the node would not take it, and what it carries (a door code, say) would be readable on the air.
+        if (options.SecurityClass is null && LacksKeyFor(node, command))
+            return Error.Validation(ZWaveErrors.SecurityNotInitialized, $"Node {node.Id} was included with {node.HighestSecurityClass}, and the network key for that is missing.");
         RunDeviceHook(node, d => d.OnSendingCommand(command));
         TraceCommand(TraceDirection.Out, command);
         var payload = command;
@@ -393,6 +396,16 @@ public sealed partial class ZWaveDriver : IAsyncDisposable
         if (command.Cc != CommandClasses.ScheduleEntryLock) return;
         var users = node.GetValue(Cc.Specialized.UserCodeCc.SupportedUsers(command.EndpointIndex)) is { } n ? Cch.ToInt(n) : 0;
         foreach (var update in Cc.Specialized.ScheduleEntryLockCc.CachedValuesAfterSet(command, users)) StoreValue(node, update, ValueSource.Set);
+    }
+
+    // Whether a command must be encrypted for the node, and the key for that is not there.
+    private bool LacksKeyFor(ZWaveNode node, CommandClass command)
+    {
+        if (CcRegistry.Get(command.Cc)?.NeverSecure == true || command.Cc is CommandClasses.Security or CommandClasses.Security2) return false;
+        if (node.HighestSecurityClass is not { } highest || highest == SecurityClass.None) return false;
+        if (highest == SecurityClass.S0Legacy)
+            return !(node.GetCc(command.Cc, command.EndpointIndex) is { Secure: false, IsSupported: true }) && Context.SecurityManagerS0 is null;
+        return SecurityClasses.IsS2(highest) && Context.SecurityManager2For(node.Id)?.HasKeysFor(highest) != true;
     }
 
     private SecurityClass ChooseSecurityClass(ZWaveNode node, CommandClass command)

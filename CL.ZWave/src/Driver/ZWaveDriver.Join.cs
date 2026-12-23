@@ -148,8 +148,8 @@ public sealed partial class ZWaveDriver
         }
         var granted = SecurityClasses.Order.Where(keys.ContainsKey).ToList();
         _log.Info($"Z-Wave: joining the network is complete; keys: {(granted.Count == 0 ? "none" : string.Join(", ", granted))}");
-        JoinNetworkFinished?.Invoke(new JoinNetworkResult(true, assignedNodeId, homeId, granted, failure));
-        NetworkJoined?.Invoke(assignedNodeId);
+        Raise(() => JoinNetworkFinished?.Invoke(new JoinNetworkResult(true, assignedNodeId, homeId, granted, failure)), nameof(JoinNetworkFinished));
+        Raise(() => NetworkJoined?.Invoke(assignedNodeId), nameof(NetworkJoined));
     }
 
     private async Task<(CommandClass? Command, long ReceivedAt)> WaitForInitiationAsync(ArmedWaiter waiter, CancellationToken ct)
@@ -197,7 +197,7 @@ public sealed partial class ZWaveDriver
         {
             if (shown) Call(options.HideDsk);
             m.DeleteNonce(node.Id);
-            m.TempKeys.Remove(node.Id);
+            m.TempKeys.TryRemove(node.Id, out _);
         }
     }
 
