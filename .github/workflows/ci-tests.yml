@@ -64,7 +64,7 @@ jobs:
 
       # It needs a stick to run.
       - name: Build the Z-Wave home automation sample
-        run: dotnet build samples/ZWave.HomeAutomation -c Release -p:CodeLogicFromNuGet=true
+        run: dotnet build samples/Domotics.HomeAutomation -c Release -p:CodeLogicFromNuGet=true
 
       - name: Verify SQLite reflection mapping
         env:

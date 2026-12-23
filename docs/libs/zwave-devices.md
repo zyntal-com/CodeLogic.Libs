@@ -1,8 +1,8 @@
-# CL.ZWave.Devices
+# CL.Domotics.Devices
 
 > Classes for 2,375 real Z-Wave devices of 402 brands: their settings, instructions and fixes.
 
-[`CL.ZWave`](zwave.md) speaks Z-Wave and has everything that is generic. `CL.ZWave.Devices` only has what is special about a
+[`CL.Domotics`](zwave.md) speaks Z-Wave and has everything that is generic. `CL.Domotics.Devices` only has what is special about a
 device or a manufacturer. All manufacturers are in this one package.
 
 ```csharp
@@ -27,7 +27,7 @@ if (device is ZEN72 dimmer)                  // one product
 
 - **Settings:** a property per setting, with range, options, unit and factory setting, for the firmware that the device has.
 - **Info:** name, manual, and how to include, exclude, reset and wake it, as far as they are known. Names of buttons and endpoints.
-- **Fixes:** what the device does differently from the specification. CL.ZWave takes care of it.
+- **Fixes:** what the device does differently from the specification. CL.Domotics takes care of it.
 
 Six devices are written by hand and have views, recommended settings and methods of their own:
 
@@ -40,13 +40,13 @@ Six devices are written by hand and have views, recommended settings and methods
 | Telldus | `TZWP102` | TZWP-102 plug | on/off, power, energy, `ResetEnergyAsync` |
 | Wintop | `MiniKeypadRfid` | Mini Keypad RFID (Zipato, Vision, Schlage) | `Slots`: learn, store and clear tags and codes |
 
-Fibaro's Roller Shutter 2 and 3 have the function `setTilt` for venetian blinds. `UseDevices()` also makes CL.ZWave read the firmware
+Fibaro's Roller Shutter 2 and 3 have the function `setTilt` for venetian blinds. `UseDevices()` also makes CL.Domotics read the firmware
 from Aeotec's Windows updaters (`.exe`, `.ex_`).
 
 ## Structure
 
 ```
-CL.ZWave.Devices/
+CL.Domotics.Devices/
   src/ZWaveDevices.cs             UseDevices()
   src/Manufacturers/
     AllDevices.g.cs               the list of all brands
@@ -76,10 +76,10 @@ public partial class ZEN72
 
 - **Write one by hand:** a folder with your class and its `CatalogEntry` (see [Writing a device](zwave.md#writing-a-device)). The products in it are
   left out of the generated ones.
-- **Update from zwave-js:** `dotnet run CL.ZWave.Devices/tools/Generate.cs -- <folder of zwave-js>`. It writes the lists too. It stops when
+- **Update from zwave-js:** `dotnet run CL.Domotics.Devices/tools/Generate.cs -- <folder of zwave-js>`. It writes the lists too. It stops when
   the database has something new that it does not know.
 
-If something is useful for devices of other manufacturers too, it belongs in `CL.ZWave`.
+If something is useful for devices of other manufacturers too, it belongs in `CL.Domotics`.
 
 ## Credits
 

@@ -26,13 +26,13 @@ your application or from other libraries after `StartAsync()`.
     <p class="lib-desc">MQTT clients with automatic reconnect, and an embedded MQTT broker.</p>
   </a>
   <a class="lib-card" href="zwave.md">
-    <div class="lib-name">CL.ZWave</div>
-    <div class="lib-pkg">CodeLogic.ZWave</div>
+    <div class="lib-name">CL.Domotics</div>
+    <div class="lib-pkg">CodeLogic.Domotics</div>
     <p class="lib-desc">Z-Wave controller with Security S2/S0, node interview, values, events and SmartStart.</p>
   </a>
   <a class="lib-card" href="zwave-devices.md">
-    <div class="lib-name">CL.ZWave.Devices</div>
-    <div class="lib-pkg">CodeLogic.ZWave.Devices</div>
+    <div class="lib-name">CL.Domotics.Devices</div>
+    <div class="lib-pkg">CodeLogic.Domotics.Devices</div>
     <p class="lib-desc">Classes for 2,375 real Z-Wave devices: settings, instructions and fixes.</p>
   </a>
   <a class="lib-card" href="socialconnect.md">

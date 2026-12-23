@@ -57,13 +57,13 @@ var mail = Libraries.Get<CL.Mail.MailLibrary>();
     <p class="lib-desc">MQTT 3.1.1/5 clients with automatic reconnect and resubscribe, plus an embedded broker with users, topic permissions and persistent retained messages.</p>
   </a>
   <a class="lib-card" href="libs/zwave.md">
-    <div class="lib-name">CL.ZWave</div>
-    <div class="lib-pkg">CodeLogic.ZWave</div>
+    <div class="lib-name">CL.Domotics</div>
+    <div class="lib-pkg">CodeLogic.Domotics</div>
     <p class="lib-desc">Z-Wave controller for USB sticks or serial-over-TCP: Security S2 and S0, generic node interview, values and events, inclusion with PIN and SmartStart. Ported from zwave-js.</p>
   </a>
   <a class="lib-card" href="libs/zwave-devices.md">
-    <div class="lib-name">CL.ZWave.Devices</div>
-    <div class="lib-pkg">CodeLogic.ZWave.Devices</div>
+    <div class="lib-name">CL.Domotics.Devices</div>
+    <div class="lib-pkg">CodeLogic.Domotics.Devices</div>
     <p class="lib-desc">Classes for 2,375 real Z-Wave devices: settings, instructions and fixes.</p>
   </a>
   <a class="lib-card" href="libs/socialconnect.md">

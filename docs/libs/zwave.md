@@ -1,18 +1,18 @@
-# CL.ZWave
+# CL.Domotics
 
 > A Z-Wave controller: Serial API host, Security S2 and S0, node interview, values, events, inclusion and SmartStart.
 
-`CL.ZWave` connects a CodeLogic application to one or more Z-Wave networks, each through a USB controller stick
+`CL.Domotics` connects a CodeLogic application to one or more Z-Wave networks, each through a USB controller stick
 (500, 700 and 800 series) or a serial-over-TCP bridge (ser2net, ESPHome). It is a port of
 [zwave-js](https://github.com/zwave-js/zwave-js) without its device configuration database. Every device is handled
 generically, as the Z-Wave specification describes it. What is special about a device, such as setting names, fixes and
-keypad workflows, is in a [device class](#devices): from the package [CodeLogic.ZWave.Devices](zwave-devices.md), or your own. Failures
+keypad workflows, is in a [device class](#devices): from the package [CodeLogic.Domotics.Devices](zwave-devices.md), or your own. Failures
 you should expect return `Result` / `Result<T>` with one of the `ZWaveErrors` codes. Exceptions are only for bugs.
 
 | | |
 |---|---|
-| **Package** | [`CodeLogic.ZWave`](https://www.nuget.org/packages/CodeLogic.ZWave) |
-| **Library class** | `CL.ZWave.Library.ZWaveLibrary` |
+| **Package** | [`CodeLogic.Domotics`](https://www.nuget.org/packages/CodeLogic.Domotics) |
+| **Library class** | `CL.Domotics.Library.ZWaveLibrary` |
 | **Config file** | `config.zwave.json` |
 | **Data files** | Per controller, in `<data>/<name>/`: `keys.json` (network keys), `devices.json` (the [devices](#devices-as-json), when it is on), `zwave-<homeid>.json` (network cache) and `keys-<homeid>.json` (keys of a [joined network](#joining-another-network)) |
 | **Dependencies** | System.IO.Ports |
@@ -20,11 +20,11 @@ you should expect return `Result` / `Result<T>` with one of the `ZWaveErrors` co
 ## Install & load
 
 ```bash
-dotnet add package CodeLogic.ZWave
+dotnet add package CodeLogic.Domotics
 ```
 
 ```csharp
-using CL.ZWave.Library;
+using CL.Domotics.Protocols.ZWave.Library;
 
 await Libraries.LoadAsync<ZWaveLibrary>();
 await CodeLogic.ConfigureAsync();
@@ -112,11 +112,11 @@ Validation rejects duplicate names (ignoring case), two enabled controllers on t
 ## Home automation
 
 What an application works with: devices with names, what they are right now, and what they can do. Node numbers and values are not
-needed. A complete example with rules, a scene and commands is `samples/ZWave.HomeAutomation`.
+needed. A complete example with rules, a scene and commands is `samples/Domotics.HomeAutomation`.
 
 ```csharp
 var zwave = Libraries.Get<ZWaveLibrary>()!;
-zwave.UseDevices();                                       // package CodeLogic.ZWave.Devices, before Start
+zwave.UseDevices();                                       // package CodeLogic.Domotics.Devices, before Start
 var house = zwave.Controller().ValueOrThrow();
 
 // Every device, what it is now and what it can do
@@ -205,7 +205,7 @@ await zwave.Objects.RemoveAsync(floor);                                         
 
 Rules, schedules, scenes and history belong to the application: they usually cover more than Z-Wave.
 
-**New products** come with new versions of `CodeLogic.ZWave.Devices`. A device that you have already gets its class and settings at the
+**New products** come with new versions of `CodeLogic.Domotics.Devices`. A device that you have already gets its class and settings at the
 next start. With `checkForNewDevices` the library asks nuget.org at every start whether there is a newer version, and tells it in the log
 and with `ZWaveNewDevicesEvent`. It installs nothing.
 
@@ -222,7 +222,7 @@ and with `ZWaveNewDevicesEvent`. It installs nothing.
 | `SetValueAsync`, `PollValueAsync` | Shortcuts to the default controller. |
 | `InclusionUserCallbacks` | Default S2 callbacks for inclusions that do not pass their own, on every controller. Set them before Start. |
 | `Devices` | Your own [devices](#devices). They win over the collection. Add them before Start. |
-| `CatalogDevices` | A collection of devices: `UseDevices()` of [CodeLogic.ZWave.Devices](zwave-devices.md) fills it. |
+| `CatalogDevices` | A collection of devices: `UseDevices()` of [CodeLogic.Domotics.Devices](zwave-devices.md) fills it. |
 | `DefaultDevice` | What a node is that nothing else matches: `GenericDevice`. |
 | `HealthCheckAsync()` | The worst status of all controllers, with a summary of each. |
 | `LogWritten` | Every log line of every controller as a `ZWaveLogEntry`, for live log views. Attach before Start to get the start-up lines. While attached, Debug and Trace lines are produced even when the log level keeps them out of the files. |
@@ -640,7 +640,7 @@ await File.WriteAllBytesAsync("old-stick.bin", backup);
 - Some 800-series sticks do not tell their SDK version. The backup is then written in the oldest format, which their firmware
   upgrades. Try this on a spare stick first.
 - `RestoreNvmRawAsync` writes a backup as it is, for the same kind of stick. `EditNvmAsync` changes single values.
-  `NvmConverter`, `NvmEditor` and `NvmJson` in `CL.ZWave.Nvm` work on files, without a stick; the JSON is that of zwave-js.
+  `NvmConverter`, `NvmEditor` and `NvmJson` in `CL.Domotics.Nvm` work on files, without a stick; the JSON is that of zwave-js.
 
 ## Network cache
 
@@ -694,11 +694,11 @@ if (device is AC301 valve)                                  // a known device ha
 | `Settings` | What can be set, with range, options, factory setting and unit. By name, or as properties of a known device. |
 | `Capabilities` | What it can do, as [contracts](#what-devices-can-do) that are the same for every device. |
 | `Functions` | The same by name, with the arguments it needs, for menus and buttons, and what only this device can do. |
-| `Recommendations` | Settings that are better than the factory's with CL.ZWave, each with its reason. `ApplyRecommendedAsync` writes them. |
+| `Recommendations` | Settings that are better than the factory's with CL.Domotics, each with its reason. `ApplyRecommendedAsync` writes them. |
 | `Features` | Parts with a behaviour of their own, such as the slots of a keypad. |
 | `Views` | What an application shows. |
 
-- **CL.ZWave has only what is generic.** Real devices are in [CodeLogic.ZWave.Devices](zwave-devices.md), or in your application.
+- **CL.Domotics has only what is generic.** Real devices are in [CodeLogic.Domotics.Devices](zwave-devices.md), or in your application.
 - **`GenericDevice`** is a device that no class knows. It works as the specification says. Its settings are the parameters that it
   told about itself.
 - **Which class a node gets:** the first match in `Devices`, then in `CatalogDevices`, by manufacturer, product type and product
@@ -737,7 +737,7 @@ foreach (var s in device.Settings.For(SettingPurpose.AutoOff)) await s.SetAsync(
 ### Views
 
 `GetViews(node)` returns a `NodeView`: the views of the device, resolved against its values. Widgets for values that the node does
-not have are left out. A device without views gets generic ones, made from its values. `CL.ZWave/demoapp` draws them in a browser.
+not have are left out. A device without views gets generic ones, made from its values. `CL.Domotics/demoapp` draws them in a browser.
 
 - **Widget types:** `switch`, `slider`, `sensor`, `binarySensor`, `meter`, `thermostat`, `battery`, `select`, `parameter`,
   `parameters`, `button`, `event`, `info`, `section`, `credentialSlots` and `recommendations`.
@@ -910,7 +910,7 @@ public sealed class AcmeBlind : DeviceHandler
 var answer = await driver.SendCommandAsync(new RawCommand(CommandClasses.BinarySwitch, 0x11, reportCommand: 0x12) { NodeId = 5 });
 ```
 
-`tests/ZWave.TestDevice` is a complete example for a device that does not exist.
+`tests/Domotics.TestDevice` is a complete example for a device that does not exist.
 
 **Firmware files** in a manufacturer's own format are added with `FirmwareFile.Register`.
 
