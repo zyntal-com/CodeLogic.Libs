@@ -110,8 +110,8 @@ public partial class ZYM100S1Zigbee : ZigbeePart
     /// <summary>Describes it.</summary>
     public ZYM100S1Zigbee()
     {
-        Add(new ZigbeeReading(StateNames.Illuminance, "Illuminance", new TuyaDatapoint(104, TuyaType.Enum)) { Unit = "lx" });
-        Add(new ZigbeeReading("targetDistance", "Target distance", new TuyaDatapoint(109, TuyaType.Enum)) { Unit = "m", Divisor = 100 });
+        Add(new ZigbeeReading(StateNames.Illuminance, "Illuminance", new TuyaDatapoint(104, TuyaType.Number)) { Unit = "lx" });
+        Add(new ZigbeeReading("targetDistance", "Target distance", new TuyaDatapoint(109, TuyaType.Number)) { Unit = "m", Divisor = 100 });
         Add(new ZigbeeDetection(StateNames.Motion, "Presence", new TuyaDatapoint(105, TuyaType.Enum)));
         Customize();
     }

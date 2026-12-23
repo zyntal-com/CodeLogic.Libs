@@ -110,8 +110,8 @@ public partial class MIRHE200TYZigbee : ZigbeePart
     /// <summary>Describes it.</summary>
     public MIRHE200TYZigbee()
     {
-        Add(new ZigbeeReading(StateNames.Illuminance, "Illuminance", new TuyaDatapoint(12, TuyaType.Enum)) { Unit = "lx" });
-        Add(new ZigbeeReading("motionSpeed", "Motion speed", new TuyaDatapoint(115, TuyaType.Enum)));
+        Add(new ZigbeeReading(StateNames.Illuminance, "Illuminance", new TuyaDatapoint(12, TuyaType.Number)) { Unit = "lx" });
+        Add(new ZigbeeReading("motionSpeed", "Motion speed", new TuyaDatapoint(115, TuyaType.Number)));
         Add(new ZigbeeReading("motionDirection", "Motion direction", new TuyaDatapoint(114, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "Standing still", [1] = "Moving forward", [2] = "Moving backward" } });
         Add(new ZigbeeReading("fallDownStatus", "Fall down status", new TuyaDatapoint(116, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "None", [1] = "Maybe fall", [2] = "Fall" } });
         Add(new ZigbeeDetection(StateNames.Motion, "Presence", new TuyaDatapoint(1, TuyaType.Enum)));

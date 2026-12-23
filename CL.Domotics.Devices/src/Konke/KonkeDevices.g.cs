@@ -23,6 +23,7 @@ public static class KonkeDevices
         Model2AJZ4KPDR.Entry,
         Model2AJZ4KPFT.Entry,
         Model2AJZ4KPKEY.Entry,
+        Model3AFE140104020015.Entry,
         TWS1.Entry,
     ];
 }

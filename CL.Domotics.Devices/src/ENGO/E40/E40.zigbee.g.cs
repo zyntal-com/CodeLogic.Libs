@@ -205,13 +205,13 @@ public partial class E40Zigbee : TuyaPart
     public E40Zigbee()
     {
         TimeFrom1970 = true;
-        Add(new ZigbeeThermostat(new TuyaDatapoint(16, TuyaType.Number), 10) { Measured = new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(24, TuyaType.Enum)) { Unit = "°C", Divisor = 10 }, Min = 5, Max = 45 });
-        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(35, TuyaType.Enum))));
+        Add(new ZigbeeThermostat(new TuyaDatapoint(16, TuyaType.Number), 10) { Measured = new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(24, TuyaType.Number)) { Unit = "°C", Divisor = 10 }, Min = 5, Max = 45 });
+        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(35, TuyaType.Number))));
         Add(new ZigbeeReading("runningState", "Running state", new TuyaDatapoint(3, TuyaType.Enum)) { Options = new Dictionary<long, string> { [2] = "Heat", [3] = "Cool", [4] = "Idle" } });
         Add(new ZigbeeReading("sensorError", "Sensor error", new TuyaDatapoint(120, TuyaType.Enum)) { Options = new Dictionary<long, string> { [1] = "E1", [2] = "E2" } });
         Add(new ZigbeeReading("devicePairState", "Device Pair State", new TuyaDatapoint(103, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "None", [1] = "Commutation center", [2] = "Trv" } });
-        Add(new ZigbeeReading("trvLatestFirmware", "TRV Latest Firmware", new TuyaDatapoint(136, TuyaType.Enum)) { Divisor = 10 });
-        Add(new ZigbeeReading("trvFirmware", "TRV Current Firmware", new TuyaDatapoint(137, TuyaType.Enum)));
+        Add(new ZigbeeReading("trvLatestFirmware", "TRV Latest Firmware", new TuyaDatapoint(136, TuyaType.Number)) { Divisor = 10 });
+        Add(new ZigbeeReading("trvFirmware", "TRV Current Firmware", new TuyaDatapoint(137, TuyaType.Number)));
         Customize();
     }
 

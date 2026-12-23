@@ -117,10 +117,10 @@ public partial class ZS300ZZigbee : ZigbeePart
     /// <summary>Describes it.</summary>
     public ZS300ZZigbee()
     {
-        Add(new ZigbeeReading("soilMoisture", "Soil moisture", new TuyaDatapoint(3, TuyaType.Enum)) { Unit = "%" });
-        Add(new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(5, TuyaType.Enum)) { Unit = "°C", Divisor = 10 });
-        Add(new ZigbeeReading(StateNames.Humidity, "Humidity", new TuyaDatapoint(101, TuyaType.Enum)) { Unit = "%" });
-        Add(new ZigbeeReading(StateNames.Illuminance, "Illuminance", new TuyaDatapoint(102, TuyaType.Enum)) { Unit = "lx" });
+        Add(new ZigbeeReading("soilMoisture", "Soil moisture", new TuyaDatapoint(3, TuyaType.Number)) { Unit = "%" });
+        Add(new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(5, TuyaType.Number)) { Unit = "°C", Divisor = 10 });
+        Add(new ZigbeeReading(StateNames.Humidity, "Humidity", new TuyaDatapoint(101, TuyaType.Number)) { Unit = "%" });
+        Add(new ZigbeeReading(StateNames.Illuminance, "Illuminance", new TuyaDatapoint(102, TuyaType.Number)) { Unit = "lx" });
         Add(new ZigbeeReading("waterWarning", "Water warning", new TuyaDatapoint(111, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "None", [1] = "Alarm", [2] = "None", [3] = "None", [4] = "None", [5] = "None", [6] = "None", [7] = "None", [8] = "None", [9] = "None" } });
         Add(new ZigbeeReading("batteryState", "Battery state", new TuyaDatapoint(14, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "Low", [1] = "Middle", [2] = "High" } });
         Add(new ZigbeeDetection("soilMoistureWarning", "Soil moisture warning", new TuyaDatapoint(110, TuyaType.Bool)));

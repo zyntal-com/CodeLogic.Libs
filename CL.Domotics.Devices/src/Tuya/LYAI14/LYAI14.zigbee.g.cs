@@ -82,7 +82,7 @@ public partial class LYAI14Zigbee : ZigbeePart
     public LYAI14Zigbee()
     {
         Quirks = new() { IsDimmer = false };
-        Add(new ZigbeeReading("errorStatus", "Error status", new TuyaDatapoint(4, TuyaType.Enum)));
+        Add(new ZigbeeReading("errorStatus", "Error status", new TuyaDatapoint(4, TuyaType.Number)));
         Add(new ZigbeeReading("rainSensorStatus", "Rain sensor status", new TuyaDatapoint(101, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "Rain", [1] = "No rain" } });
         Add(new ZigbeeReading("batteryState", "Battery state", new TuyaDatapoint(103, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "No charge", [1] = "Charging", [2] = "Charged" } });
         Customize();

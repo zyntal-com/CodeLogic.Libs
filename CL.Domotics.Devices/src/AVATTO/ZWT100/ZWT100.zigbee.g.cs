@@ -193,7 +193,7 @@ public partial class ZWT100Zigbee : ZigbeePart
     /// <summary>Describes it.</summary>
     public ZWT100Zigbee()
     {
-        Add(new ZigbeeThermostat(new TuyaDatapoint(2, TuyaType.Number), 10) { Measured = new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(3, TuyaType.Enum)) { Unit = "°C", Divisor = 10 }, Min = 5, Max = 95 });
+        Add(new ZigbeeThermostat(new TuyaDatapoint(2, TuyaType.Number), 10) { Measured = new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(3, TuyaType.Number)) { Unit = "°C", Divisor = 10 }, Min = 5, Max = 95 });
         Add(new ZigbeeReading("runningState", "Running state", new TuyaDatapoint(101, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "Idle", [1] = "Heat" } });
         Customize();
     }

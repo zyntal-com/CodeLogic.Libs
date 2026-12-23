@@ -145,9 +145,9 @@ public partial class TRV602Zigbee : TuyaPart
         Quirks = new() { IsDimmer = false };
         TimeFrom1970 = true;
         Add(new ZigbeeSwitch(new TuyaDatapoint(8, TuyaType.Bool)));
-        Add(new ZigbeeThermostat(new TuyaDatapoint(2, TuyaType.Number), 10) { Measured = new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(3, TuyaType.Enum)) { Unit = "°C", Divisor = 10 }, Min = 5, Max = 35 });
-        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(13, TuyaType.Enum))));
-        Add(new ZigbeeReading("position", "Position", new TuyaDatapoint(108, TuyaType.Enum)) { Unit = "%", Divisor = 10 });
+        Add(new ZigbeeThermostat(new TuyaDatapoint(2, TuyaType.Number), 10) { Measured = new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(3, TuyaType.Number)) { Unit = "°C", Divisor = 10 }, Min = 5, Max = 35 });
+        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(13, TuyaType.Number))));
+        Add(new ZigbeeReading("position", "Position", new TuyaDatapoint(108, TuyaType.Number)) { Unit = "%", Divisor = 10 });
         Add(new ZigbeeReading("runningState", "Running state", new TuyaDatapoint(6, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "Idle", [1] = "Heat" } });
         Add(new ZigbeeDetection("window", "Window", new TuyaDatapoint(7, TuyaType.Enum)));
         Add(new ZigbeeDetection("alarmSwitch", "Alarm switch", new TuyaDatapoint(14, TuyaType.Enum), 0) { IsInverted = true });

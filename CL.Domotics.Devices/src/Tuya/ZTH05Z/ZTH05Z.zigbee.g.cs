@@ -157,9 +157,9 @@ public partial class ZTH05ZZigbee : TuyaPart
     {
         TimeFrom1970 = true;
         QueryWhenAnnounced = true;
-        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(4, TuyaType.Enum))));
-        Add(new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(1, TuyaType.Enum)) { Unit = "°C", Divisor = 10 });
-        Add(new ZigbeeReading(StateNames.Humidity, "Humidity", new TuyaDatapoint(2, TuyaType.Enum)) { Unit = "%" });
+        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(4, TuyaType.Number))));
+        Add(new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(1, TuyaType.Number)) { Unit = "°C", Divisor = 10 });
+        Add(new ZigbeeReading(StateNames.Humidity, "Humidity", new TuyaDatapoint(2, TuyaType.Number)) { Unit = "%" });
         Add(new ZigbeeReading("temperatureAlarm", "Temperature alarm", new TuyaDatapoint(14, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "Lower alarm", [1] = "Upper alarm", [2] = "Cancel" } });
         Add(new ZigbeeReading("humidityAlarm", "Humidity alarm", new TuyaDatapoint(15, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "Lower alarm", [1] = "Upper alarm", [2] = "Cancel" } });
         Customize();

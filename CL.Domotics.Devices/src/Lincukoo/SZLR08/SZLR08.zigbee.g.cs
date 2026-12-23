@@ -140,8 +140,8 @@ public partial class SZLR08Zigbee : ZigbeePart
     /// <summary>Describes it.</summary>
     public SZLR08Zigbee()
     {
-        Add(new ZigbeeReading("detectionDistance", "Detection distance", new TuyaDatapoint(19, TuyaType.Enum)) { Unit = "cm" });
-        Add(new ZigbeeReading(StateNames.Illuminance, "Illuminance", new TuyaDatapoint(20, TuyaType.Enum)) { Unit = "lx" });
+        Add(new ZigbeeReading("detectionDistance", "Detection distance", new TuyaDatapoint(19, TuyaType.Number)) { Unit = "cm" });
+        Add(new ZigbeeReading(StateNames.Illuminance, "Illuminance", new TuyaDatapoint(20, TuyaType.Number)) { Unit = "lx" });
         Add(new ZigbeeDetection(StateNames.Motion, "Presence", new TuyaDatapoint(1, TuyaType.Enum)));
         Customize();
     }

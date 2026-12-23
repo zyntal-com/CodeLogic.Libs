@@ -61,7 +61,13 @@ public static class LEDVANCEDevices
         Model4099854295256.Entry,
         Model4099854513718.Entry,
         Model74746.Entry,
+        OutdoorPathwayRGBW.Entry,
+        RTHORGBW.Entry,
         SMARTZBA60RGBW.Entry,
         ST8EMCON.Entry,
+        ZBONOFFPlugD0000.Entry,
+        ZBTDIMLightGLS.Entry,
+        ZBTDIMLightGLS0000.Entry,
+        ZHADIMLightGLS0000.Entry,
     ];
 }

@@ -9,6 +9,7 @@ public static class SmartenitDevices
     public static IReadOnlyList<DeviceEntry> All { get; } =
     [
         Model4040B.Entry,
+        ZB3RE.Entry,
         ZBHT1.Entry,
     ];
 }

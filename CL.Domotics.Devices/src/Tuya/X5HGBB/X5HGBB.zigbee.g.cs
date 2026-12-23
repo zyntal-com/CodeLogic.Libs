@@ -177,9 +177,9 @@ public partial class X5HGBBZigbee : ZigbeePart
     /// <summary>Describes it.</summary>
     public X5HGBBZigbee()
     {
-        Add(new ZigbeeThermostat(new TuyaDatapoint(16, TuyaType.Number), 10) { Measured = new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(24, TuyaType.Enum)) { Unit = "°C", Divisor = 10 }, Min = 5, Max = 60, Mode = new TuyaDatapoint(1, TuyaType.Bool), Modes = new Dictionary<long, string> { [0] = "Off", [1] = "Heat" } });
+        Add(new ZigbeeThermostat(new TuyaDatapoint(16, TuyaType.Number), 10) { Measured = new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(24, TuyaType.Number)) { Unit = "°C", Divisor = 10 }, Min = 5, Max = 60, Mode = new TuyaDatapoint(1, TuyaType.Bool), Modes = new Dictionary<long, string> { [0] = "Off", [1] = "Heat" } });
         Add(new ZigbeeReading("runningState", "Running state", new TuyaDatapoint(3, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "Idle", [1] = "Heat", [2] = "Heat", [3] = "Heat", [4] = "Heat", [5] = "Heat", [6] = "Heat", [7] = "Heat", [8] = "Heat", [9] = "Heat" } });
-        Add(new ZigbeeReading("upperTemp", "Upper temp", new TuyaDatapoint(19, TuyaType.Enum)) { Unit = "°C" });
+        Add(new ZigbeeReading("upperTemp", "Upper temp", new TuyaDatapoint(19, TuyaType.Number)) { Unit = "°C" });
         Customize();
     }
 

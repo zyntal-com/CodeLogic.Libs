@@ -133,7 +133,7 @@ public partial class CTLR1TYZigbeeZigbee : ZigbeePart
     /// <summary>Describes it.</summary>
     public CTLR1TYZigbeeZigbee()
     {
-        Add(new ZigbeeReading(StateNames.Illuminance, "Illuminance", new TuyaDatapoint(101, TuyaType.Enum)) { Unit = "lx" });
+        Add(new ZigbeeReading(StateNames.Illuminance, "Illuminance", new TuyaDatapoint(101, TuyaType.Number)) { Unit = "lx" });
         Add(new ZigbeeDetection(StateNames.Motion, "Presence", new TuyaDatapoint(1, TuyaType.Enum)));
         Add(new ZigbeeDetection("lightSwitch", "Light switch", new TuyaDatapoint(105, TuyaType.Bool)));
         Customize();

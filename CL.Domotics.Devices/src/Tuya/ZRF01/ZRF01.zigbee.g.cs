@@ -247,7 +247,7 @@ public partial class ZRF01Zigbee : ZigbeePart
     /// <summary>Describes it.</summary>
     public ZRF01Zigbee()
     {
-        Add(new ZigbeeReading(StateNames.Illuminance, "Illuminance", new TuyaDatapoint(119, TuyaType.Enum)) { Unit = "lx" });
+        Add(new ZigbeeReading(StateNames.Illuminance, "Illuminance", new TuyaDatapoint(119, TuyaType.Number)) { Unit = "lx" });
         Customize();
     }
 

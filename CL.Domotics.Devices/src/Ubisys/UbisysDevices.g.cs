@@ -14,6 +14,7 @@ public static class UbisysDevices
         H10.Entry,
         J1.Entry,
         LD6.Entry,
+        Model1151.Entry,
         R0.Entry,
         S1.Entry,
         S1R.Entry,

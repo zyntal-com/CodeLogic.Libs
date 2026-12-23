@@ -43,7 +43,7 @@ public partial class WLS100zZigbee : ZigbeePart
     /// <summary>Describes it.</summary>
     public WLS100zZigbee()
     {
-        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(4, TuyaType.Enum))));
+        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(4, TuyaType.Number))));
         Add(new ZigbeeDetection(StateNames.Water, "Water leak", new TuyaDatapoint(1, TuyaType.Enum), 0));
         Customize();
     }

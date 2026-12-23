@@ -137,17 +137,17 @@ public partial class Model2CTZigbee : ZigbeePart
     /// <summary>Describes it.</summary>
     public Model2CTZigbee()
     {
-        Add(new ZigbeeReading("acFrequency", "AC frequency", new TuyaDatapoint(105, TuyaType.Enum)) { Unit = "Hz", Divisor = 100 });
-        Add(new ZigbeeReading(StateNames.Voltage, "Voltage", new TuyaDatapoint(20, TuyaType.Enum)) { Unit = "V", Divisor = 10 });
-        Add(new ZigbeeReading(StateNames.Power, "Power", new TuyaDatapoint(19, TuyaType.Enum)) { Unit = "W", Divisor = 10 });
-        Add(new ZigbeeReading("powerA", "Power a", new TuyaDatapoint(103, TuyaType.Enum)) { Unit = "W", Divisor = 10 });
-        Add(new ZigbeeReading("powerB", "Power b", new TuyaDatapoint(104, TuyaType.Enum)) { Unit = "W", Divisor = 10 });
-        Add(new ZigbeeReading("currentA", "Current a", new TuyaDatapoint(101, TuyaType.Enum)) { Unit = "A", Divisor = 1000 });
-        Add(new ZigbeeReading("currentB", "Current b", new TuyaDatapoint(102, TuyaType.Enum)) { Unit = "A", Divisor = 1000 });
-        Add(new ZigbeeReading("powerFactorA", "Power factor a", new TuyaDatapoint(120, TuyaType.Enum)) { Unit = "%" });
-        Add(new ZigbeeReading("powerFactorB", "Power factor b", new TuyaDatapoint(121, TuyaType.Enum)) { Unit = "%" });
-        Add(new ZigbeeReading("energyA", "Energy a", new TuyaDatapoint(115, TuyaType.Enum)) { Unit = "kWh", Divisor = 100 });
-        Add(new ZigbeeReading("energyB", "Energy b", new TuyaDatapoint(117, TuyaType.Enum)) { Unit = "kWh", Divisor = 100 });
+        Add(new ZigbeeReading("acFrequency", "AC frequency", new TuyaDatapoint(105, TuyaType.Number)) { Unit = "Hz", Divisor = 100 });
+        Add(new ZigbeeReading(StateNames.Voltage, "Voltage", new TuyaDatapoint(20, TuyaType.Number)) { Unit = "V", Divisor = 10 });
+        Add(new ZigbeeReading(StateNames.Power, "Power", new TuyaDatapoint(19, TuyaType.Number)) { Unit = "W", Divisor = 10 });
+        Add(new ZigbeeReading("powerA", "Power a", new TuyaDatapoint(103, TuyaType.Number)) { Unit = "W", Divisor = 10 });
+        Add(new ZigbeeReading("powerB", "Power b", new TuyaDatapoint(104, TuyaType.Number)) { Unit = "W", Divisor = 10 });
+        Add(new ZigbeeReading("currentA", "Current a", new TuyaDatapoint(101, TuyaType.Number)) { Unit = "A", Divisor = 1000 });
+        Add(new ZigbeeReading("currentB", "Current b", new TuyaDatapoint(102, TuyaType.Number)) { Unit = "A", Divisor = 1000 });
+        Add(new ZigbeeReading("powerFactorA", "Power factor a", new TuyaDatapoint(120, TuyaType.Number)) { Unit = "%" });
+        Add(new ZigbeeReading("powerFactorB", "Power factor b", new TuyaDatapoint(121, TuyaType.Number)) { Unit = "%" });
+        Add(new ZigbeeReading("energyA", "Energy a", new TuyaDatapoint(115, TuyaType.Number)) { Unit = "kWh", Divisor = 100 });
+        Add(new ZigbeeReading("energyB", "Energy b", new TuyaDatapoint(117, TuyaType.Number)) { Unit = "kWh", Divisor = 100 });
         Customize();
     }
 

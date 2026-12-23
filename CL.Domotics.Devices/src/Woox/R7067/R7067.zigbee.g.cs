@@ -132,9 +132,9 @@ public partial class R7067Zigbee : ZigbeePart
     public R7067Zigbee()
     {
         Quirks = new() { IsDimmer = false };
-        Add(new ZigbeeThermostat(new TuyaDatapoint(119, TuyaType.Number), 10) { Measured = new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(24, TuyaType.Enum)) { Unit = "°C", Divisor = 10 }, Min = 0, Max = 30 });
-        Add(new ZigbeeReading("boostTime", "Boost time", new TuyaDatapoint(118, TuyaType.Enum)));
-        Add(new ZigbeeReading("errorStatus", "Error status", new TuyaDatapoint(45, TuyaType.Enum)));
+        Add(new ZigbeeThermostat(new TuyaDatapoint(119, TuyaType.Number), 10) { Measured = new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(24, TuyaType.Number)) { Unit = "°C", Divisor = 10 }, Min = 0, Max = 30 });
+        Add(new ZigbeeReading("boostTime", "Boost time", new TuyaDatapoint(118, TuyaType.Number)));
+        Add(new ZigbeeReading("errorStatus", "Error status", new TuyaDatapoint(45, TuyaType.Number)));
         Customize();
     }
 

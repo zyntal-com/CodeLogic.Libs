@@ -147,7 +147,7 @@ public partial class Model368308_2010Zigbee : ZigbeePart
     public Model368308_2010Zigbee()
     {
         Add(new ZigbeeThermostat(new TuyaDatapoint(16, TuyaType.Number), 2) { Min = 0.5, Max = 29.5 });
-        Add(new ZigbeeReading("batteryVoltage", "Voltage", new TuyaDatapoint(35, TuyaType.Enum)) { Unit = "mV", Divisor = 0.1 });
+        Add(new ZigbeeReading("batteryVoltage", "Voltage", new TuyaDatapoint(35, TuyaType.Number)) { Unit = "mV", Divisor = 0.1 });
         Add(new ZigbeeReading("preset", "Preset", new TuyaDatapoint(2, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "Schedule", [1] = "Manual", [2] = "Holiday" } });
         Add(new ZigbeeDetection("awayMode", "Away mode", new TuyaDatapoint(2, TuyaType.Enum), 2));
         Customize();

@@ -13,6 +13,7 @@ public static class CTMLyngDevices
         CTMDimmerPille.Entry,
         CTMMBDDim.Entry,
         MBDS.Entry,
+        MKomfyInfinity.Entry,
         MKomfySensor.Entry,
         MStikkOutlet.Entry,
         MSwitchMic.Entry,

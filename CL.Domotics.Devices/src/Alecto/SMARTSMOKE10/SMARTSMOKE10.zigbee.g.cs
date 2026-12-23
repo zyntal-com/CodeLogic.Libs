@@ -78,11 +78,11 @@ public partial class SMARTSMOKE10Zigbee : ZigbeePart
     /// <summary>Describes it.</summary>
     public SMARTSMOKE10Zigbee()
     {
-        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(15, TuyaType.Enum))));
+        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(15, TuyaType.Number))));
         Add(new ZigbeeReading("smokeState", "Smoke state", new TuyaDatapoint(1, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "Alarm", [1] = "Normal" } });
         Add(new ZigbeeReading("batteryState", "Battery state", new TuyaDatapoint(14, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "Low", [1] = "Middle", [2] = "High" } });
         Add(new ZigbeeReading("checkingResult", "Checking result", new TuyaDatapoint(9, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "Checking", [1] = "Check success", [2] = "Check failure", [3] = "Others" } });
-        Add(new ZigbeeReading("smokeValue", "Smoke value", new TuyaDatapoint(2, TuyaType.Enum)));
+        Add(new ZigbeeReading("smokeValue", "Smoke value", new TuyaDatapoint(2, TuyaType.Number)));
         Add(new ZigbeeDetection("lifecycle", "Lifecycle", new TuyaDatapoint(12, TuyaType.Bool)));
         Customize();
     }

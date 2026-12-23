@@ -43,7 +43,7 @@ public partial class TS0601SosZigbee : ZigbeePart
     /// <summary>Describes it.</summary>
     public TS0601SosZigbee()
     {
-        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(3, TuyaType.Enum))));
+        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(3, TuyaType.Number))));
         Customize();
     }
 

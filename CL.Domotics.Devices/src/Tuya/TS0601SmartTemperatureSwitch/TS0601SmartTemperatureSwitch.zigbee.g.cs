@@ -171,8 +171,8 @@ public partial class TS0601SmartTemperatureSwitchZigbee : TuyaPart
         TimeFrom1970 = true;
         QueryWhenAnnounced = true;
         Add(new ZigbeeSwitch(new TuyaDatapoint(2, TuyaType.Bool)));
-        Add(new ZigbeeReading("temperatureC", "Temperature c", new TuyaDatapoint(27, TuyaType.Enum)) { Unit = "℃", Divisor = 10 });
-        Add(new ZigbeeReading("temperatureF", "Temperature f", new TuyaDatapoint(28, TuyaType.Enum)) { Unit = "℉", Divisor = 10 });
+        Add(new ZigbeeReading("temperatureC", "Temperature c", new TuyaDatapoint(27, TuyaType.Number)) { Unit = "℃", Divisor = 10 });
+        Add(new ZigbeeReading("temperatureF", "Temperature f", new TuyaDatapoint(28, TuyaType.Number)) { Unit = "℉", Divisor = 10 });
         Customize();
     }
 

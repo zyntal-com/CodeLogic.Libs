@@ -111,7 +111,7 @@ public partial class R12LMZ10TZigbee : ZigbeePart
     /// <summary>Describes it.</summary>
     public R12LMZ10TZigbee()
     {
-        Add(new ZigbeeReading(StateNames.Illuminance, "Illuminance", new TuyaDatapoint(101, TuyaType.Enum)) { Unit = "lx" });
+        Add(new ZigbeeReading(StateNames.Illuminance, "Illuminance", new TuyaDatapoint(101, TuyaType.Number)) { Unit = "lx" });
         Add(new ZigbeeReading("batteryState", "Battery state", new TuyaDatapoint(108, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "Low", [1] = "Middle", [2] = "High", [3] = "Usb" } });
         Add(new ZigbeeDetection(StateNames.Motion, "Presence", new TuyaDatapoint(1, TuyaType.Enum), 0));
         Customize();

@@ -43,7 +43,7 @@ public partial class DCRCOZigbee : ZigbeePart
     /// <summary>Describes it.</summary>
     public DCRCOZigbee()
     {
-        Add(new ZigbeeReading("carbonMonoxideLevel", "CO", new TuyaDatapoint(2, TuyaType.Enum)) { Unit = "ppm", Divisor = 100 });
+        Add(new ZigbeeReading("carbonMonoxideLevel", "CO", new TuyaDatapoint(2, TuyaType.Number)) { Unit = "ppm", Divisor = 100 });
         Add(new ZigbeeDetection(StateNames.CarbonMonoxide, "Carbon monoxide", new TuyaDatapoint(1, TuyaType.Enum), 0));
         Customize();
     }

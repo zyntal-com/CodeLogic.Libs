@@ -143,8 +143,8 @@ public partial class ZIS01PZigbee : ZigbeePart
     /// <summary>Describes it.</summary>
     public ZIS01PZigbee()
     {
-        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(109, TuyaType.Enum))));
-        Add(new ZigbeeReading(StateNames.Illuminance, "Illuminance", new TuyaDatapoint(108, TuyaType.Enum)) { Unit = "lx" });
+        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(109, TuyaType.Number))));
+        Add(new ZigbeeReading(StateNames.Illuminance, "Illuminance", new TuyaDatapoint(108, TuyaType.Number)) { Unit = "lx" });
         Add(new ZigbeeDetection(StateNames.Motion, "Occupancy", new TuyaDatapoint(1, TuyaType.Number)));
         Customize();
     }

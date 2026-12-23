@@ -113,10 +113,10 @@ public partial class ZG104PLVZigbee : ZigbeePart
     /// <summary>Describes it.</summary>
     public ZG104PLVZigbee()
     {
-        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(4, TuyaType.Enum))));
+        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(4, TuyaType.Number))));
         Add(new ZigbeeReading("illuminanceWarning", "Illuminance warning", new TuyaDatapoint(107, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "None", [1] = "Low", [2] = "High" } });
-        Add(new ZigbeeReading(StateNames.Illuminance, "Illuminance", new TuyaDatapoint(20, TuyaType.Enum)) { Unit = "lx" });
-        Add(new ZigbeeReading("vibrationCount", "Vibration count", new TuyaDatapoint(50, TuyaType.Enum)) { Unit = "times" });
+        Add(new ZigbeeReading(StateNames.Illuminance, "Illuminance", new TuyaDatapoint(20, TuyaType.Number)) { Unit = "lx" });
+        Add(new ZigbeeReading("vibrationCount", "Vibration count", new TuyaDatapoint(50, TuyaType.Number)) { Unit = "times" });
         Add(new ZigbeeDetection(StateNames.Motion, "Occupancy", new TuyaDatapoint(1, TuyaType.Enum)));
         Add(new ZigbeeDetection("vibration", "Vibration", new TuyaDatapoint(3, TuyaType.Bool)));
         Customize();

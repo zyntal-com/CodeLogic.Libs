@@ -101,9 +101,9 @@ public partial class EZC04Zigbee : ZigbeePart
     /// <summary>Describes it.</summary>
     public EZC04Zigbee()
     {
-        Add(new ZigbeeReading("carbonDioxideLevel", "CO2", new TuyaDatapoint(2, TuyaType.Enum)) { Unit = "ppm" });
-        Add(new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(18, TuyaType.Enum)) { Unit = "°C", Divisor = 10 });
-        Add(new ZigbeeReading(StateNames.Humidity, "Humidity", new TuyaDatapoint(19, TuyaType.Enum)) { Unit = "%" });
+        Add(new ZigbeeReading("carbonDioxideLevel", "CO2", new TuyaDatapoint(2, TuyaType.Number)) { Unit = "ppm" });
+        Add(new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(18, TuyaType.Number)) { Unit = "°C", Divisor = 10 });
+        Add(new ZigbeeReading(StateNames.Humidity, "Humidity", new TuyaDatapoint(19, TuyaType.Number)) { Unit = "%" });
         Add(new ZigbeeReading("co2State", "Co2 state", new TuyaDatapoint(1, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "Alarm", [1] = "Normal" } });
         Customize();
     }

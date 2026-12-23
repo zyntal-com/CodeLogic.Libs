@@ -36,6 +36,7 @@ public partial class AE720KInfo : DeviceInfo
         Name = "AE-720K";
         Description = "Compatible with Daikin vrv system";
         Category = DeviceCategory.Climate;
+        Notes = ["Zigbee2MQTT can do more with it than this library: climate.local_temperature."];
         Source = Sources.ZigbeeHerdsman("tuya.ts");
         Status = DeviceClassStatus.Generated;
     }
@@ -80,7 +81,7 @@ public partial class AE720KZigbee : ZigbeePart
     /// <summary>Describes it.</summary>
     public AE720KZigbee()
     {
-        Add(new ZigbeeThermostat(new TuyaDatapoint(16, TuyaType.Number), 1) { Measured = new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(24, TuyaType.Enum)) { Unit = "°C" }, Min = 16, Max = 32, Mode = new TuyaDatapoint(2, TuyaType.Enum), Modes = new Dictionary<long, string> { [0] = "Cool", [1] = "Heat", [2] = "Fan only", [3] = "Dry" } });
+        Add(new ZigbeeThermostat(new TuyaDatapoint(16, TuyaType.Number), 1) { Min = 16, Max = 32, Mode = new TuyaDatapoint(2, TuyaType.Enum), Modes = new Dictionary<long, string> { [0] = "Cool", [1] = "Heat", [2] = "Fan only", [3] = "Dry" } });
         Add(new ZigbeeDetection("state", "State", new TuyaDatapoint(1, TuyaType.Bool)));
         Customize();
     }

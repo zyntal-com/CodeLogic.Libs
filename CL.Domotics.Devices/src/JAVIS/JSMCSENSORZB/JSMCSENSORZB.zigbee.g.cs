@@ -45,8 +45,8 @@ public partial class JSMCSENSORZBZigbee : ZigbeePart
     /// <summary>Describes it.</summary>
     public JSMCSENSORZBZigbee()
     {
-        Add(new ZigbeeReading(StateNames.Illuminance, "Illuminance", new TuyaDatapoint(101, TuyaType.Enum)) { Unit = "lx" });
-        Add(new ZigbeeReading("illuminanceCalibration", "Illuminance calibration", new TuyaDatapoint(105, TuyaType.Enum)));
+        Add(new ZigbeeReading(StateNames.Illuminance, "Illuminance", new TuyaDatapoint(101, TuyaType.Number)) { Unit = "lx" });
+        Add(new ZigbeeReading("illuminanceCalibration", "Illuminance calibration", new TuyaDatapoint(105, TuyaType.Number)));
         Add(new ZigbeeDetection("ledEnable", "Led enable", new TuyaDatapoint(103, TuyaType.Enum)));
         Customize();
     }

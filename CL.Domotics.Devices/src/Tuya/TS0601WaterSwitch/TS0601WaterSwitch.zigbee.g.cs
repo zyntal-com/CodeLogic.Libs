@@ -47,8 +47,8 @@ public partial class TS0601WaterSwitchZigbee : ZigbeePart
         Quirks = new() { IsDimmer = false };
         Add(new ZigbeeReading("valveStatus", "Valve status", new TuyaDatapoint(104, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "Manual", [1] = "Auto", [2] = "Idle" }, Endpoint = 1 });
         Add(new ZigbeeReading("valveStatus", "Valve status", new TuyaDatapoint(105, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "Manual", [1] = "Auto", [2] = "Idle" }, Endpoint = 2 });
-        Add(new ZigbeeReading("valveDuration", "Valve duration", new TuyaDatapoint(25, TuyaType.Enum)) { Unit = "s", Endpoint = 1 });
-        Add(new ZigbeeReading("valveDuration", "Valve duration", new TuyaDatapoint(26, TuyaType.Enum)) { Unit = "s", Endpoint = 2 });
+        Add(new ZigbeeReading("valveDuration", "Valve duration", new TuyaDatapoint(25, TuyaType.Number)) { Unit = "s", Endpoint = 1 });
+        Add(new ZigbeeReading("valveDuration", "Valve duration", new TuyaDatapoint(26, TuyaType.Number)) { Unit = "s", Endpoint = 2 });
         Customize();
     }
 

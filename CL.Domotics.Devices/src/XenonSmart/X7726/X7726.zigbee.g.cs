@@ -70,7 +70,7 @@ public partial class X7726Zigbee : ZigbeePart
     public X7726Zigbee()
     {
         Add(new ZigbeeCover(new TuyaDatapoint(2, TuyaType.Number)) { Command = new TuyaDatapoint(1, TuyaType.Enum) });
-        Add(new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(103, TuyaType.Enum)) { Unit = "°C" });
+        Add(new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(103, TuyaType.Number)) { Unit = "°C" });
         Customize();
     }
 

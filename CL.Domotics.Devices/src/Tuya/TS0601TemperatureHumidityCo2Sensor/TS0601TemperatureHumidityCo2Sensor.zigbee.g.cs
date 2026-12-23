@@ -43,9 +43,9 @@ public partial class TS0601TemperatureHumidityCo2SensorZigbee : ZigbeePart
     /// <summary>Describes it.</summary>
     public TS0601TemperatureHumidityCo2SensorZigbee()
     {
-        Add(new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(18, TuyaType.Enum)) { Unit = "°C", Divisor = 10 });
-        Add(new ZigbeeReading(StateNames.Humidity, "Humidity", new TuyaDatapoint(19, TuyaType.Enum)) { Unit = "%", Divisor = 10 });
-        Add(new ZigbeeReading("carbonDioxideLevel", "CO2", new TuyaDatapoint(2, TuyaType.Enum)) { Unit = "ppm" });
+        Add(new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(18, TuyaType.Number)) { Unit = "°C", Divisor = 10 });
+        Add(new ZigbeeReading(StateNames.Humidity, "Humidity", new TuyaDatapoint(19, TuyaType.Number)) { Unit = "%", Divisor = 10 });
+        Add(new ZigbeeReading("carbonDioxideLevel", "CO2", new TuyaDatapoint(2, TuyaType.Number)) { Unit = "ppm" });
         Customize();
     }
 

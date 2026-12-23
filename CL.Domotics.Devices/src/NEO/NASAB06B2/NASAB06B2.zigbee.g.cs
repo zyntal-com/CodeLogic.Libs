@@ -111,7 +111,7 @@ public partial class NASAB06B2Zigbee : TuyaPart
     public NASAB06B2Zigbee()
     {
         QueryWhenAnnounced = true;
-        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(15, TuyaType.Enum))));
+        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(15, TuyaType.Number))));
         Add(new ZigbeeReading("alarmState", "Alarm state", new TuyaDatapoint(1, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "Alarm sound", [1] = "Alarm light", [2] = "Alarm sound light", [3] = "No alarm" } });
         Add(new ZigbeeDetection("tamperAlarm", "Tamper alarm", new TuyaDatapoint(20, TuyaType.Bool)));
         Add(new ZigbeeDetection("charging", "Charging", new TuyaDatapoint(6, TuyaType.Bool)));

@@ -44,7 +44,7 @@ public partial class TS0601Wsek35umZigbee : TuyaPart
     public TS0601Wsek35umZigbee()
     {
         TimeFrom1970 = true;
-        Add(new ZigbeeThermostat(new TuyaDatapoint(4, TuyaType.Number), 10) { Measured = new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(5, TuyaType.Enum)) { Unit = "°C", Divisor = 10 }, Min = 5, Max = 30 });
+        Add(new ZigbeeThermostat(new TuyaDatapoint(4, TuyaType.Number), 10) { Measured = new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(5, TuyaType.Number)) { Unit = "°C", Divisor = 10 }, Min = 5, Max = 30 });
         Add(new ZigbeeReading("mode", "Mode", new TuyaDatapoint(2, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "Off", [1] = "Cold", [2] = "Night", [3] = "Day", [4] = "Scheduled" } });
         Add(new ZigbeeDetection("childrenLock", "Children lock", new TuyaDatapoint(7, TuyaType.Bool)));
         Customize();

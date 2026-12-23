@@ -68,9 +68,9 @@ public partial class SGS02ZZigbee : ZigbeePart
     /// <summary>Describes it.</summary>
     public SGS02ZZigbee()
     {
-        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(15, TuyaType.Enum))));
-        Add(new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(5, TuyaType.Enum)) { Unit = "°C", Divisor = 10 });
-        Add(new ZigbeeReading("soilMoisture", "Soil moisture", new TuyaDatapoint(3, TuyaType.Enum)) { Unit = "%" });
+        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(15, TuyaType.Number))));
+        Add(new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(5, TuyaType.Number)) { Unit = "°C", Divisor = 10 });
+        Add(new ZigbeeReading("soilMoisture", "Soil moisture", new TuyaDatapoint(3, TuyaType.Number)) { Unit = "%" });
         Add(new ZigbeeReading("illuminanceLevel", "Illuminance level", new TuyaDatapoint(2, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "Low-", [1] = "Low", [2] = "Nor", [3] = "High", [4] = "High+" } });
         Customize();
     }

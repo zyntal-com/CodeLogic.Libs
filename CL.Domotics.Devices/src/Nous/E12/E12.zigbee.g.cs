@@ -70,7 +70,7 @@ public partial class E12Zigbee : ZigbeePart
     /// <summary>Describes it.</summary>
     public E12Zigbee()
     {
-        Add(new ZigbeeReading("carbonMonoxideValue", "Carbon monoxide value", new TuyaDatapoint(2, TuyaType.Enum)) { Unit = "ppm" });
+        Add(new ZigbeeReading("carbonMonoxideValue", "Carbon monoxide value", new TuyaDatapoint(2, TuyaType.Number)) { Unit = "ppm" });
         Add(new ZigbeeReading("batteryState", "Battery state", new TuyaDatapoint(14, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "Low", [1] = "Medium", [2] = "High" } });
         Add(new ZigbeeDetection(StateNames.CarbonMonoxide, "Carbon monoxide", new TuyaDatapoint(1, TuyaType.Enum), 0));
         Add(new ZigbeeDetection("warmingUp", "Warming up", new TuyaDatapoint(10, TuyaType.Enum), 0) { IsInverted = true });

@@ -263,8 +263,8 @@ public partial class MSA201ZZigbee : ZigbeePart
     {
         Add(new ZigbeeReading("state", "Status", new TuyaDatapoint(1, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "Absence", [1] = "Presence", [2] = "Disabled", [3] = "Absence", [4] = "Absence", [5] = "Absence", [6] = "Absence", [7] = "Absence", [8] = "Absence", [9] = "Absence" } });
         Add(new ZigbeeReading("currentStatus", "Current status", new TuyaDatapoint(108, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "Approaching", [1] = "Departing", [2] = "Clear" } });
-        Add(new ZigbeeReading(StateNames.Illuminance, "Luminance", new TuyaDatapoint(101, TuyaType.Enum)) { Unit = "lx" });
-        Add(new ZigbeeReading("luxDifferenceValue", "Lux difference value", new TuyaDatapoint(102, TuyaType.Enum)));
+        Add(new ZigbeeReading(StateNames.Illuminance, "Luminance", new TuyaDatapoint(101, TuyaType.Number)) { Unit = "lx" });
+        Add(new ZigbeeReading("luxDifferenceValue", "Lux difference value", new TuyaDatapoint(102, TuyaType.Number)));
         Add(new ZigbeeReading("homeEnvironment", "Home environment", new TuyaDatapoint(125, TuyaType.Bitmap)) { Options = new Dictionary<long, string> { [0] = "Normal", [1] = "Slight", [2] = "Strong" } });
         Add(new ZigbeeDetection(StateNames.Motion, "Presence", new TuyaDatapoint(1, TuyaType.Enum)));
         Customize();

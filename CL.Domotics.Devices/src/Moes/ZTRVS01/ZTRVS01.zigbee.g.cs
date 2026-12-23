@@ -162,10 +162,10 @@ public partial class ZTRVS01Zigbee : ZigbeePart
     /// <summary>Describes it.</summary>
     public ZTRVS01Zigbee()
     {
-        Add(new ZigbeeThermostat(new TuyaDatapoint(108, TuyaType.Number), 10) { Measured = new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(109, TuyaType.Enum)) { Unit = "°C", Divisor = 10 }, Min = 5, Max = 35 });
-        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(6, TuyaType.Enum))));
+        Add(new ZigbeeThermostat(new TuyaDatapoint(108, TuyaType.Number), 10) { Measured = new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(109, TuyaType.Number)) { Unit = "°C", Divisor = 10 }, Min = 5, Max = 35 });
+        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(6, TuyaType.Number))));
         Add(new ZigbeeReading("runningState", "Running state", new TuyaDatapoint(3, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "Heat", [1] = "Idle" } });
-        Add(new ZigbeeReading("position", "Position", new TuyaDatapoint(102, TuyaType.Enum)) { Unit = "%" });
+        Add(new ZigbeeReading("position", "Position", new TuyaDatapoint(102, TuyaType.Number)) { Unit = "%" });
         Add(new ZigbeeDetection("window", "Window", new TuyaDatapoint(15, TuyaType.Enum)));
         Customize();
     }

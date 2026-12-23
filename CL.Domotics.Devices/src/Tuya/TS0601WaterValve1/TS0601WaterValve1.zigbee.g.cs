@@ -72,7 +72,7 @@ public partial class TS0601WaterValve1Zigbee : ZigbeePart
     {
         Quirks = new() { IsDimmer = false };
         Add(new ZigbeeSwitch(new TuyaDatapoint(1, TuyaType.Bool)));
-        Add(new ZigbeeReading("positionCurrent", "Position current", new TuyaDatapoint(102, TuyaType.Enum)) { Unit = "%" });
+        Add(new ZigbeeReading("positionCurrent", "Position current", new TuyaDatapoint(102, TuyaType.Number)) { Unit = "%" });
         Customize();
     }
 

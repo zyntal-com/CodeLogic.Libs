@@ -102,8 +102,8 @@ public partial class MW833PZigbee : ZigbeePart
     public MW833PZigbee()
     {
         Add(new ZigbeeReading("humanMotionState", "Human motion state", new TuyaDatapoint(102, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "None", [1] = "Peaceful", [2] = "Motion" } });
-        Add(new ZigbeeReading(StateNames.Illuminance, "Illuminance", new TuyaDatapoint(103, TuyaType.Enum)) { Unit = "lx" });
-        Add(new ZigbeeReading("bodyMotion", "Body motion", new TuyaDatapoint(115, TuyaType.Enum)));
+        Add(new ZigbeeReading(StateNames.Illuminance, "Illuminance", new TuyaDatapoint(103, TuyaType.Number)) { Unit = "lx" });
+        Add(new ZigbeeReading("bodyMotion", "Body motion", new TuyaDatapoint(115, TuyaType.Number)));
         Add(new ZigbeeReading("moveDirection", "Move direction", new TuyaDatapoint(114, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "None", [1] = "Close to", [2] = "Far away" } });
         Add(new ZigbeeDetection(StateNames.Motion, "Presence", new TuyaDatapoint(1, TuyaType.Enum)));
         Add(new ZigbeeDetection("checkEndFlag", "Check end flag", new TuyaDatapoint(107, TuyaType.Bool)));

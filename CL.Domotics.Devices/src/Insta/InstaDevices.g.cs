@@ -12,5 +12,6 @@ public static class InstaDevices
         Model57004000.Entry,
         Model57005000.Entry,
         Model57008000.Entry,
+        NEXENTRODimmingActuator.Entry,
     ];
 }

@@ -233,7 +233,7 @@ public partial class CTLMiniDTPTYZACZigbee : ZigbeePart
     /// <summary>Describes it.</summary>
     public CTLMiniDTPTYZACZigbee()
     {
-        Add(new ZigbeeReading(StateNames.Illuminance, "Illuminance", new TuyaDatapoint(101, TuyaType.Enum)) { Unit = "lx" });
+        Add(new ZigbeeReading(StateNames.Illuminance, "Illuminance", new TuyaDatapoint(101, TuyaType.Number)) { Unit = "lx" });
         Add(new ZigbeeReading("programFunction", "Available program function", new TuyaDatapoint(111, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "Null", [1] = "No one 1min", [2] = "No one 3min", [3] = "No one 5min", [4] = "No one 10min", [5] = "No one 15min", [6] = "No one 30min", [7] = "No one 1hour", [8] = "No one 2hour", [9] = "No one 4hour" } });
         Add(new ZigbeeDetection(StateNames.Motion, "Presence", new TuyaDatapoint(1, TuyaType.Enum)));
         Customize();

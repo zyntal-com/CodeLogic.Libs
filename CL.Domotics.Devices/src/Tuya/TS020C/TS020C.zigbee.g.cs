@@ -92,7 +92,7 @@ public partial class TS020CZigbee : TuyaPart
     {
         Quirks = new() { Zone = StateNames.Motion };
         QueryWhenAnnounced = true;
-        Add(new ZigbeeReading(StateNames.Illuminance, "Illuminance", new TuyaDatapoint(12, TuyaType.Enum)) { Unit = "lx" });
+        Add(new ZigbeeReading(StateNames.Illuminance, "Illuminance", new TuyaDatapoint(12, TuyaType.Number)) { Unit = "lx" });
         Customize();
     }
 

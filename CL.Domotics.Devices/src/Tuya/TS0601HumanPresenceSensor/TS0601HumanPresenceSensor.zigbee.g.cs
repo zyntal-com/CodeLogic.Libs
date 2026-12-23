@@ -69,8 +69,8 @@ public partial class TS0601HumanPresenceSensorZigbee : ZigbeePart
     /// <summary>Describes it.</summary>
     public TS0601HumanPresenceSensorZigbee()
     {
-        Add(new ZigbeeReading("durationOfAttendance", "Duration of attendance", new TuyaDatapoint(101, TuyaType.Enum)) { Unit = "min" });
-        Add(new ZigbeeReading("durationOfAbsence", "Duration of absence", new TuyaDatapoint(102, TuyaType.Enum)) { Unit = "min" });
+        Add(new ZigbeeReading("durationOfAttendance", "Duration of attendance", new TuyaDatapoint(101, TuyaType.Number)) { Unit = "min" });
+        Add(new ZigbeeReading("durationOfAbsence", "Duration of absence", new TuyaDatapoint(102, TuyaType.Number)) { Unit = "min" });
         Add(new ZigbeeDetection(StateNames.Motion, "Presence", new TuyaDatapoint(1, TuyaType.Enum)));
         Customize();
     }

@@ -104,13 +104,13 @@ public partial class GX03Zigbee : ZigbeePart
     /// <summary>Describes it.</summary>
     public GX03Zigbee()
     {
-        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(59, TuyaType.Enum))));
+        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(59, TuyaType.Number))));
         Add(new ZigbeeReading("state1", "State 1", new TuyaDatapoint(104, TuyaType.Bitmap)) { Options = new Dictionary<long, string> { [0] = "Manual", [1] = "Auto", [2] = "Closed" } });
-        Add(new ZigbeeReading("countdown1", "Countdown 1", new TuyaDatapoint(13, TuyaType.Enum)) { Unit = "min" });
-        Add(new ZigbeeReading("lastDuration1", "Last duration 1", new TuyaDatapoint(25, TuyaType.Enum)) { Unit = "s" });
+        Add(new ZigbeeReading("countdown1", "Countdown 1", new TuyaDatapoint(13, TuyaType.Number)) { Unit = "min" });
+        Add(new ZigbeeReading("lastDuration1", "Last duration 1", new TuyaDatapoint(25, TuyaType.Number)) { Unit = "s" });
         Add(new ZigbeeReading("state2", "State 2", new TuyaDatapoint(105, TuyaType.Bitmap)) { Options = new Dictionary<long, string> { [0] = "Manual", [1] = "Auto", [2] = "Closed" } });
-        Add(new ZigbeeReading("countdown2", "Countdown 2", new TuyaDatapoint(14, TuyaType.Enum)) { Unit = "min" });
-        Add(new ZigbeeReading("lastDuration2", "Last duration 2", new TuyaDatapoint(26, TuyaType.Enum)) { Unit = "s" });
+        Add(new ZigbeeReading("countdown2", "Countdown 2", new TuyaDatapoint(14, TuyaType.Number)) { Unit = "min" });
+        Add(new ZigbeeReading("lastDuration2", "Last duration 2", new TuyaDatapoint(26, TuyaType.Number)) { Unit = "s" });
         Customize();
     }
 

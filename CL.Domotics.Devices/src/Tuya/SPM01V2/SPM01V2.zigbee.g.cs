@@ -44,13 +44,13 @@ public partial class SPM01V2Zigbee : ZigbeePart
     /// <summary>Describes it.</summary>
     public SPM01V2Zigbee()
     {
-        Add(new ZigbeeReading(StateNames.Voltage, "Voltage", new TuyaDatapoint(102, TuyaType.Enum)) { Unit = "V", Divisor = 10 });
-        Add(new ZigbeeReading(StateNames.Power, "Power", new TuyaDatapoint(104, TuyaType.Enum)) { Unit = "W" });
-        Add(new ZigbeeReading(StateNames.Current, "Current", new TuyaDatapoint(103, TuyaType.Enum)) { Unit = "A", Divisor = 1000 });
-        Add(new ZigbeeReading(StateNames.Energy, "Energy", new TuyaDatapoint(1, TuyaType.Enum)) { Unit = "kWh", Divisor = 100 });
-        Add(new ZigbeeReading("producedEnergy", "Produced energy", new TuyaDatapoint(2, TuyaType.Enum)) { Unit = "kWh", Divisor = 100 });
-        Add(new ZigbeeReading("powerFactor", "Power factor", new TuyaDatapoint(15, TuyaType.Enum)) { Unit = "%" });
-        Add(new ZigbeeReading("acFrequency", "AC frequency", new TuyaDatapoint(101, TuyaType.Enum)) { Unit = "Hz", Divisor = 100 });
+        Add(new ZigbeeReading(StateNames.Voltage, "Voltage", new TuyaDatapoint(102, TuyaType.Number)) { Unit = "V", Divisor = 10 });
+        Add(new ZigbeeReading(StateNames.Power, "Power", new TuyaDatapoint(104, TuyaType.Number)) { Unit = "W" });
+        Add(new ZigbeeReading(StateNames.Current, "Current", new TuyaDatapoint(103, TuyaType.Number)) { Unit = "A", Divisor = 1000 });
+        Add(new ZigbeeReading(StateNames.Energy, "Energy", new TuyaDatapoint(1, TuyaType.Number)) { Unit = "kWh", Divisor = 100 });
+        Add(new ZigbeeReading("producedEnergy", "Produced energy", new TuyaDatapoint(2, TuyaType.Number)) { Unit = "kWh", Divisor = 100 });
+        Add(new ZigbeeReading("powerFactor", "Power factor", new TuyaDatapoint(15, TuyaType.Number)) { Unit = "%" });
+        Add(new ZigbeeReading("acFrequency", "AC frequency", new TuyaDatapoint(101, TuyaType.Number)) { Unit = "Hz", Divisor = 100 });
         Customize();
     }
 

@@ -84,12 +84,12 @@ public partial class ZBS16Zigbee : ZigbeePart
     {
         Quirks = new() { IsDimmer = false };
         Add(new ZigbeeSwitch(new TuyaDatapoint(1, TuyaType.Bool)));
-        Add(new ZigbeeReading(StateNames.Energy, "Energy", new TuyaDatapoint(20, TuyaType.Enum)) { Unit = "kWh", Divisor = 1000 });
-        Add(new ZigbeeReading(StateNames.Power, "Power", new TuyaDatapoint(22, TuyaType.Enum)) { Unit = "W", Divisor = 10 });
-        Add(new ZigbeeReading(StateNames.Voltage, "Voltage", new TuyaDatapoint(23, TuyaType.Enum)) { Unit = "V", Divisor = 10 });
-        Add(new ZigbeeReading(StateNames.Current, "Current", new TuyaDatapoint(21, TuyaType.Enum)) { Unit = "mA" });
-        Add(new ZigbeeReading("acFrequency", "AC frequency", new TuyaDatapoint(101, TuyaType.Enum)) { Unit = "Hz", Divisor = 10 });
-        Add(new ZigbeeReading("totalSwitchOnTime", "Total switch on time", new TuyaDatapoint(104, TuyaType.Enum)) { Unit = "minutes" });
+        Add(new ZigbeeReading(StateNames.Energy, "Energy", new TuyaDatapoint(20, TuyaType.Number)) { Unit = "kWh", Divisor = 1000 });
+        Add(new ZigbeeReading(StateNames.Power, "Power", new TuyaDatapoint(22, TuyaType.Number)) { Unit = "W", Divisor = 10 });
+        Add(new ZigbeeReading(StateNames.Voltage, "Voltage", new TuyaDatapoint(23, TuyaType.Number)) { Unit = "V", Divisor = 10 });
+        Add(new ZigbeeReading(StateNames.Current, "Current", new TuyaDatapoint(21, TuyaType.Number)) { Unit = "mA" });
+        Add(new ZigbeeReading("acFrequency", "AC frequency", new TuyaDatapoint(101, TuyaType.Number)) { Unit = "Hz", Divisor = 10 });
+        Add(new ZigbeeReading("totalSwitchOnTime", "Total switch on time", new TuyaDatapoint(104, TuyaType.Number)) { Unit = "minutes" });
         Customize();
     }
 

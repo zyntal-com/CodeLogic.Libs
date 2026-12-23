@@ -93,7 +93,7 @@ public partial class ZM25RX08_30Zigbee : ZigbeePart
     public ZM25RX08_30Zigbee()
     {
         Add(new ZigbeeCover(new TuyaDatapoint(2, TuyaType.Number)) { Command = new TuyaDatapoint(1, TuyaType.Enum) });
-        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(13, TuyaType.Enum))));
+        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(13, TuyaType.Number))));
         Add(new ZigbeeReading("motorState", "Motor state", new TuyaDatapoint(7, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "Opening", [1] = "Closing", [2] = "Stopped" } });
         Customize();
     }

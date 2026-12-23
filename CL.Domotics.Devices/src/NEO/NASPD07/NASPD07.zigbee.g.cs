@@ -111,8 +111,8 @@ public partial class NASPD07Zigbee : ZigbeePart
     public NASPD07Zigbee()
     {
         Add(new ZigbeeBattery(null, new ZigbeeDetection(StateNames.BatteryLow, "Battery low", new TuyaDatapoint(102, TuyaType.Enum), 3)));
-        Add(new ZigbeeReading(StateNames.Humidity, "Humidity", new TuyaDatapoint(105, TuyaType.Enum)) { Unit = "%" });
-        Add(new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(104, TuyaType.Enum)) { Unit = "°C", Divisor = 10 });
+        Add(new ZigbeeReading(StateNames.Humidity, "Humidity", new TuyaDatapoint(105, TuyaType.Number)) { Unit = "%" });
+        Add(new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(104, TuyaType.Number)) { Unit = "°C", Divisor = 10 });
         Add(new ZigbeeReading("powerType", "Power type", new TuyaDatapoint(102, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "Battery full", [1] = "Battery high", [2] = "Battery medium", [3] = "Battery low", [4] = "Usb" } });
         Add(new ZigbeeReading("alarm", "Alarm", new TuyaDatapoint(113, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "Over temperature", [1] = "Over humidity", [2] = "Below min temperature", [3] = "Below min humdity", [4] = "Off" } });
         Add(new ZigbeeDetection(StateNames.Motion, "Occupancy", new TuyaDatapoint(101, TuyaType.Enum), 0) { IsInverted = true });

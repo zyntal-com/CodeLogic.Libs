@@ -9,5 +9,12 @@ public static class AuroraDevices
     public static IReadOnlyList<DeviceEntry> All { get; } =
     [
         AUA1ZB2WDMSlave.Entry,
+        DoorSensor50AU.Entry,
+        FWMPROZXBulb50AU.Entry,
+        FWST64Bulb50AU.Entry,
+        FWStrip50AU.Entry,
+        LCBulb01UK.Entry,
+        TWCLBulb50AU.Entry,
+        TWStrip50AU.Entry,
     ];
 }

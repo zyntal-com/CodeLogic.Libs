@@ -43,7 +43,7 @@ public partial class TS0601VibrationSensorZigbee : ZigbeePart
     /// <summary>Describes it.</summary>
     public TS0601VibrationSensorZigbee()
     {
-        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(3, TuyaType.Enum))));
+        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(3, TuyaType.Number))));
         Add(new ZigbeeDetection(StateNames.Door, "Door", new TuyaDatapoint(1, TuyaType.Enum), 0));
         Add(new ZigbeeDetection("vibration", "Vibration", new TuyaDatapoint(10, TuyaType.Enum), 0) { IsInverted = true });
         Customize();

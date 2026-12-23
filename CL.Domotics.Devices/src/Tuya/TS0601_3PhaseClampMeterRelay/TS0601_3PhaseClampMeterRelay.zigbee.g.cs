@@ -47,9 +47,9 @@ public partial class TS0601_3PhaseClampMeterRelayZigbee : ZigbeePart
     {
         Quirks = new() { IsDimmer = false };
         Add(new ZigbeeSwitch(new TuyaDatapoint(16, TuyaType.Bool)));
-        Add(new ZigbeeReading(StateNames.Power, "Power", new TuyaDatapoint(9, TuyaType.Enum)) { Unit = "W" });
-        Add(new ZigbeeReading(StateNames.Energy, "Energy", new TuyaDatapoint(1, TuyaType.Enum)) { Unit = "kWh", Divisor = 100 });
-        Add(new ZigbeeReading("producedEnergy", "Produced energy", new TuyaDatapoint(2, TuyaType.Enum)) { Unit = "kWh", Divisor = 100 });
+        Add(new ZigbeeReading(StateNames.Power, "Power", new TuyaDatapoint(9, TuyaType.Number)) { Unit = "W" });
+        Add(new ZigbeeReading(StateNames.Energy, "Energy", new TuyaDatapoint(1, TuyaType.Number)) { Unit = "kWh", Divisor = 100 });
+        Add(new ZigbeeReading("producedEnergy", "Produced energy", new TuyaDatapoint(2, TuyaType.Number)) { Unit = "kWh", Divisor = 100 });
         Customize();
     }
 

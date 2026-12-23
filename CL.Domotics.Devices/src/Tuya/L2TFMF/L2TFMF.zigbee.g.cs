@@ -157,7 +157,7 @@ public partial class L2TFMFZigbee : TuyaPart
     public L2TFMFZigbee()
     {
         TimeFrom1970 = true;
-        Add(new ZigbeeThermostat(new TuyaDatapoint(50, TuyaType.Number), 10) { Measured = new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(16, TuyaType.Enum)) { Unit = "°C", Divisor = 10 }, Min = 5, Max = 45 });
+        Add(new ZigbeeThermostat(new TuyaDatapoint(50, TuyaType.Number), 10) { Measured = new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(16, TuyaType.Number)) { Unit = "°C", Divisor = 10 }, Min = 5, Max = 45 });
         Customize();
     }
 

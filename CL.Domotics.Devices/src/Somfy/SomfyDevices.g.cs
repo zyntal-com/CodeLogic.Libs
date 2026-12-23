@@ -34,6 +34,8 @@ public static class SomfyDevices
         Model9029425.Entry,
         SOMFY1241752.Entry,
         SYIOT101.Entry,
+        Sonesse30WFRoller.Entry,
+        Sonesse40Roller.Entry,
         TAHOM.Entry,
         Z2RTSEU5.Entry,
         ZDMI1870171.Entry,

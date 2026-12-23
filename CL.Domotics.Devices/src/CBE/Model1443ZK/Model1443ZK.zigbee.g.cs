@@ -80,8 +80,8 @@ public partial class Model1443ZKZigbee : ZigbeePart
     /// <summary>Describes it.</summary>
     public Model1443ZKZigbee()
     {
-        Add(new ZigbeeThermostat(new TuyaDatapoint(4, TuyaType.Number), 10) { Measured = new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(5, TuyaType.Enum)) { Unit = "°C", Divisor = 10 }, Min = 5, Max = 35 });
-        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(6, TuyaType.Enum))));
+        Add(new ZigbeeThermostat(new TuyaDatapoint(4, TuyaType.Number), 10) { Measured = new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(5, TuyaType.Number)) { Unit = "°C", Divisor = 10 }, Min = 5, Max = 35 });
+        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(6, TuyaType.Number))));
         Add(new ZigbeeReading("runningState", "Running state", new TuyaDatapoint(3, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "Heat", [1] = "Idle" } });
         Customize();
     }

@@ -74,8 +74,8 @@ public partial class GS361AH04Zigbee : ZigbeePart
         Quirks = new() { IsDimmer = false };
         Add(new ZigbeeSwitch(new TuyaDatapoint(18, TuyaType.Bool), 1, 0, 1));
         Add(new ZigbeeSwitch(new TuyaDatapoint(20, TuyaType.Bool), 1, 0, 2));
-        Add(new ZigbeeThermostat(new TuyaDatapoint(2, TuyaType.Number), 10) { Measured = new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(3, TuyaType.Enum)) { Unit = "°C", Divisor = 10 }, Min = 5, Max = 30, Mode = new TuyaDatapoint(4, TuyaType.Enum), Modes = new Dictionary<long, string> { [0] = "Off", [1] = "Auto", [2] = "Heat" } });
-        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(21, TuyaType.Enum))));
+        Add(new ZigbeeThermostat(new TuyaDatapoint(2, TuyaType.Number), 10) { Measured = new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(3, TuyaType.Number)) { Unit = "°C", Divisor = 10 }, Min = 5, Max = 30, Mode = new TuyaDatapoint(4, TuyaType.Enum), Modes = new Dictionary<long, string> { [0] = "Off", [1] = "Auto", [2] = "Heat" } });
+        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(21, TuyaType.Number))));
         Add(new ZigbeeReading("runningState", "Running state", new TuyaDatapoint(109, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "Idle", [1] = "Heat", [2] = "Heat", [3] = "Heat", [4] = "Heat", [5] = "Heat", [6] = "Heat", [7] = "Heat", [8] = "Heat", [9] = "Heat" } });
         Customize();
     }

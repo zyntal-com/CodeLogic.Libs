@@ -100,10 +100,10 @@ public partial class ZD24PresenceSensorZigbee : ZigbeePart
     /// <summary>Describes it.</summary>
     public ZD24PresenceSensorZigbee()
     {
-        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(81, TuyaType.Enum))));
-        Add(new ZigbeeReading(StateNames.Illuminance, "Illuminance", new TuyaDatapoint(20, TuyaType.Enum)) { Unit = "lx" });
+        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(81, TuyaType.Number))));
+        Add(new ZigbeeReading(StateNames.Illuminance, "Illuminance", new TuyaDatapoint(20, TuyaType.Number)) { Unit = "lx" });
         Add(new ZigbeeReading("motionState", "Motion state", new TuyaDatapoint(11, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "None", [1] = "Static", [2] = "Small", [3] = "Large" } });
-        Add(new ZigbeeReading("distance", "Distance", new TuyaDatapoint(4, TuyaType.Enum)) { Unit = "m" });
+        Add(new ZigbeeReading("distance", "Distance", new TuyaDatapoint(4, TuyaType.Number)) { Unit = "m" });
         Add(new ZigbeeDetection(StateNames.Motion, "Presence", new TuyaDatapoint(1, TuyaType.Enum)));
         Customize();
     }

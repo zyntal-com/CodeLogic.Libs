@@ -135,7 +135,7 @@ public partial class Model1ZBWSDZigbee : ZigbeePart
     {
         Quirks = new() { IsDimmer = false };
         Add(new ZigbeeSwitch(new TuyaDatapoint(2, TuyaType.Bool)));
-        Add(new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(27, TuyaType.Enum)) { Unit = "°C", Divisor = 10 });
+        Add(new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(27, TuyaType.Number)) { Unit = "°C", Divisor = 10 });
         Customize();
     }
 

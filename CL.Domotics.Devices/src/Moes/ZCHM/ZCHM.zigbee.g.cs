@@ -70,8 +70,8 @@ public partial class ZCHMZigbee : ZigbeePart
     /// <summary>Describes it.</summary>
     public ZCHMZigbee()
     {
-        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(15, TuyaType.Enum))));
-        Add(new ZigbeeReading("carbonMonoxideLevel", "CO", new TuyaDatapoint(2, TuyaType.Enum)) { Unit = "ppm" });
+        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(15, TuyaType.Number))));
+        Add(new ZigbeeReading("carbonMonoxideLevel", "CO", new TuyaDatapoint(2, TuyaType.Number)) { Unit = "ppm" });
         Add(new ZigbeeReading("selfTestResult", "Self test result", new TuyaDatapoint(9, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "Checking", [1] = "Success", [2] = "Failure", [3] = "Others" } });
         Add(new ZigbeeDetection(StateNames.CarbonMonoxide, "Carbon monoxide", new TuyaDatapoint(1, TuyaType.Enum), 0));
         Customize();

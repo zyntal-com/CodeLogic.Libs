@@ -208,10 +208,10 @@ public partial class FKBV05Zigbee : ZigbeePart
     {
         Quirks = new() { IsDimmer = false };
         Add(new ZigbeeSwitch(new TuyaDatapoint(1, TuyaType.Bool)));
-        Add(new ZigbeeReading("position", "Position", new TuyaDatapoint(3, TuyaType.Enum)) { Unit = "%" });
-        Add(new ZigbeeReading("waterTemperature", "Water temperature", new TuyaDatapoint(22, TuyaType.Enum)) { Unit = "°C" });
-        Add(new ZigbeeReading("waterConsumedLast", "Water consumed last", new TuyaDatapoint(5, TuyaType.Enum)) { Unit = "L", Divisor = 10 });
-        Add(new ZigbeeReading("waterConsumed", "Water consumed", new TuyaDatapoint(6, TuyaType.Enum)) { Unit = "L" });
+        Add(new ZigbeeReading("position", "Position", new TuyaDatapoint(3, TuyaType.Number)) { Unit = "%" });
+        Add(new ZigbeeReading("waterTemperature", "Water temperature", new TuyaDatapoint(22, TuyaType.Number)) { Unit = "°C" });
+        Add(new ZigbeeReading("waterConsumedLast", "Water consumed last", new TuyaDatapoint(5, TuyaType.Number)) { Unit = "L", Divisor = 10 });
+        Add(new ZigbeeReading("waterConsumed", "Water consumed", new TuyaDatapoint(6, TuyaType.Number)) { Unit = "L" });
         Add(new ZigbeeReading("waterLeakageState", "Water leakage state", new TuyaDatapoint(101, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "Water leakage yes", [1] = "Water leakage no" } });
         Add(new ZigbeeDetection("waterVolumeAlarm", "Water volume alarm", new TuyaDatapoint(115, TuyaType.Bool)));
         Add(new ZigbeeDetection("waterTempAlarm", "Water temp alarm", new TuyaDatapoint(114, TuyaType.Bool)));

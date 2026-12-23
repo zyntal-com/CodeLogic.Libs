@@ -118,9 +118,9 @@ public partial class AETZ01ACZigbee : ZigbeePart
     /// <summary>Describes it.</summary>
     public AETZ01ACZigbee()
     {
-        Add(new ZigbeeThermostat(new TuyaDatapoint(2, TuyaType.Number), 1) { Measured = new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(3, TuyaType.Enum)) { Unit = "°C" }, Min = 16, Max = 30, Mode = new TuyaDatapoint(4, TuyaType.Enum), Modes = new Dictionary<long, string> { [0] = "Cool", [1] = "Dry", [2] = "Fan only" } });
-        Add(new ZigbeeReading(StateNames.Power, "Power", new TuyaDatapoint(116, TuyaType.Enum)) { Unit = "W" });
-        Add(new ZigbeeReading(StateNames.Energy, "Energy", new TuyaDatapoint(117, TuyaType.Enum)) { Unit = "kWh" });
+        Add(new ZigbeeThermostat(new TuyaDatapoint(2, TuyaType.Number), 1) { Measured = new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(3, TuyaType.Number)) { Unit = "°C" }, Min = 16, Max = 30, Mode = new TuyaDatapoint(4, TuyaType.Enum), Modes = new Dictionary<long, string> { [0] = "Cool", [1] = "Dry", [2] = "Fan only" } });
+        Add(new ZigbeeReading(StateNames.Power, "Power", new TuyaDatapoint(116, TuyaType.Number)) { Unit = "W" });
+        Add(new ZigbeeReading(StateNames.Energy, "Energy", new TuyaDatapoint(117, TuyaType.Number)) { Unit = "kWh" });
         Customize();
     }
 

@@ -89,8 +89,8 @@ public partial class Y1INZigbee : ZigbeePart
     /// <summary>Describes it.</summary>
     public Y1INZigbee()
     {
-        Add(new ZigbeeReading(StateNames.Illuminance, "Illuminance", new TuyaDatapoint(103, TuyaType.Enum)) { Unit = "lx" });
-        Add(new ZigbeeReading("targetDistance", "Target distance", new TuyaDatapoint(182, TuyaType.Enum)) { Unit = "m", Divisor = 10 });
+        Add(new ZigbeeReading(StateNames.Illuminance, "Illuminance", new TuyaDatapoint(103, TuyaType.Number)) { Unit = "lx" });
+        Add(new ZigbeeReading("targetDistance", "Target distance", new TuyaDatapoint(182, TuyaType.Number)) { Unit = "m", Divisor = 10 });
         Add(new ZigbeeDetection(StateNames.Motion, "Presence", new TuyaDatapoint(1, TuyaType.Enum)));
         Customize();
     }

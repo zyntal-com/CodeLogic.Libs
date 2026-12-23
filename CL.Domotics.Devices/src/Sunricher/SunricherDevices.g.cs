@@ -75,6 +75,7 @@ public static class SunricherDevices
         SRZV2833PAC.Entry,
         SRZV9001T4DIM.Entry,
         VEGGPLUG.Entry,
+        VIVARESPBC4_01.Entry,
         ZG192910_4.Entry,
         ZG2819SCCT.Entry,
         ZG2819SRGBW.Entry,

@@ -79,7 +79,7 @@ public partial class ZSD20Zigbee : ZigbeePart
     /// <summary>Describes it.</summary>
     public ZSD20Zigbee()
     {
-        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(15, TuyaType.Enum))));
+        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(15, TuyaType.Number))));
         Add(new ZigbeeReading("smokeSensorState", "Smoke sensor state", new TuyaDatapoint(1, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "Alarm", [1] = "Normal" } });
         Customize();
     }

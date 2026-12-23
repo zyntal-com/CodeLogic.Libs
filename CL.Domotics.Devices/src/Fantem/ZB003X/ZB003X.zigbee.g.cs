@@ -156,9 +156,9 @@ public partial class ZB003XZigbee : ZigbeePart
     public ZB003XZigbee()
     {
         Quirks = new() { Zone = StateNames.Motion };
-        Add(new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(107, TuyaType.Enum)) { Unit = "°C", Divisor = 10 });
-        Add(new ZigbeeReading(StateNames.Humidity, "Humidity", new TuyaDatapoint(108, TuyaType.Enum)) { Unit = "%" });
-        Add(new ZigbeeReading("battery2", "Battery2", new TuyaDatapoint(110, TuyaType.Enum)) { Unit = "%" });
+        Add(new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(107, TuyaType.Number)) { Unit = "°C", Divisor = 10 });
+        Add(new ZigbeeReading(StateNames.Humidity, "Humidity", new TuyaDatapoint(108, TuyaType.Number)) { Unit = "%" });
+        Add(new ZigbeeReading("battery2", "Battery2", new TuyaDatapoint(110, TuyaType.Number)) { Unit = "%" });
         Customize();
     }
 

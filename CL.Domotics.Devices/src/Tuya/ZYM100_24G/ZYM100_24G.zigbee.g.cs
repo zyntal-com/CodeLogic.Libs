@@ -102,8 +102,8 @@ public partial class ZYM100_24GZigbee : ZigbeePart
     public ZYM100_24GZigbee()
     {
         Add(new ZigbeeReading("state", "State", new TuyaDatapoint(105, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "None", [1] = "Presence", [2] = "Move" } });
-        Add(new ZigbeeReading("distance", "Distance", new TuyaDatapoint(109, TuyaType.Enum)) { Unit = "m", Divisor = 100 });
-        Add(new ZigbeeReading(StateNames.Illuminance, "Illuminance", new TuyaDatapoint(104, TuyaType.Enum)) { Unit = "lx" });
+        Add(new ZigbeeReading("distance", "Distance", new TuyaDatapoint(109, TuyaType.Number)) { Unit = "m", Divisor = 100 });
+        Add(new ZigbeeReading(StateNames.Illuminance, "Illuminance", new TuyaDatapoint(104, TuyaType.Number)) { Unit = "lx" });
         Add(new ZigbeeDetection(StateNames.Motion, "Presence", new TuyaDatapoint(112, TuyaType.Enum)));
         Customize();
     }

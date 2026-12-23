@@ -117,8 +117,8 @@ public partial class ZG301AZigbee : ZigbeePart
         Quirks = new() { IsDimmer = false };
         Add(new ZigbeeSwitch(new TuyaDatapoint(13, TuyaType.Bool)));
         Add(new ZigbeeReading("presenceState", "Presence state", new TuyaDatapoint(1, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "NONE", [1] = "PRESENCE" } });
-        Add(new ZigbeeReading("batteryValue", "Battery value", new TuyaDatapoint(14, TuyaType.Enum)));
-        Add(new ZigbeeReading(StateNames.Illuminance, "Illuminance", new TuyaDatapoint(20, TuyaType.Enum)) { Unit = "lx" });
+        Add(new ZigbeeReading("batteryValue", "Battery value", new TuyaDatapoint(14, TuyaType.Number)));
+        Add(new ZigbeeReading(StateNames.Illuminance, "Illuminance", new TuyaDatapoint(20, TuyaType.Number)) { Unit = "lx" });
         Customize();
     }
 

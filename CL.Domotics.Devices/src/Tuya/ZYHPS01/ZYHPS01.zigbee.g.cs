@@ -132,7 +132,7 @@ public partial class ZYHPS01Zigbee : ZigbeePart
     /// <summary>Describes it.</summary>
     public ZYHPS01Zigbee()
     {
-        Add(new ZigbeeReading(StateNames.Illuminance, "Illuminance", new TuyaDatapoint(12, TuyaType.Enum)) { Unit = "lx" });
+        Add(new ZigbeeReading(StateNames.Illuminance, "Illuminance", new TuyaDatapoint(12, TuyaType.Number)) { Unit = "lx" });
         Add(new ZigbeeDetection(StateNames.Motion, "Occupancy", new TuyaDatapoint(101, TuyaType.Enum), 0));
         Customize();
     }

@@ -86,8 +86,8 @@ public partial class PSBZSA1Zigbee : ZigbeePart
     {
         Quirks = new() { IsDimmer = false };
         Add(new ZigbeeSwitch(new TuyaDatapoint(1, TuyaType.Bool)));
-        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(11, TuyaType.Enum))));
-        Add(new ZigbeeReading("timeLeft", "Time left", new TuyaDatapoint(6, TuyaType.Enum)) { Unit = "min" });
+        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(11, TuyaType.Number))));
+        Add(new ZigbeeReading("timeLeft", "Time left", new TuyaDatapoint(6, TuyaType.Number)) { Unit = "min" });
         Add(new ZigbeeDetection("frostLock", "Frost lock", new TuyaDatapoint(108, TuyaType.Bool)));
         Customize();
     }

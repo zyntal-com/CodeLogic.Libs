@@ -158,11 +158,11 @@ public partial class BRT100TRVZigbee : ZigbeePart
     {
         Quirks = new() { IsDimmer = false };
         Add(new ZigbeeSwitch(new TuyaDatapoint(8, TuyaType.Bool)));
-        Add(new ZigbeeThermostat(new TuyaDatapoint(2, TuyaType.Number), 1) { Measured = new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(3, TuyaType.Enum)) { Unit = "°C", Divisor = 10 }, Min = 0, Max = 35 });
-        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(14, TuyaType.Enum))));
-        Add(new ZigbeeReading("position", "Position", new TuyaDatapoint(104, TuyaType.Enum)) { Unit = "%" });
+        Add(new ZigbeeThermostat(new TuyaDatapoint(2, TuyaType.Number), 1) { Measured = new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(3, TuyaType.Number)) { Unit = "°C", Divisor = 10 }, Min = 0, Max = 35 });
+        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(14, TuyaType.Number))));
+        Add(new ZigbeeReading("position", "Position", new TuyaDatapoint(104, TuyaType.Number)) { Unit = "%" });
         Add(new ZigbeeReading("runningState", "Running state", new TuyaDatapoint(7, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "Heat", [1] = "Idle", [2] = "Idle", [3] = "Idle", [4] = "Idle", [5] = "Idle", [6] = "Idle", [7] = "Idle", [8] = "Idle", [9] = "Idle" } });
-        Add(new ZigbeeReading("boostHeatingCountdown", "Boost heating countdown", new TuyaDatapoint(5, TuyaType.Enum)) { Unit = "min" });
+        Add(new ZigbeeReading("boostHeatingCountdown", "Boost heating countdown", new TuyaDatapoint(5, TuyaType.Number)) { Unit = "min" });
         Add(new ZigbeeDetection("valveState", "Valve state", new TuyaDatapoint(7, TuyaType.Enum), 0));
         Add(new ZigbeeDetection("window", "Window", new TuyaDatapoint(9, TuyaType.Enum), 0));
         Customize();

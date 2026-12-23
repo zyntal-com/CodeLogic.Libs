@@ -8,6 +8,14 @@ public static class MegamanDevices
     /// <summary>All of them.</summary>
     public static IReadOnlyList<DeviceEntry> All { get; } =
     [
+        BSZTM002.Entry,
+        BSZTM003.Entry,
+        BSZTM005.Entry,
         LC201060.Entry,
+        MS601Z1.Entry,
+        PS601Z1.Entry,
+        SHPSUKC44BE.Entry,
+        Z3ColorTemperature.Entry,
+        ZLLExtendedColor.Entry,
     ];
 }

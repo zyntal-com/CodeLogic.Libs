@@ -114,8 +114,8 @@ public partial class ZP301ZZigbee : ZigbeePart
     /// <summary>Describes it.</summary>
     public ZP301ZZigbee()
     {
-        Add(new ZigbeeReading("batteryValue", "Battery value", new TuyaDatapoint(14, TuyaType.Enum)) { Unit = "%" });
-        Add(new ZigbeeReading(StateNames.Illuminance, "Illuminance", new TuyaDatapoint(20, TuyaType.Enum)) { Unit = "lx" });
+        Add(new ZigbeeReading("batteryValue", "Battery value", new TuyaDatapoint(14, TuyaType.Number)) { Unit = "%" });
+        Add(new ZigbeeReading(StateNames.Illuminance, "Illuminance", new TuyaDatapoint(20, TuyaType.Number)) { Unit = "lx" });
         Add(new ZigbeeDetection(StateNames.Motion, "Presence", new TuyaDatapoint(1, TuyaType.Enum)));
         Customize();
     }

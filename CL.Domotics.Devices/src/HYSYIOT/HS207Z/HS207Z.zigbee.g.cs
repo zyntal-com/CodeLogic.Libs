@@ -158,9 +158,9 @@ public partial class HS207ZZigbee : ZigbeePart
     public HS207ZZigbee()
     {
         Quirks = new() { Zone = StateNames.Motion };
-        Add(new ZigbeeReading(StateNames.Illuminance, "Illuminance", new TuyaDatapoint(11, TuyaType.Enum)) { Unit = "lx" });
-        Add(new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(110, TuyaType.Enum)) { Unit = "°C", Divisor = 10 });
-        Add(new ZigbeeReading(StateNames.Humidity, "Humidity", new TuyaDatapoint(111, TuyaType.Enum)) { Unit = "%" });
+        Add(new ZigbeeReading(StateNames.Illuminance, "Illuminance", new TuyaDatapoint(11, TuyaType.Number)) { Unit = "lx" });
+        Add(new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(110, TuyaType.Number)) { Unit = "°C", Divisor = 10 });
+        Add(new ZigbeeReading(StateNames.Humidity, "Humidity", new TuyaDatapoint(111, TuyaType.Number)) { Unit = "%" });
         Add(new ZigbeeReading("batteryState", "Battery state", new TuyaDatapoint(3, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "Low", [1] = "Middle", [2] = "High" } });
         Add(new ZigbeeDetection("vibration", "Vibration", new TuyaDatapoint(102, TuyaType.Bool)));
         Customize();

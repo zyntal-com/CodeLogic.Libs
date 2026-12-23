@@ -70,7 +70,7 @@ public partial class AE5503SHZIGBEEZigbee : TuyaPart
     public AE5503SHZIGBEEZigbee()
     {
         TimeFrom1970 = true;
-        Add(new ZigbeeThermostat(new TuyaDatapoint(16, TuyaType.Number), 1) { Measured = new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(24, TuyaType.Enum)) { Unit = "°C" }, Min = 0, Max = 120, Mode = new TuyaDatapoint(1, TuyaType.Bool), Modes = new Dictionary<long, string> { [0] = "Off", [1] = "Heat" } });
+        Add(new ZigbeeThermostat(new TuyaDatapoint(16, TuyaType.Number), 1) { Measured = new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(24, TuyaType.Number)) { Unit = "°C" }, Min = 0, Max = 120, Mode = new TuyaDatapoint(1, TuyaType.Bool), Modes = new Dictionary<long, string> { [0] = "Off", [1] = "Heat" } });
         Customize();
     }
 

@@ -73,8 +73,8 @@ public partial class ZXB3_125Zigbee : ZigbeePart
     {
         Quirks = new() { IsDimmer = false };
         Add(new ZigbeeSwitch(new TuyaDatapoint(16, TuyaType.Bool)));
-        Add(new ZigbeeReading(StateNames.Energy, "Energy", new TuyaDatapoint(1, TuyaType.Enum)) { Unit = "kWh", Divisor = 100 });
-        Add(new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(102, TuyaType.Enum)) { Unit = "°C", Divisor = 10 });
+        Add(new ZigbeeReading(StateNames.Energy, "Energy", new TuyaDatapoint(1, TuyaType.Number)) { Unit = "kWh", Divisor = 100 });
+        Add(new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(102, TuyaType.Number)) { Unit = "°C", Divisor = 10 });
         Customize();
     }
 

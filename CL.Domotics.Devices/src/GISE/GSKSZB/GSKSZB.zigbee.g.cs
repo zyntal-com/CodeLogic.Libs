@@ -44,7 +44,7 @@ public partial class GSKSZBZigbee : ZigbeePart
     /// <summary>Describes it.</summary>
     public GSKSZBZigbee()
     {
-        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(15, TuyaType.Enum))));
+        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(15, TuyaType.Number))));
         Add(new ZigbeeDetection(StateNames.Tamper, "Tamper", new TuyaDatapoint(4, TuyaType.Bool)));
         Add(new ZigbeeDetection(StateNames.Smoke, "Smoke", new TuyaDatapoint(1, TuyaType.Enum), 0));
         Customize();

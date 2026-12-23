@@ -44,16 +44,16 @@ public partial class ZWPM16_2Zigbee : ZigbeePart
     /// <summary>Describes it.</summary>
     public ZWPM16_2Zigbee()
     {
-        Add(new ZigbeeReading("voltageL1", "Voltage l1", new TuyaDatapoint(107, TuyaType.Enum)) { Unit = "V", Divisor = 10 });
-        Add(new ZigbeeReading("powerL1", "Power l1", new TuyaDatapoint(105, TuyaType.Enum)) { Unit = "W", Divisor = 10 });
-        Add(new ZigbeeReading("currentL1", "Current l1", new TuyaDatapoint(106, TuyaType.Enum)) { Unit = "A", Divisor = 1000 });
-        Add(new ZigbeeReading("energyL1", "Energy l1", new TuyaDatapoint(108, TuyaType.Enum)) { Unit = "kWh", Divisor = 1000 });
-        Add(new ZigbeeReading("dailyEnergyL1", "Daily energy l1", new TuyaDatapoint(109, TuyaType.Enum)) { Unit = "kWh", Divisor = 1000 });
-        Add(new ZigbeeReading("voltageL2", "Voltage l2", new TuyaDatapoint(117, TuyaType.Enum)) { Unit = "V", Divisor = 10 });
-        Add(new ZigbeeReading("powerL2", "Power l2", new TuyaDatapoint(115, TuyaType.Enum)) { Unit = "W", Divisor = 10 });
-        Add(new ZigbeeReading("currentL2", "Current l2", new TuyaDatapoint(116, TuyaType.Enum)) { Unit = "A", Divisor = 1000 });
-        Add(new ZigbeeReading("energyL2", "Energy l2", new TuyaDatapoint(118, TuyaType.Enum)) { Unit = "kWh", Divisor = 1000 });
-        Add(new ZigbeeReading("dailyEnergyL2", "Daily energy l2", new TuyaDatapoint(119, TuyaType.Enum)) { Unit = "kWh", Divisor = 1000 });
+        Add(new ZigbeeReading("voltageL1", "Voltage l1", new TuyaDatapoint(107, TuyaType.Number)) { Unit = "V", Divisor = 10 });
+        Add(new ZigbeeReading("powerL1", "Power l1", new TuyaDatapoint(105, TuyaType.Number)) { Unit = "W", Divisor = 10 });
+        Add(new ZigbeeReading("currentL1", "Current l1", new TuyaDatapoint(106, TuyaType.Number)) { Unit = "A", Divisor = 1000 });
+        Add(new ZigbeeReading("energyL1", "Energy l1", new TuyaDatapoint(108, TuyaType.Number)) { Unit = "kWh", Divisor = 1000 });
+        Add(new ZigbeeReading("dailyEnergyL1", "Daily energy l1", new TuyaDatapoint(109, TuyaType.Number)) { Unit = "kWh", Divisor = 1000 });
+        Add(new ZigbeeReading("voltageL2", "Voltage l2", new TuyaDatapoint(117, TuyaType.Number)) { Unit = "V", Divisor = 10 });
+        Add(new ZigbeeReading("powerL2", "Power l2", new TuyaDatapoint(115, TuyaType.Number)) { Unit = "W", Divisor = 10 });
+        Add(new ZigbeeReading("currentL2", "Current l2", new TuyaDatapoint(116, TuyaType.Number)) { Unit = "A", Divisor = 1000 });
+        Add(new ZigbeeReading("energyL2", "Energy l2", new TuyaDatapoint(118, TuyaType.Number)) { Unit = "kWh", Divisor = 1000 });
+        Add(new ZigbeeReading("dailyEnergyL2", "Daily energy l2", new TuyaDatapoint(119, TuyaType.Number)) { Unit = "kWh", Divisor = 1000 });
         Customize();
     }
 

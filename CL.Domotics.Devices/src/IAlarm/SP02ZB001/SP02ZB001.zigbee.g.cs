@@ -44,7 +44,7 @@ public partial class SP02ZB001Zigbee : ZigbeePart
     /// <summary>Describes it.</summary>
     public SP02ZB001Zigbee()
     {
-        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(4, TuyaType.Enum))));
+        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(4, TuyaType.Number))));
         Add(new ZigbeeDetection(StateNames.Tamper, "Tamper", new TuyaDatapoint(5, TuyaType.Bool)));
         Add(new ZigbeeDetection(StateNames.Motion, "Occupancy", new TuyaDatapoint(1, TuyaType.Enum), 0));
         Customize();

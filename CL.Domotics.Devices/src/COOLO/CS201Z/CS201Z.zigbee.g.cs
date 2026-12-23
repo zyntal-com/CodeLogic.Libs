@@ -136,10 +136,10 @@ public partial class CS201ZZigbee : ZigbeePart
     /// <summary>Describes it.</summary>
     public CS201ZZigbee()
     {
-        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(15, TuyaType.Enum))));
-        Add(new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(5, TuyaType.Enum)) { Unit = "°C", Divisor = 10 });
-        Add(new ZigbeeReading(StateNames.Humidity, "Humidity", new TuyaDatapoint(109, TuyaType.Enum)) { Unit = "%" });
-        Add(new ZigbeeReading("soilMoisture", "Soil moisture", new TuyaDatapoint(3, TuyaType.Enum)) { Unit = "%" });
+        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(15, TuyaType.Number))));
+        Add(new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(5, TuyaType.Number)) { Unit = "°C", Divisor = 10 });
+        Add(new ZigbeeReading(StateNames.Humidity, "Humidity", new TuyaDatapoint(109, TuyaType.Number)) { Unit = "%" });
+        Add(new ZigbeeReading("soilMoisture", "Soil moisture", new TuyaDatapoint(3, TuyaType.Number)) { Unit = "%" });
         Add(new ZigbeeDetection("dry", "Dry", new TuyaDatapoint(106, TuyaType.Bool)));
         Customize();
     }

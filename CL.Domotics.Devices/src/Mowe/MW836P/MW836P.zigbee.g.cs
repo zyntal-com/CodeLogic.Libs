@@ -163,7 +163,7 @@ public partial class MW836PZigbee : TuyaPart
     public MW836PZigbee()
     {
         QueryWhenAnnounced = true;
-        Add(new ZigbeeReading(StateNames.Illuminance, "Illuminance", new TuyaDatapoint(103, TuyaType.Enum)) { Unit = "lx" });
+        Add(new ZigbeeReading(StateNames.Illuminance, "Illuminance", new TuyaDatapoint(103, TuyaType.Number)) { Unit = "lx" });
         Add(new ZigbeeDetection(StateNames.Motion, "Presence", new TuyaDatapoint(1, TuyaType.Enum)));
         Add(new ZigbeeDetection("relayOffTrigger", "Relay off trigger", new TuyaDatapoint(113, TuyaType.Bool)));
         Add(new ZigbeeDetection("selfTest", "Self test", new TuyaDatapoint(115, TuyaType.Bool)));

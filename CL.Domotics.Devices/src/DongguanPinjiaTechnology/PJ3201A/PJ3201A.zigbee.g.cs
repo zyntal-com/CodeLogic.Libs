@@ -176,8 +176,8 @@ public partial class PJ3201AZigbee : ZigbeePart
     /// <summary>Describes it.</summary>
     public PJ3201AZigbee()
     {
-        Add(new ZigbeeReading("closestTargetDistance", "Closest target distance", new TuyaDatapoint(9, TuyaType.Enum)) { Unit = "m", Divisor = 100 });
-        Add(new ZigbeeReading(StateNames.Illuminance, "Illuminance", new TuyaDatapoint(103, TuyaType.Enum)) { Unit = "lx", Divisor = 10 });
+        Add(new ZigbeeReading("closestTargetDistance", "Closest target distance", new TuyaDatapoint(9, TuyaType.Number)) { Unit = "m", Divisor = 100 });
+        Add(new ZigbeeReading(StateNames.Illuminance, "Illuminance", new TuyaDatapoint(103, TuyaType.Number)) { Unit = "lx", Divisor = 10 });
         Add(new ZigbeeDetection(StateNames.Motion, "Presence", new TuyaDatapoint(104, TuyaType.Enum)));
         Customize();
     }

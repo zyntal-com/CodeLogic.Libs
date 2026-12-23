@@ -69,9 +69,9 @@ public partial class TS0601WaterMeterZigbee : ZigbeePart
     /// <summary>Describes it.</summary>
     public TS0601WaterMeterZigbee()
     {
-        Add(new ZigbeeReading("waterConsumed", "Water consumed", new TuyaDatapoint(1, TuyaType.Enum)) { Unit = "m³", Divisor = 1000 });
-        Add(new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(22, TuyaType.Enum)) { Unit = "°C", Divisor = 100 });
-        Add(new ZigbeeReading("batteryVoltage", "Voltage", new TuyaDatapoint(26, TuyaType.Enum)) { Unit = "mV", Divisor = 0.1 });
+        Add(new ZigbeeReading("waterConsumed", "Water consumed", new TuyaDatapoint(1, TuyaType.Number)) { Unit = "m³", Divisor = 1000 });
+        Add(new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(22, TuyaType.Number)) { Unit = "°C", Divisor = 100 });
+        Add(new ZigbeeReading("batteryVoltage", "Voltage", new TuyaDatapoint(26, TuyaType.Number)) { Unit = "mV", Divisor = 0.1 });
         Customize();
     }
 

@@ -45,7 +45,7 @@ public partial class TZE284_4cqhd2haZigbee : ZigbeePart
     /// <summary>Describes it.</summary>
     public TZE284_4cqhd2haZigbee()
     {
-        Add(new ZigbeeReading("sensitivity", "Sensitivity", new TuyaDatapoint(101, TuyaType.Enum)));
+        Add(new ZigbeeReading("sensitivity", "Sensitivity", new TuyaDatapoint(101, TuyaType.Number)));
         Add(new ZigbeeDetection("vibration", "Vibration", new TuyaDatapoint(1, TuyaType.Enum)));
         Customize();
     }

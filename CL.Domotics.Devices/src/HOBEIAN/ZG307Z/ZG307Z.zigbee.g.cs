@@ -251,15 +251,15 @@ public partial class ZG307ZZigbee : ZigbeePart
     {
         Quirks = new() { IsDimmer = false };
         Add(new ZigbeeSwitch(new TuyaDatapoint(16, TuyaType.Bool)));
-        Add(new ZigbeeReading(StateNames.Energy, "Energy", new TuyaDatapoint(1, TuyaType.Enum)) { Unit = "kWh", Divisor = 100 });
-        Add(new ZigbeeReading(StateNames.Power, "Power", new TuyaDatapoint(112, TuyaType.Enum)) { Unit = "W" });
-        Add(new ZigbeeReading(StateNames.Voltage, "Voltage", new TuyaDatapoint(111, TuyaType.Enum)) { Unit = "V" });
-        Add(new ZigbeeReading(StateNames.Current, "Current", new TuyaDatapoint(113, TuyaType.Enum)) { Unit = "A", Divisor = 1000 });
-        Add(new ZigbeeReading("acFrequency", "AC frequency", new TuyaDatapoint(32, TuyaType.Enum)) { Unit = "Hz", Divisor = 100 });
-        Add(new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(47, TuyaType.Enum)) { Unit = "°C", Divisor = 10 });
-        Add(new ZigbeeReading("leakageCurrent", "Leakage current", new TuyaDatapoint(15, TuyaType.Enum)) { Unit = "A", Divisor = 10 });
-        Add(new ZigbeeReading("balanceEnergy", "Balance energy", new TuyaDatapoint(13, TuyaType.Enum)) { Unit = "kWh", Divisor = 100 });
-        Add(new ZigbeeReading("switchTimes", "Switch times", new TuyaDatapoint(56, TuyaType.Enum)));
+        Add(new ZigbeeReading(StateNames.Energy, "Energy", new TuyaDatapoint(1, TuyaType.Number)) { Unit = "kWh", Divisor = 100 });
+        Add(new ZigbeeReading(StateNames.Power, "Power", new TuyaDatapoint(112, TuyaType.Number)) { Unit = "W" });
+        Add(new ZigbeeReading(StateNames.Voltage, "Voltage", new TuyaDatapoint(111, TuyaType.Number)) { Unit = "V" });
+        Add(new ZigbeeReading(StateNames.Current, "Current", new TuyaDatapoint(113, TuyaType.Number)) { Unit = "A", Divisor = 1000 });
+        Add(new ZigbeeReading("acFrequency", "AC frequency", new TuyaDatapoint(32, TuyaType.Number)) { Unit = "Hz", Divisor = 100 });
+        Add(new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(47, TuyaType.Number)) { Unit = "°C", Divisor = 10 });
+        Add(new ZigbeeReading("leakageCurrent", "Leakage current", new TuyaDatapoint(15, TuyaType.Number)) { Unit = "A", Divisor = 10 });
+        Add(new ZigbeeReading("balanceEnergy", "Balance energy", new TuyaDatapoint(13, TuyaType.Number)) { Unit = "kWh", Divisor = 100 });
+        Add(new ZigbeeReading("switchTimes", "Switch times", new TuyaDatapoint(56, TuyaType.Number)));
         Add(new ZigbeeReading("status", "Status", new TuyaDatapoint(51, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "Off", [1] = "On", [2] = "Manual on" } });
         Add(new ZigbeeReading("fault", "Fault", new TuyaDatapoint(9, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "Clear", [1] = "Short circuit alarm", [2] = "Surge alarm", [4] = "Overload alarm", [8] = "Leakagecurr alarm" } });
         Customize();

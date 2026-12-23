@@ -186,10 +186,10 @@ public partial class ZHTSRZigbee : TuyaPart
     public ZHTSRZigbee()
     {
         TimeFrom1970 = true;
-        Add(new ZigbeeThermostat(new TuyaDatapoint(50, TuyaType.Number), 10) { Measured = new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(16, TuyaType.Enum)) { Unit = "°C", Divisor = 10 }, Min = 5, Max = 45, Mode = new TuyaDatapoint(1, TuyaType.Bool), Modes = new Dictionary<long, string> { [0] = "Off", [1] = "Heat" } });
+        Add(new ZigbeeThermostat(new TuyaDatapoint(50, TuyaType.Number), 10) { Measured = new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(16, TuyaType.Number)) { Unit = "°C", Divisor = 10 }, Min = 5, Max = 45, Mode = new TuyaDatapoint(1, TuyaType.Bool), Modes = new Dictionary<long, string> { [0] = "Off", [1] = "Heat" } });
         Add(new ZigbeeReading("runningState", "Running state", new TuyaDatapoint(47, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "Heat", [1] = "Idle" } });
         Add(new ZigbeeReading("sensorMode", "Sensor mode", new TuyaDatapoint(32, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "IN", [1] = "AL", [2] = "OU" } });
-        Add(new ZigbeeReading("floorTemperature", "Floor temperature", new TuyaDatapoint(109, TuyaType.Enum)) { Unit = "°C", Divisor = 10 });
+        Add(new ZigbeeReading("floorTemperature", "Floor temperature", new TuyaDatapoint(109, TuyaType.Number)) { Unit = "°C", Divisor = 10 });
         Customize();
     }
 

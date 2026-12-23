@@ -90,9 +90,9 @@ public partial class ZC301Zigbee : ZigbeePart
     /// <summary>Describes it.</summary>
     public ZC301Zigbee()
     {
-        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(13, TuyaType.Enum))));
+        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(13, TuyaType.Number))));
         Add(new ZigbeeReading("workState", "Work state", new TuyaDatapoint(7, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "Standby", [1] = "Opening", [2] = "Closing" } });
-        Add(new ZigbeeReading("timeTotal", "Total travel time", new TuyaDatapoint(10, TuyaType.Enum)) { Unit = "s", Divisor = 1000 });
+        Add(new ZigbeeReading("timeTotal", "Total travel time", new TuyaDatapoint(10, TuyaType.Number)) { Unit = "s", Divisor = 1000 });
         Add(new ZigbeeReading("chargeState", "Charge state", new TuyaDatapoint(101, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "Uncharged", [1] = "Charging", [2] = "Charged" } });
         Add(new ZigbeeDetection("calibrationCompleted", "Calibration completed", new ZigbeeAttribute(0x0102, 0xF002, T.Enum8), 3));
         Customize();

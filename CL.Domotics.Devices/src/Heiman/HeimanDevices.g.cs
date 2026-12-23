@@ -9,6 +9,7 @@ public static class HeimanDevices
     public static IReadOnlyList<DeviceEntry> All { get; } =
     [
         C1M.Entry,
+        D0e857bfd54f4a12816295db3945a421.Entry,
         D1E.Entry,
         D1EFA.Entry,
         H1E.Entry,
@@ -19,6 +20,7 @@ public static class HeimanDevices
         HS15AM.Entry,
         HS1CAE.Entry,
         HS1CAEPLUS.Entry,
+        HS1CAEPLUS_2.Entry,
         HS1CAM.Entry,
         HS1CG.Entry,
         HS1CGE.Entry,
@@ -78,6 +80,9 @@ public static class HeimanDevices
         HS3HT.Entry,
         HS3MS.Entry,
         HS3SAHS1SA.Entry,
+        HS6ESKWEF3_0.Entry,
+        HS6SSAWEF3_0.Entry,
+        HS6SSBWEF3_0.Entry,
         HS720ES.Entry,
         HS720ESZB.Entry,
         HS8DSEFA.Entry,
@@ -89,6 +94,7 @@ public static class HeimanDevices
         L1E.Entry,
         M1PE.Entry,
         PIRTPV12.Entry,
+        RCV14.Entry,
         S1E.Entry,
         S1M.Entry,
         S1TL.Entry,

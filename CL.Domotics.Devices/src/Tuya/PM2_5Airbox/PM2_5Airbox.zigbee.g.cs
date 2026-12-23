@@ -44,11 +44,11 @@ public partial class PM2_5AirboxZigbee : ZigbeePart
     /// <summary>Describes it.</summary>
     public PM2_5AirboxZigbee()
     {
-        Add(new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(18, TuyaType.Enum)) { Unit = "°C", Divisor = 10 });
-        Add(new ZigbeeReading(StateNames.Humidity, "Humidity", new TuyaDatapoint(19, TuyaType.Enum)) { Unit = "%", Divisor = 10 });
-        Add(new ZigbeeReading("carbonDioxideLevel", "CO2", new TuyaDatapoint(2, TuyaType.Enum)) { Unit = "ppm" });
-        Add(new ZigbeeReading("voc", "VOC", new TuyaDatapoint(21, TuyaType.Enum)) { Unit = "ppb", Divisor = 100 });
-        Add(new ZigbeeReading("formaldehyd", "Formaldehyd", new TuyaDatapoint(22, TuyaType.Enum)) { Unit = "µg/m³", Divisor = 100 });
+        Add(new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(18, TuyaType.Number)) { Unit = "°C", Divisor = 10 });
+        Add(new ZigbeeReading(StateNames.Humidity, "Humidity", new TuyaDatapoint(19, TuyaType.Number)) { Unit = "%", Divisor = 10 });
+        Add(new ZigbeeReading("carbonDioxideLevel", "CO2", new TuyaDatapoint(2, TuyaType.Number)) { Unit = "ppm" });
+        Add(new ZigbeeReading("voc", "VOC", new TuyaDatapoint(21, TuyaType.Number)) { Unit = "ppb", Divisor = 100 });
+        Add(new ZigbeeReading("formaldehyd", "Formaldehyd", new TuyaDatapoint(22, TuyaType.Number)) { Unit = "µg/m³", Divisor = 100 });
         Customize();
     }
 

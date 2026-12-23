@@ -175,9 +175,9 @@ public partial class TV02ZigbeeZigbee : TuyaPart
     public TV02ZigbeeZigbee()
     {
         TimeFrom1970 = true;
-        Add(new ZigbeeThermostat(new TuyaDatapoint(16, TuyaType.Number), 10) { Measured = new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(24, TuyaType.Enum)) { Unit = "°C", Divisor = 10 }, Min = 5, Max = 30 });
+        Add(new ZigbeeThermostat(new TuyaDatapoint(16, TuyaType.Number), 10) { Measured = new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(24, TuyaType.Number)) { Unit = "°C", Divisor = 10 }, Min = 5, Max = 30 });
         Add(new ZigbeeBattery(null, new ZigbeeDetection(StateNames.BatteryLow, "Battery low", new TuyaDatapoint(35, TuyaType.Enum), 0)));
-        Add(new ZigbeeReading("errorStatus", "Error status", new TuyaDatapoint(45, TuyaType.Enum)));
+        Add(new ZigbeeReading("errorStatus", "Error status", new TuyaDatapoint(45, TuyaType.Number)));
         Add(new ZigbeeDetection("heatingStop", "Heating stop", new TuyaDatapoint(107, TuyaType.Bool)));
         Add(new ZigbeeDetection("frostProtection", "Frost protection", new TuyaDatapoint(10, TuyaType.Bool)));
         Customize();

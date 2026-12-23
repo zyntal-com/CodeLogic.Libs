@@ -104,8 +104,8 @@ public partial class TLC2206Zigbee : ZigbeePart
     public TLC2206Zigbee()
     {
         Add(new ZigbeeReading("liquidState", "Liquid state", new TuyaDatapoint(1, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "Normal", [1] = "Low", [2] = "High" } });
-        Add(new ZigbeeReading("liquidLevelPercent", "Liquid level percent", new TuyaDatapoint(22, TuyaType.Enum)) { Unit = "%" });
-        Add(new ZigbeeReading("liquidDepth", "Liquid depth", new TuyaDatapoint(2, TuyaType.Enum)) { Unit = "m", Divisor = 100 });
+        Add(new ZigbeeReading("liquidLevelPercent", "Liquid level percent", new TuyaDatapoint(22, TuyaType.Number)) { Unit = "%" });
+        Add(new ZigbeeReading("liquidDepth", "Liquid depth", new TuyaDatapoint(2, TuyaType.Number)) { Unit = "m", Divisor = 100 });
         Customize();
     }
 

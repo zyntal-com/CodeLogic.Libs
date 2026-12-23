@@ -102,9 +102,9 @@ public partial class TS0601Din4Zigbee : ZigbeePart
     {
         Quirks = new() { IsDimmer = false };
         Add(new ZigbeeSwitch(new TuyaDatapoint(16, TuyaType.Bool)));
-        Add(new ZigbeeReading(StateNames.Energy, "Energy", new TuyaDatapoint(1, TuyaType.Enum)) { Unit = "kWh", Divisor = 100 });
-        Add(new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(103, TuyaType.Enum)) { Unit = "°C" });
-        Add(new ZigbeeReading("leakage", "Leakage", new TuyaDatapoint(15, TuyaType.Enum)) { Unit = "mA" });
+        Add(new ZigbeeReading(StateNames.Energy, "Energy", new TuyaDatapoint(1, TuyaType.Number)) { Unit = "kWh", Divisor = 100 });
+        Add(new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(103, TuyaType.Number)) { Unit = "°C" });
+        Add(new ZigbeeReading("leakage", "Leakage", new TuyaDatapoint(15, TuyaType.Number)) { Unit = "mA" });
         Customize();
     }
 

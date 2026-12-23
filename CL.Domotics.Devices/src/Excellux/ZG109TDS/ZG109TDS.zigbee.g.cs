@@ -213,19 +213,19 @@ public partial class ZG109TDSZigbee : ZigbeePart
     /// <summary>Describes it.</summary>
     public ZG109TDSZigbee()
     {
-        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(4, TuyaType.Enum))));
+        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(4, TuyaType.Number))));
         Add(new ZigbeeReading("probeTemperatureWarning", "Probe temperature warning", new TuyaDatapoint(112, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "None", [1] = "Low", [2] = "High" } });
         Add(new ZigbeeReading("temperatureWarning", "Temperature warning", new TuyaDatapoint(117, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "None", [1] = "Low", [2] = "High" } });
         Add(new ZigbeeReading("humidityWarning", "Humidity warning", new TuyaDatapoint(122, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "None", [1] = "Low", [2] = "High" } });
         Add(new ZigbeeReading("tdsWarning", "Tds warning", new TuyaDatapoint(126, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "None", [1] = "High" } });
         Add(new ZigbeeReading("ecWarning", "Ec warning", new TuyaDatapoint(130, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "None", [1] = "Low", [2] = "High" } });
-        Add(new ZigbeeReading("temperatureProbe", "Temperature probe", new TuyaDatapoint(1, TuyaType.Enum)) { Unit = "°C", Divisor = 10 });
-        Add(new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(5, TuyaType.Enum)) { Unit = "°C", Divisor = 100 });
-        Add(new ZigbeeReading(StateNames.Humidity, "Humidity", new TuyaDatapoint(118, TuyaType.Enum)) { Unit = "%", Divisor = 100 });
-        Add(new ZigbeeReading("tds", "Tds", new TuyaDatapoint(124, TuyaType.Enum)) { Unit = "ppm" });
-        Add(new ZigbeeReading("salinity", "Salinity", new TuyaDatapoint(131, TuyaType.Enum)) { Unit = "‰", Divisor = 10 });
-        Add(new ZigbeeReading("ec", "Ec", new TuyaDatapoint(127, TuyaType.Enum)) { Unit = "μS/cm" });
-        Add(new ZigbeeReading("sg", "Sg", new TuyaDatapoint(132, TuyaType.Enum)) { Divisor = 1000 });
+        Add(new ZigbeeReading("temperatureProbe", "Temperature probe", new TuyaDatapoint(1, TuyaType.Number)) { Unit = "°C", Divisor = 10 });
+        Add(new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(5, TuyaType.Number)) { Unit = "°C", Divisor = 100 });
+        Add(new ZigbeeReading(StateNames.Humidity, "Humidity", new TuyaDatapoint(118, TuyaType.Number)) { Unit = "%", Divisor = 100 });
+        Add(new ZigbeeReading("tds", "Tds", new TuyaDatapoint(124, TuyaType.Number)) { Unit = "ppm" });
+        Add(new ZigbeeReading("salinity", "Salinity", new TuyaDatapoint(131, TuyaType.Number)) { Unit = "‰", Divisor = 10 });
+        Add(new ZigbeeReading("ec", "Ec", new TuyaDatapoint(127, TuyaType.Number)) { Unit = "μS/cm" });
+        Add(new ZigbeeReading("sg", "Sg", new TuyaDatapoint(132, TuyaType.Number)) { Divisor = 1000 });
         Customize();
     }
 

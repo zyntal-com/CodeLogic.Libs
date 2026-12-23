@@ -95,7 +95,7 @@ public partial class WTFHA025Zigbee : TuyaPart
     public WTFHA025Zigbee()
     {
         TimeFrom1970 = true;
-        Add(new ZigbeeThermostat(new TuyaDatapoint(126, TuyaType.Number), 10) { Measured = new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(127, TuyaType.Enum)) { Unit = "°C", Divisor = 10 }, Min = 5, Max = 35, Mode = new TuyaDatapoint(128, TuyaType.Enum), Modes = new Dictionary<long, string> { [0] = "Heat", [1] = "Auto" } });
+        Add(new ZigbeeThermostat(new TuyaDatapoint(126, TuyaType.Number), 10) { Measured = new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(127, TuyaType.Number)) { Unit = "°C", Divisor = 10 }, Min = 5, Max = 35, Mode = new TuyaDatapoint(128, TuyaType.Enum), Modes = new Dictionary<long, string> { [0] = "Heat", [1] = "Auto" } });
         Customize();
     }
 

@@ -46,12 +46,12 @@ public partial class ATMS10013Z3Zigbee : ZigbeePart
     /// <summary>Describes it.</summary>
     public ATMS10013Z3Zigbee()
     {
-        Add(new ZigbeeReading(StateNames.Energy, "Energy", new TuyaDatapoint(1, TuyaType.Enum)) { Unit = "kWh", Divisor = 100 });
-        Add(new ZigbeeReading("producedEnergy", "Produced energy", new TuyaDatapoint(23, TuyaType.Enum)) { Unit = "kWh", Divisor = 100 });
-        Add(new ZigbeeReading("totalEnergy", "Total energy", new TuyaDatapoint(24, TuyaType.Enum)) { Unit = "kWh", Divisor = 100 });
-        Add(new ZigbeeReading(StateNames.Power, "Power", new TuyaDatapoint(29, TuyaType.Enum)) { Unit = "W" });
-        Add(new ZigbeeReading("powerReactive", "Power reactive", new TuyaDatapoint(30, TuyaType.Enum)) { Unit = "VAR" });
-        Add(new ZigbeeReading("powerFactor", "Power factor", new TuyaDatapoint(50, TuyaType.Enum)) { Unit = "%" });
+        Add(new ZigbeeReading(StateNames.Energy, "Energy", new TuyaDatapoint(1, TuyaType.Number)) { Unit = "kWh", Divisor = 100 });
+        Add(new ZigbeeReading("producedEnergy", "Produced energy", new TuyaDatapoint(23, TuyaType.Number)) { Unit = "kWh", Divisor = 100 });
+        Add(new ZigbeeReading("totalEnergy", "Total energy", new TuyaDatapoint(24, TuyaType.Number)) { Unit = "kWh", Divisor = 100 });
+        Add(new ZigbeeReading(StateNames.Power, "Power", new TuyaDatapoint(29, TuyaType.Number)) { Unit = "W" });
+        Add(new ZigbeeReading("powerReactive", "Power reactive", new TuyaDatapoint(30, TuyaType.Number)) { Unit = "VAR" });
+        Add(new ZigbeeReading("powerFactor", "Power factor", new TuyaDatapoint(50, TuyaType.Number)) { Unit = "%" });
         Customize();
     }
 

@@ -167,8 +167,8 @@ public partial class VNTHT2V2Zigbee : TuyaPart
         Quirks = new() { IsDimmer = false };
         TimeFrom1970 = true;
         Add(new ZigbeeSwitch(new TuyaDatapoint(14, TuyaType.Bool)));
-        Add(new ZigbeeThermostat(new TuyaDatapoint(4, TuyaType.Number), 10) { Measured = new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(5, TuyaType.Enum)) { Unit = "°C", Divisor = 10 }, Min = 5, Max = 35, Mode = new TuyaDatapoint(101, TuyaType.Bool), Modes = new Dictionary<long, string> { [0] = "Off", [1] = "Heat" } });
-        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(6, TuyaType.Enum))));
+        Add(new ZigbeeThermostat(new TuyaDatapoint(4, TuyaType.Number), 10) { Measured = new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(5, TuyaType.Number)) { Unit = "°C", Divisor = 10 }, Min = 5, Max = 35, Mode = new TuyaDatapoint(101, TuyaType.Bool), Modes = new Dictionary<long, string> { [0] = "Off", [1] = "Heat" } });
+        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(6, TuyaType.Number))));
         Add(new ZigbeeReading("runningState", "Running state", new TuyaDatapoint(3, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "Idle", [1] = "Heat" } });
         Customize();
     }

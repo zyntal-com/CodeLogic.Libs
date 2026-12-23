@@ -136,11 +136,11 @@ public partial class ZG303ZZigbee : ZigbeePart
     /// <summary>Describes it.</summary>
     public ZG303ZZigbee()
     {
-        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(108, TuyaType.Enum))));
+        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(108, TuyaType.Number))));
         Add(new ZigbeeReading("waterWarning", "Water warning", new TuyaDatapoint(1, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "None", [1] = "Alarm" } });
-        Add(new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(103, TuyaType.Enum)) { Unit = "°C", Divisor = 10 });
-        Add(new ZigbeeReading(StateNames.Humidity, "Humidity", new TuyaDatapoint(109, TuyaType.Enum)) { Unit = "%" });
-        Add(new ZigbeeReading("soilMoisture", "Soil moisture", new TuyaDatapoint(107, TuyaType.Enum)) { Unit = "%" });
+        Add(new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(103, TuyaType.Number)) { Unit = "°C", Divisor = 10 });
+        Add(new ZigbeeReading(StateNames.Humidity, "Humidity", new TuyaDatapoint(109, TuyaType.Number)) { Unit = "%" });
+        Add(new ZigbeeReading("soilMoisture", "Soil moisture", new TuyaDatapoint(107, TuyaType.Number)) { Unit = "%" });
         Customize();
     }
 

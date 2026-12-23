@@ -111,10 +111,10 @@ public partial class E02CZ10TZigbee : TuyaPart
     public E02CZ10TZigbee()
     {
         TimeFrom1970 = true;
-        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(22, TuyaType.Enum))));
-        Add(new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(2, TuyaType.Enum)) { Unit = "°C", Divisor = 10 });
-        Add(new ZigbeeReading(StateNames.Humidity, "Humidity", new TuyaDatapoint(3, TuyaType.Enum)) { Unit = "%" });
-        Add(new ZigbeeReading("carbonDioxideLevel", "CO2", new TuyaDatapoint(4, TuyaType.Enum)) { Unit = "ppm" });
+        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(22, TuyaType.Number))));
+        Add(new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(2, TuyaType.Number)) { Unit = "°C", Divisor = 10 });
+        Add(new ZigbeeReading(StateNames.Humidity, "Humidity", new TuyaDatapoint(3, TuyaType.Number)) { Unit = "%" });
+        Add(new ZigbeeReading("carbonDioxideLevel", "CO2", new TuyaDatapoint(4, TuyaType.Number)) { Unit = "ppm" });
         Add(new ZigbeeReading("chargeStatus", "Charge status", new TuyaDatapoint(103, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "None", [1] = "Charging" } });
         Add(new ZigbeeDetection("co2Alarm", "Co2 alarm", new TuyaDatapoint(107, TuyaType.Bool)));
         Customize();

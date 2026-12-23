@@ -125,8 +125,8 @@ public partial class ZYM100_24GV3Zigbee : ZigbeePart
     public ZYM100_24GV3Zigbee()
     {
         Add(new ZigbeeReading("state", "State", new TuyaDatapoint(1, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "None", [1] = "Presence", [2] = "Move", [3] = "None", [4] = "None", [5] = "None", [6] = "None", [7] = "None", [8] = "None", [9] = "None" } });
-        Add(new ZigbeeReading("distance", "Distance", new TuyaDatapoint(9, TuyaType.Enum)) { Unit = "m", Divisor = 10 });
-        Add(new ZigbeeReading(StateNames.Illuminance, "Illuminance", new TuyaDatapoint(103, TuyaType.Enum)) { Unit = "lx" });
+        Add(new ZigbeeReading("distance", "Distance", new TuyaDatapoint(9, TuyaType.Number)) { Unit = "m", Divisor = 10 });
+        Add(new ZigbeeReading(StateNames.Illuminance, "Illuminance", new TuyaDatapoint(103, TuyaType.Number)) { Unit = "lx" });
         Customize();
     }
 

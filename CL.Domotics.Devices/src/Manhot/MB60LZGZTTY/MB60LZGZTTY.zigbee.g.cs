@@ -99,7 +99,7 @@ public partial class MB60LZGZTTYZigbee : ZigbeePart
     public MB60LZGZTTYZigbee()
     {
         Add(new ZigbeeCover(new TuyaDatapoint(9, TuyaType.Number)) { Command = new TuyaDatapoint(1, TuyaType.Enum), IsInverted = true });
-        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(13, TuyaType.Enum))));
+        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(13, TuyaType.Number))));
         Customize();
     }
 

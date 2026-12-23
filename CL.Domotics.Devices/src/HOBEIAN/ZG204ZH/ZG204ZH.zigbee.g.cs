@@ -162,11 +162,11 @@ public partial class ZG204ZHZigbee : ZigbeePart
     /// <summary>Describes it.</summary>
     public ZG204ZHZigbee()
     {
-        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(110, TuyaType.Enum))));
+        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(110, TuyaType.Number))));
         Add(new ZigbeeReading("motionState", "Motion state", new TuyaDatapoint(103, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "None", [1] = "Large", [2] = "Small", [3] = "Static" } });
-        Add(new ZigbeeReading(StateNames.Illuminance, "Illuminance", new TuyaDatapoint(106, TuyaType.Enum)) { Unit = "lx" });
-        Add(new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(111, TuyaType.Enum)) { Unit = "°C", Divisor = 10 });
-        Add(new ZigbeeReading(StateNames.Humidity, "Humidity", new TuyaDatapoint(101, TuyaType.Enum)) { Unit = "%" });
+        Add(new ZigbeeReading(StateNames.Illuminance, "Illuminance", new TuyaDatapoint(106, TuyaType.Number)) { Unit = "lx" });
+        Add(new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(111, TuyaType.Number)) { Unit = "°C", Divisor = 10 });
+        Add(new ZigbeeReading(StateNames.Humidity, "Humidity", new TuyaDatapoint(101, TuyaType.Number)) { Unit = "%" });
         Add(new ZigbeeDetection(StateNames.Motion, "Presence", new TuyaDatapoint(1, TuyaType.Enum)));
         Customize();
     }

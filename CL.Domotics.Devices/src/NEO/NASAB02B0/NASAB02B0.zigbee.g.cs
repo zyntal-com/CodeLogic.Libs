@@ -156,8 +156,8 @@ public partial class NASAB02B0Zigbee : ZigbeePart
     public NASAB02B0Zigbee()
     {
         Add(new ZigbeeBattery(null, new ZigbeeDetection(StateNames.BatteryLow, "Battery low", new TuyaDatapoint(101, TuyaType.Enum), 3)));
-        Add(new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(105, TuyaType.Enum)) { Unit = "°C", Divisor = 10 });
-        Add(new ZigbeeReading(StateNames.Humidity, "Humidity", new TuyaDatapoint(106, TuyaType.Enum)) { Unit = "%" });
+        Add(new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(105, TuyaType.Number)) { Unit = "°C", Divisor = 10 });
+        Add(new ZigbeeReading(StateNames.Humidity, "Humidity", new TuyaDatapoint(106, TuyaType.Number)) { Unit = "%" });
         Add(new ZigbeeReading("powerType", "Power type", new TuyaDatapoint(101, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "Battery full", [1] = "Battery high", [2] = "Battery medium", [3] = "Battery low", [4] = "Usb" } });
         Customize();
     }

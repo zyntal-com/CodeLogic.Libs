@@ -102,7 +102,7 @@ public partial class RD24G01Zigbee : ZigbeePart
     public RD24G01Zigbee()
     {
         Add(new ZigbeeReading("presenceState", "Presence state", new TuyaDatapoint(1, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "None", [1] = "Motion", [2] = "Stationary" } });
-        Add(new ZigbeeReading("targetDistanceClosest", "Target distance closest", new TuyaDatapoint(9, TuyaType.Enum)) { Unit = "m", Divisor = 100 });
+        Add(new ZigbeeReading("targetDistanceClosest", "Target distance closest", new TuyaDatapoint(9, TuyaType.Number)) { Unit = "m", Divisor = 100 });
         Customize();
     }
 

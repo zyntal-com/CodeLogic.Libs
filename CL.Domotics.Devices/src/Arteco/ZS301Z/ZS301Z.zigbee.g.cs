@@ -83,10 +83,10 @@ public partial class ZS301ZZigbee : ZigbeePart
     public ZS301ZZigbee()
     {
         Add(new ZigbeeReading("batteryState", "Battery state", new TuyaDatapoint(14, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "Low", [1] = "Middle", [2] = "High" } });
-        Add(new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(5, TuyaType.Enum)) { Unit = "°C", Divisor = 10 });
-        Add(new ZigbeeReading("soilMoisture", "Soil moisture", new TuyaDatapoint(3, TuyaType.Enum)) { Unit = "%" });
-        Add(new ZigbeeReading(StateNames.Humidity, "Humidity", new TuyaDatapoint(101, TuyaType.Enum)) { Unit = "%" });
-        Add(new ZigbeeReading(StateNames.Illuminance, "Illuminance", new TuyaDatapoint(102, TuyaType.Enum)) { Unit = "lx" });
+        Add(new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(5, TuyaType.Number)) { Unit = "°C", Divisor = 10 });
+        Add(new ZigbeeReading("soilMoisture", "Soil moisture", new TuyaDatapoint(3, TuyaType.Number)) { Unit = "%" });
+        Add(new ZigbeeReading(StateNames.Humidity, "Humidity", new TuyaDatapoint(101, TuyaType.Number)) { Unit = "%" });
+        Add(new ZigbeeReading(StateNames.Illuminance, "Illuminance", new TuyaDatapoint(102, TuyaType.Number)) { Unit = "lx" });
         Customize();
     }
 

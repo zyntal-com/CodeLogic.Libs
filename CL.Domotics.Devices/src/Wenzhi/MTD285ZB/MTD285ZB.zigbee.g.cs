@@ -366,11 +366,11 @@ public partial class MTD285ZBZigbee : ZigbeePart
     public MTD285ZBZigbee()
     {
         Add(new ZigbeeReading("state", "State", new TuyaDatapoint(1, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "None", [1] = "Presence", [2] = "Move", [3] = "Move", [4] = "Move", [5] = "Move", [6] = "Move", [7] = "Move", [8] = "Move", [9] = "Move" } });
-        Add(new ZigbeeReading(StateNames.Illuminance, "Illuminance", new TuyaDatapoint(125, TuyaType.Enum)) { Unit = "lx" });
-        Add(new ZigbeeReading("targetDistance", "Target distance", new TuyaDatapoint(9, TuyaType.Enum)) { Unit = "m", Divisor = 10 });
-        Add(new ZigbeeReading("nearestTargetGate", "Nearest target gate", new TuyaDatapoint(115, TuyaType.Enum)));
-        Add(new ZigbeeReading("targetCountdown", "Target countdown", new TuyaDatapoint(116, TuyaType.Enum)) { Unit = "s" });
-        Add(new ZigbeeReading("targetVelocity", "Target velocity", new TuyaDatapoint(117, TuyaType.Enum)) { Unit = "m/s", Divisor = 100 });
+        Add(new ZigbeeReading(StateNames.Illuminance, "Illuminance", new TuyaDatapoint(125, TuyaType.Number)) { Unit = "lx" });
+        Add(new ZigbeeReading("targetDistance", "Target distance", new TuyaDatapoint(9, TuyaType.Number)) { Unit = "m", Divisor = 10 });
+        Add(new ZigbeeReading("nearestTargetGate", "Nearest target gate", new TuyaDatapoint(115, TuyaType.Number)));
+        Add(new ZigbeeReading("targetCountdown", "Target countdown", new TuyaDatapoint(116, TuyaType.Number)) { Unit = "s" });
+        Add(new ZigbeeReading("targetVelocity", "Target velocity", new TuyaDatapoint(117, TuyaType.Number)) { Unit = "m/s", Divisor = 100 });
         Add(new ZigbeeReading("noiseCollectStatus", "Noise collect status", new TuyaDatapoint(123, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "Start", [1] = "Ongoing", [2] = "Complete" } });
         Add(new ZigbeeDetection(StateNames.Motion, "Presence", new TuyaDatapoint(1, TuyaType.Enum), 0) { IsInverted = true });
         Customize();

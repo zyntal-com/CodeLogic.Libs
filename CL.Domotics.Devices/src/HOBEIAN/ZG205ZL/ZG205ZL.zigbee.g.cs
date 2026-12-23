@@ -169,7 +169,7 @@ public partial class ZG205ZLZigbee : ZigbeePart
     public ZG205ZLZigbee()
     {
         Add(new ZigbeeReading("motionState", "Motion state", new TuyaDatapoint(11, TuyaType.Number)) { Options = new Dictionary<long, string> { [0] = "None", [1] = "Large", [2] = "Small" } });
-        Add(new ZigbeeReading(StateNames.Illuminance, "Illuminance", new TuyaDatapoint(20, TuyaType.Enum)) { Unit = "lx" });
+        Add(new ZigbeeReading(StateNames.Illuminance, "Illuminance", new TuyaDatapoint(20, TuyaType.Number)) { Unit = "lx" });
         Add(new ZigbeeDetection(StateNames.Motion, "Presence", new TuyaDatapoint(1, TuyaType.Enum)));
         Customize();
     }

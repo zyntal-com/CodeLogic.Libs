@@ -150,9 +150,9 @@ public partial class D1ZZigbee : ZigbeePart
         Quirks = new() { IsDimmer = false };
         Add(new ZigbeeSwitch(new TuyaDatapoint(16, TuyaType.Bool)));
         Add(new ZigbeeReading("status", "Status", new TuyaDatapoint(127, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "Off", [1] = "Consumption", [2] = "Production" } });
-        Add(new ZigbeeReading(StateNames.Energy, "Energy", new TuyaDatapoint(1, TuyaType.Enum)) { Unit = "kWh", Divisor = 100 });
-        Add(new ZigbeeReading("deviceTemperature", "Device temperature", new TuyaDatapoint(103, TuyaType.Enum)) { Unit = "°C" });
-        Add(new ZigbeeReading("energyBalance", "Energy balance", new TuyaDatapoint(13, TuyaType.Enum)) { Unit = "kWh", Divisor = 100 });
+        Add(new ZigbeeReading(StateNames.Energy, "Energy", new TuyaDatapoint(1, TuyaType.Number)) { Unit = "kWh", Divisor = 100 });
+        Add(new ZigbeeReading("deviceTemperature", "Device temperature", new TuyaDatapoint(103, TuyaType.Number)) { Unit = "°C" });
+        Add(new ZigbeeReading("energyBalance", "Energy balance", new TuyaDatapoint(13, TuyaType.Number)) { Unit = "kWh", Divisor = 100 });
         Customize();
     }
 

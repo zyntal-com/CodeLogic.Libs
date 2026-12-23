@@ -121,7 +121,7 @@ public partial class TS0301Cover2Zigbee : ZigbeePart
     public TS0301Cover2Zigbee()
     {
         Add(new ZigbeeCover(new TuyaDatapoint(9, TuyaType.Number)) { Command = new TuyaDatapoint(1, TuyaType.Enum) });
-        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(13, TuyaType.Enum))));
+        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(13, TuyaType.Number))));
         Add(new ZigbeeReading("motorState", "Motor state", new TuyaDatapoint(3, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "Opening", [1] = "Closing", [2] = "Stopped" } });
         Customize();
     }

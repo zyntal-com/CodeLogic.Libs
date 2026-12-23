@@ -16,6 +16,7 @@ public static class ZemismartDevices
         KES606USL4.Entry,
         LXN56SS27LX1_1.Entry,
         LXZB12A.Entry,
+        SDM01_1Z1.Entry,
         SDM01_3Z1.Entry,
         SDM02_2Z1.Entry,
         SPM01_1Z2.Entry,

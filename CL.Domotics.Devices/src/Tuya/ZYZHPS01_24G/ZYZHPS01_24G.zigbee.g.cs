@@ -154,8 +154,8 @@ public partial class ZYZHPS01_24GZigbee : ZigbeePart
     /// <summary>Describes it.</summary>
     public ZYZHPS01_24GZigbee()
     {
-        Add(new ZigbeeReading(StateNames.Illuminance, "Illuminance", new TuyaDatapoint(12, TuyaType.Enum)) { Unit = "lx" });
-        Add(new ZigbeeReading("disCurrent", "Dis current", new TuyaDatapoint(102, TuyaType.Enum)) { Unit = "cm" });
+        Add(new ZigbeeReading(StateNames.Illuminance, "Illuminance", new TuyaDatapoint(12, TuyaType.Number)) { Unit = "lx" });
+        Add(new ZigbeeReading("disCurrent", "Dis current", new TuyaDatapoint(102, TuyaType.Number)) { Unit = "cm" });
         Add(new ZigbeeDetection(StateNames.Motion, "Presence", new TuyaDatapoint(101, TuyaType.Enum), 0));
         Customize();
     }

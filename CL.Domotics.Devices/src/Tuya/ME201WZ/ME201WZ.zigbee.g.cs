@@ -110,11 +110,11 @@ public partial class ME201WZZigbee : ZigbeePart
     public ME201WZZigbee()
     {
         Add(new ZigbeeReading("liquidState", "Liquid state", new TuyaDatapoint(1, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "Normal", [1] = "Low", [2] = "High" } });
-        Add(new ZigbeeReading("liquidLevelPercent", "Liquid level percent", new TuyaDatapoint(22, TuyaType.Enum)) { Unit = "%" });
-        Add(new ZigbeeReading("liquidDepth", "Liquid depth", new TuyaDatapoint(2, TuyaType.Enum)) { Unit = "m", Divisor = 100 });
-        Add(new ZigbeeReading(StateNames.Voltage, "Voltage", new TuyaDatapoint(5, TuyaType.Enum)) { Unit = "V", Divisor = 10 });
-        Add(new ZigbeeReading("liquidDepthMax", "Liquid depth max", new TuyaDatapoint(21, TuyaType.Enum)) { Unit = "m", Divisor = 100 });
-        Add(new ZigbeeReading("installationHeight", "Installation height", new TuyaDatapoint(19, TuyaType.Enum)) { Unit = "m", Divisor = 100 });
+        Add(new ZigbeeReading("liquidLevelPercent", "Liquid level percent", new TuyaDatapoint(22, TuyaType.Number)) { Unit = "%" });
+        Add(new ZigbeeReading("liquidDepth", "Liquid depth", new TuyaDatapoint(2, TuyaType.Number)) { Unit = "m", Divisor = 100 });
+        Add(new ZigbeeReading(StateNames.Voltage, "Voltage", new TuyaDatapoint(5, TuyaType.Number)) { Unit = "V", Divisor = 10 });
+        Add(new ZigbeeReading("liquidDepthMax", "Liquid depth max", new TuyaDatapoint(21, TuyaType.Number)) { Unit = "m", Divisor = 100 });
+        Add(new ZigbeeReading("installationHeight", "Installation height", new TuyaDatapoint(19, TuyaType.Number)) { Unit = "m", Divisor = 100 });
         Customize();
     }
 

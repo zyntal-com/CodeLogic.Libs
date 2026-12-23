@@ -26,8 +26,10 @@ public static class BoschDevices
         BTHRA.Entry,
         BTHRM.Entry,
         BTHRM230Z.Entry,
+        ISWZDL1WP11G.Entry,
         ISWZPR1WP13.Entry,
         Model8750001213.Entry,
         RADIONTriTechZB.Entry,
+        RFMSZBMS.Entry,
     ];
 }

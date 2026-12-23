@@ -73,7 +73,7 @@ public partial class TS0049Zigbee : ZigbeePart
     {
         Quirks = new() { IsDimmer = false };
         Add(new ZigbeeSwitch(new TuyaDatapoint(101, TuyaType.Bool)));
-        Add(new ZigbeeReading("errorStatus", "Error status", new TuyaDatapoint(26, TuyaType.Enum)));
+        Add(new ZigbeeReading("errorStatus", "Error status", new TuyaDatapoint(26, TuyaType.Number)));
         Add(new ZigbeeReading("batteryState", "Battery state", new TuyaDatapoint(115, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "Low", [1] = "Medium", [2] = "High" } });
         Customize();
     }

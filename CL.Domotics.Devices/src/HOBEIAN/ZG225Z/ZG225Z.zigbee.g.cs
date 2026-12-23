@@ -79,7 +79,7 @@ public partial class ZG225ZZigbee : ZigbeePart
     /// <summary>Describes it.</summary>
     public ZG225ZZigbee()
     {
-        Add(new ZigbeeReading("gasValue", "Gas value", new TuyaDatapoint(2, TuyaType.Enum)) { Unit = "ppm" });
+        Add(new ZigbeeReading("gasValue", "Gas value", new TuyaDatapoint(2, TuyaType.Number)) { Unit = "ppm" });
         Add(new ZigbeeDetection("gas", "Gas", new TuyaDatapoint(1, TuyaType.Enum), 0));
         Customize();
     }

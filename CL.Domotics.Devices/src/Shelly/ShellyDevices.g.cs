@@ -8,7 +8,13 @@ public static class ShellyDevices
     /// <summary>All of them.</summary>
     public static IReadOnlyList<DeviceEntry> All { get; } =
     [
+        BLUDistance.Entry,
         BLUInkbirdIAMT1.Entry,
+        FilPilote.Entry,
+        I4Mini.Entry,
+        PlugC.Entry,
+        PlugCPM.Entry,
+        PowerStripUS.Entry,
         S4DM0010WW.Entry,
         S4DM0A101WWL.Entry,
         S4EM001PXCEU16.Entry,

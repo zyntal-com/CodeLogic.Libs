@@ -188,9 +188,9 @@ public partial class TS0601ThermostatZigbee : ZigbeePart
         Add(new ZigbeeSwitch(new TuyaDatapoint(20, TuyaType.Bool), 1, 0, 1));
         Add(new ZigbeeSwitch(new TuyaDatapoint(116, TuyaType.Bool), 1, 0, 2));
         Add(new ZigbeeSwitch(new TuyaDatapoint(4, TuyaType.Enum), 0, 1, 3));
-        Add(new ZigbeeThermostat(new TuyaDatapoint(2, TuyaType.Number), 10) { Measured = new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(3, TuyaType.Enum)) { Unit = "°C", Divisor = 10 }, Min = 5, Max = 35, Mode = new TuyaDatapoint(106, TuyaType.Enum), Modes = new Dictionary<long, string> { [0] = "Auto", [1] = "Heat", [2] = "Off" } });
+        Add(new ZigbeeThermostat(new TuyaDatapoint(2, TuyaType.Number), 10) { Measured = new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(3, TuyaType.Number)) { Unit = "°C", Divisor = 10 }, Min = 5, Max = 35, Mode = new TuyaDatapoint(106, TuyaType.Enum), Modes = new Dictionary<long, string> { [0] = "Auto", [1] = "Heat", [2] = "Off" } });
         Add(new ZigbeeBattery(null, new ZigbeeDetection(StateNames.BatteryLow, "Battery low", new TuyaDatapoint(110, TuyaType.Bool), 1)));
-        Add(new ZigbeeReading("position", "Position", new TuyaDatapoint(109, TuyaType.Enum)) { Unit = "%" });
+        Add(new ZigbeeReading("position", "Position", new TuyaDatapoint(109, TuyaType.Number)) { Unit = "%" });
         Add(new ZigbeeReading("runningState", "Running state", new TuyaDatapoint(109, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "Idle", [1] = "Heat", [2] = "Heat", [3] = "Heat", [4] = "Heat", [5] = "Heat", [6] = "Heat", [7] = "Heat", [8] = "Heat", [9] = "Heat" } });
         Add(new ZigbeeDetection("windowOpen", "Window open", new TuyaDatapoint(115, TuyaType.Bool)));
         Customize();

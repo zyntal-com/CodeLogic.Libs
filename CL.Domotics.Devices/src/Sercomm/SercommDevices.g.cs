@@ -22,6 +22,7 @@ public static class SercommDevices
         SZESW02.Entry,
         SZESW02NCZ3.Entry,
         SZPIR04N.Entry,
+        SZWTD02NSF.Entry,
         SZWTD03.Entry,
         XHS2SE.Entry,
     ];

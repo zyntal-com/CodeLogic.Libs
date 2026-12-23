@@ -36,6 +36,7 @@ public partial class BLEYL01Info : DeviceInfo
         Description = "Smart WiFi Zigbee chlorine meter";
         Category = DeviceCategory.Sensors;
         AlsoSoldAs = ["Tuya YY-1099L"];
+        Notes = ["Zigbee2MQTT can do more with it than this library: ph."];
         Source = Sources.ZigbeeHerdsman("tuya.ts");
         Status = DeviceClassStatus.Generated;
     }
@@ -160,14 +161,13 @@ public partial class BLEYL01Zigbee : TuyaPart
     public BLEYL01Zigbee()
     {
         QueryWhenAnnounced = true;
-        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(7, TuyaType.Enum))));
-        Add(new ZigbeeReading("tds", "Tds", new TuyaDatapoint(1, TuyaType.Enum)) { Unit = "ppm" });
-        Add(new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(2, TuyaType.Enum)) { Unit = "°C", Divisor = 10 });
-        Add(new ZigbeeReading("ph", "Ph", new TuyaDatapoint(10, TuyaType.Enum)) { Unit = "pH", Divisor = 10 });
-        Add(new ZigbeeReading("ec", "Ec", new TuyaDatapoint(11, TuyaType.Enum)) { Unit = "µS/cm" });
-        Add(new ZigbeeReading("orp", "Orp", new TuyaDatapoint(101, TuyaType.Enum)) { Unit = "mV" });
-        Add(new ZigbeeReading("freeChlorine", "Free chlorine", new TuyaDatapoint(102, TuyaType.Enum)) { Unit = "mg/L", Divisor = 10 });
-        Add(new ZigbeeReading("salinity", "Salinity", new TuyaDatapoint(117, TuyaType.Enum)) { Unit = "ppm" });
+        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(7, TuyaType.Number))));
+        Add(new ZigbeeReading("tds", "Tds", new TuyaDatapoint(1, TuyaType.Number)) { Unit = "ppm" });
+        Add(new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(2, TuyaType.Number)) { Unit = "°C", Divisor = 10 });
+        Add(new ZigbeeReading("ec", "Ec", new TuyaDatapoint(11, TuyaType.Number)) { Unit = "µS/cm" });
+        Add(new ZigbeeReading("orp", "Orp", new TuyaDatapoint(101, TuyaType.Number)) { Unit = "mV" });
+        Add(new ZigbeeReading("freeChlorine", "Free chlorine", new TuyaDatapoint(102, TuyaType.Number)) { Unit = "mg/L", Divisor = 10 });
+        Add(new ZigbeeReading("salinity", "Salinity", new TuyaDatapoint(117, TuyaType.Number)) { Unit = "ppm" });
         Customize();
     }
 

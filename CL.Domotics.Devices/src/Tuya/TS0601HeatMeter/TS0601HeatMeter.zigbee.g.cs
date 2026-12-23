@@ -79,11 +79,11 @@ public partial class TS0601HeatMeterZigbee : ZigbeePart
     /// <summary>Describes it.</summary>
     public TS0601HeatMeterZigbee()
     {
-        Add(new ZigbeeReading("waterConsumed", "Water consumed", new TuyaDatapoint(1, TuyaType.Enum)) { Unit = "m³", Divisor = 1000 });
-        Add(new ZigbeeReading("cumulativeHeat", "Cumulative heat", new TuyaDatapoint(8, TuyaType.Enum)) { Unit = "kWh", Divisor = 100 });
-        Add(new ZigbeeReading("inletWaterTemperature", "Inlet water temperature", new TuyaDatapoint(21, TuyaType.Enum)) { Unit = "°C", Divisor = 100 });
-        Add(new ZigbeeReading("outletWaterTemperature", "Outlet water temperature", new TuyaDatapoint(22, TuyaType.Enum)) { Unit = "°C", Divisor = 100 });
-        Add(new ZigbeeReading("batteryVoltage", "Voltage", new TuyaDatapoint(24, TuyaType.Enum)) { Unit = "mV", Divisor = 0.1 });
+        Add(new ZigbeeReading("waterConsumed", "Water consumed", new TuyaDatapoint(1, TuyaType.Number)) { Unit = "m³", Divisor = 1000 });
+        Add(new ZigbeeReading("cumulativeHeat", "Cumulative heat", new TuyaDatapoint(8, TuyaType.Number)) { Unit = "kWh", Divisor = 100 });
+        Add(new ZigbeeReading("inletWaterTemperature", "Inlet water temperature", new TuyaDatapoint(21, TuyaType.Number)) { Unit = "°C", Divisor = 100 });
+        Add(new ZigbeeReading("outletWaterTemperature", "Outlet water temperature", new TuyaDatapoint(22, TuyaType.Number)) { Unit = "°C", Divisor = 100 });
+        Add(new ZigbeeReading("batteryVoltage", "Voltage", new TuyaDatapoint(24, TuyaType.Number)) { Unit = "mV", Divisor = 0.1 });
         Customize();
     }
 

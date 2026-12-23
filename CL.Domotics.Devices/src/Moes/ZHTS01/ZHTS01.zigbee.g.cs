@@ -209,9 +209,9 @@ public partial class ZHTS01Zigbee : TuyaPart
     public ZHTS01Zigbee()
     {
         TimeFrom1970 = true;
-        Add(new ZigbeeThermostat(new TuyaDatapoint(111, TuyaType.Number), 10) { Measured = new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(117, TuyaType.Enum)) { Unit = "°C", Divisor = 10 }, Min = 5, Max = 35 });
+        Add(new ZigbeeThermostat(new TuyaDatapoint(111, TuyaType.Number), 10) { Measured = new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(117, TuyaType.Number)) { Unit = "°C", Divisor = 10 }, Min = 5, Max = 35 });
         Add(new ZigbeeReading("runningState", "Running state", new TuyaDatapoint(47, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "Heat", [1] = "Idle" } });
-        Add(new ZigbeeReading("floorTemperature", "Floor temperature", new TuyaDatapoint(101, TuyaType.Enum)) { Unit = "°C", Divisor = 10 });
+        Add(new ZigbeeReading("floorTemperature", "Floor temperature", new TuyaDatapoint(101, TuyaType.Number)) { Unit = "°C", Divisor = 10 });
         Add(new ZigbeeReading("faultAlarm", "Fault alarm", new TuyaDatapoint(20, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "None", [1] = "E1", [2] = "E2", [3] = "E1 e2", [4] = "E3", [5] = "E1 e3", [6] = "E2 e3", [7] = "E1 e2 e3", [8] = "None", [9] = "E1" } });
         Customize();
     }

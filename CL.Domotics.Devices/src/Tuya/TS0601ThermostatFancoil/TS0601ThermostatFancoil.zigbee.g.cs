@@ -101,9 +101,9 @@ public partial class TS0601ThermostatFancoilZigbee : ZigbeePart
     /// <summary>Describes it.</summary>
     public TS0601ThermostatFancoilZigbee()
     {
-        Add(new ZigbeeThermostat(new TuyaDatapoint(16, TuyaType.Number), 1) { Measured = new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(24, TuyaType.Enum)) { Unit = "°C", Divisor = 10 }, Min = 10, Max = 35, Mode = new TuyaDatapoint(2, TuyaType.Enum), Modes = new Dictionary<long, string> { [0] = "Fan only", [1] = "Cool", [2] = "Dry", [3] = "Heat", [4] = "Auto", [5] = "Emergency heating" } });
+        Add(new ZigbeeThermostat(new TuyaDatapoint(16, TuyaType.Number), 1) { Measured = new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(24, TuyaType.Number)) { Unit = "°C", Divisor = 10 }, Min = 10, Max = 35, Mode = new TuyaDatapoint(2, TuyaType.Enum), Modes = new Dictionary<long, string> { [0] = "Fan only", [1] = "Cool", [2] = "Dry", [3] = "Heat", [4] = "Auto", [5] = "Emergency heating" } });
         Add(new ZigbeeBattery(null, new ZigbeeDetection(StateNames.BatteryLow, "Battery low", new TuyaDatapoint(35, TuyaType.Enum), 0)));
-        Add(new ZigbeeReading("error", "Error", new TuyaDatapoint(45, TuyaType.Enum)));
+        Add(new ZigbeeReading("error", "Error", new TuyaDatapoint(45, TuyaType.Number)));
         Customize();
     }
 

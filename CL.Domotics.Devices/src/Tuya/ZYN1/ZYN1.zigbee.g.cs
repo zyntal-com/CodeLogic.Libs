@@ -145,7 +145,7 @@ public partial class ZYN1Zigbee : ZigbeePart
     /// <summary>Describes it.</summary>
     public ZYN1Zigbee()
     {
-        Add(new ZigbeeReading("noise", "Noise", new TuyaDatapoint(1, TuyaType.Enum)) { Unit = "dB" });
+        Add(new ZigbeeReading("noise", "Noise", new TuyaDatapoint(1, TuyaType.Number)) { Unit = "dB" });
         Add(new ZigbeeReading("noiseStatus", "Noise status", new TuyaDatapoint(8, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "No noise", [1] = "Noise normal", [2] = "Noise" } });
         Add(new ZigbeeReading("noiseState", "Noise state", new TuyaDatapoint(101, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "Noise", [1] = "No noise", [2] = "Noise 2min", [3] = "Noise 5min", [4] = "No noise 2min", [5] = "No noise 5min", [6] = "No noise 10min", [7] = "Noise normal", [8] = "Noise normal 2min", [9] = "Noise normal 5min" } });
         Customize();

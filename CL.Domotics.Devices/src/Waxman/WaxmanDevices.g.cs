@@ -8,6 +8,7 @@ public static class WaxmanDevices
     /// <summary>All of them.</summary>
     public static IReadOnlyList<DeviceEntry> All { get; } =
     [
+        HouseWaterValveMDL8810300L.Entry,
         Model8840100H.Entry,
         Model8850100.Entry,
     ];

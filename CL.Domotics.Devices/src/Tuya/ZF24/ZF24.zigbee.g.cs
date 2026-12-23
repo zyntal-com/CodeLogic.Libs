@@ -157,8 +157,8 @@ public partial class ZF24Zigbee : ZigbeePart
     /// <summary>Describes it.</summary>
     public ZF24Zigbee()
     {
-        Add(new ZigbeeReading("distance", "Distance", new TuyaDatapoint(9, TuyaType.Enum)) { Unit = "m", Divisor = 100 });
-        Add(new ZigbeeReading(StateNames.Illuminance, "Illuminance", new TuyaDatapoint(102, TuyaType.Enum)) { Unit = "lx" });
+        Add(new ZigbeeReading("distance", "Distance", new TuyaDatapoint(9, TuyaType.Number)) { Unit = "m", Divisor = 100 });
+        Add(new ZigbeeReading(StateNames.Illuminance, "Illuminance", new TuyaDatapoint(102, TuyaType.Number)) { Unit = "lx" });
         Add(new ZigbeeDetection(StateNames.Motion, "Presence", new TuyaDatapoint(1, TuyaType.Enum)));
         Customize();
     }

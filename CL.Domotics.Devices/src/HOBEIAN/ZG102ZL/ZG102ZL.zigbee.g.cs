@@ -71,8 +71,8 @@ public partial class ZG102ZLZigbee : ZigbeePart
     /// <summary>Describes it.</summary>
     public ZG102ZLZigbee()
     {
-        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(2, TuyaType.Enum))));
-        Add(new ZigbeeReading(StateNames.Illuminance, "Illuminance", new TuyaDatapoint(101, TuyaType.Enum)) { Unit = "lx" });
+        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(2, TuyaType.Number))));
+        Add(new ZigbeeReading(StateNames.Illuminance, "Illuminance", new TuyaDatapoint(101, TuyaType.Number)) { Unit = "lx" });
         Add(new ZigbeeDetection(StateNames.Door, "Door", new TuyaDatapoint(1, TuyaType.Enum), 0));
         Customize();
     }

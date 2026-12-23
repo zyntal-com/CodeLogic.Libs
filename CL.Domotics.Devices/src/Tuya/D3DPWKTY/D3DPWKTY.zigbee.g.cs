@@ -43,7 +43,7 @@ public partial class D3DPWKTYZigbee : ZigbeePart
     /// <summary>Describes it.</summary>
     public D3DPWKTYZigbee()
     {
-        Add(new ZigbeeThermostat(new TuyaDatapoint(2, TuyaType.Number), 10) { Measured = new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(3, TuyaType.Enum)) { Unit = "°C", Divisor = 10 }, Min = 5, Max = 30, Mode = new TuyaDatapoint(4, TuyaType.Enum), Modes = new Dictionary<long, string> { [0] = "Auto", [2] = "Heat" } });
+        Add(new ZigbeeThermostat(new TuyaDatapoint(2, TuyaType.Number), 10) { Measured = new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(3, TuyaType.Number)) { Unit = "°C", Divisor = 10 }, Min = 5, Max = 30, Mode = new TuyaDatapoint(4, TuyaType.Enum), Modes = new Dictionary<long, string> { [0] = "Auto", [2] = "Heat" } });
         Add(new ZigbeeReading("runningState", "Running state", new TuyaDatapoint(109, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "Idle", [1] = "Heat", [2] = "Heat", [3] = "Heat", [4] = "Heat", [5] = "Heat", [6] = "Heat", [7] = "Heat", [8] = "Heat", [9] = "Heat" } });
         Customize();
     }

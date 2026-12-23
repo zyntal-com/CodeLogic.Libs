@@ -121,9 +121,9 @@ public partial class B08LRTZ10TZigbee : ZigbeePart
     /// <summary>Describes it.</summary>
     public B08LRTZ10TZigbee()
     {
-        Add(new ZigbeeReading(StateNames.Illuminance, "Illuminance", new TuyaDatapoint(101, TuyaType.Enum)) { Unit = "lx" });
-        Add(new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(22, TuyaType.Enum)) { Unit = "°C", Divisor = 10 });
-        Add(new ZigbeeReading(StateNames.Humidity, "Humidity", new TuyaDatapoint(23, TuyaType.Enum)) { Unit = "%" });
+        Add(new ZigbeeReading(StateNames.Illuminance, "Illuminance", new TuyaDatapoint(101, TuyaType.Number)) { Unit = "lx" });
+        Add(new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(22, TuyaType.Number)) { Unit = "°C", Divisor = 10 });
+        Add(new ZigbeeReading(StateNames.Humidity, "Humidity", new TuyaDatapoint(23, TuyaType.Number)) { Unit = "%" });
         Add(new ZigbeeReading("scanResult", "Scan result", new TuyaDatapoint(8, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "Normal", [1] = "Scanning", [2] = "Scan success", [3] = "Scan failure", [4] = "Scan start" } });
         Add(new ZigbeeReading("batteryState", "Battery state", new TuyaDatapoint(108, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "Low", [1] = "Middle", [2] = "High" } });
         Add(new ZigbeeDetection(StateNames.Motion, "Presence", new TuyaDatapoint(1, TuyaType.Enum), 0));

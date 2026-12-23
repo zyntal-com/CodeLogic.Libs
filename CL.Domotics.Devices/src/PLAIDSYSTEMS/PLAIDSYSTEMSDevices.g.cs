@@ -8,6 +8,8 @@ public static class PLAIDSYSTEMSDevices
     /// <summary>All of them.</summary>
     public static IReadOnlyList<DeviceEntry> All { get; } =
     [
+        PSSPRZMS01.Entry,
+        PSSPRZMSSLP1.Entry,
         PSSPRZMSSLP3.Entry,
     ];
 }

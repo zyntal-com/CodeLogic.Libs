@@ -69,10 +69,10 @@ public partial class ZG103ZZigbee : ZigbeePart
     /// <summary>Describes it.</summary>
     public ZG103ZZigbee()
     {
-        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(105, TuyaType.Enum))));
-        Add(new ZigbeeReading("x", "Accel. X Component", new TuyaDatapoint(101, TuyaType.Enum)));
-        Add(new ZigbeeReading("y", "Accel. Y Component", new TuyaDatapoint(102, TuyaType.Enum)));
-        Add(new ZigbeeReading("z", "Accel. Z Component", new TuyaDatapoint(103, TuyaType.Enum)));
+        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(105, TuyaType.Number))));
+        Add(new ZigbeeReading("x", "Accel. X Component", new TuyaDatapoint(101, TuyaType.Number)));
+        Add(new ZigbeeReading("y", "Accel. Y Component", new TuyaDatapoint(102, TuyaType.Number)));
+        Add(new ZigbeeReading("z", "Accel. Z Component", new TuyaDatapoint(103, TuyaType.Number)));
         Add(new ZigbeeDetection("vibration", "Vibration", new TuyaDatapoint(1, TuyaType.Enum)));
         Add(new ZigbeeDetection("tilt", "Tilt", new TuyaDatapoint(7, TuyaType.Enum)));
         Customize();

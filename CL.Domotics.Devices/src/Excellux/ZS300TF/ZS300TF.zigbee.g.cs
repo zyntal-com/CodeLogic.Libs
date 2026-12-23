@@ -160,14 +160,14 @@ public partial class ZS300TFZigbee : ZigbeePart
     /// <summary>Describes it.</summary>
     public ZS300TFZigbee()
     {
-        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(15, TuyaType.Enum))));
+        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(15, TuyaType.Number))));
         Add(new ZigbeeReading("waterWarning", "Water warning", new TuyaDatapoint(111, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "None", [1] = "Alarm" } });
         Add(new ZigbeeReading("soilFertilityWarning", "Soil fertility warning", new TuyaDatapoint(116, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "None", [1] = "Low", [2] = "High" } });
-        Add(new ZigbeeReading("soilMoisture", "Soil moisture", new TuyaDatapoint(3, TuyaType.Enum)) { Unit = "%" });
-        Add(new ZigbeeReading("soilFertility", "Soil fertility", new TuyaDatapoint(112, TuyaType.Enum)) { Unit = "μS/cm" });
-        Add(new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(5, TuyaType.Enum)) { Unit = "°C", Divisor = 10 });
-        Add(new ZigbeeReading(StateNames.Humidity, "Humidity", new TuyaDatapoint(101, TuyaType.Enum)) { Unit = "%" });
-        Add(new ZigbeeReading(StateNames.Illuminance, "Illuminance", new TuyaDatapoint(102, TuyaType.Enum)) { Unit = "lx" });
+        Add(new ZigbeeReading("soilMoisture", "Soil moisture", new TuyaDatapoint(3, TuyaType.Number)) { Unit = "%" });
+        Add(new ZigbeeReading("soilFertility", "Soil fertility", new TuyaDatapoint(112, TuyaType.Number)) { Unit = "μS/cm" });
+        Add(new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(5, TuyaType.Number)) { Unit = "°C", Divisor = 10 });
+        Add(new ZigbeeReading(StateNames.Humidity, "Humidity", new TuyaDatapoint(101, TuyaType.Number)) { Unit = "%" });
+        Add(new ZigbeeReading(StateNames.Illuminance, "Illuminance", new TuyaDatapoint(102, TuyaType.Number)) { Unit = "lx" });
         Customize();
     }
 

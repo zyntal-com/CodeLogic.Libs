@@ -168,11 +168,11 @@ public partial class TE1ZZigbee : ZigbeePart
     /// <summary>Describes it.</summary>
     public TE1ZZigbee()
     {
-        Add(new ZigbeeThermostat(new TuyaDatapoint(50, TuyaType.Number), 10) { Measured = new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(16, TuyaType.Enum)) { Unit = "°C", Divisor = 10 }, Min = 5, Max = 35 });
+        Add(new ZigbeeThermostat(new TuyaDatapoint(50, TuyaType.Number), 10) { Measured = new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(16, TuyaType.Number)) { Unit = "°C", Divisor = 10 }, Min = 5, Max = 35 });
         Add(new ZigbeeReading("runningState", "Running state", new TuyaDatapoint(102, TuyaType.Bool)) { Options = new Dictionary<long, string> { [0] = "Idle", [1] = "Heat" } });
         Add(new ZigbeeReading("sensorMode", "Sensor mode", new TuyaDatapoint(116, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "IN", [1] = "OU", [2] = "AL" } });
-        Add(new ZigbeeReading("temperatureSensor", "Temperature sensor", new TuyaDatapoint(103, TuyaType.Enum)) { Unit = "°C", Divisor = 10 });
-        Add(new ZigbeeReading("errorStatus", "Error status", new TuyaDatapoint(130, TuyaType.Enum)));
+        Add(new ZigbeeReading("temperatureSensor", "Temperature sensor", new TuyaDatapoint(103, TuyaType.Number)) { Unit = "°C", Divisor = 10 });
+        Add(new ZigbeeReading("errorStatus", "Error status", new TuyaDatapoint(130, TuyaType.Number)));
         Customize();
     }
 

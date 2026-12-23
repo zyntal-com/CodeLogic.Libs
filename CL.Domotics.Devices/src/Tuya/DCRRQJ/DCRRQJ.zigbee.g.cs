@@ -43,8 +43,8 @@ public partial class DCRRQJZigbee : ZigbeePart
     /// <summary>Describes it.</summary>
     public DCRRQJZigbee()
     {
-        Add(new ZigbeeReading("gasValue", "Gas value", new TuyaDatapoint(2, TuyaType.Enum)) { Unit = "LEL %", Divisor = 1000 });
-        Add(new ZigbeeReading("carbonMonoxideLevel", "CO", new TuyaDatapoint(19, TuyaType.Enum)) { Unit = "ppm", Divisor = 100 });
+        Add(new ZigbeeReading("gasValue", "Gas value", new TuyaDatapoint(2, TuyaType.Number)) { Unit = "LEL %", Divisor = 1000 });
+        Add(new ZigbeeReading("carbonMonoxideLevel", "CO", new TuyaDatapoint(19, TuyaType.Number)) { Unit = "ppm", Divisor = 100 });
         Add(new ZigbeeDetection("gas", "Gas", new TuyaDatapoint(1, TuyaType.Enum), 0));
         Add(new ZigbeeDetection(StateNames.CarbonMonoxide, "Carbon monoxide", new TuyaDatapoint(18, TuyaType.Enum), 0));
         Customize();

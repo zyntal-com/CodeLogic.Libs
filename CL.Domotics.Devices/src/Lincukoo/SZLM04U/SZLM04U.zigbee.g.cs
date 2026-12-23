@@ -71,8 +71,8 @@ public partial class SZLM04UZigbee : ZigbeePart
     /// <summary>Describes it.</summary>
     public SZLM04UZigbee()
     {
-        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(4, TuyaType.Enum))));
-        Add(new ZigbeeReading(StateNames.Illuminance, "Illuminance", new TuyaDatapoint(101, TuyaType.Enum)) { Unit = "lx" });
+        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(4, TuyaType.Number))));
+        Add(new ZigbeeReading(StateNames.Illuminance, "Illuminance", new TuyaDatapoint(101, TuyaType.Number)) { Unit = "lx" });
         Add(new ZigbeeDetection(StateNames.Motion, "Occupancy", new TuyaDatapoint(1, TuyaType.Enum), 0));
         Add(new ZigbeeDetection("usbPower", "Usb power", new TuyaDatapoint(102, TuyaType.Bool)));
         Add(new ZigbeeDetection("switch", "Switch", new TuyaDatapoint(103, TuyaType.Bool)));

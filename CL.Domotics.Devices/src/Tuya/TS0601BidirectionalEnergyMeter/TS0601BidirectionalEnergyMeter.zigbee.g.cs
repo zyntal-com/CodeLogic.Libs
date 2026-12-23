@@ -44,8 +44,8 @@ public partial class TS0601BidirectionalEnergyMeterZigbee : ZigbeePart
     /// <summary>Describes it.</summary>
     public TS0601BidirectionalEnergyMeterZigbee()
     {
-        Add(new ZigbeeReading(StateNames.Energy, "Energy", new TuyaDatapoint(1, TuyaType.Enum)) { Unit = "kWh", Divisor = 100 });
-        Add(new ZigbeeReading("producedEnergy", "Produced energy", new TuyaDatapoint(2, TuyaType.Enum)) { Unit = "kWh", Divisor = 100 });
+        Add(new ZigbeeReading(StateNames.Energy, "Energy", new TuyaDatapoint(1, TuyaType.Number)) { Unit = "kWh", Divisor = 100 });
+        Add(new ZigbeeReading("producedEnergy", "Produced energy", new TuyaDatapoint(2, TuyaType.Number)) { Unit = "kWh", Divisor = 100 });
         Add(new ZigbeeReading("energyFlow", "Energy flow", new TuyaDatapoint(102, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "Consuming", [1] = "Producing" } });
         Customize();
     }

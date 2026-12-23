@@ -179,10 +179,10 @@ public partial class ZF24ProZigbee : ZigbeePart
     /// <summary>Describes it.</summary>
     public ZF24ProZigbee()
     {
-        Add(new ZigbeeReading("distance", "Distance", new TuyaDatapoint(9, TuyaType.Enum)) { Unit = "m", Divisor = 100 });
-        Add(new ZigbeeReading(StateNames.Illuminance, "Illuminance", new TuyaDatapoint(102, TuyaType.Enum)) { Unit = "lx" });
-        Add(new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(22, TuyaType.Enum)) { Unit = "°C", Divisor = 10 });
-        Add(new ZigbeeReading(StateNames.Humidity, "Humidity", new TuyaDatapoint(23, TuyaType.Enum)) { Unit = "%" });
+        Add(new ZigbeeReading("distance", "Distance", new TuyaDatapoint(9, TuyaType.Number)) { Unit = "m", Divisor = 100 });
+        Add(new ZigbeeReading(StateNames.Illuminance, "Illuminance", new TuyaDatapoint(102, TuyaType.Number)) { Unit = "lx" });
+        Add(new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(22, TuyaType.Number)) { Unit = "°C", Divisor = 10 });
+        Add(new ZigbeeReading(StateNames.Humidity, "Humidity", new TuyaDatapoint(23, TuyaType.Number)) { Unit = "%" });
         Add(new ZigbeeDetection(StateNames.Motion, "Presence", new TuyaDatapoint(1, TuyaType.Enum)));
         Customize();
     }

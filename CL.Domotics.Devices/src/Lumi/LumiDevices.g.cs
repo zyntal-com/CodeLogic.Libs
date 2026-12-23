@@ -9,5 +9,6 @@ public static class LumiDevices
     public static IReadOnlyList<DeviceEntry> All { get; } =
     [
         LMS1ZW.Entry,
+        LumiCurtainV1.Entry,
     ];
 }

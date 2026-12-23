@@ -98,7 +98,7 @@ public partial class NASAB02B2Zigbee : ZigbeePart
     /// <summary>Describes it.</summary>
     public NASAB02B2Zigbee()
     {
-        Add(new ZigbeeReading("battpercentage", "Battpercentage", new TuyaDatapoint(15, TuyaType.Enum)) { Unit = "%" });
+        Add(new ZigbeeReading("battpercentage", "Battpercentage", new TuyaDatapoint(15, TuyaType.Number)) { Unit = "%" });
         Customize();
     }
 

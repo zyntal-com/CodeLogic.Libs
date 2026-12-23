@@ -82,10 +82,10 @@ public partial class SPM01V1GTZigbee : ZigbeePart
     /// <summary>Describes it.</summary>
     public SPM01V1GTZigbee()
     {
-        Add(new ZigbeeReading("powerFactor", "Power factor", new TuyaDatapoint(50, TuyaType.Enum)) { Unit = "%" });
-        Add(new ZigbeeReading("acFrequency", "AC frequency", new TuyaDatapoint(32, TuyaType.Enum)) { Unit = "Hz", Divisor = 100 });
-        Add(new ZigbeeReading(StateNames.Energy, "Energy", new TuyaDatapoint(1, TuyaType.Enum)) { Unit = "kWh", Divisor = 100 });
-        Add(new ZigbeeReading("producedEnergy", "Produced energy", new TuyaDatapoint(23, TuyaType.Enum)) { Unit = "kWh", Divisor = 100 });
+        Add(new ZigbeeReading("powerFactor", "Power factor", new TuyaDatapoint(50, TuyaType.Number)) { Unit = "%" });
+        Add(new ZigbeeReading("acFrequency", "AC frequency", new TuyaDatapoint(32, TuyaType.Number)) { Unit = "Hz", Divisor = 100 });
+        Add(new ZigbeeReading(StateNames.Energy, "Energy", new TuyaDatapoint(1, TuyaType.Number)) { Unit = "kWh", Divisor = 100 });
+        Add(new ZigbeeReading("producedEnergy", "Produced energy", new TuyaDatapoint(23, TuyaType.Number)) { Unit = "kWh", Divisor = 100 });
         Customize();
     }
 

@@ -10,9 +10,11 @@ public static class ICasaDevices
     [
         ICZBB1FC60B3FC64B2FC95B2FC125.Entry,
         ICZBDC11.Entry,
+        ICZBFC2.Entry,
         ICZBIW11D.Entry,
         ICZBIW11SW.Entry,
         ICZBIW21D.Entry,
+        ICZBIW21SW.Entry,
         ICZBKPD12.Entry,
         ICZBKPD14S.Entry,
         ICZBKPD18S.Entry,

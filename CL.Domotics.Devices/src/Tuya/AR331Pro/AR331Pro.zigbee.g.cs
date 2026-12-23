@@ -248,10 +248,10 @@ public partial class AR331ProZigbee : TuyaPart
     public AR331ProZigbee()
     {
         TimeFrom1970 = true;
-        Add(new ZigbeeThermostat(new TuyaDatapoint(4, TuyaType.Number), 10) { Measured = new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(5, TuyaType.Enum)) { Unit = "°C", Divisor = 10 }, Min = 5, Max = 40 });
-        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(6, TuyaType.Enum))));
+        Add(new ZigbeeThermostat(new TuyaDatapoint(4, TuyaType.Number), 10) { Measured = new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(5, TuyaType.Number)) { Unit = "°C", Divisor = 10 }, Min = 5, Max = 40 });
+        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(6, TuyaType.Number))));
         Add(new ZigbeeReading("runningState", "Running state", new TuyaDatapoint(3, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "Heat", [1] = "Idle" } });
-        Add(new ZigbeeReading("faultCode", "Fault code", new TuyaDatapoint(35, TuyaType.Enum)));
+        Add(new ZigbeeReading("faultCode", "Fault code", new TuyaDatapoint(35, TuyaType.Number)));
         Add(new ZigbeeDetection("batteryStatus", "Battery status", new TuyaDatapoint(110, TuyaType.Bool)));
         Add(new ZigbeeDetection("preheat", "Preheat", new TuyaDatapoint(1, TuyaType.Bool)));
         Add(new ZigbeeDetection("windowOpen", "Window open", new TuyaDatapoint(15, TuyaType.Enum), 0));

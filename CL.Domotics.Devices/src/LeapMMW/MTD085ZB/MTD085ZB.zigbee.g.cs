@@ -199,10 +199,10 @@ public partial class MTD085ZBZigbee : ZigbeePart
     public MTD085ZBZigbee()
     {
         Quirks = new() { Zone = StateNames.Motion };
-        Add(new ZigbeeReading(StateNames.Illuminance, "Illuminance", new TuyaDatapoint(107, TuyaType.Enum)) { Unit = "lx", Divisor = 10 });
-        Add(new ZigbeeReading("targetDistance", "Target distance", new TuyaDatapoint(119, TuyaType.Enum)) { Unit = "m", Divisor = 100 });
-        Add(new ZigbeeReading("debugDistance", "Debug distance", new TuyaDatapoint(109, TuyaType.Enum)) { Unit = "m", Divisor = 100 });
-        Add(new ZigbeeReading("debugCountdown", "Debug countdown", new TuyaDatapoint(110, TuyaType.Enum)) { Unit = "s" });
+        Add(new ZigbeeReading(StateNames.Illuminance, "Illuminance", new TuyaDatapoint(107, TuyaType.Number)) { Unit = "lx", Divisor = 10 });
+        Add(new ZigbeeReading("targetDistance", "Target distance", new TuyaDatapoint(119, TuyaType.Number)) { Unit = "m", Divisor = 100 });
+        Add(new ZigbeeReading("debugDistance", "Debug distance", new TuyaDatapoint(109, TuyaType.Number)) { Unit = "m", Divisor = 100 });
+        Add(new ZigbeeReading("debugCountdown", "Debug countdown", new TuyaDatapoint(110, TuyaType.Number)) { Unit = "s" });
         Customize();
     }
 

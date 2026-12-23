@@ -122,9 +122,9 @@ public partial class ZBSmZigbee : ZigbeePart
     {
         Add(new ZigbeeCover(new TuyaDatapoint(2, TuyaType.Number)) { Command = new TuyaDatapoint(1, TuyaType.Enum), IsInverted = true });
         Add(new ZigbeeReading("motorState", "Motor state", new TuyaDatapoint(121, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "Opening", [1] = "Stopped", [2] = "Closing" } });
-        Add(new ZigbeeReading("activePower", "Active power", new TuyaDatapoint(109, TuyaType.Enum)) { Unit = "mWt" });
-        Add(new ZigbeeReading("cycleCount", "Cycle count", new TuyaDatapoint(102, TuyaType.Enum)));
-        Add(new ZigbeeReading("cycleTime", "Cycle time", new TuyaDatapoint(10, TuyaType.Enum)) { Unit = "ms" });
+        Add(new ZigbeeReading("activePower", "Active power", new TuyaDatapoint(109, TuyaType.Number)) { Unit = "mWt" });
+        Add(new ZigbeeReading("cycleCount", "Cycle count", new TuyaDatapoint(102, TuyaType.Number)));
+        Add(new ZigbeeReading("cycleTime", "Cycle time", new TuyaDatapoint(10, TuyaType.Number)) { Unit = "ms" });
         Customize();
     }
 

@@ -84,7 +84,7 @@ public partial class TS0225EKAZAZigbee : ZigbeePart
     public TS0225EKAZAZigbee()
     {
         Quirks = new() { Zone = StateNames.Motion };
-        Add(new ZigbeeReading(StateNames.Illuminance, "Illuminance", new TuyaDatapoint(104, TuyaType.Enum)));
+        Add(new ZigbeeReading(StateNames.Illuminance, "Illuminance", new TuyaDatapoint(104, TuyaType.Number)));
         Customize();
     }
 

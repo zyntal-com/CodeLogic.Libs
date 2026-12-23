@@ -69,8 +69,8 @@ public partial class JKD816COMZZigbee : ZigbeePart
     /// <summary>Describes it.</summary>
     public JKD816COMZZigbee()
     {
-        Add(new ZigbeeReading("carbonMonoxideLevel", "CO", new TuyaDatapoint(19, TuyaType.Enum)) { Unit = "ppm" });
-        Add(new ZigbeeReading("gasValue", "Gas value", new TuyaDatapoint(2, TuyaType.Enum)) { Unit = "LEL" });
+        Add(new ZigbeeReading("carbonMonoxideLevel", "CO", new TuyaDatapoint(19, TuyaType.Number)) { Unit = "ppm" });
+        Add(new ZigbeeReading("gasValue", "Gas value", new TuyaDatapoint(2, TuyaType.Number)) { Unit = "LEL" });
         Add(new ZigbeeReading("selfTest", "Self test", new TuyaDatapoint(9, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "Checking", [1] = "Check success", [2] = "Check failure", [3] = "Others" } });
         Add(new ZigbeeReading("fault", "Fault", new TuyaDatapoint(11, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "None", [1] = "Fault", [2] = "Serious fault", [3] = "Sensor fault", [4] = "Probe fault", [5] = "Power fault" } });
         Add(new ZigbeeDetection(StateNames.CarbonMonoxide, "Carbon monoxide", new TuyaDatapoint(18, TuyaType.Bool)));

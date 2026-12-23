@@ -81,7 +81,7 @@ public partial class BL82TYZ1Zigbee : ZigbeePart
     public BL82TYZ1Zigbee()
     {
         Add(new ZigbeeCover(new TuyaDatapoint(2, TuyaType.Number)) { Command = new TuyaDatapoint(1, TuyaType.Enum) });
-        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(13, TuyaType.Enum))));
+        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(13, TuyaType.Number))));
         Customize();
     }
 

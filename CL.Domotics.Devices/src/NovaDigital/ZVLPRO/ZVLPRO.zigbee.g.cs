@@ -75,8 +75,8 @@ public partial class ZVLPROZigbee : ZigbeePart
     {
         Quirks = new() { IsDimmer = false };
         Add(new ZigbeeSwitch(new TuyaDatapoint(1, TuyaType.Bool)));
-        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(7, TuyaType.Enum))));
-        Add(new ZigbeeReading("waterOnce", "Water once", new TuyaDatapoint(5, TuyaType.Enum)) { Unit = "L" });
+        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(7, TuyaType.Number))));
+        Add(new ZigbeeReading("waterOnce", "Water once", new TuyaDatapoint(5, TuyaType.Number)) { Unit = "L" });
         Customize();
     }
 

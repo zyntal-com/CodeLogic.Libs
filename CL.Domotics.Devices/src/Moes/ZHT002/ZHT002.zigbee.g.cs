@@ -165,7 +165,7 @@ public partial class ZHT002Zigbee : ZigbeePart
     /// <summary>Describes it.</summary>
     public ZHT002Zigbee()
     {
-        Add(new ZigbeeThermostat(new TuyaDatapoint(50, TuyaType.Number), 1) { Measured = new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(16, TuyaType.Enum)) { Unit = "°C", Divisor = 10 }, Min = 0, Max = 50, Mode = new TuyaDatapoint(1, TuyaType.Bool), Modes = new Dictionary<long, string> { [0] = "Off", [1] = "Heat" } });
+        Add(new ZigbeeThermostat(new TuyaDatapoint(50, TuyaType.Number), 1) { Measured = new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(16, TuyaType.Number)) { Unit = "°C", Divisor = 10 }, Min = 0, Max = 50, Mode = new TuyaDatapoint(1, TuyaType.Bool), Modes = new Dictionary<long, string> { [0] = "Off", [1] = "Heat" } });
         Add(new ZigbeeReading("runningState", "Running state", new TuyaDatapoint(47, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "Idle", [1] = "Heat" } });
         Customize();
     }

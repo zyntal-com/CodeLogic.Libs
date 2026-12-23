@@ -44,7 +44,7 @@ public partial class TS0301DualRailZigbee : ZigbeePart
     /// <summary>Describes it.</summary>
     public TS0301DualRailZigbee()
     {
-        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(13, TuyaType.Enum))));
+        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(13, TuyaType.Number))));
         Customize();
     }
 

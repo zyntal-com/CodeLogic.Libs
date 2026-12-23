@@ -70,8 +70,8 @@ public partial class Model228WZHZigbee : ZigbeePart
     /// <summary>Describes it.</summary>
     public Model228WZHZigbee()
     {
-        Add(new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(23, TuyaType.Enum)) { Unit = "°C", Divisor = 10 });
-        Add(new ZigbeeReading(StateNames.Humidity, "Humidity", new TuyaDatapoint(24, TuyaType.Enum)) { Unit = "%" });
+        Add(new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(23, TuyaType.Number)) { Unit = "°C", Divisor = 10 });
+        Add(new ZigbeeReading(StateNames.Humidity, "Humidity", new TuyaDatapoint(24, TuyaType.Number)) { Unit = "%" });
         Add(new ZigbeeReading("batteryState", "Battery state", new TuyaDatapoint(14, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "Low", [1] = "Medium", [2] = "High" } });
         Add(new ZigbeeDetection(StateNames.Smoke, "Smoke", new TuyaDatapoint(1, TuyaType.Enum), 0));
         Customize();

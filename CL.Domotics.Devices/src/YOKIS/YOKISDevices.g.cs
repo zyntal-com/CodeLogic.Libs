@@ -8,12 +8,15 @@ public static class YOKISDevices
     /// <summary>All of them.</summary>
     public static IReadOnlyList<DeviceEntry> All { get; } =
     [
+        A2BPUP.Entry,
         E2BPAUP.Entry,
         E2BPUP.Entry,
         E4BPUP.Entry,
         E4BPXUP.Entry,
         GALET4UP.Entry,
         MFPUP.Entry,
+        MONITOR2UP.Entry,
+        MONITORUP.Entry,
         MTR1300EBUP.Entry,
         MTR1300EUP.Entry,
         MTR2000EUP.Entry,

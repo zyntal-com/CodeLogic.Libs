@@ -129,9 +129,9 @@ public partial class TS0601MotionSensorZigbee : ZigbeePart
     /// <summary>Describes it.</summary>
     public TS0601MotionSensorZigbee()
     {
-        Add(new ZigbeeReading("luminanceLevel", "Luminance level", new TuyaDatapoint(109, TuyaType.Enum)));
-        Add(new ZigbeeReading("referenceLuminance", "Reference luminance", new TuyaDatapoint(106, TuyaType.Enum)));
-        Add(new ZigbeeReading("vacantConfirmTime", "Vacant confirm time", new TuyaDatapoint(105, TuyaType.Enum)));
+        Add(new ZigbeeReading("luminanceLevel", "Luminance level", new TuyaDatapoint(109, TuyaType.Number)));
+        Add(new ZigbeeReading("referenceLuminance", "Reference luminance", new TuyaDatapoint(106, TuyaType.Number)));
+        Add(new ZigbeeReading("vacantConfirmTime", "Vacant confirm time", new TuyaDatapoint(105, TuyaType.Number)));
         Add(new ZigbeeDetection(StateNames.Motion, "Occupancy", new TuyaDatapoint(1, TuyaType.Enum)));
         Customize();
     }

@@ -9,5 +9,6 @@ public static class TapestryDevices
     public static IReadOnlyList<DeviceEntry> All { get; } =
     [
         THPZ1.Entry,
+        THPZ1_2.Entry,
     ];
 }

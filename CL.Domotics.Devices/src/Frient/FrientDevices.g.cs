@@ -11,9 +11,16 @@ public static class FrientDevices
         EMIZB141.Entry,
         EMIZB151.Entry,
         HMSZB120.Entry,
+        MBTZB110.Entry,
+        MOSZB154.Entry,
+        SCAZB141.Entry,
+        SCAZB143.Entry,
         SIRZB112.Entry,
         SMRZB153.Entry,
         SMRZB342.Entry,
+        SPLZB142.Entry,
+        SPLZB144.Entry,
+        SPLZB147.Entry,
         WISZB131.Entry,
     ];
 }

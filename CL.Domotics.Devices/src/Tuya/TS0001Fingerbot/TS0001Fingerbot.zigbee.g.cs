@@ -122,7 +122,7 @@ public partial class TS0001FingerbotZigbee : ZigbeePart
     public TS0001FingerbotZigbee()
     {
         Quirks = new() { IsDimmer = false };
-        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(105, TuyaType.Enum))));
+        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(105, TuyaType.Number))));
         Customize();
     }
 

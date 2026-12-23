@@ -82,10 +82,10 @@ public partial class ZM6LT1Zigbee : ZigbeePart
     /// <summary>Describes it.</summary>
     public ZM6LT1Zigbee()
     {
-        Add(new ZigbeeReading(StateNames.Energy, "Energy", new TuyaDatapoint(1, TuyaType.Enum)) { Unit = "kWh", Divisor = 100 });
-        Add(new ZigbeeReading("acFrequency", "AC frequency", new TuyaDatapoint(49, TuyaType.Enum)) { Unit = "Hz", Divisor = 100 });
-        Add(new ZigbeeReading("reverseEnergy", "Reverse energy", new TuyaDatapoint(2, TuyaType.Enum)) { Unit = "kWh", Divisor = 100 });
-        Add(new ZigbeeReading("fault", "Fault", new TuyaDatapoint(10, TuyaType.Enum)));
+        Add(new ZigbeeReading(StateNames.Energy, "Energy", new TuyaDatapoint(1, TuyaType.Number)) { Unit = "kWh", Divisor = 100 });
+        Add(new ZigbeeReading("acFrequency", "AC frequency", new TuyaDatapoint(49, TuyaType.Number)) { Unit = "Hz", Divisor = 100 });
+        Add(new ZigbeeReading("reverseEnergy", "Reverse energy", new TuyaDatapoint(2, TuyaType.Number)) { Unit = "kWh", Divisor = 100 });
+        Add(new ZigbeeReading("fault", "Fault", new TuyaDatapoint(10, TuyaType.Number)));
         Customize();
     }
 

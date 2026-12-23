@@ -150,11 +150,11 @@ public partial class ZHTPT01MMSZigbee : TuyaPart
         Quirks = new() { IsDimmer = false };
         TimeFrom1970 = true;
         Add(new ZigbeeSwitch(new TuyaDatapoint(29, TuyaType.Bool)));
-        Add(new ZigbeeThermostat(new TuyaDatapoint(50, TuyaType.Number), 10) { Measured = new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(16, TuyaType.Enum)) { Unit = "°C", Divisor = 10 }, Min = 5, Max = 30 });
-        Add(new ZigbeeReading("electricityStatistics", "Electricity statistics", new TuyaDatapoint(103, TuyaType.Enum)) { Unit = "kWh", Divisor = 10 });
-        Add(new ZigbeeReading("elecStatisticsDay", "Elec statistics day", new TuyaDatapoint(104, TuyaType.Enum)));
-        Add(new ZigbeeReading("elecStatisticsMonth", "Elec statistics month", new TuyaDatapoint(105, TuyaType.Enum)));
-        Add(new ZigbeeReading("elecStatisticsYear", "Elec statistics year", new TuyaDatapoint(106, TuyaType.Enum)));
+        Add(new ZigbeeThermostat(new TuyaDatapoint(50, TuyaType.Number), 10) { Measured = new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(16, TuyaType.Number)) { Unit = "°C", Divisor = 10 }, Min = 5, Max = 30 });
+        Add(new ZigbeeReading("electricityStatistics", "Electricity statistics", new TuyaDatapoint(103, TuyaType.Number)) { Unit = "kWh", Divisor = 10 });
+        Add(new ZigbeeReading("elecStatisticsDay", "Elec statistics day", new TuyaDatapoint(104, TuyaType.Number)));
+        Add(new ZigbeeReading("elecStatisticsMonth", "Elec statistics month", new TuyaDatapoint(105, TuyaType.Number)));
+        Add(new ZigbeeReading("elecStatisticsYear", "Elec statistics year", new TuyaDatapoint(106, TuyaType.Number)));
         Add(new ZigbeeReading("runningMode", "Running mode", new TuyaDatapoint(113, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "Standby", [1] = "Comfort", [2] = "Comfort 1", [3] = "Comfort 2", [4] = "Eco", [5] = "Antifrost" } });
         Customize();
     }

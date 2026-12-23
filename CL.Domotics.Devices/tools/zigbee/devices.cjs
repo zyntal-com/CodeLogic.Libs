@@ -4,6 +4,7 @@
 //   node CL.Domotics.Devices/tools/zigbee/clusters.cjs <that folder>
 //   node CL.Domotics.Devices/tools/zigbee/probe.cjs <that folder> <probe.json>
 //   node CL.Domotics.Devices/tools/zigbee/devices.cjs <that folder> <probe.json>
+//   and more.cjs again: it only has what is not here
 //
 // Output: src/<Manufacturer>/<Device>/<Device>.zigbee.g.cs, Vendors.zigbee.g.cs, and the lists of all products of every protocol (lists.cjs). Files ending in .zigbee.g.cs
 // are replaced every time. Never edit them: add to a product in files of your own next to it, with "partial void Customize()" for the settings and the Zigbee part.
@@ -11,7 +12,7 @@
 const fs = require("node:fs"), path = require("node:path");
 const { describe, isStandard } = require("./describe.cjs");
 const { fail, hex, text, types } = require("./csharp.cjs");
-const { identifier, brandOf, slug, writeLists, vendorsOf } = require("./lists.cjs");
+const { identifier, brandOf, slug, writeLists, vendorsOf, namesOf } = require("./lists.cjs");
 const [folder, probed] = process.argv.slice(2);
 const version = JSON.parse(fs.readFileSync(path.join(folder, "node_modules/zigbee-herdsman-converters/package.json"), "utf8")).version;
 const src = path.join(__dirname, "../../src"), end = ".zigbee.g.cs";
@@ -306,30 +307,7 @@ const all = JSON.parse(fs.readFileSync(probed, "utf8"));
 const { Zcl } = require(path.resolve(folder, "node_modules/zigbee-herdsman"));
 const clusterNames = Object.fromEntries(Object.values(Zcl.Clusters).map((c) => [c.ID, c.name]));
 const { vendors, vendorName, brands } = vendorsOf([...new Set(all.flatMap((p) => [p.vendor, ...(p.whiteLabel ?? []).filter((w) => w.fingerprint).map((w) => w.vendor ?? p.vendor)]))]);
-const written = new Map(), usedClasses = new Map(), usedIds = new Set();
-// Names and IDs of classes that somebody wrote, or that another generator made.
-for (const brand of fs.readdirSync(src, { withFileTypes: true }).filter((x) => x.isDirectory()))
-    for (const cls of fs.readdirSync(path.join(src, brand.name), { withFileTypes: true }).filter((x) => x.isDirectory()))
-        for (const f of fs.readdirSync(path.join(src, brand.name, cls.name)).filter((f) => f.endsWith(".cs") && !f.endsWith(end))) {
-            const code = fs.readFileSync(path.join(src, brand.name, cls.name, f), "utf8");
-            if (!code.includes("DeviceEntry Entry")) continue;
-            if (!usedClasses.has(brand.name)) usedClasses.set(brand.name, new Set());
-            usedClasses.get(brand.name).add(cls.name.toLowerCase());
-            const id = /Entry \{ get; \} = new\("([^"]+)"/.exec(code);
-            if (id) usedIds.add(id[1]);
-        }
-function classFor(brand, model) {
-    if (!usedClasses.has(brand)) usedClasses.set(brand, new Set());
-    const used = usedClasses.get(brand);
-    let n = identifier(model, "Device").slice(0, 48).replace(/_+$/, "");
-    if (/^[\d_]/.test(n) || n.toLowerCase() === brand.toLowerCase() || ["device", "views", "shared"].includes(n.toLowerCase())) n = `Model${n.replace(/^_/, "")}`;
-    let name = n;
-    for (let i = 2; used.has(name.toLowerCase()); i++) name = `${n}_${i}`;
-    // The other classes of one must not have the name of another one: "XInfo", "XSettings".
-    used.add(name.toLowerCase());
-    return name;
-}
-function idFor(brand, model) { const base = `${slug(brand)}/${slug(model) || "device"}`; let id = base; for (let i = 2; usedIds.has(id); i++) id = `${base}-${i}`; usedIds.add(id); return id; }
+const written = new Map(), { usedClasses, usedIds, classFor, idFor } = namesOf([end, ".more.g.cs"]);
 /** Another name only counts for what is this product anyway: when it does not say the model, it is that of the product. */
 function within(p, f) {
     if (f.modelID) return [f];

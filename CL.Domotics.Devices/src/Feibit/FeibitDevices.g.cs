@@ -10,6 +10,8 @@ public static class FeibitDevices
     [
         FB56DOS06HM1_1.Entry,
         FMRC209W.Entry,
+        FTB56ZT218AK1_6.Entry,
+        FTB56ZT218AK1_8.Entry,
         FZCWD2HWYH.Entry,
         FZCWF2LWBW.Entry,
         NZRC106WM2.Entry,

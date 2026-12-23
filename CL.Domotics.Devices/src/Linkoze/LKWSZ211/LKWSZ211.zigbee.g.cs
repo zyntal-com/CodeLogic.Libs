@@ -45,7 +45,7 @@ public partial class LKWSZ211Zigbee : ZigbeePart
     /// <summary>Describes it.</summary>
     public LKWSZ211Zigbee()
     {
-        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(10, TuyaType.Enum))));
+        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(10, TuyaType.Number))));
         Add(new ZigbeeButtonSource(new TuyaDatapoint(1, TuyaType.Bitmap), new Dictionary<long, (ButtonAction, int)> { [0] = (ButtonAction.Pressed, 1), [1] = (ButtonAction.Pressed, 2), [2] = (ButtonAction.Held, 0) }, 1));
         Add(new ZigbeeButtonSource(new TuyaDatapoint(2, TuyaType.Bitmap), new Dictionary<long, (ButtonAction, int)> { [0] = (ButtonAction.Pressed, 1), [1] = (ButtonAction.Pressed, 2), [2] = (ButtonAction.Held, 0) }, 2));
         Customize();

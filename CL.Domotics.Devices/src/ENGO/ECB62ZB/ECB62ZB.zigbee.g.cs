@@ -134,7 +134,7 @@ public partial class ECB62ZBZigbee : ZigbeePart
     /// <summary>Describes it.</summary>
     public ECB62ZBZigbee()
     {
-        Add(new ZigbeeReading(StateNames.Voltage, "Voltage", new TuyaDatapoint(120, TuyaType.Enum)) { Unit = "V", Divisor = 10 });
+        Add(new ZigbeeReading(StateNames.Voltage, "Voltage", new TuyaDatapoint(120, TuyaType.Number)) { Unit = "V", Divisor = 10 });
         Add(new ZigbeeDetection("zone1", "Zone 1", new TuyaDatapoint(1, TuyaType.Bool)));
         Add(new ZigbeeDetection("zone2", "Zone 2", new TuyaDatapoint(2, TuyaType.Bool)));
         Add(new ZigbeeDetection("zone3", "Zone 3", new TuyaDatapoint(3, TuyaType.Bool)));

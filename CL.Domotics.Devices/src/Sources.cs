@@ -22,4 +22,27 @@ internal static class Sources
         Version = ZigbeeHerdsmanVersion, File = file, License = "MIT",
         Url = $"https://github.com/Koenkk/zigbee-herdsman-converters/blob/v{ZigbeeHerdsmanVersion}/src/devices/{file}",
     };
+
+    private const string SmartThingsVersion = "4dedf80", DeconzVersion = "23fcd76", ZhaVersion = "2.5.1";
+
+    /// <summary>A file of the drivers of SmartThings.</summary>
+    /// <param name="file">The file in the repository.</param>
+    public static DeviceSource SmartThings(string file) => new("SmartThings Edge Drivers")
+    {
+        Version = SmartThingsVersion, File = file, License = "Apache-2.0", Url = $"https://github.com/SmartThingsCommunity/SmartThingsEdgeDrivers/blob/{SmartThingsVersion}/{file}",
+    };
+
+    /// <summary>A file of deCONZ.</summary>
+    /// <param name="file">The file in the repository.</param>
+    public static DeviceSource Deconz(string file) => new("deCONZ REST plugin")
+    {
+        Version = DeconzVersion, File = file, License = "BSD-3-Clause", Url = $"https://github.com/dresden-elektronik/deconz-rest-plugin/blob/{DeconzVersion}/{file}",
+    };
+
+    /// <summary>A file of ZHA Device Handlers, the devices of Home Assistant.</summary>
+    /// <param name="file">The file in the repository.</param>
+    public static DeviceSource Zha(string file) => new("ZHA Device Handlers")
+    {
+        Version = ZhaVersion, File = file, License = "Apache-2.0", Url = $"https://github.com/zigpy/zha-device-handlers/blob/{ZhaVersion}/{file}",
+    };
 }

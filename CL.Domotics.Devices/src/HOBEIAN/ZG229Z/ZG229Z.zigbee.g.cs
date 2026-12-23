@@ -118,7 +118,7 @@ public partial class ZG229ZZigbee : ZigbeePart
     /// <summary>Describes it.</summary>
     public ZG229ZZigbee()
     {
-        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(15, TuyaType.Enum))));
+        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(15, TuyaType.Number))));
         Customize();
     }
 

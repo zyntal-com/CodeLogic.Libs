@@ -150,8 +150,8 @@ public partial class WKE502ZZigbee : ZigbeePart
     /// <summary>Describes it.</summary>
     public WKE502ZZigbee()
     {
-        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(3, TuyaType.Enum))));
-        Add(new ZigbeeReading("armMode", "Arm mode", new TuyaDatapoint(25, TuyaType.Enum)));
+        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(3, TuyaType.Number))));
+        Add(new ZigbeeReading("armMode", "Arm mode", new TuyaDatapoint(25, TuyaType.Number)));
         Add(new ZigbeeDetection(StateNames.Tamper, "Tamper", new TuyaDatapoint(24, TuyaType.Enum)));
         Customize();
     }

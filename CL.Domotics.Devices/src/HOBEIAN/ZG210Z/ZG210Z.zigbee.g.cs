@@ -115,11 +115,11 @@ public partial class ZG210ZZigbee : ZigbeePart
     /// <summary>Describes it.</summary>
     public ZG210ZZigbee()
     {
-        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(15, TuyaType.Enum))));
+        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(15, TuyaType.Number))));
         Add(new ZigbeeReading("pressureState", "Pressure state", new TuyaDatapoint(1, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "None", [1] = "Sit", [2] = "Sedentary" } });
-        Add(new ZigbeeReading("currentPressure", "Current pressure", new TuyaDatapoint(2, TuyaType.Enum)) { Unit = "x" });
-        Add(new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(101, TuyaType.Enum)) { Unit = "°C", Divisor = 10 });
-        Add(new ZigbeeReading(StateNames.Humidity, "Humidity", new TuyaDatapoint(102, TuyaType.Enum)) { Unit = "%" });
+        Add(new ZigbeeReading("currentPressure", "Current pressure", new TuyaDatapoint(2, TuyaType.Number)) { Unit = "x" });
+        Add(new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(101, TuyaType.Number)) { Unit = "°C", Divisor = 10 });
+        Add(new ZigbeeReading(StateNames.Humidity, "Humidity", new TuyaDatapoint(102, TuyaType.Number)) { Unit = "%" });
         Customize();
     }
 

@@ -80,7 +80,7 @@ public partial class TS0601HumanPresenceZigbee : ZigbeePart
     /// <summary>Describes it.</summary>
     public TS0601HumanPresenceZigbee()
     {
-        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(4, TuyaType.Enum))));
+        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(4, TuyaType.Number))));
         Add(new ZigbeeDetection(StateNames.Motion, "Presence", new TuyaDatapoint(1, TuyaType.Enum), 0));
         Customize();
     }

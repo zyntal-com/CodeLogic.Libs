@@ -108,8 +108,8 @@ public partial class TYZGTH4CHD1RFZigbee : ZigbeePart
     public TYZGTH4CHD1RFZigbee()
     {
         Quirks = new() { IsDimmer = false };
-        Add(new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(102, TuyaType.Enum)) { Unit = "°C", Divisor = 10 });
-        Add(new ZigbeeReading(StateNames.Humidity, "Humidity", new TuyaDatapoint(103, TuyaType.Enum)) { Unit = "%" });
+        Add(new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(102, TuyaType.Number)) { Unit = "°C", Divisor = 10 });
+        Add(new ZigbeeReading(StateNames.Humidity, "Humidity", new TuyaDatapoint(103, TuyaType.Number)) { Unit = "%" });
         Customize();
     }
 

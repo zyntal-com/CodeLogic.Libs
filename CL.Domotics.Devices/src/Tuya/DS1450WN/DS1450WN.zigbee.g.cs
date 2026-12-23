@@ -139,10 +139,10 @@ public partial class DS1450WNZigbee : ZigbeePart
     public DS1450WNZigbee()
     {
         Quirks = new() { IsDimmer = false };
-        Add(new ZigbeeReading(StateNames.Current, "Current", new TuyaDatapoint(21, TuyaType.Enum)) { Unit = "A", Divisor = 10 });
-        Add(new ZigbeeReading(StateNames.Power, "Power", new TuyaDatapoint(22, TuyaType.Enum)) { Unit = "W", Divisor = 10 });
-        Add(new ZigbeeReading(StateNames.Voltage, "Voltage", new TuyaDatapoint(23, TuyaType.Enum)) { Unit = "V", Divisor = 10 });
-        Add(new ZigbeeReading("producedEnergy", "Produced energy", new TuyaDatapoint(105, TuyaType.Enum)) { Unit = "kWh", Divisor = 10 });
+        Add(new ZigbeeReading(StateNames.Current, "Current", new TuyaDatapoint(21, TuyaType.Number)) { Unit = "A", Divisor = 10 });
+        Add(new ZigbeeReading(StateNames.Power, "Power", new TuyaDatapoint(22, TuyaType.Number)) { Unit = "W", Divisor = 10 });
+        Add(new ZigbeeReading(StateNames.Voltage, "Voltage", new TuyaDatapoint(23, TuyaType.Number)) { Unit = "V", Divisor = 10 });
+        Add(new ZigbeeReading("producedEnergy", "Produced energy", new TuyaDatapoint(105, TuyaType.Number)) { Unit = "kWh", Divisor = 10 });
         Customize();
     }
 

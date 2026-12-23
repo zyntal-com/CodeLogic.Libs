@@ -16,6 +16,7 @@ public static class ORVIBODevices
         DS20Z07B.Entry,
         DSZ12060.Entry,
         DTZ09039.Entry,
+        Fdd5fce51a164c7ab73b2f4d8d84c88e.Entry,
         ORZBS010_3C.Entry,
         R11W2Z.Entry,
         R20W2Z.Entry,

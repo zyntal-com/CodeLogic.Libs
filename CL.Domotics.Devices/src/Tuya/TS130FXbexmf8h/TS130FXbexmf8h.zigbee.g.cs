@@ -100,7 +100,7 @@ public partial class TS130FXbexmf8hZigbee : ZigbeePart
     public TS130FXbexmf8hZigbee()
     {
         Add(new ZigbeeCover(new TuyaDatapoint(2, TuyaType.Number)) { Command = new TuyaDatapoint(1, TuyaType.Enum) });
-        Add(new ZigbeeReading("calibrationTime", "Calibration time", new TuyaDatapoint(10, TuyaType.Enum)) { Unit = "s", Divisor = 10 });
+        Add(new ZigbeeReading("calibrationTime", "Calibration time", new TuyaDatapoint(10, TuyaType.Number)) { Unit = "s", Divisor = 10 });
         Customize();
     }
 

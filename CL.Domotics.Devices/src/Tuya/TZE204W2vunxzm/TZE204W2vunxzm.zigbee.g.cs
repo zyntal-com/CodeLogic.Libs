@@ -69,8 +69,8 @@ public partial class TZE204W2vunxzmZigbee : ZigbeePart
     /// <summary>Describes it.</summary>
     public TZE204W2vunxzmZigbee()
     {
-        Add(new ZigbeeReading("pressure", "Pressure", new TuyaDatapoint(101, TuyaType.Enum)) { Unit = "hPa", Divisor = 10 });
-        Add(new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(8, TuyaType.Enum)) { Unit = "°C", Divisor = 100 });
+        Add(new ZigbeeReading("pressure", "Pressure", new TuyaDatapoint(101, TuyaType.Number)) { Unit = "hPa", Divisor = 10 });
+        Add(new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(8, TuyaType.Number)) { Unit = "°C", Divisor = 100 });
         Customize();
     }
 

@@ -122,13 +122,13 @@ public partial class TWCR01Zigbee : ZigbeePart
     /// <summary>Describes it.</summary>
     public TWCR01Zigbee()
     {
-        Add(new ZigbeeReading(StateNames.Temperature, "Local temperature", new TuyaDatapoint(16, TuyaType.Enum)) { Unit = "°C", Divisor = 10 });
-        Add(new ZigbeeReading(StateNames.Power, "Power", new TuyaDatapoint(11, TuyaType.Enum)) { Unit = "W", Divisor = 10 });
-        Add(new ZigbeeReading(StateNames.Voltage, "Voltage", new TuyaDatapoint(115, TuyaType.Enum)) { Unit = "V", Divisor = 10 });
-        Add(new ZigbeeReading(StateNames.Current, "Current", new TuyaDatapoint(116, TuyaType.Enum)) { Unit = "A", Divisor = 10 });
-        Add(new ZigbeeReading(StateNames.Energy, "Energy", new TuyaDatapoint(117, TuyaType.Enum)) { Unit = "kWh", Divisor = 10 });
-        Add(new ZigbeeReading("energyToday", "Energy today", new TuyaDatapoint(119, TuyaType.Enum)) { Unit = "kWh", Divisor = 10 });
-        Add(new ZigbeeReading("energyYesterday", "Energy yesterday", new TuyaDatapoint(120, TuyaType.Enum)) { Unit = "kWh", Divisor = 10 });
+        Add(new ZigbeeReading(StateNames.Temperature, "Local temperature", new TuyaDatapoint(16, TuyaType.Number)) { Unit = "°C", Divisor = 10 });
+        Add(new ZigbeeReading(StateNames.Power, "Power", new TuyaDatapoint(11, TuyaType.Number)) { Unit = "W", Divisor = 10 });
+        Add(new ZigbeeReading(StateNames.Voltage, "Voltage", new TuyaDatapoint(115, TuyaType.Number)) { Unit = "V", Divisor = 10 });
+        Add(new ZigbeeReading(StateNames.Current, "Current", new TuyaDatapoint(116, TuyaType.Number)) { Unit = "A", Divisor = 10 });
+        Add(new ZigbeeReading(StateNames.Energy, "Energy", new TuyaDatapoint(117, TuyaType.Number)) { Unit = "kWh", Divisor = 10 });
+        Add(new ZigbeeReading("energyToday", "Energy today", new TuyaDatapoint(119, TuyaType.Number)) { Unit = "kWh", Divisor = 10 });
+        Add(new ZigbeeReading("energyYesterday", "Energy yesterday", new TuyaDatapoint(120, TuyaType.Number)) { Unit = "kWh", Divisor = 10 });
         Customize();
     }
 

@@ -167,7 +167,7 @@ public partial class PIMS3028Zigbee : ZigbeePart
     {
         Add(new ZigbeeCover(new TuyaDatapoint(2, TuyaType.Number)) { Command = new TuyaDatapoint(1, TuyaType.Enum) });
         Add(new ZigbeeReading("workState", "Work state", new TuyaDatapoint(7, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "Opening", [1] = "Closing", [2] = "123" } });
-        Add(new ZigbeeReading("timeTotal", "Time total", new TuyaDatapoint(10, TuyaType.Enum)) { Unit = "s" });
+        Add(new ZigbeeReading("timeTotal", "Time total", new TuyaDatapoint(10, TuyaType.Number)) { Unit = "s" });
         Add(new ZigbeeReading("situationSet", "Situation set", new TuyaDatapoint(11, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "Fully open", [1] = "Fully close" } });
         Add(new ZigbeeDetection("fault", "Fault", new TuyaDatapoint(12, TuyaType.Bool)));
         Customize();

@@ -31,6 +31,12 @@ public static class OSRAMDevices
         AC10786DIM.Entry,
         AC10787.Entry,
         AC16381.Entry,
+        CLA60OFDOSRAM.Entry,
+        ClassicA60WClear.Entry,
+        ColorstripRGBW.Entry,
+        LIGHTIFYEdgeLitFlushmount.Entry,
+        LIGHTIFYEdgeLitFlushmountTW.Entry,
+        LIGHTIFYSurfaceTW.Entry,
         Model4052899926110.Entry,
         Model4052899926127.Entry,
         Model4052899926158.Entry,
@@ -54,5 +60,6 @@ public static class OSRAMDevices
         Model73741LIGHTIFY.Entry,
         Model73889.Entry,
         ST8AUCON.Entry,
+        SmartAC05347.Entry,
     ];
 }

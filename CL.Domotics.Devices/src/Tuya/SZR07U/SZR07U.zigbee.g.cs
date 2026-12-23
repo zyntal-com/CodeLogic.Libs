@@ -101,7 +101,7 @@ public partial class SZR07UZigbee : ZigbeePart
     /// <summary>Describes it.</summary>
     public SZR07UZigbee()
     {
-        Add(new ZigbeeReading("targetDistance", "Target distance", new TuyaDatapoint(19, TuyaType.Enum)) { Unit = "cm" });
+        Add(new ZigbeeReading("targetDistance", "Target distance", new TuyaDatapoint(19, TuyaType.Number)) { Unit = "cm" });
         Add(new ZigbeeDetection(StateNames.Motion, "Presence", new TuyaDatapoint(1, TuyaType.Enum)));
         Customize();
     }

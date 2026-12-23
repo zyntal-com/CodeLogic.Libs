@@ -157,14 +157,14 @@ public partial class Model4512752_4512753Zigbee : ZigbeePart
     {
         Quirks = new() { IsDimmer = false };
         Add(new ZigbeeSwitch(new TuyaDatapoint(106, TuyaType.Bool)));
-        Add(new ZigbeeThermostat(new TuyaDatapoint(16, TuyaType.Number), 1) { Measured = new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(24, TuyaType.Enum)) { Unit = "°C" }, Min = 5, Max = 35, Mode = new TuyaDatapoint(1, TuyaType.Bool), Modes = new Dictionary<long, string> { [0] = "Off", [1] = "Heat" } });
+        Add(new ZigbeeThermostat(new TuyaDatapoint(16, TuyaType.Number), 1) { Measured = new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(24, TuyaType.Number)) { Unit = "°C" }, Min = 5, Max = 35, Mode = new TuyaDatapoint(1, TuyaType.Bool), Modes = new Dictionary<long, string> { [0] = "Off", [1] = "Heat" } });
         Add(new ZigbeeReading("runningState", "Running state", new TuyaDatapoint(104, TuyaType.Bool)) { Options = new Dictionary<long, string> { [0] = "Idle", [1] = "Heat" } });
-        Add(new ZigbeeReading(StateNames.Current, "Current", new TuyaDatapoint(120, TuyaType.Enum)) { Unit = "A", Divisor = 10 });
-        Add(new ZigbeeReading(StateNames.Power, "Power", new TuyaDatapoint(122, TuyaType.Enum)) { Unit = "W" });
-        Add(new ZigbeeReading(StateNames.Energy, "Energy", new TuyaDatapoint(123, TuyaType.Enum)) { Unit = "kWh", Divisor = 100 });
-        Add(new ZigbeeReading(StateNames.Voltage, "Voltage", new TuyaDatapoint(121, TuyaType.Enum)) { Unit = "V" });
-        Add(new ZigbeeReading(StateNames.Temperature, "Local temperature", new TuyaDatapoint(24, TuyaType.Enum)) { Unit = "°C" });
-        Add(new ZigbeeReading("localTemperatureFloor", "Local temperature floor", new TuyaDatapoint(101, TuyaType.Enum)) { Unit = "°C" });
+        Add(new ZigbeeReading(StateNames.Current, "Current", new TuyaDatapoint(120, TuyaType.Number)) { Unit = "A", Divisor = 10 });
+        Add(new ZigbeeReading(StateNames.Power, "Power", new TuyaDatapoint(122, TuyaType.Number)) { Unit = "W" });
+        Add(new ZigbeeReading(StateNames.Energy, "Energy", new TuyaDatapoint(123, TuyaType.Number)) { Unit = "kWh", Divisor = 100 });
+        Add(new ZigbeeReading(StateNames.Voltage, "Voltage", new TuyaDatapoint(121, TuyaType.Number)) { Unit = "V" });
+        Add(new ZigbeeReading(StateNames.Temperature, "Local temperature", new TuyaDatapoint(24, TuyaType.Number)) { Unit = "°C" });
+        Add(new ZigbeeReading("localTemperatureFloor", "Local temperature floor", new TuyaDatapoint(101, TuyaType.Number)) { Unit = "°C" });
         Customize();
     }
 

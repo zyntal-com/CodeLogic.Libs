@@ -69,8 +69,8 @@ public partial class PA44ZZigbee : ZigbeePart
     /// <summary>Describes it.</summary>
     public PA44ZZigbee()
     {
-        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(15, TuyaType.Enum))));
-        Add(new ZigbeeReading("smokeConcentration", "Smoke concentration", new TuyaDatapoint(2, TuyaType.Enum)) { Unit = "ppm", Divisor = 10 });
+        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(15, TuyaType.Number))));
+        Add(new ZigbeeReading("smokeConcentration", "Smoke concentration", new TuyaDatapoint(2, TuyaType.Number)) { Unit = "ppm", Divisor = 10 });
         Add(new ZigbeeDetection(StateNames.Smoke, "Smoke", new TuyaDatapoint(1, TuyaType.Enum), 0));
         Add(new ZigbeeDetection("test", "Test", new TuyaDatapoint(101, TuyaType.Bool)));
         Add(new ZigbeeDetection("deviceFault", "Device fault", new TuyaDatapoint(11, TuyaType.Bool)));

@@ -148,7 +148,7 @@ internal sealed partial class Generator(string zwaveJs, string output, string to
     }
 
     // Files of the products of other protocols, and the lists of all of them.
-    private static bool IsShared(string file) => file.EndsWith(".zigbee.g.cs", StringComparison.Ordinal) || file.EndsWith("Devices.g.cs", StringComparison.Ordinal) || Path.GetFileName(file) == "Catalog.g.cs";
+    private static bool IsShared(string file) => file.EndsWith(".zigbee.g.cs", StringComparison.Ordinal) || file.EndsWith(".more.g.cs", StringComparison.Ordinal) || file.EndsWith("Devices.g.cs", StringComparison.Ordinal) || Path.GetFileName(file) == "Catalog.g.cs";
 
     // The lists have the products of every protocol, so they are made from the files that are there. zigbee/lists.cjs writes the same.
     private void WriteLists()

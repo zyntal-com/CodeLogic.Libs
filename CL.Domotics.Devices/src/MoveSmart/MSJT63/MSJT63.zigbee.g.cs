@@ -114,7 +114,7 @@ public partial class MSJT63Zigbee : ZigbeePart
     {
         Quirks = new() { IsDimmer = false };
         Add(new ZigbeeSwitch(new TuyaDatapoint(16, TuyaType.Bool)));
-        Add(new ZigbeeReading(StateNames.Energy, "Energy", new TuyaDatapoint(1, TuyaType.Enum)) { Unit = "kWh", Divisor = 100 });
+        Add(new ZigbeeReading(StateNames.Energy, "Energy", new TuyaDatapoint(1, TuyaType.Number)) { Unit = "kWh", Divisor = 100 });
         Add(new ZigbeeReading("fault", "Fault", new TuyaDatapoint(10, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "Clear", [1] = "Ov cr", [2] = "Unbalance alarm", [4] = "Ov vol", [8] = "Undervoltage alarm" } });
         Add(new ZigbeeReading("status", "Status", new TuyaDatapoint(127, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "0", [1] = "1", [2] = "2" } });
         Customize();

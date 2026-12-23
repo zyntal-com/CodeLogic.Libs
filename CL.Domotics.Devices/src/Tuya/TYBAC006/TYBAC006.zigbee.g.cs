@@ -168,7 +168,7 @@ public partial class TYBAC006Zigbee : TuyaPart
     public TYBAC006Zigbee()
     {
         TimeFrom1970 = true;
-        Add(new ZigbeeThermostat(new TuyaDatapoint(16, TuyaType.Number), 10) { Measured = new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(24, TuyaType.Enum)) { Unit = "°C", Divisor = 10 }, Min = 5, Max = 35 });
+        Add(new ZigbeeThermostat(new TuyaDatapoint(16, TuyaType.Number), 10) { Measured = new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(24, TuyaType.Number)) { Unit = "°C", Divisor = 10 }, Min = 5, Max = 35 });
         Add(new ZigbeeDetection("valve", "Valve", new TuyaDatapoint(36, TuyaType.Enum), 0));
         Customize();
     }

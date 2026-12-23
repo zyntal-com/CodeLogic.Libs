@@ -125,9 +125,9 @@ public partial class HYT001ZBZigbee : ZigbeePart
     /// <summary>Describes it.</summary>
     public HYT001ZBZigbee()
     {
-        Add(new ZigbeeThermostat(new TuyaDatapoint(50, TuyaType.Number), 10) { Measured = new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(16, TuyaType.Enum)) { Unit = "°C", Divisor = 10 }, Min = 5, Max = 35, Mode = new TuyaDatapoint(125, TuyaType.Bool), Modes = new Dictionary<long, string> { [0] = "Off", [1] = "Heat" } });
+        Add(new ZigbeeThermostat(new TuyaDatapoint(50, TuyaType.Number), 10) { Measured = new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(16, TuyaType.Number)) { Unit = "°C", Divisor = 10 }, Min = 5, Max = 35, Mode = new TuyaDatapoint(125, TuyaType.Bool), Modes = new Dictionary<long, string> { [0] = "Off", [1] = "Heat" } });
         Add(new ZigbeeReading("runningState", "Running state", new TuyaDatapoint(102, TuyaType.Bool)) { Options = new Dictionary<long, string> { [0] = "Idle", [1] = "Heat" } });
-        Add(new ZigbeeReading("fault", "Fault", new TuyaDatapoint(130, TuyaType.Enum)));
+        Add(new ZigbeeReading("fault", "Fault", new TuyaDatapoint(130, TuyaType.Number)));
         Customize();
     }
 

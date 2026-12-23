@@ -97,7 +97,7 @@ public partial class SEA801ZigbeeSEA802ZigbeeZigbee : ZigbeePart
         Quirks = new() { IsDimmer = false };
         Add(new ZigbeeSwitch(new TuyaDatapoint(8, TuyaType.Bool), 1, 0, 1));
         Add(new ZigbeeSwitch(new TuyaDatapoint(106, TuyaType.Bool), 1, 0, 2));
-        Add(new ZigbeeThermostat(new TuyaDatapoint(103, TuyaType.Number), 10) { Measured = new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(102, TuyaType.Enum)) { Unit = "°C", Divisor = 10 }, Min = 5, Max = 30 });
+        Add(new ZigbeeThermostat(new TuyaDatapoint(103, TuyaType.Number), 10) { Measured = new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(102, TuyaType.Number)) { Unit = "°C", Divisor = 10 }, Min = 5, Max = 30 });
         Add(new ZigbeeBattery(null, new ZigbeeDetection(StateNames.BatteryLow, "Battery low", new TuyaDatapoint(105, TuyaType.Enum), 0) { IsInverted = true }));
         Add(new ZigbeeReading("runningState", "Running state", new TuyaDatapoint(3, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "Idle", [1] = "Heat", [2] = "Heat", [3] = "Heat", [4] = "Heat", [5] = "Heat", [6] = "Heat", [7] = "Heat", [8] = "Heat", [9] = "Heat" } });
         Add(new ZigbeeDetection("heating", "Heating", new TuyaDatapoint(3, TuyaType.Enum), 0) { IsInverted = true });

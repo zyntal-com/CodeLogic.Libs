@@ -112,8 +112,8 @@ public partial class QT06_2Zigbee : TuyaPart
     public QT06_2Zigbee()
     {
         TimeFrom1970 = true;
-        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(108, TuyaType.Enum))));
-        Add(new ZigbeeReading("waterConsumed", "Water consumed", new TuyaDatapoint(111, TuyaType.Enum)) { Unit = "L" });
+        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(108, TuyaType.Number))));
+        Add(new ZigbeeReading("waterConsumed", "Water consumed", new TuyaDatapoint(111, TuyaType.Number)) { Unit = "L" });
         Customize();
     }
 

@@ -101,8 +101,8 @@ public partial class TS0601BedPresenceSensorZigbee : ZigbeePart
     /// <summary>Describes it.</summary>
     public TS0601BedPresenceSensorZigbee()
     {
-        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(4, TuyaType.Enum))));
-        Add(new ZigbeeReading(StateNames.Illuminance, "Illuminance", new TuyaDatapoint(12, TuyaType.Enum)) { Unit = "lx" });
+        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(4, TuyaType.Number))));
+        Add(new ZigbeeReading(StateNames.Illuminance, "Illuminance", new TuyaDatapoint(12, TuyaType.Number)) { Unit = "lx" });
         Add(new ZigbeeReading("workState", "Work state", new TuyaDatapoint(104, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "Presence", [1] = "None", [2] = "Presence 5min", [3] = "Presence 30min", [4] = "None 5min", [5] = "None 30min" } });
         Add(new ZigbeeDetection(StateNames.Motion, "Occupancy", new TuyaDatapoint(1, TuyaType.Enum), 0));
         Customize();

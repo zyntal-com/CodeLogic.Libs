@@ -80,7 +80,7 @@ public partial class Model07519LZigbee : ZigbeePart
     /// <summary>Describes it.</summary>
     public Model07519LZigbee()
     {
-        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(4, TuyaType.Enum))));
+        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(4, TuyaType.Number))));
         Add(new ZigbeeDetection(StateNames.Water, "Water leak", new TuyaDatapoint(1, TuyaType.Enum), 0));
         Customize();
     }

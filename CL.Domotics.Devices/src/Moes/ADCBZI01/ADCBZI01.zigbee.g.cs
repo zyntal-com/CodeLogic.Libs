@@ -143,13 +143,13 @@ public partial class ADCBZI01Zigbee : ZigbeePart
     /// <summary>Describes it.</summary>
     public ADCBZI01Zigbee()
     {
-        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(13, TuyaType.Enum))));
-        Add(new ZigbeeReading(StateNames.Illuminance, "Illuminance", new TuyaDatapoint(107, TuyaType.Enum)) { Unit = "lx" });
+        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(13, TuyaType.Number))));
+        Add(new ZigbeeReading(StateNames.Illuminance, "Illuminance", new TuyaDatapoint(107, TuyaType.Number)) { Unit = "lx" });
         Add(new ZigbeeReading("workState", "Work state", new TuyaDatapoint(7, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "Standby", [1] = "Opening", [2] = "Closing" } });
-        Add(new ZigbeeReading("totalTime", "Total time", new TuyaDatapoint(10, TuyaType.Enum)) { Unit = "s" });
+        Add(new ZigbeeReading("totalTime", "Total time", new TuyaDatapoint(10, TuyaType.Number)) { Unit = "s" });
         Add(new ZigbeeReading("chargingStatus", "Charging status", new TuyaDatapoint(101, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "None", [1] = "Uncharged", [2] = "Charging", [3] = "Charged" } });
-        Add(new ZigbeeReading("totalDistance", "Total distance", new TuyaDatapoint(112, TuyaType.Enum)) { Unit = "m" });
-        Add(new ZigbeeReading("factoryTest", "Factory test", new TuyaDatapoint(111, TuyaType.Enum)));
+        Add(new ZigbeeReading("totalDistance", "Total distance", new TuyaDatapoint(112, TuyaType.Number)) { Unit = "m" });
+        Add(new ZigbeeReading("factoryTest", "Factory test", new TuyaDatapoint(111, TuyaType.Number)));
         Customize();
     }
 

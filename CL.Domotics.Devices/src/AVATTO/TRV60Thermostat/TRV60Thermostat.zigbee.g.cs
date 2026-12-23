@@ -120,11 +120,11 @@ public partial class TRV60ThermostatZigbee : ZigbeePart
     /// <summary>Describes it.</summary>
     public TRV60ThermostatZigbee()
     {
-        Add(new ZigbeeThermostat(new TuyaDatapoint(123, TuyaType.Number), 10) { Measured = new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(5, TuyaType.Enum)) { Unit = "°C", Divisor = 10 }, Min = 5, Max = 35 });
-        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(6, TuyaType.Enum))));
-        Add(new ZigbeeReading("valveVolume", "Valve volume", new TuyaDatapoint(101, TuyaType.Enum)));
-        Add(new ZigbeeReading(StateNames.Humidity, "Humidity", new TuyaDatapoint(102, TuyaType.Enum)));
-        Add(new ZigbeeReading("outTemperature", "Out temperature", new TuyaDatapoint(109, TuyaType.Enum)) { Divisor = 10 });
+        Add(new ZigbeeThermostat(new TuyaDatapoint(123, TuyaType.Number), 10) { Measured = new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(5, TuyaType.Number)) { Unit = "°C", Divisor = 10 }, Min = 5, Max = 35 });
+        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(6, TuyaType.Number))));
+        Add(new ZigbeeReading("valveVolume", "Valve volume", new TuyaDatapoint(101, TuyaType.Number)));
+        Add(new ZigbeeReading(StateNames.Humidity, "Humidity", new TuyaDatapoint(102, TuyaType.Number)));
+        Add(new ZigbeeReading("outTemperature", "Out temperature", new TuyaDatapoint(109, TuyaType.Number)) { Divisor = 10 });
         Add(new ZigbeeDetection("outDoorSensor1", "Out door sensor1", new TuyaDatapoint(103, TuyaType.Bool)));
         Add(new ZigbeeDetection("outDoorSensor2", "Out door sensor2", new TuyaDatapoint(106, TuyaType.Bool)));
         Add(new ZigbeeDetection("outDoorSensor3", "Out door sensor3", new TuyaDatapoint(107, TuyaType.Bool)));

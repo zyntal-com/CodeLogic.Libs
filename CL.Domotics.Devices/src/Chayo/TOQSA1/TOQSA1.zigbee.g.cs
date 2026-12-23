@@ -161,10 +161,10 @@ public partial class TOQSA1Zigbee : ZigbeePart
     /// <summary>Describes it.</summary>
     public TOQSA1Zigbee()
     {
-        Add(new ZigbeeReading(StateNames.Energy, "Energy", new TuyaDatapoint(1, TuyaType.Enum)) { Unit = "kWh", Divisor = 100 });
-        Add(new ZigbeeReading("acFrequency", "AC frequency", new TuyaDatapoint(32, TuyaType.Enum)) { Unit = "Hz", Divisor = 100 });
-        Add(new ZigbeeReading("powerFactor", "Power factor", new TuyaDatapoint(50, TuyaType.Enum)) { Unit = "%" });
-        Add(new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(131, TuyaType.Enum)) { Unit = "°C", Divisor = 10 });
+        Add(new ZigbeeReading(StateNames.Energy, "Energy", new TuyaDatapoint(1, TuyaType.Number)) { Unit = "kWh", Divisor = 100 });
+        Add(new ZigbeeReading("acFrequency", "AC frequency", new TuyaDatapoint(32, TuyaType.Number)) { Unit = "Hz", Divisor = 100 });
+        Add(new ZigbeeReading("powerFactor", "Power factor", new TuyaDatapoint(50, TuyaType.Number)) { Unit = "%" });
+        Add(new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(131, TuyaType.Number)) { Unit = "°C", Divisor = 10 });
         Add(new ZigbeeReading("event", "Event", new TuyaDatapoint(110, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "Normal", [1] = "Over current trip", [2] = "Over power trip", [3] = "High temp trip", [4] = "Over voltage trip", [5] = "Under voltage trip", [6] = "Over current alarm", [7] = "Over power alarm", [8] = "High temp alarm", [9] = "Over voltage alarm" } });
         Customize();
     }

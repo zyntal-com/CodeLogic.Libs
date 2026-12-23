@@ -177,15 +177,15 @@ public partial class TZE204_3regm3h6Zigbee : TuyaPart
     public TZE204_3regm3h6Zigbee()
     {
         TimeFrom1970 = true;
-        Add(new ZigbeeThermostat(new TuyaDatapoint(50, TuyaType.Number), 10) { Measured = new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(16, TuyaType.Enum)) { Unit = "°C", Divisor = 10 }, Min = 5, Max = 35 });
+        Add(new ZigbeeThermostat(new TuyaDatapoint(50, TuyaType.Number), 10) { Measured = new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(16, TuyaType.Number)) { Unit = "°C", Divisor = 10 }, Min = 5, Max = 35 });
         Add(new ZigbeeReading("mode", "Mode", new TuyaDatapoint(2, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "Comfort", [1] = "Eco", [2] = "Antifrost", [3] = "Off", [4] = "Comfort 1", [5] = "Comfort 2", [6] = "Program", [7] = "Manual" } });
         Add(new ZigbeeReading("window", "Window", new TuyaDatapoint(17, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "Close", [1] = "Open" } });
-        Add(new ZigbeeReading(StateNames.Power, "Power", new TuyaDatapoint(11, TuyaType.Enum)) { Unit = "W", Divisor = 10 });
-        Add(new ZigbeeReading(StateNames.Voltage, "Voltage", new TuyaDatapoint(101, TuyaType.Enum)) { Unit = "V", Divisor = 10 });
-        Add(new ZigbeeReading(StateNames.Current, "Current", new TuyaDatapoint(102, TuyaType.Enum)) { Unit = "A", Divisor = 1000 });
-        Add(new ZigbeeReading(StateNames.Energy, "Energy", new TuyaDatapoint(107, TuyaType.Enum)) { Unit = "kWh", Divisor = 10 });
-        Add(new ZigbeeReading("energyToday", "Energy today", new TuyaDatapoint(104, TuyaType.Enum)) { Unit = "kWh", Divisor = 10 });
-        Add(new ZigbeeReading("energyYesterday", "Energy yesterday", new TuyaDatapoint(105, TuyaType.Enum)) { Unit = "kWh", Divisor = 10 });
+        Add(new ZigbeeReading(StateNames.Power, "Power", new TuyaDatapoint(11, TuyaType.Number)) { Unit = "W", Divisor = 10 });
+        Add(new ZigbeeReading(StateNames.Voltage, "Voltage", new TuyaDatapoint(101, TuyaType.Number)) { Unit = "V", Divisor = 10 });
+        Add(new ZigbeeReading(StateNames.Current, "Current", new TuyaDatapoint(102, TuyaType.Number)) { Unit = "A", Divisor = 1000 });
+        Add(new ZigbeeReading(StateNames.Energy, "Energy", new TuyaDatapoint(107, TuyaType.Number)) { Unit = "kWh", Divisor = 10 });
+        Add(new ZigbeeReading("energyToday", "Energy today", new TuyaDatapoint(104, TuyaType.Number)) { Unit = "kWh", Divisor = 10 });
+        Add(new ZigbeeReading("energyYesterday", "Energy yesterday", new TuyaDatapoint(105, TuyaType.Number)) { Unit = "kWh", Divisor = 10 });
         Add(new ZigbeeReading("deviceModeType", "Device mode type", new TuyaDatapoint(106, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "Four", [1] = "Six", [2] = "Switch" } });
         Customize();
     }

@@ -207,8 +207,8 @@ public partial class HHST001Zigbee : TuyaPart
     public HHST001Zigbee()
     {
         TimeFrom1970 = true;
-        Add(new ZigbeeThermostat(new TuyaDatapoint(16, TuyaType.Number), 10) { Measured = new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(24, TuyaType.Enum)) { Unit = "°C", Divisor = 10 }, Min = 5, Max = 45, Mode = new TuyaDatapoint(2, TuyaType.Enum), Modes = new Dictionary<long, string> { [0] = "Cool", [1] = "Heat", [2] = "Fan only" } });
-        Add(new ZigbeeReading(StateNames.Humidity, "Humidity", new TuyaDatapoint(113, TuyaType.Enum)) { Unit = "%" });
+        Add(new ZigbeeThermostat(new TuyaDatapoint(16, TuyaType.Number), 10) { Measured = new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(24, TuyaType.Number)) { Unit = "°C", Divisor = 10 }, Min = 5, Max = 45, Mode = new TuyaDatapoint(2, TuyaType.Enum), Modes = new Dictionary<long, string> { [0] = "Cool", [1] = "Heat", [2] = "Fan only" } });
+        Add(new ZigbeeReading(StateNames.Humidity, "Humidity", new TuyaDatapoint(113, TuyaType.Number)) { Unit = "%" });
         Customize();
     }
 

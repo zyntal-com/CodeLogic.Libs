@@ -43,9 +43,9 @@ public partial class TS0601IlluminanceTemperatureHumiditySensor2Zigbee : ZigbeeP
     /// <summary>Describes it.</summary>
     public TS0601IlluminanceTemperatureHumiditySensor2Zigbee()
     {
-        Add(new ZigbeeReading(StateNames.Illuminance, "Illuminance", new TuyaDatapoint(2, TuyaType.Enum)) { Unit = "lx" });
-        Add(new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(6, TuyaType.Enum)) { Unit = "°C", Divisor = 10 });
-        Add(new ZigbeeReading(StateNames.Humidity, "Humidity", new TuyaDatapoint(7, TuyaType.Enum)) { Unit = "%", Divisor = 10 });
+        Add(new ZigbeeReading(StateNames.Illuminance, "Illuminance", new TuyaDatapoint(2, TuyaType.Number)) { Unit = "lx" });
+        Add(new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(6, TuyaType.Number)) { Unit = "°C", Divisor = 10 });
+        Add(new ZigbeeReading(StateNames.Humidity, "Humidity", new TuyaDatapoint(7, TuyaType.Number)) { Unit = "%", Divisor = 10 });
         Customize();
     }
 

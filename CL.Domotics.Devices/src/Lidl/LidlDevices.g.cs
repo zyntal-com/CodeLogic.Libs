@@ -18,6 +18,7 @@ public static class LidlDevices
         HG06336.Entry,
         HG06337.Entry,
         HG06338.Entry,
+        HG06338_2.Entry,
         HG06462A.Entry,
         HG06463A.Entry,
         HG06463B.Entry,
@@ -28,6 +29,7 @@ public static class LidlDevices
         HG06619.Entry,
         HG06620.Entry,
         HG06668.Entry,
+        HG06668_2.Entry,
         HG07834AHG09155AHG08131A.Entry,
         HG07834B.Entry,
         HG07834BHG09155BHG08131B.Entry,
@@ -56,5 +58,6 @@ public static class LidlDevices
         Model368308_2010.Entry,
         Model399629_2110.Entry,
         PSBZSA1.Entry,
+        TS0211LIDLSilvercrest.Entry,
     ];
 }

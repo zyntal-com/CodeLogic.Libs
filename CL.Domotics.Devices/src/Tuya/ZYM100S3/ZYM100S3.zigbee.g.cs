@@ -81,7 +81,7 @@ public partial class ZYM100S3Zigbee : ZigbeePart
     /// <summary>Describes it.</summary>
     public ZYM100S3Zigbee()
     {
-        Add(new ZigbeeReading(StateNames.Illuminance, "Illuminance", new TuyaDatapoint(12, TuyaType.Enum)) { Unit = "lx" });
+        Add(new ZigbeeReading(StateNames.Illuminance, "Illuminance", new TuyaDatapoint(12, TuyaType.Number)) { Unit = "lx" });
         Customize();
     }
 

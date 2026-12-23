@@ -80,7 +80,7 @@ public partial class Model288WZZigbee : ZigbeePart
     /// <summary>Describes it.</summary>
     public Model288WZZigbee()
     {
-        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(15, TuyaType.Enum))));
+        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(15, TuyaType.Number))));
         Add(new ZigbeeReading("selfTestResult", "Self test result", new TuyaDatapoint(101, TuyaType.Bool)) { Options = new Dictionary<long, string> { [0] = "Failure", [1] = "Success" } });
         Add(new ZigbeeReading("smokeState", "Smoke state", new TuyaDatapoint(1, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "Alarm", [1] = "Normal", [2] = "Detecting", [3] = "Unknown" } });
         Add(new ZigbeeDetection(StateNames.Smoke, "Smoke", new TuyaDatapoint(1, TuyaType.Enum), 0));

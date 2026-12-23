@@ -120,8 +120,8 @@ public partial class YXZBRB58Zigbee : ZigbeePart
     /// <summary>Describes it.</summary>
     public YXZBRB58Zigbee()
     {
-        Add(new ZigbeeReading(StateNames.Illuminance, "Illuminance", new TuyaDatapoint(101, TuyaType.Enum)) { Unit = "lx" });
-        Add(new ZigbeeReading("targetDistance", "Target distance", new TuyaDatapoint(105, TuyaType.Enum)) { Unit = "m", Divisor = 100 });
+        Add(new ZigbeeReading(StateNames.Illuminance, "Illuminance", new TuyaDatapoint(101, TuyaType.Number)) { Unit = "lx" });
+        Add(new ZigbeeReading("targetDistance", "Target distance", new TuyaDatapoint(105, TuyaType.Number)) { Unit = "m", Divisor = 100 });
         Add(new ZigbeeDetection(StateNames.Motion, "Presence", new TuyaDatapoint(1, TuyaType.Enum)));
         Customize();
     }

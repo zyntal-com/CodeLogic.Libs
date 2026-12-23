@@ -93,10 +93,10 @@ public partial class QT05MZigbee : ZigbeePart
     /// <summary>Describes it.</summary>
     public QT05MZigbee()
     {
-        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(110, TuyaType.Enum))));
-        Add(new ZigbeeReading("waterFlow", "Water flow", new TuyaDatapoint(3, TuyaType.Enum)) { Unit = "%" });
-        Add(new ZigbeeReading("lastWateringDuration", "Last watering duration", new TuyaDatapoint(107, TuyaType.Enum)) { Unit = "sec" });
-        Add(new ZigbeeReading("remainingWateringTime", "Remaining watering time", new TuyaDatapoint(101, TuyaType.Enum)) { Unit = "sec" });
+        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(110, TuyaType.Number))));
+        Add(new ZigbeeReading("waterFlow", "Water flow", new TuyaDatapoint(3, TuyaType.Number)) { Unit = "%" });
+        Add(new ZigbeeReading("lastWateringDuration", "Last watering duration", new TuyaDatapoint(107, TuyaType.Number)) { Unit = "sec" });
+        Add(new ZigbeeReading("remainingWateringTime", "Remaining watering time", new TuyaDatapoint(101, TuyaType.Number)) { Unit = "sec" });
         Customize();
     }
 

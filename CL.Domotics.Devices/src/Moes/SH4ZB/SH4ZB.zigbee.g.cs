@@ -162,9 +162,9 @@ public partial class SH4ZBZigbee : TuyaPart
     public SH4ZBZigbee()
     {
         TimeFrom1970 = true;
-        Add(new ZigbeeThermostat(new TuyaDatapoint(16, TuyaType.Number), 2) { Measured = new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(24, TuyaType.Enum)) { Unit = "°C", Divisor = 10 }, Min = 0, Max = 30 });
-        Add(new ZigbeeReading("boostHeatingCountdown", "Boost heating countdown", new TuyaDatapoint(118, TuyaType.Enum)) { Unit = "s" });
-        Add(new ZigbeeReading("errorStatus", "Error status", new TuyaDatapoint(45, TuyaType.Enum)));
+        Add(new ZigbeeThermostat(new TuyaDatapoint(16, TuyaType.Number), 2) { Measured = new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(24, TuyaType.Number)) { Unit = "°C", Divisor = 10 }, Min = 0, Max = 30 });
+        Add(new ZigbeeReading("boostHeatingCountdown", "Boost heating countdown", new TuyaDatapoint(118, TuyaType.Number)) { Unit = "s" });
+        Add(new ZigbeeReading("errorStatus", "Error status", new TuyaDatapoint(45, TuyaType.Number)));
         Customize();
     }
 

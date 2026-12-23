@@ -195,10 +195,10 @@ public partial class POBOCOELECZigbee : TuyaPart
         Quirks = new() { IsDimmer = false };
         TimeFrom1970 = true;
         Add(new ZigbeeSwitch(new TuyaDatapoint(138, TuyaType.Bool)));
-        Add(new ZigbeeReading(StateNames.Humidity, "Humidity", new TuyaDatapoint(8, TuyaType.Enum)) { Unit = "%" });
-        Add(new ZigbeeReading("boostTimesetCountdown", "Boost timeset countdown", new TuyaDatapoint(123, TuyaType.Enum)) { Unit = "s" });
-        Add(new ZigbeeReading("energyConsumed", "Energy consumed", new TuyaDatapoint(11, TuyaType.Enum)) { Unit = "kWh" });
-        Add(new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(16, TuyaType.Enum)) { Unit = "°C", Divisor = 10 });
+        Add(new ZigbeeReading(StateNames.Humidity, "Humidity", new TuyaDatapoint(8, TuyaType.Number)) { Unit = "%" });
+        Add(new ZigbeeReading("boostTimesetCountdown", "Boost timeset countdown", new TuyaDatapoint(123, TuyaType.Number)) { Unit = "s" });
+        Add(new ZigbeeReading("energyConsumed", "Energy consumed", new TuyaDatapoint(11, TuyaType.Number)) { Unit = "kWh" });
+        Add(new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(16, TuyaType.Number)) { Unit = "°C", Divisor = 10 });
         Customize();
     }
 

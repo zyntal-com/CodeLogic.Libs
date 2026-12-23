@@ -91,8 +91,8 @@ public partial class E04CFZ10TZigbee : ZigbeePart
     /// <summary>Describes it.</summary>
     public E04CFZ10TZigbee()
     {
-        Add(new ZigbeeReading("gas", "Gas", new TuyaDatapoint(2, TuyaType.Enum)) { Unit = "%LEL", Divisor = 1000 });
-        Add(new ZigbeeReading("carbonMonoxideLevel", "CO", new TuyaDatapoint(19, TuyaType.Enum)) { Unit = "ppm" });
+        Add(new ZigbeeReading("gas", "Gas", new TuyaDatapoint(2, TuyaType.Number)) { Unit = "%LEL", Divisor = 1000 });
+        Add(new ZigbeeReading("carbonMonoxideLevel", "CO", new TuyaDatapoint(19, TuyaType.Number)) { Unit = "ppm" });
         Add(new ZigbeeReading("gasSensorState", "Gas sensor state", new TuyaDatapoint(1, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "Normal", [1] = "Alarm" } });
         Add(new ZigbeeReading("coState", "Co state", new TuyaDatapoint(18, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "Normal", [1] = "Alarm" } });
         Add(new ZigbeeReading("checkingResult", "Checking result", new TuyaDatapoint(9, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "Checking", [1] = "Check success", [2] = "Check failure", [3] = "Others" } });

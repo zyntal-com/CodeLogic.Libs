@@ -100,7 +100,7 @@ public partial class TS0601PIRSensorZigbee : ZigbeePart
     /// <summary>Describes it.</summary>
     public TS0601PIRSensorZigbee()
     {
-        Add(new ZigbeeReading(StateNames.Illuminance, "Illuminance", new TuyaDatapoint(12, TuyaType.Enum)) { Unit = "lx" });
+        Add(new ZigbeeReading(StateNames.Illuminance, "Illuminance", new TuyaDatapoint(12, TuyaType.Number)) { Unit = "lx" });
         Add(new ZigbeeReading("lastTime", "Last time", new TuyaDatapoint(104, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "Pir", [1] = "None" } });
         Add(new ZigbeeDetection(StateNames.Motion, "Presence", new TuyaDatapoint(1, TuyaType.Enum), 0));
         Customize();

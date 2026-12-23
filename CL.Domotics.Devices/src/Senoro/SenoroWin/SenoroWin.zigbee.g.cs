@@ -70,7 +70,7 @@ public partial class SenoroWinZigbee : ZigbeePart
     /// <summary>Describes it.</summary>
     public SenoroWinZigbee()
     {
-        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(2, TuyaType.Enum))));
+        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(2, TuyaType.Number))));
         Add(new ZigbeeReading("openingState", "Opening state", new TuyaDatapoint(101, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "Open", [1] = "Closed", [2] = "Tilted" } });
         Customize();
     }

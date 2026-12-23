@@ -142,11 +142,11 @@ public partial class S8Zigbee : ZigbeePart
     /// <summary>Describes it.</summary>
     public S8Zigbee()
     {
-        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(3, TuyaType.Enum)), new ZigbeeDetection(StateNames.BatteryLow, "Battery low", new TuyaDatapoint(112, TuyaType.Enum), 0)));
+        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(3, TuyaType.Number)), new ZigbeeDetection(StateNames.BatteryLow, "Battery low", new TuyaDatapoint(112, TuyaType.Enum), 0)));
         Add(new ZigbeeReading("alarm", "Alarm", new TuyaDatapoint(102, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "IDLE", [1] = "ALARM" } });
         Add(new ZigbeeReading("openingMode", "Opening mode", new TuyaDatapoint(103, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "Closed", [1] = "Tilted" } });
-        Add(new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(8, TuyaType.Enum)) { Unit = "°C", Divisor = 10 });
-        Add(new ZigbeeReading(StateNames.Humidity, "Humidity", new TuyaDatapoint(101, TuyaType.Enum)) { Unit = "%" });
+        Add(new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(8, TuyaType.Number)) { Unit = "°C", Divisor = 10 });
+        Add(new ZigbeeReading(StateNames.Humidity, "Humidity", new TuyaDatapoint(101, TuyaType.Number)) { Unit = "%" });
         Add(new ZigbeeReading("position", "Position", new TuyaDatapoint(104, TuyaType.Enum)) { Options = new Dictionary<long, string> { [1] = "Up", [2] = "Down", [3] = "Right", [4] = "Left" } });
         Add(new ZigbeeReading("buttonLeft", "Button left", new TuyaDatapoint(105, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "Released", [1] = "Pressed" } });
         Add(new ZigbeeReading("buttonRight", "Button right", new TuyaDatapoint(106, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "Released", [1] = "Pressed" } });

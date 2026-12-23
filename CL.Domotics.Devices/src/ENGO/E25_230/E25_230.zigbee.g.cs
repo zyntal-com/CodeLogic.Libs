@@ -176,7 +176,7 @@ public partial class E25_230Zigbee : ZigbeePart
     /// <summary>Describes it.</summary>
     public E25_230Zigbee()
     {
-        Add(new ZigbeeThermostat(new TuyaDatapoint(16, TuyaType.Number), 10) { Measured = new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(24, TuyaType.Enum)) { Unit = "°C", Divisor = 10 }, Min = 5, Max = 35, Mode = new TuyaDatapoint(2, TuyaType.Enum), Modes = new Dictionary<long, string> { [0] = "Heat", [1] = "Cool" } });
+        Add(new ZigbeeThermostat(new TuyaDatapoint(16, TuyaType.Number), 10) { Measured = new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(24, TuyaType.Number)) { Unit = "°C", Divisor = 10 }, Min = 5, Max = 35, Mode = new TuyaDatapoint(2, TuyaType.Enum), Modes = new Dictionary<long, string> { [0] = "Heat", [1] = "Cool" } });
         Add(new ZigbeeReading("runningState", "Running state", new TuyaDatapoint(3, TuyaType.Bitmap)) { Options = new Dictionary<long, string> { [2] = "Heat", [4] = "Idle" } });
         Customize();
     }

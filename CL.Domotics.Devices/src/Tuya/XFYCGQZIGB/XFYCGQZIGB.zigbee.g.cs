@@ -43,7 +43,7 @@ public partial class XFYCGQZIGBZigbee : ZigbeePart
     /// <summary>Describes it.</summary>
     public XFYCGQZIGBZigbee()
     {
-        Add(new ZigbeeReading(StateNames.Illuminance, "Illuminance", new TuyaDatapoint(2, TuyaType.Enum)) { Unit = "lx" });
+        Add(new ZigbeeReading(StateNames.Illuminance, "Illuminance", new TuyaDatapoint(2, TuyaType.Number)) { Unit = "lx" });
         Add(new ZigbeeReading("brightnessState", "Brightness state", new TuyaDatapoint(1, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "Low", [1] = "Middle", [2] = "High", [3] = "Strong" } });
         Customize();
     }

@@ -237,11 +237,11 @@ public partial class TZE284_6kijc7ndZigbee : ZigbeePart
     /// <summary>Describes it.</summary>
     public TZE284_6kijc7ndZigbee()
     {
-        Add(new ZigbeeThermostat(new TuyaDatapoint(16, TuyaType.Number), 10) { Measured = new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(24, TuyaType.Enum)) { Unit = "°C", Divisor = 10 }, Min = 5, Max = 35, Mode = new TuyaDatapoint(1, TuyaType.Bool), Modes = new Dictionary<long, string> { [0] = "Off", [1] = "Heat" } });
-        Add(new ZigbeeReading(StateNames.Temperature, "Local temperature", new TuyaDatapoint(24, TuyaType.Enum)) { Unit = "°C", Divisor = 10 });
+        Add(new ZigbeeThermostat(new TuyaDatapoint(16, TuyaType.Number), 10) { Measured = new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(24, TuyaType.Number)) { Unit = "°C", Divisor = 10 }, Min = 5, Max = 35, Mode = new TuyaDatapoint(1, TuyaType.Bool), Modes = new Dictionary<long, string> { [0] = "Off", [1] = "Heat" } });
+        Add(new ZigbeeReading(StateNames.Temperature, "Local temperature", new TuyaDatapoint(24, TuyaType.Number)) { Unit = "°C", Divisor = 10 });
         Add(new ZigbeeReading("windowState", "Window state", new TuyaDatapoint(25, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "Close", [1] = "Open" } });
         Add(new ZigbeeReading("workingStatus", "Working status", new TuyaDatapoint(3, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "Keeping Warm", [1] = "Working" } });
-        Add(new ZigbeeReading(StateNames.Humidity, "Humidity", new TuyaDatapoint(34, TuyaType.Enum)) { Unit = "%" });
+        Add(new ZigbeeReading(StateNames.Humidity, "Humidity", new TuyaDatapoint(34, TuyaType.Number)) { Unit = "%" });
         Customize();
     }
 

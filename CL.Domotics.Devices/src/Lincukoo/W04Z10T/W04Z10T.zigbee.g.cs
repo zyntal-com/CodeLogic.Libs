@@ -80,7 +80,7 @@ public partial class W04Z10TZigbee : ZigbeePart
     /// <summary>Describes it.</summary>
     public W04Z10TZigbee()
     {
-        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(4, TuyaType.Enum))));
+        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(4, TuyaType.Number))));
         Add(new ZigbeeReading("alarmStatus", "Alarm status", new TuyaDatapoint(1, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "Alarm", [1] = "Normal" } });
         Customize();
     }

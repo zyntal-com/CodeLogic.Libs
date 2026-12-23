@@ -70,8 +70,8 @@ public partial class EZ200Zigbee : ZigbeePart
     /// <summary>Describes it.</summary>
     public EZ200Zigbee()
     {
-        Add(new ZigbeeThermostat(new TuyaDatapoint(4, TuyaType.Number), 10) { Measured = new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(5, TuyaType.Enum)) { Unit = "°C", Divisor = 10 }, Min = 5, Max = 30, Mode = new TuyaDatapoint(2, TuyaType.Enum), Modes = new Dictionary<long, string> { [0] = "Auto", [2] = "Heat", [3] = "Off" } });
-        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(6, TuyaType.Enum))));
+        Add(new ZigbeeThermostat(new TuyaDatapoint(4, TuyaType.Number), 10) { Measured = new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(5, TuyaType.Number)) { Unit = "°C", Divisor = 10 }, Min = 5, Max = 30, Mode = new TuyaDatapoint(2, TuyaType.Enum), Modes = new Dictionary<long, string> { [0] = "Auto", [2] = "Heat", [3] = "Off" } });
+        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(6, TuyaType.Number))));
         Customize();
     }
 

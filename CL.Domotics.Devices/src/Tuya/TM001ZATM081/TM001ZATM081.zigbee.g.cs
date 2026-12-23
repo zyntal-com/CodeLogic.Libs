@@ -43,7 +43,7 @@ public partial class TM001ZATM081Zigbee : ZigbeePart
     /// <summary>Describes it.</summary>
     public TM001ZATM081Zigbee()
     {
-        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(2, TuyaType.Enum))));
+        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(2, TuyaType.Number))));
         Add(new ZigbeeDetection(StateNames.Door, "Door", new TuyaDatapoint(1, TuyaType.Bool)) { IsInverted = true });
         Customize();
     }

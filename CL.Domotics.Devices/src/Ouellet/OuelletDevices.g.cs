@@ -9,5 +9,6 @@ public static class OuelletDevices
     public static IReadOnlyList<DeviceEntry> All { get; } =
     [
         OTH3600GAZB.Entry,
+        OTH4000ZB.Entry,
     ];
 }

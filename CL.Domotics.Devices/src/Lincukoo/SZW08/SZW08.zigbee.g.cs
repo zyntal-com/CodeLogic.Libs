@@ -80,7 +80,7 @@ public partial class SZW08Zigbee : ZigbeePart
     /// <summary>Describes it.</summary>
     public SZW08Zigbee()
     {
-        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(4, TuyaType.Enum))));
+        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(4, TuyaType.Number))));
         Add(new ZigbeeReading("alarmStatus", "Alarm status", new TuyaDatapoint(102, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "Normal", [1] = "Alarm" } });
         Customize();
     }

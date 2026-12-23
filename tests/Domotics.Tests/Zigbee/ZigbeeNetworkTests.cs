@@ -221,6 +221,72 @@ public class ZigbeeNetworkTests
         await ZigbeeRig.Until(() => l.IsLocked == true);
     }
 
+    // ── Products of the catalogue ───────────────────────────────────────────
+
+    private static ZclFrame Tuya(byte command, string datapoints) => new(new(false, command, 5) { FromServer = true }, Convert.FromHexString("0001" + datapoints.Replace(" ", "")));
+
+    [Fact]
+    public async Task A_tuya_thermostat_speaks_in_data_points()
+    {
+        await using var rig = await new ZigbeeRig { Catalog = CL.Domotics.Devices.Catalog.All }.StartAsync();
+        var valve = ZigbeeRig.Make(NodeKind.EndDevice, 4098).Named("_TZE200_p3dbf6qs", "TS0601", 3).Endpoint(1, 0x0051, [0, 4, 5, 0xEF00], [0x0A, 0x19]);
+        var device = await rig.AddAsync(valve);
+        Assert.Equal(("avatto/me167-1", "zigbee-herdsman-converters"), (device.Info.Id, device.Info.Source!.Name));
+        // Target 21.5, measured 19.8, mode heat, all in one message.
+        valve.Send(1, 0xEF00, Tuya(2, "04 02 0004 000000D7  05 02 0004 000000C6  02 04 0001 01"));
+        var t = device.As<IThermostat>()!;
+        await ZigbeeRig.Until(() => t.TargetTemperature == 21.5 && t.Temperature == 19.8);
+        valve.Received.Clear();
+        (await device.RunAsync("setTemperature", new() { ["temperature"] = 18.5 })).ThrowIfFailure();
+        Assert.Equal("04020004000000B9", Convert.ToHexString(Assert.Single(valve.Received, r => r.Cluster == 0xEF00).Frame.Payload[2..]));
+        Assert.Equal(18.5, device.State(StateNames.TargetTemperature)!.Number);
+        (await device.Settings["ChildLock"].SetAsync(1)).ThrowIfFailure();
+        Assert.Equal("0701000101", Convert.ToHexString(valve.Received.Last(r => r.Cluster == 0xEF00).Frame.Payload[2..]));
+    }
+
+    [Fact]
+    public async Task A_xiaomi_sensor_tells_its_battery_in_a_text()
+    {
+        await using var rig = await new ZigbeeRig { Catalog = CL.Domotics.Devices.Catalog.All }.StartAsync();
+        var sensor = ZigbeeRig.Make(NodeKind.EndDevice, 0x115F).Named("LUMI", "lumi.weather", 3).Endpoint(1, 0x5F01, [0, 3, 0x0402, 0x0403, 0x0405, 0xFFFF], [0, 4, 0xFFFF])
+            .Has(1, 0x0402, 0, ZclType.Int16, 2310L).Has(1, 0x0405, 0, ZclType.UInt16, 4120L).Has(1, 0x0403, 0, ZclType.Int16, 1013L);
+        var device = await rig.AddAsync(sensor);
+        Assert.Equal("aqara/wsdcgq11lm", device.Info.Id);
+        Assert.Equal((23.1, 41.2, 1013.0), (device.State("temperature")!.Number, device.State("humidity")!.Number, device.State("pressure")!.Number));
+        // 0xFF01, "a text": the battery has 2.95 V, and it lost its power 4 times.
+        sensor.Send(1, 0, new ZclFrame(new(true, 0x0A, 9) { FromServer = true, Manufacturer = 0x115F, NoDefaultResponse = true }, Convert.FromHexString("01FF" + "42" + "08" + "0121860B" + "05210500")));
+        await ZigbeeRig.Until(() => device.State(StateNames.Battery)!.Number == 67, $"{device.State(StateNames.Battery)}");
+        Assert.Equal(4.0, device.State("powerOutageCount")!.Number);
+    }
+
+    [Fact]
+    public async Task A_xiaomi_button_says_how_it_was_pressed()
+    {
+        await using var rig = await new ZigbeeRig { Catalog = CL.Domotics.Devices.Catalog.All }.StartAsync();
+        var button = ZigbeeRig.Make(NodeKind.EndDevice, 0x115F).Named("LUMI", "lumi.remote.b1acn01", 3).Endpoint(1, 0x0104, [0, 3, 0x12], [0, 3, 4, 5]).Has(1, 0x12, 0x55, ZclType.UInt16, 0L);
+        var device = await rig.AddAsync(button);
+        foreach (var how in new[] { 1L, 2L, 0L, 255L }) button.Report(1, 0x12, 0x55, how);
+        await ZigbeeRig.Until(() => { lock (rig.Buttons) return rig.Buttons.Count == 4; });
+        Assert.Equal([(ButtonAction.Pressed, 1), (ButtonAction.Pressed, 2), (ButtonAction.Held, 0), (ButtonAction.Released, 0)], rig.Buttons.Select(b => (b.Action, b.Presses)));
+        Assert.Single(device.As<IButtons>()!.Buttons);
+    }
+
+    [Fact]
+    public async Task Settings_of_a_manufacturer_carry_its_number()
+    {
+        await using var rig = await new ZigbeeRig { Catalog = CL.Domotics.Devices.Catalog.All }.StartAsync();
+        var sw = ZigbeeRig.Make(NodeKind.Router, 0x115F).Named("LUMI", "lumi.switch.n1aeu1").Endpoint(1, 0x0100, [0, 3, 4, 5, 6, 0x12, 0xFCC0]).Has(1, 6, 0, ZclType.Boolean, true)
+            .Has(1, 0xFCC0, 0x0201, ZclType.Boolean, false).Has(1, 0xFCC0, 9, ZclType.UInt8, 0L);
+        var device = await rig.AddAsync(sw);
+        Assert.StartsWith("aqara/ws-euk03", device.Info.Id);
+        var memory = device.Settings["PowerOutageMemory"];
+        Assert.Equal("Off", memory.Text);
+        sw.Received.Clear();
+        (await memory.SetAsync("On")).ThrowIfFailure();
+        Assert.Equal((ushort)0x115F, Assert.Single(sw.Received).Frame.Header.Manufacturer);
+        Assert.Equal(true, sw[1, 0xFCC0, 0x0201]);
+    }
+
     // ── Devices that sleep, and those that are gone ─────────────────────────
 
     [Fact]

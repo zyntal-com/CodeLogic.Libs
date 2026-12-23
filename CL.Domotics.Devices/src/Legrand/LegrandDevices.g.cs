@@ -38,6 +38,7 @@ public static class LegrandDevices
         Model412173.Entry,
         Model412175.Entry,
         Model752189.Entry,
+        NLWOTripleRemoteSwitch.Entry,
         WNAL10WNRL10.Entry,
         WNAL50WNRL50.Entry,
         WNAL63.Entry,

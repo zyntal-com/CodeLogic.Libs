@@ -46,8 +46,8 @@ public partial class TZE284Grxx6qekZigbee : TuyaPart
         Quirks = new() { IsDimmer = false };
         TimeFrom1970 = true;
         Add(new ZigbeeSwitch(new TuyaDatapoint(2, TuyaType.Bool)));
-        Add(new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(27, TuyaType.Enum)) { Unit = "°C", Divisor = 10 });
-        Add(new ZigbeeReading(StateNames.Humidity, "Humidity", new TuyaDatapoint(46, TuyaType.Enum)) { Unit = "%" });
+        Add(new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(27, TuyaType.Number)) { Unit = "°C", Divisor = 10 });
+        Add(new ZigbeeReading(StateNames.Humidity, "Humidity", new TuyaDatapoint(46, TuyaType.Number)) { Unit = "%" });
         Customize();
     }
 

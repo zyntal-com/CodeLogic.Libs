@@ -69,7 +69,7 @@ public partial class HS2SA1Zigbee : ZigbeePart
     /// <summary>Describes it.</summary>
     public HS2SA1Zigbee()
     {
-        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(15, TuyaType.Enum))));
+        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(15, TuyaType.Number))));
         Add(new ZigbeeReading("batteryState", "Battery state", new TuyaDatapoint(14, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "Low", [1] = "Medium", [2] = "High" } });
         Add(new ZigbeeReading("selfTest", "Self test", new TuyaDatapoint(9, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "Checking", [1] = "Check success", [2] = "Check failure" } });
         Add(new ZigbeeDetection(StateNames.Smoke, "Smoke", new TuyaDatapoint(1, TuyaType.Enum), 0));

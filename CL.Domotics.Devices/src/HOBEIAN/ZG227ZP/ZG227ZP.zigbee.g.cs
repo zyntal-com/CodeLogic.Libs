@@ -134,10 +134,10 @@ public partial class ZG227ZPZigbee : ZigbeePart
     /// <summary>Describes it.</summary>
     public ZG227ZPZigbee()
     {
-        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(4, TuyaType.Enum))));
-        Add(new ZigbeeReading("ntcTemperature", "Ntc temperature", new TuyaDatapoint(105, TuyaType.Enum)) { Unit = "°C", Divisor = 10 });
-        Add(new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(1, TuyaType.Enum)) { Unit = "°C", Divisor = 10 });
-        Add(new ZigbeeReading(StateNames.Humidity, "Humidity", new TuyaDatapoint(2, TuyaType.Enum)) { Unit = "%" });
+        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(4, TuyaType.Number))));
+        Add(new ZigbeeReading("ntcTemperature", "Ntc temperature", new TuyaDatapoint(105, TuyaType.Number)) { Unit = "°C", Divisor = 10 });
+        Add(new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(1, TuyaType.Number)) { Unit = "°C", Divisor = 10 });
+        Add(new ZigbeeReading(StateNames.Humidity, "Humidity", new TuyaDatapoint(2, TuyaType.Number)) { Unit = "%" });
         Add(new ZigbeeReading("ntcAlarm", "Ntc alarm", new TuyaDatapoint(14, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "Loweralarm", [1] = "Upperalarm", [2] = "Cancel" } });
         Customize();
     }

@@ -177,13 +177,13 @@ public partial class E25BATBZigbee : ZigbeePart
     /// <summary>Describes it.</summary>
     public E25BATBZigbee()
     {
-        Add(new ZigbeeThermostat(new TuyaDatapoint(16, TuyaType.Number), 10) { Measured = new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(24, TuyaType.Enum)) { Unit = "°C", Divisor = 10 }, Min = 5, Max = 35, Mode = new TuyaDatapoint(2, TuyaType.Enum), Modes = new Dictionary<long, string> { [0] = "Heat", [1] = "Cool" } });
-        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(35, TuyaType.Enum))));
+        Add(new ZigbeeThermostat(new TuyaDatapoint(16, TuyaType.Number), 10) { Measured = new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(24, TuyaType.Number)) { Unit = "°C", Divisor = 10 }, Min = 5, Max = 35, Mode = new TuyaDatapoint(2, TuyaType.Enum), Modes = new Dictionary<long, string> { [0] = "Heat", [1] = "Cool" } });
+        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(35, TuyaType.Number))));
         Add(new ZigbeeReading("runningState", "Running state", new TuyaDatapoint(3, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "Idle", [1] = "Idle", [2] = "Heat", [3] = "Cool", [4] = "Idle", [5] = "Idle", [6] = "Idle", [7] = "Idle", [8] = "Idle", [9] = "Idle" } });
         Add(new ZigbeeReading("devicePairState", "Device Pair State", new TuyaDatapoint(103, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "None", [1] = "Commutation center", [2] = "Trv" } });
-        Add(new ZigbeeReading("trvWorkState", "TRV Current State", new TuyaDatapoint(123, TuyaType.Enum)));
-        Add(new ZigbeeReading("trvLatestFirmware", "TRV Latest Firmware", new TuyaDatapoint(136, TuyaType.Enum)) { Divisor = 10 });
-        Add(new ZigbeeReading("trvFirmware", "TRV Current Firmware", new TuyaDatapoint(137, TuyaType.Enum)));
+        Add(new ZigbeeReading("trvWorkState", "TRV Current State", new TuyaDatapoint(123, TuyaType.Number)));
+        Add(new ZigbeeReading("trvLatestFirmware", "TRV Latest Firmware", new TuyaDatapoint(136, TuyaType.Number)) { Divisor = 10 });
+        Add(new ZigbeeReading("trvFirmware", "TRV Current Firmware", new TuyaDatapoint(137, TuyaType.Number)));
         Customize();
     }
 

@@ -103,8 +103,8 @@ public partial class N02Z10TZigbee : ZigbeePart
     /// <summary>Describes it.</summary>
     public N02Z10TZigbee()
     {
-        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(12, TuyaType.Enum))));
-        Add(new ZigbeeReading("soundValue", "Sound value", new TuyaDatapoint(1, TuyaType.Enum)) { Unit = "dB" });
+        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(12, TuyaType.Number))));
+        Add(new ZigbeeReading("soundValue", "Sound value", new TuyaDatapoint(1, TuyaType.Number)) { Unit = "dB" });
         Customize();
     }
 

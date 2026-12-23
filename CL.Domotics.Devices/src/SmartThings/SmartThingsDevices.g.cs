@@ -28,6 +28,7 @@ public static class SmartThingsDevices
         Model3321S.Entry,
         Model3325S.Entry,
         Model7ZAA806STQ1R.Entry,
+        PGC313EU.Entry,
         STSIRM250.Entry,
         STSIRM251.Entry,
         STSOUTUS2.Entry,

@@ -139,14 +139,14 @@ public partial class NASWV03BZigbee : TuyaPart
         TimeFrom1970 = true;
         QueryWhenAnnounced = true;
         Add(new ZigbeeSwitch(new TuyaDatapoint(1, TuyaType.Bool)));
-        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(11, TuyaType.Enum))));
+        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(11, TuyaType.Number))));
         Add(new ZigbeeReading("status", "Status", new TuyaDatapoint(3, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "Off", [1] = "On auto", [2] = "Button locked", [3] = "On manual app", [4] = "On manual button" } });
-        Add(new ZigbeeReading("countdownLeft", "Countdown left", new TuyaDatapoint(6, TuyaType.Enum)) { Unit = "min" });
-        Add(new ZigbeeReading("singleWateringDuration", "Single watering duration", new TuyaDatapoint(106, TuyaType.Enum)) { Unit = "s" });
-        Add(new ZigbeeReading("singleWateringAmount", "Single watering amount", new TuyaDatapoint(108, TuyaType.Enum)) { Unit = "gal" });
-        Add(new ZigbeeReading("surplusFlow", "Surplus flow", new TuyaDatapoint(105, TuyaType.Enum)) { Unit = "gal" });
-        Add(new ZigbeeReading("waterCurrent", "Water current", new TuyaDatapoint(9, TuyaType.Enum)) { Unit = "gal/min", Divisor = 1000 });
-        Add(new ZigbeeReading("waterTotal", "Water total", new TuyaDatapoint(15, TuyaType.Enum)) { Unit = "gal", Divisor = 1000 });
+        Add(new ZigbeeReading("countdownLeft", "Countdown left", new TuyaDatapoint(6, TuyaType.Number)) { Unit = "min" });
+        Add(new ZigbeeReading("singleWateringDuration", "Single watering duration", new TuyaDatapoint(106, TuyaType.Number)) { Unit = "s" });
+        Add(new ZigbeeReading("singleWateringAmount", "Single watering amount", new TuyaDatapoint(108, TuyaType.Number)) { Unit = "gal" });
+        Add(new ZigbeeReading("surplusFlow", "Surplus flow", new TuyaDatapoint(105, TuyaType.Number)) { Unit = "gal" });
+        Add(new ZigbeeReading("waterCurrent", "Water current", new TuyaDatapoint(9, TuyaType.Number)) { Unit = "gal/min", Divisor = 1000 });
+        Add(new ZigbeeReading("waterTotal", "Water total", new TuyaDatapoint(15, TuyaType.Number)) { Unit = "gal", Divisor = 1000 });
         Add(new ZigbeeDetection("fault", "Fault", new TuyaDatapoint(19, TuyaType.Enum), 0) { IsInverted = true });
         Customize();
     }

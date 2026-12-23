@@ -104,7 +104,7 @@ public partial class NASPS09B2Zigbee : ZigbeePart
     public NASPS09B2Zigbee()
     {
         Add(new ZigbeeReading("humanMotionState", "Human motion state", new TuyaDatapoint(11, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "None", [1] = "Small", [2] = "Large" } });
-        Add(new ZigbeeReading("disCurrent", "Current distance", new TuyaDatapoint(19, TuyaType.Enum)) { Unit = "cm" });
+        Add(new ZigbeeReading("disCurrent", "Current distance", new TuyaDatapoint(19, TuyaType.Number)) { Unit = "cm" });
         Add(new ZigbeeDetection(StateNames.Motion, "Occupancy", new TuyaDatapoint(1, TuyaType.Enum)));
         Customize();
     }

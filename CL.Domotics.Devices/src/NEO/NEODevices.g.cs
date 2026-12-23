@@ -17,6 +17,7 @@ public static class NEODevices
         NASSTH02B2.Entry,
         NASTH07B2.Entry,
         NASWR01B.Entry,
+        NASWS11.Entry,
         NASWV03B.Entry,
         NASWV03B2.Entry,
         NASWV05B2.Entry,

@@ -137,12 +137,12 @@ public partial class NASSTH02B2Zigbee : ZigbeePart
     /// <summary>Describes it.</summary>
     public NASSTH02B2Zigbee()
     {
-        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(15, TuyaType.Enum))));
-        Add(new ZigbeeReading("ec", "Ec", new TuyaDatapoint(1, TuyaType.Enum)) { Unit = "µS/cm" });
+        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(15, TuyaType.Number))));
+        Add(new ZigbeeReading("ec", "Ec", new TuyaDatapoint(1, TuyaType.Number)) { Unit = "µS/cm" });
         Add(new ZigbeeReading("fertility", "Fertility", new TuyaDatapoint(4, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "Normal", [1] = "Lower", [2] = "Low", [3] = "Middle", [4] = "High", [5] = "Higher" } });
-        Add(new ZigbeeReading(StateNames.Humidity, "Humidity", new TuyaDatapoint(3, TuyaType.Enum)) { Unit = "%" });
-        Add(new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(5, TuyaType.Enum)) { Unit = "°C", Divisor = 10 });
-        Add(new ZigbeeReading("temperatureF", "Temperature f", new TuyaDatapoint(110, TuyaType.Enum)) { Unit = "°F", Divisor = 10 });
+        Add(new ZigbeeReading(StateNames.Humidity, "Humidity", new TuyaDatapoint(3, TuyaType.Number)) { Unit = "%" });
+        Add(new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(5, TuyaType.Number)) { Unit = "°C", Divisor = 10 });
+        Add(new ZigbeeReading("temperatureF", "Temperature f", new TuyaDatapoint(110, TuyaType.Number)) { Unit = "°F", Divisor = 10 });
         Add(new ZigbeeReading("temperatureAlarm", "Temperature alarm", new TuyaDatapoint(101, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "Lower alarm", [1] = "Upper alarm", [2] = "Cancel" } });
         Add(new ZigbeeReading("humidityAlarm", "Humidity alarm", new TuyaDatapoint(102, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "Lower alarm", [1] = "Upper alarm", [2] = "Cancel" } });
         Add(new ZigbeeReading("batteryState", "Battery state", new TuyaDatapoint(14, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "Low", [1] = "Medium", [2] = "High" } });

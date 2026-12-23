@@ -64,7 +64,7 @@ function source(f, prefer) {
         .filter((s) => s.fitting > 0 && (s.kinds > 1 || f.type === "binary"));
     if (all.length === 0) return null;
     const good = prefer ? all.find((s) => keyOf(s.place) === keyOf(prefer) && (s.place.dp === undefined || s.place.datatype === prefer.datatype)) : null;
-    return good ?? all.sort((a, b) => Number(isStandard(b.place)) - Number(isStandard(a.place)) || b.fitting / b.samples.length - a.fitting / a.samples.length || b.kinds - a.kinds || b.samples.length - a.samples.length)[0];
+    return good ?? all.sort((a, b) => Number(isStandard(b.place)) - Number(isStandard(a.place)) || b.fitting / b.samples.length - a.fitting / a.samples.length || (f.type === "numeric" ? Number(b.place.datatype === 2) - Number(a.place.datatype === 2) : 0) || b.kinds - a.kinds || b.samples.length - a.samples.length)[0];
 }
 
 function active(f, samples) {

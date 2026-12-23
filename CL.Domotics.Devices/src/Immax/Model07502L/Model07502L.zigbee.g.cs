@@ -154,8 +154,8 @@ public partial class Model07502LZigbee : ZigbeePart
     public Model07502LZigbee()
     {
         Quirks = new() { Zone = StateNames.Motion };
-        Add(new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(107, TuyaType.Enum)) { Unit = "°C", Divisor = 10 });
-        Add(new ZigbeeReading(StateNames.Humidity, "Humidity", new TuyaDatapoint(108, TuyaType.Enum)) { Unit = "%" });
+        Add(new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(107, TuyaType.Number)) { Unit = "°C", Divisor = 10 });
+        Add(new ZigbeeReading(StateNames.Humidity, "Humidity", new TuyaDatapoint(108, TuyaType.Number)) { Unit = "%" });
         Customize();
     }
 

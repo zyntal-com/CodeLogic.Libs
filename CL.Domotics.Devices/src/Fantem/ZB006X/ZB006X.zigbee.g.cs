@@ -89,7 +89,7 @@ public partial class ZB006XZigbee : ZigbeePart
     public ZB006XZigbee()
     {
         Quirks = new() { IsDimmer = true };
-        Add(new ZigbeeReading("switchStatus", "Switch status", new TuyaDatapoint(106, TuyaType.Enum)));
+        Add(new ZigbeeReading("switchStatus", "Switch status", new TuyaDatapoint(106, TuyaType.Number)));
         Add(new ZigbeeReading("loadType", "Load type", new TuyaDatapoint(112, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "Unknown", [1] = "Resistive capacitive", [2] = "Unknown", [3] = "Detecting" } });
         Add(new ZigbeeReading("loadDimmable", "Load dimmable", new TuyaDatapoint(113, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "Unknown", [1] = "Dimmable", [2] = "Not dimmable" } });
         Add(new ZigbeeReading("powerSupplyMode", "Power supply mode", new TuyaDatapoint(101, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "Unknown", [1] = "No neutral", [2] = "With neutral" } });

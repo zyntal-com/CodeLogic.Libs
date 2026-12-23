@@ -169,10 +169,10 @@ public partial class TS0601_6gangSwitch2Zigbee : ZigbeePart
     public TS0601_6gangSwitch2Zigbee()
     {
         Quirks = new() { IsDimmer = false };
-        Add(new ZigbeeReading(StateNames.Energy, "Energy", new TuyaDatapoint(20, TuyaType.Enum)) { Unit = "kWh", Divisor = 100 });
-        Add(new ZigbeeReading(StateNames.Power, "Power", new TuyaDatapoint(22, TuyaType.Enum)) { Unit = "W", Divisor = 10 });
-        Add(new ZigbeeReading(StateNames.Current, "Current", new TuyaDatapoint(21, TuyaType.Enum)) { Unit = "A", Divisor = 1000 });
-        Add(new ZigbeeReading(StateNames.Voltage, "Voltage", new TuyaDatapoint(23, TuyaType.Enum)) { Unit = "V", Divisor = 10 });
+        Add(new ZigbeeReading(StateNames.Energy, "Energy", new TuyaDatapoint(20, TuyaType.Number)) { Unit = "kWh", Divisor = 100 });
+        Add(new ZigbeeReading(StateNames.Power, "Power", new TuyaDatapoint(22, TuyaType.Number)) { Unit = "W", Divisor = 10 });
+        Add(new ZigbeeReading(StateNames.Current, "Current", new TuyaDatapoint(21, TuyaType.Number)) { Unit = "A", Divisor = 1000 });
+        Add(new ZigbeeReading(StateNames.Voltage, "Voltage", new TuyaDatapoint(23, TuyaType.Number)) { Unit = "V", Divisor = 10 });
         Customize();
     }
 

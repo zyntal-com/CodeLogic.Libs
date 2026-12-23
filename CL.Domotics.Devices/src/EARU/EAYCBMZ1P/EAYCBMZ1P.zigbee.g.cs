@@ -49,7 +49,7 @@ public partial class EAYCBMZ1PZigbee : TuyaPart
         Quirks = new() { IsDimmer = false };
         QueryWhenAnnounced = true;
         Add(new ZigbeeSwitch(new TuyaDatapoint(16, TuyaType.Bool)));
-        Add(new ZigbeeReading(StateNames.Energy, "Energy", new TuyaDatapoint(1, TuyaType.Enum)) { Unit = "kWh", Divisor = 100 });
+        Add(new ZigbeeReading(StateNames.Energy, "Energy", new TuyaDatapoint(1, TuyaType.Number)) { Unit = "kWh", Divisor = 100 });
         Customize();
     }
 

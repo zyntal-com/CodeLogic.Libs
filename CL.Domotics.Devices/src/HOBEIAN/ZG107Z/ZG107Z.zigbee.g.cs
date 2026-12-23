@@ -159,10 +159,10 @@ public partial class ZG107ZZigbee : ZigbeePart
     /// <summary>Describes it.</summary>
     public ZG107ZZigbee()
     {
-        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(5, TuyaType.Enum))));
-        Add(new ZigbeeReading("tofDistance", "Tof distance", new TuyaDatapoint(104, TuyaType.Enum)) { Unit = "m", Divisor = 1000 });
-        Add(new ZigbeeReading("fillPercent", "Fill percent", new TuyaDatapoint(22, TuyaType.Enum)) { Unit = "%" });
-        Add(new ZigbeeReading("fillDepth", "Fill depth", new TuyaDatapoint(2, TuyaType.Enum)) { Unit = "m", Divisor = 1000 });
+        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(5, TuyaType.Number))));
+        Add(new ZigbeeReading("tofDistance", "Tof distance", new TuyaDatapoint(104, TuyaType.Number)) { Unit = "m", Divisor = 1000 });
+        Add(new ZigbeeReading("fillPercent", "Fill percent", new TuyaDatapoint(22, TuyaType.Number)) { Unit = "%" });
+        Add(new ZigbeeReading("fillDepth", "Fill depth", new TuyaDatapoint(2, TuyaType.Number)) { Unit = "m", Divisor = 1000 });
         Add(new ZigbeeReading("fillState", "Fill state", new TuyaDatapoint(1, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "Normal", [1] = "Low", [2] = "High" } });
         Customize();
     }

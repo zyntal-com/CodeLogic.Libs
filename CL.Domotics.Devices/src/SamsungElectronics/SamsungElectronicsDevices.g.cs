@@ -18,6 +18,11 @@ public static class SamsungElectronicsDevices
         ETWV532.Entry,
         ETWV533.Entry,
         ETWV535.Entry,
+        HANLIGHTZ001.Entry,
+        SAMSUNGITMZ001.Entry,
+        SAMSUNGITMZ002.Entry,
+        SAMSUNGITMZ003.Entry,
+        SAMSUNGITMZ005.Entry,
         SMV510.Entry,
     ];
 }

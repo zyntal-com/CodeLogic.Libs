@@ -110,7 +110,7 @@ public partial class YXZBSLZigbee : ZigbeePart
     /// <summary>Describes it.</summary>
     public YXZBSLZigbee()
     {
-        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(15, TuyaType.Enum))));
+        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(15, TuyaType.Number))));
         Add(new ZigbeeReading("powerType", "Power type", new TuyaDatapoint(6, TuyaType.Bool)) { Options = new Dictionary<long, string> { [0] = "Cable", [1] = "Battery" } });
         Add(new ZigbeeReading("batteryLevel", "Battery level", new TuyaDatapoint(14, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "Low", [1] = "Middle", [2] = "High" } });
         Customize();

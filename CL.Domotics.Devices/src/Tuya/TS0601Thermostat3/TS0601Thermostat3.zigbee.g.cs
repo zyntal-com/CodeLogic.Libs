@@ -102,10 +102,10 @@ public partial class TS0601Thermostat3Zigbee : ZigbeePart
     /// <summary>Describes it.</summary>
     public TS0601Thermostat3Zigbee()
     {
-        Add(new ZigbeeThermostat(new TuyaDatapoint(4, TuyaType.Number), 10) { Measured = new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(5, TuyaType.Enum)) { Unit = "°C", Divisor = 10 }, Min = 5, Max = 35, Mode = new TuyaDatapoint(2, TuyaType.Enum), Modes = new Dictionary<long, string> { [0] = "Auto", [1] = "Heat", [2] = "Off" } });
+        Add(new ZigbeeThermostat(new TuyaDatapoint(4, TuyaType.Number), 10) { Measured = new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(5, TuyaType.Number)) { Unit = "°C", Divisor = 10 }, Min = 5, Max = 35, Mode = new TuyaDatapoint(2, TuyaType.Enum), Modes = new Dictionary<long, string> { [0] = "Auto", [1] = "Heat", [2] = "Off" } });
         Add(new ZigbeeReading("runningState", "Running state", new TuyaDatapoint(3, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "Heat", [1] = "Idle" } });
-        Add(new ZigbeeReading("piHeatingDemand", "PI heating demand", new TuyaDatapoint(101, TuyaType.Enum)) { Unit = "%" });
-        Add(new ZigbeeReading("error", "Error", new TuyaDatapoint(35, TuyaType.Enum)));
+        Add(new ZigbeeReading("piHeatingDemand", "PI heating demand", new TuyaDatapoint(101, TuyaType.Number)) { Unit = "%" });
+        Add(new ZigbeeReading("error", "Error", new TuyaDatapoint(35, TuyaType.Number)));
         Customize();
     }
 

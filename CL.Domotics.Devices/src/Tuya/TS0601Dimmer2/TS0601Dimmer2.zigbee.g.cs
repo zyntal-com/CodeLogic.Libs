@@ -84,8 +84,8 @@ public partial class TS0601Dimmer2Zigbee : ZigbeePart
     public TS0601Dimmer2Zigbee()
     {
         Quirks = new() { IsDimmer = true };
-        Add(new ZigbeeReading("countdown", "Countdown", new TuyaDatapoint(6, TuyaType.Enum)) { Unit = "s", Endpoint = 1 });
-        Add(new ZigbeeReading("countdown", "Countdown", new TuyaDatapoint(12, TuyaType.Enum)) { Unit = "s", Endpoint = 2 });
+        Add(new ZigbeeReading("countdown", "Countdown", new TuyaDatapoint(6, TuyaType.Number)) { Unit = "s", Endpoint = 1 });
+        Add(new ZigbeeReading("countdown", "Countdown", new TuyaDatapoint(12, TuyaType.Number)) { Unit = "s", Endpoint = 2 });
         Customize();
     }
 

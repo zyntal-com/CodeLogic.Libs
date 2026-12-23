@@ -44,7 +44,7 @@ public partial class EA4161CBIZigbee : ZigbeePart
     /// <summary>Describes it.</summary>
     public EA4161CBIZigbee()
     {
-        Add(new ZigbeeReading(StateNames.Energy, "Energy", new TuyaDatapoint(1, TuyaType.Enum)) { Unit = "kWh", Divisor = 100 });
+        Add(new ZigbeeReading(StateNames.Energy, "Energy", new TuyaDatapoint(1, TuyaType.Number)) { Unit = "kWh", Divisor = 100 });
         Customize();
     }
 

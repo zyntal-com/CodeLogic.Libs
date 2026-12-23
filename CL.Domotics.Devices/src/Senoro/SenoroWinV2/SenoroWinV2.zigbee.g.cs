@@ -142,9 +142,9 @@ public partial class SenoroWinV2Zigbee : ZigbeePart
     /// <summary>Describes it.</summary>
     public SenoroWinV2Zigbee()
     {
-        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(2, TuyaType.Enum))));
+        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(2, TuyaType.Number))));
         Add(new ZigbeeReading("openingState", "Opening state", new TuyaDatapoint(101, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "Open", [1] = "Closed", [2] = "Tilted" } });
-        Add(new ZigbeeReading("vibration", "Vibration", new TuyaDatapoint(102, TuyaType.Enum)));
+        Add(new ZigbeeReading("vibration", "Vibration", new TuyaDatapoint(102, TuyaType.Number)));
         Add(new ZigbeeDetection("magneticStatus", "Magnetic status", new TuyaDatapoint(111, TuyaType.Bool)));
         Customize();
     }

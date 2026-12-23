@@ -112,10 +112,10 @@ public partial class ZG308ZZigbee : ZigbeePart
     /// <summary>Describes it.</summary>
     public ZG308ZZigbee()
     {
-        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(7, TuyaType.Enum))));
+        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(7, TuyaType.Number))));
         Add(new ZigbeeReading("valveStatus", "Valve status", new TuyaDatapoint(12, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "Auto", [1] = "Manual", [2] = "Idle" } });
-        Add(new ZigbeeReading("valveDuration", "Valve duration", new TuyaDatapoint(15, TuyaType.Enum)) { Unit = "s" });
-        Add(new ZigbeeReading("totalIrrigationDuration", "Total irrigation duration", new TuyaDatapoint(9, TuyaType.Enum)) { Unit = "s" });
+        Add(new ZigbeeReading("valveDuration", "Valve duration", new TuyaDatapoint(15, TuyaType.Number)) { Unit = "s" });
+        Add(new ZigbeeReading("totalIrrigationDuration", "Total irrigation duration", new TuyaDatapoint(9, TuyaType.Number)) { Unit = "s" });
         Add(new ZigbeeReading("weatherStatus", "Weather status", new TuyaDatapoint(101, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "Sunny", [1] = "Cloudy", [2] = "Rainy", [3] = "Snow", [4] = "Null" } });
         Add(new ZigbeeDetection("getWeather", "Get weather", new TuyaDatapoint(102, TuyaType.Bool)));
         Customize();

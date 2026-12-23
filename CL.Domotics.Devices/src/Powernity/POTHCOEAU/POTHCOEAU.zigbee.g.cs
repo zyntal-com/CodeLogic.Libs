@@ -176,7 +176,7 @@ public partial class POTHCOEAUZigbee : ZigbeePart
     /// <summary>Describes it.</summary>
     public POTHCOEAUZigbee()
     {
-        Add(new ZigbeeThermostat(new TuyaDatapoint(16, TuyaType.Number), 2) { Measured = new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(24, TuyaType.Enum)) { Unit = "°C", Divisor = 10 }, Min = 0.5, Max = 29.5 });
+        Add(new ZigbeeThermostat(new TuyaDatapoint(16, TuyaType.Number), 2) { Measured = new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(24, TuyaType.Number)) { Unit = "°C", Divisor = 10 }, Min = 0.5, Max = 29.5 });
         Customize();
     }
 

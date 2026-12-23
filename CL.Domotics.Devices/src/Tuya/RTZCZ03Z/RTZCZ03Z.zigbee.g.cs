@@ -113,8 +113,8 @@ public partial class RTZCZ03ZZigbee : ZigbeePart
     /// <summary>Describes it.</summary>
     public RTZCZ03ZZigbee()
     {
-        Add(new ZigbeeReading(StateNames.Illuminance, "Illuminance", new TuyaDatapoint(102, TuyaType.Enum)) { Unit = "lx" });
-        Add(new ZigbeeReading("targetDistance", "Target distance", new TuyaDatapoint(101, TuyaType.Enum)) { Unit = "cm" });
+        Add(new ZigbeeReading(StateNames.Illuminance, "Illuminance", new TuyaDatapoint(102, TuyaType.Number)) { Unit = "lx" });
+        Add(new ZigbeeReading("targetDistance", "Target distance", new TuyaDatapoint(101, TuyaType.Number)) { Unit = "cm" });
         Add(new ZigbeeDetection(StateNames.Motion, "Presence", new TuyaDatapoint(1, TuyaType.Enum), 4));
         Customize();
     }

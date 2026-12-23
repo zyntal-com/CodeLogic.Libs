@@ -8,6 +8,7 @@ public static class LEEDARSONLIGHTINGDevices
     /// <summary>All of them.</summary>
     public static IReadOnlyList<DeviceEntry> All { get; } =
     [
+        Model5ZBA806STQ1G.Entry,
         Model7AASSVEA0.Entry,
         Model7BAKPVBA0.Entry,
         Model7CASSVEA0.Entry,

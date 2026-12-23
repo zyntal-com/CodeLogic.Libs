@@ -20,6 +20,7 @@ public static class NodOnDevices
         SIN4RS20PRO.Entry,
         SIN4_1_20.Entry,
         SIN4_1_20PRO.Entry,
+        SIN4_1_20PRO_2.Entry,
         SIN4_1_21.Entry,
         SIN4_2_20.Entry,
         SIN4_2_20PRO.Entry,

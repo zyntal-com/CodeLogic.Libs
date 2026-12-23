@@ -115,7 +115,7 @@ public partial class Model07505LZigbee : ZigbeePart
     /// <summary>Describes it.</summary>
     public Model07505LZigbee()
     {
-        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(3, TuyaType.Enum))));
+        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(3, TuyaType.Number))));
         Add(new ZigbeeDetection(StateNames.Tamper, "Tamper", new TuyaDatapoint(24, TuyaType.Enum)));
         Customize();
     }

@@ -127,7 +127,7 @@ public partial class BHT002Zigbee : TuyaPart
     public BHT002Zigbee()
     {
         TimeFrom1970 = true;
-        Add(new ZigbeeThermostat(new TuyaDatapoint(16, TuyaType.Number), 1) { Measured = new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(24, TuyaType.Enum)) { Unit = "°C", Divisor = 10 }, Min = 5, Max = 90, Mode = new TuyaDatapoint(1, TuyaType.Bool), Modes = new Dictionary<long, string> { [0] = "Off", [1] = "Heat" } });
+        Add(new ZigbeeThermostat(new TuyaDatapoint(16, TuyaType.Number), 1) { Measured = new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(24, TuyaType.Number)) { Unit = "°C", Divisor = 10 }, Min = 5, Max = 90, Mode = new TuyaDatapoint(1, TuyaType.Bool), Modes = new Dictionary<long, string> { [0] = "Off", [1] = "Heat" } });
         Add(new ZigbeeReading("runningState", "Running state", new TuyaDatapoint(36, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "Heat", [1] = "Idle", [2] = "Idle", [3] = "Idle", [4] = "Idle", [5] = "Idle", [6] = "Idle", [7] = "Idle", [8] = "Idle", [9] = "Idle" } });
         Add(new ZigbeeReading("preset", "Preset", new TuyaDatapoint(2, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "Hold", [1] = "Program", [2] = "Program", [3] = "Program", [4] = "Program", [5] = "Program", [6] = "Program", [7] = "Program", [8] = "Program", [9] = "Program" } });
         Customize();

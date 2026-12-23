@@ -182,17 +182,17 @@ public partial class EZ104UPTZigbee : ZigbeePart
     /// <summary>Describes it.</summary>
     public EZ104UPTZigbee()
     {
-        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(4, TuyaType.Enum))));
+        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(4, TuyaType.Number))));
         Add(new ZigbeeReading("uvWarning", "Uv warning", new TuyaDatapoint(111, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "Low", [1] = "Moderate", [2] = "High", [3] = "Very High", [4] = "Extreme" } });
         Add(new ZigbeeReading("pressureWarn", "Pressure warn", new TuyaDatapoint(128, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "None", [1] = "Low", [2] = "High" } });
         Add(new ZigbeeReading("pressureTend", "Pressure tend", new TuyaDatapoint(129, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "Normal", [1] = "Rise", [2] = "Fall" } });
         Add(new ZigbeeReading("temperatureWarning", "Temperature warning", new TuyaDatapoint(117, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "None", [1] = "Low", [2] = "High" } });
         Add(new ZigbeeReading("illuminanceWarning", "Illuminance warning", new TuyaDatapoint(107, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "None", [1] = "Low", [2] = "High" } });
-        Add(new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(5, TuyaType.Enum)) { Unit = "°C", Divisor = 100 });
-        Add(new ZigbeeReading(StateNames.Illuminance, "Illuminance", new TuyaDatapoint(20, TuyaType.Enum)) { Unit = "lx" });
-        Add(new ZigbeeReading("uv", "Uv", new TuyaDatapoint(108, TuyaType.Enum)) { Unit = "Volt" });
-        Add(new ZigbeeReading("uvLevel", "Uv level", new TuyaDatapoint(109, TuyaType.Enum)) { Divisor = 10 });
-        Add(new ZigbeeReading("pressure", "Pressure", new TuyaDatapoint(124, TuyaType.Enum)) { Unit = "hPa", Divisor = 100 });
+        Add(new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(5, TuyaType.Number)) { Unit = "°C", Divisor = 100 });
+        Add(new ZigbeeReading(StateNames.Illuminance, "Illuminance", new TuyaDatapoint(20, TuyaType.Number)) { Unit = "lx" });
+        Add(new ZigbeeReading("uv", "Uv", new TuyaDatapoint(108, TuyaType.Number)) { Unit = "Volt" });
+        Add(new ZigbeeReading("uvLevel", "Uv level", new TuyaDatapoint(109, TuyaType.Number)) { Divisor = 10 });
+        Add(new ZigbeeReading("pressure", "Pressure", new TuyaDatapoint(124, TuyaType.Number)) { Unit = "hPa", Divisor = 100 });
         Customize();
     }
 

@@ -113,7 +113,7 @@ public partial class EPJZBZigbee : ZigbeePart
     public EPJZBZigbee()
     {
         Add(new ZigbeeCover(new TuyaDatapoint(104, TuyaType.Number)) { Command = new TuyaDatapoint(102, TuyaType.Number), Close = 1, Stop = 2 });
-        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(4, TuyaType.Enum))));
+        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(4, TuyaType.Number))));
         Add(new ZigbeeReading("fault", "Fault", new TuyaDatapoint(107, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "Normal", [1] = "None", [2] = "Fault" } });
         Add(new ZigbeeReading("windowDetection", "Window detection", new TuyaDatapoint(114, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "Opened", [1] = "Closed", [2] = "Pending" } });
         Customize();

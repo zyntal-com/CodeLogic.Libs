@@ -121,7 +121,7 @@ public partial class ZG204ZMZigbee : ZigbeePart
     /// <summary>Describes it.</summary>
     public ZG204ZMZigbee()
     {
-        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(121, TuyaType.Enum))));
+        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(121, TuyaType.Number))));
         Add(new ZigbeeReading("motionState", "Motion state", new TuyaDatapoint(101, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "None", [1] = "Large", [2] = "Small", [3] = "Static" } });
         Add(new ZigbeeDetection(StateNames.Motion, "Presence", new TuyaDatapoint(1, TuyaType.Enum)));
         Customize();

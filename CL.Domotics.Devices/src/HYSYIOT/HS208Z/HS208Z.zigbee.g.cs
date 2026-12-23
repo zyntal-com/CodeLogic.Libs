@@ -193,9 +193,9 @@ public partial class HS208ZZigbee : ZigbeePart
     {
         Quirks = new() { Zone = StateNames.Motion };
         Add(new ZigbeeReading("motionState", "Motion state", new TuyaDatapoint(105, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "None", [1] = "Move", [2] = "Micro-move", [3] = "Static" } });
-        Add(new ZigbeeReading(StateNames.Illuminance, "Illuminance", new TuyaDatapoint(11, TuyaType.Enum)) { Unit = "lx" });
-        Add(new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(110, TuyaType.Enum)) { Unit = "°C", Divisor = 10 });
-        Add(new ZigbeeReading(StateNames.Humidity, "Humidity", new TuyaDatapoint(111, TuyaType.Enum)) { Unit = "%" });
+        Add(new ZigbeeReading(StateNames.Illuminance, "Illuminance", new TuyaDatapoint(11, TuyaType.Number)) { Unit = "lx" });
+        Add(new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(110, TuyaType.Number)) { Unit = "°C", Divisor = 10 });
+        Add(new ZigbeeReading(StateNames.Humidity, "Humidity", new TuyaDatapoint(111, TuyaType.Number)) { Unit = "%" });
         Add(new ZigbeeReading("batteryState", "Battery state", new TuyaDatapoint(3, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "Low", [1] = "Middle", [2] = "High" } });
         Add(new ZigbeeDetection("vibration", "Vibration", new TuyaDatapoint(102, TuyaType.Enum)));
         Customize();

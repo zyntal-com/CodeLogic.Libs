@@ -101,10 +101,10 @@ public partial class EZCP04Zigbee : ZigbeePart
     /// <summary>Describes it.</summary>
     public EZCP04Zigbee()
     {
-        Add(new ZigbeeReading("carbonDioxideLevel", "CO2", new TuyaDatapoint(2, TuyaType.Enum)) { Unit = "ppm" });
-        Add(new ZigbeeReading("pm25", "PM25", new TuyaDatapoint(20, TuyaType.Enum)) { Unit = "µg/m³" });
-        Add(new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(18, TuyaType.Enum)) { Unit = "°C", Divisor = 10 });
-        Add(new ZigbeeReading(StateNames.Humidity, "Humidity", new TuyaDatapoint(19, TuyaType.Enum)) { Unit = "%" });
+        Add(new ZigbeeReading("carbonDioxideLevel", "CO2", new TuyaDatapoint(2, TuyaType.Number)) { Unit = "ppm" });
+        Add(new ZigbeeReading("pm25", "PM25", new TuyaDatapoint(20, TuyaType.Number)) { Unit = "µg/m³" });
+        Add(new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(18, TuyaType.Number)) { Unit = "°C", Divisor = 10 });
+        Add(new ZigbeeReading(StateNames.Humidity, "Humidity", new TuyaDatapoint(19, TuyaType.Number)) { Unit = "%" });
         Add(new ZigbeeReading("alarmState", "Alarm state", new TuyaDatapoint(1, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "Normal", [1] = "Alarm co2", [2] = "Alarm pm25" } });
         Customize();
     }

@@ -83,10 +83,10 @@ public partial class ZVG1Zigbee : ZigbeePart
     {
         Quirks = new() { IsDimmer = false };
         Add(new ZigbeeSwitch(new TuyaDatapoint(1, TuyaType.Bool)));
-        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(7, TuyaType.Enum))));
+        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(7, TuyaType.Number))));
         Add(new ZigbeeReading("timerState", "Timer state", new TuyaDatapoint(12, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "Disabled", [1] = "Active", [2] = "Enabled", [3] = "Enabled", [4] = "Enabled", [5] = "Enabled", [6] = "Enabled", [7] = "Enabled", [8] = "Enabled", [9] = "Enabled" } });
-        Add(new ZigbeeReading("timerTimeLeft", "Timer time left", new TuyaDatapoint(11, TuyaType.Enum)) { Unit = "min", Divisor = 60 });
-        Add(new ZigbeeReading("lastValveOpenDuration", "Last valve open duration", new TuyaDatapoint(15, TuyaType.Enum)) { Unit = "min", Divisor = 60 });
+        Add(new ZigbeeReading("timerTimeLeft", "Timer time left", new TuyaDatapoint(11, TuyaType.Number)) { Unit = "min", Divisor = 60 });
+        Add(new ZigbeeReading("lastValveOpenDuration", "Last valve open duration", new TuyaDatapoint(15, TuyaType.Number)) { Unit = "min", Divisor = 60 });
         Customize();
     }
 

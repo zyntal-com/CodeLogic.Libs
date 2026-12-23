@@ -216,18 +216,18 @@ public partial class SV60TVRZigbee : ZigbeePart
     /// <summary>Describes it.</summary>
     public SV60TVRZigbee()
     {
-        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(6, TuyaType.Enum))));
-        Add(new ZigbeeReading("currentTemperature", "Current temperature", new TuyaDatapoint(5, TuyaType.Enum)) { Unit = "°C", Divisor = 10 });
-        Add(new ZigbeeReading("valveWorkStateRaw", "Valve work state raw", new TuyaDatapoint(3, TuyaType.Enum)));
-        Add(new ZigbeeReading("windowStateRaw", "Window state raw", new TuyaDatapoint(15, TuyaType.Enum)));
-        Add(new ZigbeeReading("motorThrustRaw", "Motor thrust raw", new TuyaDatapoint(110, TuyaType.Enum)));
-        Add(new ZigbeeReading("valveOpenDegree", "Valve open degree", new TuyaDatapoint(114, TuyaType.Enum)) { Unit = "%", Divisor = 10 });
-        Add(new ZigbeeReading("switchWrap", "Switch wrap", new TuyaDatapoint(115, TuyaType.Enum)) { Divisor = 10 });
-        Add(new ZigbeeReading("temporaryStartTime", "Temporary start time", new TuyaDatapoint(124, TuyaType.Enum)));
-        Add(new ZigbeeReading("systemModeRaw", "System mode raw", new TuyaDatapoint(127, TuyaType.Enum)));
-        Add(new ZigbeeReading("supportFeatures", "Support features", new TuyaDatapoint(125, TuyaType.Enum)));
-        Add(new ZigbeeReading("appFeatures", "App features", new TuyaDatapoint(126, TuyaType.Enum)));
-        Add(new ZigbeeReading("appCommandTimestamp", "App command timestamp", new TuyaDatapoint(112, TuyaType.Enum)));
+        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(6, TuyaType.Number))));
+        Add(new ZigbeeReading("currentTemperature", "Current temperature", new TuyaDatapoint(5, TuyaType.Number)) { Unit = "°C", Divisor = 10 });
+        Add(new ZigbeeReading("valveWorkStateRaw", "Valve work state raw", new TuyaDatapoint(3, TuyaType.Number)));
+        Add(new ZigbeeReading("windowStateRaw", "Window state raw", new TuyaDatapoint(15, TuyaType.Number)));
+        Add(new ZigbeeReading("motorThrustRaw", "Motor thrust raw", new TuyaDatapoint(110, TuyaType.Number)));
+        Add(new ZigbeeReading("valveOpenDegree", "Valve open degree", new TuyaDatapoint(114, TuyaType.Number)) { Unit = "%", Divisor = 10 });
+        Add(new ZigbeeReading("switchWrap", "Switch wrap", new TuyaDatapoint(115, TuyaType.Number)) { Divisor = 10 });
+        Add(new ZigbeeReading("temporaryStartTime", "Temporary start time", new TuyaDatapoint(124, TuyaType.Number)));
+        Add(new ZigbeeReading("systemModeRaw", "System mode raw", new TuyaDatapoint(127, TuyaType.Number)));
+        Add(new ZigbeeReading("supportFeatures", "Support features", new TuyaDatapoint(125, TuyaType.Number)));
+        Add(new ZigbeeReading("appFeatures", "App features", new TuyaDatapoint(126, TuyaType.Number)));
+        Add(new ZigbeeReading("appCommandTimestamp", "App command timestamp", new TuyaDatapoint(112, TuyaType.Number)));
         Customize();
     }
 

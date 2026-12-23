@@ -81,7 +81,7 @@ public partial class SA12IZLZigbee : ZigbeePart
     public SA12IZLZigbee()
     {
         Quirks = new() { NoAnswers = true };
-        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(15, TuyaType.Enum))));
+        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(15, TuyaType.Number))));
         Add(new ZigbeeDetection(StateNames.Smoke, "Smoke", new TuyaDatapoint(1, TuyaType.Enum), 0));
         Customize();
     }

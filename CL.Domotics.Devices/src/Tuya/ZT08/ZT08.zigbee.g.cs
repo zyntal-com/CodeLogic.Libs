@@ -45,9 +45,9 @@ public partial class ZT08Zigbee : TuyaPart
     public ZT08Zigbee()
     {
         TimeFrom1970 = true;
-        Add(new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(1, TuyaType.Enum)) { Unit = "°C", Divisor = 10 });
-        Add(new ZigbeeReading(StateNames.Humidity, "Humidity", new TuyaDatapoint(2, TuyaType.Enum)) { Unit = "%" });
-        Add(new ZigbeeReading("externalTemperature", "External temperature", new TuyaDatapoint(38, TuyaType.Enum)) { Unit = "°C", Divisor = 10 });
+        Add(new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(1, TuyaType.Number)) { Unit = "°C", Divisor = 10 });
+        Add(new ZigbeeReading(StateNames.Humidity, "Humidity", new TuyaDatapoint(2, TuyaType.Number)) { Unit = "%" });
+        Add(new ZigbeeReading("externalTemperature", "External temperature", new TuyaDatapoint(38, TuyaType.Number)) { Unit = "°C", Divisor = 10 });
         Add(new ZigbeeReading("batteryState", "Battery state", new TuyaDatapoint(3, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "Low", [1] = "Medium", [2] = "High" } });
         Customize();
     }

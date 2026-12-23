@@ -170,13 +170,13 @@ public partial class ZG105NTHZigbee : ZigbeePart
     /// <summary>Describes it.</summary>
     public ZG105NTHZigbee()
     {
-        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(4, TuyaType.Enum))));
+        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(4, TuyaType.Number))));
         Add(new ZigbeeReading("probeTemperatureWarning", "Probe temperature warning", new TuyaDatapoint(112, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "None", [1] = "Low", [2] = "High" } });
         Add(new ZigbeeReading("temperatureWarning", "Temperature warning", new TuyaDatapoint(117, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "None", [1] = "Low", [2] = "High" } });
         Add(new ZigbeeReading("humidityWarning", "Humidity warning", new TuyaDatapoint(122, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "None", [1] = "Low", [2] = "High" } });
-        Add(new ZigbeeReading("probeTemperature", "Probe temperature", new TuyaDatapoint(1, TuyaType.Enum)) { Unit = "°C", Divisor = 10 });
-        Add(new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(5, TuyaType.Enum)) { Unit = "°C", Divisor = 100 });
-        Add(new ZigbeeReading(StateNames.Humidity, "Humidity", new TuyaDatapoint(118, TuyaType.Enum)) { Unit = "%", Divisor = 100 });
+        Add(new ZigbeeReading("probeTemperature", "Probe temperature", new TuyaDatapoint(1, TuyaType.Number)) { Unit = "°C", Divisor = 10 });
+        Add(new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(5, TuyaType.Number)) { Unit = "°C", Divisor = 100 });
+        Add(new ZigbeeReading(StateNames.Humidity, "Humidity", new TuyaDatapoint(118, TuyaType.Number)) { Unit = "%", Divisor = 100 });
         Customize();
     }
 

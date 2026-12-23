@@ -84,14 +84,14 @@ public partial class ZM7LT3Zigbee : ZigbeePart
     /// <summary>Describes it.</summary>
     public ZM7LT3Zigbee()
     {
-        Add(new ZigbeeReading(StateNames.Energy, "Energy", new TuyaDatapoint(1, TuyaType.Enum)) { Unit = "kWh", Divisor = 100 });
-        Add(new ZigbeeReading("producedEnergy", "Produced energy", new TuyaDatapoint(2, TuyaType.Enum)) { Unit = "kWh", Divisor = 100 });
-        Add(new ZigbeeReading("combinedEnergy", "Combined energy", new TuyaDatapoint(51, TuyaType.Enum)) { Unit = "kWh", Divisor = 100 });
-        Add(new ZigbeeReading(StateNames.Power, "Power", new TuyaDatapoint(9, TuyaType.Enum)) { Unit = "W" });
-        Add(new ZigbeeReading("powerReactive", "Power reactive", new TuyaDatapoint(47, TuyaType.Enum)) { Unit = "VAR" });
-        Add(new ZigbeeReading("powerApparent", "Power apparent", new TuyaDatapoint(48, TuyaType.Enum)) { Unit = "VA" });
-        Add(new ZigbeeReading("acFrequency", "AC frequency", new TuyaDatapoint(49, TuyaType.Enum)) { Unit = "Hz", Divisor = 100 });
-        Add(new ZigbeeReading("powerFactor", "Power factor", new TuyaDatapoint(53, TuyaType.Enum)) { Divisor = 100 });
+        Add(new ZigbeeReading(StateNames.Energy, "Energy", new TuyaDatapoint(1, TuyaType.Number)) { Unit = "kWh", Divisor = 100 });
+        Add(new ZigbeeReading("producedEnergy", "Produced energy", new TuyaDatapoint(2, TuyaType.Number)) { Unit = "kWh", Divisor = 100 });
+        Add(new ZigbeeReading("combinedEnergy", "Combined energy", new TuyaDatapoint(51, TuyaType.Number)) { Unit = "kWh", Divisor = 100 });
+        Add(new ZigbeeReading(StateNames.Power, "Power", new TuyaDatapoint(9, TuyaType.Number)) { Unit = "W" });
+        Add(new ZigbeeReading("powerReactive", "Power reactive", new TuyaDatapoint(47, TuyaType.Number)) { Unit = "VAR" });
+        Add(new ZigbeeReading("powerApparent", "Power apparent", new TuyaDatapoint(48, TuyaType.Number)) { Unit = "VA" });
+        Add(new ZigbeeReading("acFrequency", "AC frequency", new TuyaDatapoint(49, TuyaType.Number)) { Unit = "Hz", Divisor = 100 });
+        Add(new ZigbeeReading("powerFactor", "Power factor", new TuyaDatapoint(53, TuyaType.Number)) { Divisor = 100 });
         Customize();
     }
 

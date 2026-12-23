@@ -69,7 +69,7 @@ public partial class ZG102MVZigbee : ZigbeePart
     /// <summary>Describes it.</summary>
     public ZG102MVZigbee()
     {
-        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(4, TuyaType.Enum))));
+        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(4, TuyaType.Number))));
         Add(new ZigbeeDetection(StateNames.Door, "Door", new TuyaDatapoint(7, TuyaType.Enum), 0));
         Add(new ZigbeeDetection("vibration", "Vibration", new TuyaDatapoint(3, TuyaType.Bool)));
         Customize();

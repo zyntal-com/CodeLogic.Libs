@@ -196,8 +196,8 @@ public partial class MTG075ZBRLZigbee : ZigbeePart
     /// <summary>Describes it.</summary>
     public MTG075ZBRLZigbee()
     {
-        Add(new ZigbeeReading(StateNames.Illuminance, "Illuminance", new TuyaDatapoint(104, TuyaType.Enum)) { Unit = "lx", Divisor = 10 });
-        Add(new ZigbeeReading("targetDistance", "Target distance", new TuyaDatapoint(9, TuyaType.Enum)) { Unit = "m", Divisor = 100 });
+        Add(new ZigbeeReading(StateNames.Illuminance, "Illuminance", new TuyaDatapoint(104, TuyaType.Number)) { Unit = "lx", Divisor = 10 });
+        Add(new ZigbeeReading("targetDistance", "Target distance", new TuyaDatapoint(9, TuyaType.Number)) { Unit = "m", Divisor = 100 });
         Add(new ZigbeeDetection(StateNames.Motion, "Presence", new TuyaDatapoint(1, TuyaType.Enum)));
         Customize();
     }

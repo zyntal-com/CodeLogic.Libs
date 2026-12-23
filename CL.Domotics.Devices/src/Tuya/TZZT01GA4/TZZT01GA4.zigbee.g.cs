@@ -43,9 +43,9 @@ public partial class TZZT01GA4Zigbee : ZigbeePart
     /// <summary>Describes it.</summary>
     public TZZT01GA4Zigbee()
     {
-        Add(new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(1, TuyaType.Enum)) { Unit = "°C", Divisor = 10 });
-        Add(new ZigbeeReading("temperatureProbe", "Temperature probe", new TuyaDatapoint(38, TuyaType.Enum)) { Unit = "°C", Divisor = 10 });
-        Add(new ZigbeeReading(StateNames.Humidity, "Humidity", new TuyaDatapoint(2, TuyaType.Enum)) { Unit = "%" });
+        Add(new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(1, TuyaType.Number)) { Unit = "°C", Divisor = 10 });
+        Add(new ZigbeeReading("temperatureProbe", "Temperature probe", new TuyaDatapoint(38, TuyaType.Number)) { Unit = "°C", Divisor = 10 });
+        Add(new ZigbeeReading(StateNames.Humidity, "Humidity", new TuyaDatapoint(2, TuyaType.Number)) { Unit = "%" });
         Add(new ZigbeeReading("batteryState", "Battery state", new TuyaDatapoint(3, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "Low", [1] = "Medium", [2] = "High" } });
         Customize();
     }

@@ -44,10 +44,10 @@ public partial class RBSRAIN01Zigbee : ZigbeePart
     public RBSRAIN01Zigbee()
     {
         Quirks = new() { Zone = "rain" };
-        Add(new ZigbeeReading("illuminanceRaw", "Illuminance raw", new TuyaDatapoint(101, TuyaType.Enum)) { Unit = "mV" });
-        Add(new ZigbeeReading("illuminanceAverage20min", "Illuminance average 20min", new TuyaDatapoint(102, TuyaType.Enum)) { Unit = "mV" });
-        Add(new ZigbeeReading("illuminanceMaximumToday", "Illuminance maximum today", new TuyaDatapoint(103, TuyaType.Enum)) { Unit = "mV" });
-        Add(new ZigbeeReading("rainIntensity", "Rain intensity", new TuyaDatapoint(105, TuyaType.Enum)) { Unit = "mV" });
+        Add(new ZigbeeReading("illuminanceRaw", "Illuminance raw", new TuyaDatapoint(101, TuyaType.Number)) { Unit = "mV" });
+        Add(new ZigbeeReading("illuminanceAverage20min", "Illuminance average 20min", new TuyaDatapoint(102, TuyaType.Number)) { Unit = "mV" });
+        Add(new ZigbeeReading("illuminanceMaximumToday", "Illuminance maximum today", new TuyaDatapoint(103, TuyaType.Number)) { Unit = "mV" });
+        Add(new ZigbeeReading("rainIntensity", "Rain intensity", new TuyaDatapoint(105, TuyaType.Number)) { Unit = "mV" });
         Add(new ZigbeeDetection("cleaningReminder", "Cleaning reminder", new TuyaDatapoint(104, TuyaType.Enum)));
         Customize();
     }

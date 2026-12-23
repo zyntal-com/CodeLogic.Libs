@@ -94,9 +94,9 @@ public partial class SY6872860Zigbee : TuyaPart
     {
         QueryWhenAnnounced = true;
         Add(new ZigbeeCover(new TuyaDatapoint(2, TuyaType.Number)) { Reported = new TuyaDatapoint(3, TuyaType.Number), Command = new TuyaDatapoint(1, TuyaType.Enum) });
-        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(13, TuyaType.Enum))));
+        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(13, TuyaType.Number))));
         Add(new ZigbeeReading("motorState", "Motor state", new TuyaDatapoint(1, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "Opening", [1] = "Stopped", [2] = "Closing" } });
-        Add(new ZigbeeReading("travelTime", "Travel time", new TuyaDatapoint(10, TuyaType.Enum)) { Unit = "ms" });
+        Add(new ZigbeeReading("travelTime", "Travel time", new TuyaDatapoint(10, TuyaType.Number)) { Unit = "ms" });
         Customize();
     }
 

@@ -78,7 +78,7 @@ public partial class TS0601GasSensor4Zigbee : ZigbeePart
     /// <summary>Describes it.</summary>
     public TS0601GasSensor4Zigbee()
     {
-        Add(new ZigbeeReading("gasValue", "Gas value", new TuyaDatapoint(2, TuyaType.Enum)) { Unit = "LEL", Divisor = 10 });
+        Add(new ZigbeeReading("gasValue", "Gas value", new TuyaDatapoint(2, TuyaType.Number)) { Unit = "LEL", Divisor = 10 });
         Add(new ZigbeeDetection("gas", "Gas", new TuyaDatapoint(1, TuyaType.Enum), 0));
         Add(new ZigbeeDetection("preheat", "Preheat", new TuyaDatapoint(10, TuyaType.Bool)));
         Add(new ZigbeeDetection("faultAlarm", "Fault alarm", new TuyaDatapoint(11, TuyaType.Enum)));

@@ -80,7 +80,7 @@ public partial class SAS936RHB7Z03Zigbee : ZigbeePart
     /// <summary>Describes it.</summary>
     public SAS936RHB7Z03Zigbee()
     {
-        Add(new ZigbeeThermostat(new TuyaDatapoint(103, TuyaType.Number), 10) { Measured = new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(102, TuyaType.Enum)) { Unit = "°C", Divisor = 10 }, Min = 5, Max = 30, Mode = new TuyaDatapoint(101, TuyaType.Bool), Modes = new Dictionary<long, string> { [0] = "Off", [1] = "Heat" } });
+        Add(new ZigbeeThermostat(new TuyaDatapoint(103, TuyaType.Number), 10) { Measured = new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(102, TuyaType.Number)) { Unit = "°C", Divisor = 10 }, Min = 5, Max = 30, Mode = new TuyaDatapoint(101, TuyaType.Bool), Modes = new Dictionary<long, string> { [0] = "Off", [1] = "Heat" } });
         Add(new ZigbeeDetection("heatingDemand", "Heating demand", new TuyaDatapoint(3, TuyaType.Enum)));
         Customize();
     }

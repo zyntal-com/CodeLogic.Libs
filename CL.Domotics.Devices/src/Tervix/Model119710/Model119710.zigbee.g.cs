@@ -256,16 +256,16 @@ public partial class Model119710Zigbee : TuyaPart
     public Model119710Zigbee()
     {
         TimeFrom1970 = true;
-        Add(new ZigbeeThermostat(new TuyaDatapoint(50, TuyaType.Number), 10) { Measured = new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(16, TuyaType.Enum)) { Unit = "°C", Divisor = 10 }, Min = 5, Max = 35, Mode = new TuyaDatapoint(1, TuyaType.Bool), Modes = new Dictionary<long, string> { [0] = "Off", [1] = "Heat" } });
-        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(9, TuyaType.Enum))));
+        Add(new ZigbeeThermostat(new TuyaDatapoint(50, TuyaType.Number), 10) { Measured = new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(16, TuyaType.Number)) { Unit = "°C", Divisor = 10 }, Min = 5, Max = 35, Mode = new TuyaDatapoint(1, TuyaType.Bool), Modes = new Dictionary<long, string> { [0] = "Off", [1] = "Heat" } });
+        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(9, TuyaType.Number))));
         Add(new ZigbeeReading("runningState", "Running state", new TuyaDatapoint(118, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "Idle", [1] = "Heat" } });
-        Add(new ZigbeeReading(StateNames.Humidity, "Humidity", new TuyaDatapoint(8, TuyaType.Enum)) { Unit = "%" });
+        Add(new ZigbeeReading(StateNames.Humidity, "Humidity", new TuyaDatapoint(8, TuyaType.Number)) { Unit = "%" });
         Add(new ZigbeeReading("windowState", "Window state", new TuyaDatapoint(17, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "Close", [1] = "Open" } });
-        Add(new ZigbeeReading("valveOpening", "Valve opening", new TuyaDatapoint(104, TuyaType.Enum)) { Unit = "%" });
-        Add(new ZigbeeReading("trvCount", "Trv count", new TuyaDatapoint(111, TuyaType.Enum)));
-        Add(new ZigbeeReading("heatTimesToday", "Heat times today", new TuyaDatapoint(119, TuyaType.Enum)));
-        Add(new ZigbeeReading("heatTimesMonth", "Heat times month", new TuyaDatapoint(121, TuyaType.Enum)));
-        Add(new ZigbeeReading("heatTimesTotal", "Heat times total", new TuyaDatapoint(120, TuyaType.Enum)));
+        Add(new ZigbeeReading("valveOpening", "Valve opening", new TuyaDatapoint(104, TuyaType.Number)) { Unit = "%" });
+        Add(new ZigbeeReading("trvCount", "Trv count", new TuyaDatapoint(111, TuyaType.Number)));
+        Add(new ZigbeeReading("heatTimesToday", "Heat times today", new TuyaDatapoint(119, TuyaType.Number)));
+        Add(new ZigbeeReading("heatTimesMonth", "Heat times month", new TuyaDatapoint(121, TuyaType.Number)));
+        Add(new ZigbeeReading("heatTimesTotal", "Heat times total", new TuyaDatapoint(120, TuyaType.Number)));
         Customize();
     }
 

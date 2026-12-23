@@ -83,8 +83,8 @@ public partial class ZCMR1Zigbee : ZigbeePart
     {
         Add(new ZigbeeCover(new TuyaDatapoint(2, TuyaType.Number)) { Command = new TuyaDatapoint(1, TuyaType.Enum) });
         Add(new ZigbeeReading("situationSet", "Situation set", new TuyaDatapoint(11, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "Fully open", [1] = "Fully close" } });
-        Add(new ZigbeeReading("travelTime", "Travel time", new TuyaDatapoint(10, TuyaType.Enum)) { Unit = "ms" });
-        Add(new ZigbeeReading("positionBest", "Position best", new TuyaDatapoint(19, TuyaType.Enum)) { Unit = "%" });
+        Add(new ZigbeeReading("travelTime", "Travel time", new TuyaDatapoint(10, TuyaType.Number)) { Unit = "ms" });
+        Add(new ZigbeeReading("positionBest", "Position best", new TuyaDatapoint(19, TuyaType.Number)) { Unit = "%" });
         Customize();
     }
 

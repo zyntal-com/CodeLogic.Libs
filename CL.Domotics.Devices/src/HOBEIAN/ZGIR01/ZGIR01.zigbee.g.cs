@@ -272,8 +272,8 @@ public partial class ZGIR01Zigbee : ZigbeePart
     /// <summary>Describes it.</summary>
     public ZGIR01Zigbee()
     {
-        Add(new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(109, TuyaType.Enum)) { Unit = "°C", Divisor = 10 });
-        Add(new ZigbeeReading(StateNames.Humidity, "Humidity", new TuyaDatapoint(110, TuyaType.Enum)) { Unit = "%" });
+        Add(new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(109, TuyaType.Number)) { Unit = "°C", Divisor = 10 });
+        Add(new ZigbeeReading(StateNames.Humidity, "Humidity", new TuyaDatapoint(110, TuyaType.Number)) { Unit = "%" });
         Customize();
     }
 

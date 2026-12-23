@@ -111,9 +111,9 @@ public partial class TS0601RcboZigbee : ZigbeePart
     /// <summary>Describes it.</summary>
     public TS0601RcboZigbee()
     {
-        Add(new ZigbeeReading(StateNames.Energy, "Energy", new TuyaDatapoint(113, TuyaType.Enum)) { Unit = "kWh", Divisor = 100 });
-        Add(new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(105, TuyaType.Enum)) { Unit = "°C" });
-        Add(new ZigbeeReading("energyConsumed", "Energy consumed", new TuyaDatapoint(113, TuyaType.Enum)) { Unit = "kWh", Divisor = 100 });
+        Add(new ZigbeeReading(StateNames.Energy, "Energy", new TuyaDatapoint(113, TuyaType.Number)) { Unit = "kWh", Divisor = 100 });
+        Add(new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(105, TuyaType.Number)) { Unit = "°C" });
+        Add(new ZigbeeReading("energyConsumed", "Energy consumed", new TuyaDatapoint(113, TuyaType.Number)) { Unit = "kWh", Divisor = 100 });
         Add(new ZigbeeDetection("trip", "Trip", new TuyaDatapoint(116, TuyaType.Enum), 0) { IsInverted = true });
         Customize();
     }

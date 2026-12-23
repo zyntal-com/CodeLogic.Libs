@@ -43,7 +43,7 @@ public partial class TS0601Co2SensorZigbee : ZigbeePart
     /// <summary>Describes it.</summary>
     public TS0601Co2SensorZigbee()
     {
-        Add(new ZigbeeReading("carbonDioxideLevel", "CO2", new TuyaDatapoint(2, TuyaType.Enum)) { Unit = "ppm" });
+        Add(new ZigbeeReading("carbonDioxideLevel", "CO2", new TuyaDatapoint(2, TuyaType.Number)) { Unit = "ppm" });
         Customize();
     }
 

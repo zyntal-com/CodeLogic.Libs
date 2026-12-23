@@ -44,7 +44,7 @@ public partial class TYSCENECUBEZigbee : ZigbeePart
     /// <summary>Describes it.</summary>
     public TYSCENECUBEZigbee()
     {
-        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(10, TuyaType.Enum))));
+        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(10, TuyaType.Number))));
         Customize();
     }
 

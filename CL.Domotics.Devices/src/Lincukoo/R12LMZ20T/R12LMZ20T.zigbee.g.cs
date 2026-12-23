@@ -122,7 +122,7 @@ public partial class R12LMZ20TZigbee : ZigbeePart
     public R12LMZ20TZigbee()
     {
         Add(new ZigbeeReading("scanResult", "Scan result", new TuyaDatapoint(8, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "Normal", [1] = "Scanning", [2] = "Scan success", [3] = "Scan failure", [4] = "Scan start" } });
-        Add(new ZigbeeReading(StateNames.Illuminance, "Illuminance", new TuyaDatapoint(101, TuyaType.Enum)) { Unit = "lx" });
+        Add(new ZigbeeReading(StateNames.Illuminance, "Illuminance", new TuyaDatapoint(101, TuyaType.Number)) { Unit = "lx" });
         Add(new ZigbeeReading("batteryState", "Battery state", new TuyaDatapoint(108, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "Low", [1] = "Middle", [2] = "High", [3] = "USB" } });
         Add(new ZigbeeDetection(StateNames.Motion, "Presence", new TuyaDatapoint(1, TuyaType.Enum), 0));
         Customize();

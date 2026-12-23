@@ -272,12 +272,12 @@ public partial class EONEBATZigbee : TuyaPart
     public EONEBATZigbee()
     {
         TimeFrom1970 = true;
-        Add(new ZigbeeThermostat(new TuyaDatapoint(16, TuyaType.Number), 10) { Measured = new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(24, TuyaType.Enum)) { Unit = "°C", Divisor = 10 }, Min = 5, Max = 45, Mode = new TuyaDatapoint(2, TuyaType.Enum), Modes = new Dictionary<long, string> { [0] = "Heat", [1] = "Cool" } });
-        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(35, TuyaType.Enum))));
+        Add(new ZigbeeThermostat(new TuyaDatapoint(16, TuyaType.Number), 10) { Measured = new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(24, TuyaType.Number)) { Unit = "°C", Divisor = 10 }, Min = 5, Max = 45, Mode = new TuyaDatapoint(2, TuyaType.Enum), Modes = new Dictionary<long, string> { [0] = "Heat", [1] = "Cool" } });
+        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(35, TuyaType.Number))));
         Add(new ZigbeeReading("runningState", "Running state", new TuyaDatapoint(3, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "Idle", [1] = "Heat", [2] = "Idle", [3] = "Cool", [4] = "Idle", [5] = "Heat", [6] = "Idle", [7] = "Heat", [8] = "Idle", [9] = "Cool" } });
         Add(new ZigbeeReading("workState", "Work state", new TuyaDatapoint(3, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "Idle sensor error", [1] = "Heating", [2] = "Heating off", [3] = "Cooling", [4] = "Cooling off", [5] = "Warm floor active", [6] = "Heating off floor over temp", [7] = "Heating floor low temp", [8] = "Cooling off floor low temp", [9] = "Cooling floor over temp" } });
-        Add(new ZigbeeReading("floorTemperature", "Floor temperature", new TuyaDatapoint(116, TuyaType.Enum)) { Unit = "°C", Divisor = 10 });
-        Add(new ZigbeeReading(StateNames.Humidity, "Humidity", new TuyaDatapoint(34, TuyaType.Enum)) { Unit = "%" });
+        Add(new ZigbeeReading("floorTemperature", "Floor temperature", new TuyaDatapoint(116, TuyaType.Number)) { Unit = "°C", Divisor = 10 });
+        Add(new ZigbeeReading(StateNames.Humidity, "Humidity", new TuyaDatapoint(34, TuyaType.Number)) { Unit = "%" });
         Add(new ZigbeeReading("sensorError", "Sensor error", new TuyaDatapoint(120, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "Normal", [1] = "E1", [2] = "E2" } });
         Add(new ZigbeeDetection("passwordSet", "Password set", new TuyaDatapoint(121, TuyaType.Bool)));
         Customize();

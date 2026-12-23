@@ -45,7 +45,7 @@ public partial class R7060Zigbee : ZigbeePart
     public R7060Zigbee()
     {
         Quirks = new() { IsDimmer = false, NoAnswers = true };
-        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(101, TuyaType.Enum))));
+        Add(new ZigbeeBattery(new ZigbeeReading(StateNames.Battery, "Battery", new TuyaDatapoint(101, TuyaType.Number))));
         Customize();
     }
 

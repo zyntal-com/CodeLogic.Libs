@@ -233,10 +233,10 @@ public partial class TOWSMR1Zigbee : ZigbeePart
     {
         Quirks = new() { IsDimmer = false };
         Add(new ZigbeeSwitch(new TuyaDatapoint(16, TuyaType.Bool)));
-        Add(new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(131, TuyaType.Enum)) { Unit = "°C", Divisor = 10 });
-        Add(new ZigbeeReading(StateNames.Energy, "Energy", new TuyaDatapoint(1, TuyaType.Enum)) { Unit = "kWh", Divisor = 100 });
+        Add(new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(131, TuyaType.Number)) { Unit = "°C", Divisor = 10 });
+        Add(new ZigbeeReading(StateNames.Energy, "Energy", new TuyaDatapoint(1, TuyaType.Number)) { Unit = "kWh", Divisor = 100 });
         Add(new ZigbeeReading("event", "Event", new TuyaDatapoint(110, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "Normal", [1] = "Over current trip", [2] = "Over power trip", [3] = "High temp trip", [4] = "Over voltage trip", [5] = "Under voltage trip", [6] = "Over current alarm", [7] = "Over power alarm", [8] = "High temp alarm", [9] = "Over voltage alarm" } });
-        Add(new ZigbeeReading("leakageCurrent", "Leakage current", new TuyaDatapoint(15, TuyaType.Enum)) { Unit = "mA" });
+        Add(new ZigbeeReading("leakageCurrent", "Leakage current", new TuyaDatapoint(15, TuyaType.Number)) { Unit = "mA" });
         Customize();
     }
 

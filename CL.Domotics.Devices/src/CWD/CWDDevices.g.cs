@@ -9,5 +9,14 @@ public static class CWDDevices
     public static IReadOnlyList<DeviceEntry> All { get; } =
     [
         HLL6948V1.Entry,
+        ZBA806BcctA001.Entry,
+        ZBA806BdimA001.Entry,
+        ZBA806BrgbwA001.Entry,
+        ZBA806EcctA001.Entry,
+        ZBA806EdimA001.Entry,
+        ZBA806ErgbwA001.Entry,
+        ZBM350cctA001.Entry,
+        ZBM350dimA001.Entry,
+        ZBM350rgbwA001.Entry,
     ];
 }

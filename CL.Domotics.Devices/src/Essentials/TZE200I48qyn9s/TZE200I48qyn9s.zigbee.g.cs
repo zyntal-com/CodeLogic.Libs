@@ -126,7 +126,7 @@ public partial class TZE200I48qyn9sZigbee : TuyaPart
     public TZE200I48qyn9sZigbee()
     {
         TimeFrom1970 = true;
-        Add(new ZigbeeThermostat(new TuyaDatapoint(16, TuyaType.Number), 2) { Measured = new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(24, TuyaType.Enum)) { Unit = "°C", Divisor = 10 }, Min = 0.5, Max = 29.5, Mode = new TuyaDatapoint(2, TuyaType.Enum), Modes = new Dictionary<long, string> { [0] = "Auto", [1] = "Heat", [2] = "Off" } });
+        Add(new ZigbeeThermostat(new TuyaDatapoint(16, TuyaType.Number), 2) { Measured = new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(24, TuyaType.Number)) { Unit = "°C", Divisor = 10 }, Min = 0.5, Max = 29.5, Mode = new TuyaDatapoint(2, TuyaType.Enum), Modes = new Dictionary<long, string> { [0] = "Auto", [1] = "Heat", [2] = "Off" } });
         Add(new ZigbeeDetection("windowOpen", "Window open", new TuyaDatapoint(107, TuyaType.Bool)));
         Customize();
     }

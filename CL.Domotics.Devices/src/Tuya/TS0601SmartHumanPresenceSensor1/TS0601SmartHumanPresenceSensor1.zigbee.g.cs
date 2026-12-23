@@ -110,8 +110,8 @@ public partial class TS0601SmartHumanPresenceSensor1Zigbee : ZigbeePart
     /// <summary>Describes it.</summary>
     public TS0601SmartHumanPresenceSensor1Zigbee()
     {
-        Add(new ZigbeeReading(StateNames.Illuminance, "Illuminance", new TuyaDatapoint(104, TuyaType.Enum)) { Unit = "lx" });
-        Add(new ZigbeeReading("targetDistance", "Target distance", new TuyaDatapoint(9, TuyaType.Enum)) { Unit = "m", Divisor = 100 });
+        Add(new ZigbeeReading(StateNames.Illuminance, "Illuminance", new TuyaDatapoint(104, TuyaType.Number)) { Unit = "lx" });
+        Add(new ZigbeeReading("targetDistance", "Target distance", new TuyaDatapoint(9, TuyaType.Number)) { Unit = "m", Divisor = 100 });
         Add(new ZigbeeReading("selfTest", "Self test", new TuyaDatapoint(6, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "Checking", [1] = "Check success", [2] = "Check failure", [3] = "Others", [4] = "Comm fault", [5] = "Radar fault" } });
         Add(new ZigbeeDetection(StateNames.Motion, "Presence", new TuyaDatapoint(1, TuyaType.Enum)));
         Customize();

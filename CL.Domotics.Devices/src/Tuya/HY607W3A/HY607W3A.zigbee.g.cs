@@ -70,7 +70,7 @@ public partial class HY607W3AZigbee : TuyaPart
     public HY607W3AZigbee()
     {
         TimeFrom1970 = true;
-        Add(new ZigbeeThermostat(new TuyaDatapoint(50, TuyaType.Number), 10) { Measured = new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(16, TuyaType.Enum)) { Unit = "°C", Divisor = 10 }, Min = 5, Max = 35 });
+        Add(new ZigbeeThermostat(new TuyaDatapoint(50, TuyaType.Number), 10) { Measured = new ZigbeeReading(StateNames.Temperature, "Temperature", new TuyaDatapoint(16, TuyaType.Number)) { Unit = "°C", Divisor = 10 }, Min = 5, Max = 35 });
         Add(new ZigbeeReading("modeState", "Mode state", new TuyaDatapoint(128, TuyaType.Enum)) { Options = new Dictionary<long, string> { [0] = "Manual", [1] = "Auto", [3] = "Temp override" } });
         Add(new ZigbeeReading("runningState", "Running state", new TuyaDatapoint(102, TuyaType.Bool)) { Options = new Dictionary<long, string> { [0] = "Idle", [1] = "Heat" } });
         Customize();
