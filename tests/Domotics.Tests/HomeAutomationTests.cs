@@ -485,6 +485,19 @@ public class HomeAutomationTests
         Assert.True((await adding.WaitAsync(TimeSpan.FromSeconds(10))).IsFailure);
     }
 
+    [Fact]
+    public async Task The_map_has_the_names_of_the_devices()
+    {
+        await using var house = await House.StartAsync(Lamp(5), Lamp(6));
+        (await house.Controller.Devices[0].RenameAsync("Lamp")).ThrowIfFailure();
+        Assert.True(house.Controller.HasMap);
+        var map = house.Controller.GetMap().ValueOrThrow();
+        Assert.Equal([("1", "Controller", true), ("5", "Lamp", false), ("6", "Node 6", false)], map.Nodes.Select(n => (n.Address, n.Name, n.IsController)));
+        Assert.All(map.Findings.SelectMany(f => f.Addresses), a => Assert.Contains(map.Nodes, n => n.Address == a));
+        var test = (await house.Controller.TestLinkAsync(house.Controller.Devices[0])).ValueOrThrow();
+        Assert.Equal((5, 5), (test.Sent, test.Received));
+    }
+
     // ── A newer package ────────────────────────────────────────────────────
 
     [Fact]

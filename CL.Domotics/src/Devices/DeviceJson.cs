@@ -89,7 +89,8 @@ public static class DeviceJson
 
     private static JsonNode State(DeviceState s, bool live)
     {
-        var o = new JsonObject { ["name"] = s.Name, ["label"] = s.Label };
+        var o = new JsonObject { ["name"] = s.Name, ["label"] = s.Label, ["kind"] = Camel(s.Kind) };
+        if (s.Options.Count > 0) o["options"] = Options(s.Options);
         if (s.Endpoint != 0) o["endpoint"] = s.Endpoint;
         Put(o, "unit", s.Unit);
         if (!live) return o;

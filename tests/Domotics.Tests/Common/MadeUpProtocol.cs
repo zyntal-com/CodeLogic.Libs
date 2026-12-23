@@ -73,6 +73,7 @@ internal sealed class MadeUpNetwork(NetworkSetup setup) : Network(setup)
         return Task.FromResult(Result<string?>.Success(link.Device.Name));
     }
 
+    public override Task<Result> RefreshDeviceAsync(Device device, CancellationToken cancellationToken = default) => Task.FromResult(Result.Success());
     public override Task<Result> RemoveDeadDeviceAsync(Device device, CancellationToken cancellationToken = default) => Task.FromResult(Result.Success());
 }
 

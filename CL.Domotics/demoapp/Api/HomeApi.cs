@@ -1,0 +1,163 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using CL.Domotics;
+using CL.Domotics.Home;
+using Domotics.Demo.Simulation;
+
+namespace Domotics.Demo.Api;
+
+internal sealed record RunBody(string Function, JsonElement? Arguments);
+internal sealed record SettingBody(string Name, JsonElement Value);
+internal sealed record NameBody(string? Name, byte Endpoint = 0);
+internal sealed record PlaceBody(int? Object);
+internal sealed record ObjectBody(string? Name, int? Parent, string? Icon);
+
+/// <summary>Devices and rooms.</summary>
+internal static class HomeApi
+{
+    public static void MapHome(this WebApplication app, DomoticsLibrary home, Feed feed, bool simulated)
+    {
+        app.MapGet("/api/home", () => new JsonObject
+        {
+            ["simulated"] = simulated,
+            ["networks"] = new JsonArray([.. home.Networks.Values.Select(n => (JsonNode)new JsonObject
+            {
+                ["name"] = n.Name, ["protocol"] = n.Protocol, ["connected"] = n.IsConnected, ["health"] = n.Health().Message, ["hasMap"] = n.HasMap, ["devices"] = n.Devices.Count,
+                ["guides"] = new JsonArray([.. n.Guides.Select(g => (JsonNode)new JsonObject { ["name"] = g.Name, ["label"] = g.Label.Text })]),
+            })]),
+            // What a person can choose from, also when there is no network with it yet.
+            ["protocols"] = new JsonArray(Protocol(ProtocolNames.ZWave, "Z-Wave", true), Protocol(ProtocolNames.Zigbee, "Zigbee", home.Networks.Values.Any(n => n.Protocol == ProtocolNames.Zigbee))),
+            ["objects"] = new JsonArray([.. home.Objects.Select(o => (JsonNode)new JsonObject { ["id"] = o.Id, ["name"] = o.Name, ["parent"] = o.ParentId, ["icon"] = o.Icon, ["path"] = home.Objects.PathOf(o) })]),
+            ["summary"] = new JsonArray([.. home.Summary().Select(s => (JsonNode)new JsonObject { ["state"] = s.State, ["label"] = s.Label, ["count"] = s.Count, ["active"] = s.Active, ["value"] = s.Value, ["unit"] = s.Unit })]),
+            ["devices"] = new JsonArray([.. home.Devices.Select(d => (JsonNode)Tile(d))]),
+        });
+
+        app.MapGet("/api/devices/{network}/{address}", (string network, string address) => With(home, network, address, d =>
+        {
+            var o = DeviceJson.Describe(d);
+            foreach (var (k, v) in Tile(d)) o[k] = v?.DeepClone();
+            o["settings"] = new JsonArray([.. d.Settings.Where(s => !s.IsHidden).Select(s => (JsonNode)DeviceJson.Setting(s))]);
+            o["sourceUrl"] = d.Info.Source?.Url;
+            if (d.As<ICodeSlots>() is { } slots) o["slots"] = new JsonArray([.. slots.Slots.Select(s => (JsonNode)new JsonObject { ["number"] = s.Number, ["used"] = s.IsUsed })]);
+            return Results.Json(o);
+        }));
+        // What rules can use: every state with its type, every button, every function with its arguments.
+        app.MapGet("/api/vocabulary", () => new JsonArray([.. home.Devices.Select(d =>
+        {
+            var all = DeviceJson.Describe(d);
+            var o = new JsonObject { ["key"] = d.Key, ["name"] = d.Name, ["product"] = d.Info.FullName, ["object"] = d.Object?.Id };
+            foreach (var part in new[] { "states", "buttons", "functions" }) if (all[part] is { } p) o[part] = p.DeepClone();
+            foreach (var s in o["states"]!.AsArray()) if (s!["endpoint"] is { } e) s["output"] = d.NameOfEndpoint(e.GetValue<byte>());
+            return (JsonNode)o;
+        })]));
+        app.MapGet("/api/tiles/{network}/{address}", (string network, string address) => With(home, network, address, d => Results.Json(Tile(d))));
+
+        app.MapPost("/api/devices/{network}/{address}/run", (string network, string address, RunBody body, CancellationToken ct) => WithAsync(home, network, address, async d =>
+        {
+            var r = await d.RunAsync(body.Function, DeviceArguments.FromJson(body.Arguments), cancellationToken: ct);
+            return r.IsFailure ? Answers.Of(r.Error!) : Results.Json(new { ok = true, message = r.Value!.Message, queued = r.Value.IsQueued });
+        }));
+        app.MapPost("/api/devices/{network}/{address}/setting", (string network, string address, SettingBody body) => WithAsync(home, network, address, async d =>
+        {
+            if (d.Settings.Find(body.Name) is not { } setting) return Answers.Of(Error.NotFound(DomoticsErrors.NotSupported, $"There is no setting {body.Name}."));
+            object value = body.Value.ValueKind switch { JsonValueKind.Number => body.Value.GetDouble(), JsonValueKind.True => true, JsonValueKind.False => false, _ => body.Value.ToString() };
+            if (setting.Check(value) is { IsFailure: true } bad) return Answers.Of(bad.Error!);
+            var sending = setting.SetAsync(value);
+            // A sleeping device gets it when it wakes up: the page does not wait for that.
+            if (!d.Link.IsAwake && await Task.WhenAny(sending, Task.Delay(300)) != sending)
+            {
+                _ = Report(sending, d, setting, feed);
+                return Results.Json(new { ok = true, queued = true, message = $"{d.Name} gets it when it wakes up." });
+            }
+            return Answers.Of(await sending);
+        }));
+        app.MapPost("/api/devices/{network}/{address}/recommended", (string network, string address) => WithAsync(home, network, address, async d =>
+        {
+            if (!d.Link.IsAwake) { _ = d.ApplyRecommendedAsync(); return Results.Json(new { ok = true, queued = true, message = $"{d.Name} gets them when it wakes up." }); }
+            var all = await d.ApplyRecommendedAsync();
+            return all.FirstOrDefault(r => r.Result.IsFailure) is { } bad ? Answers.Of(bad.Result.Error!) : Results.Json(new { ok = true, message = $"{all.Count} settings were changed." });
+        }));
+        app.MapPost("/api/devices/{network}/{address}/name", (string network, string address, NameBody body) =>
+            WithAsync(home, network, address, d => Answers.OfAsync(body.Endpoint == 0 ? d.RenameAsync(body.Name) : d.RenameEndpointAsync(body.Endpoint, body.Name))));
+        app.MapPost("/api/devices/{network}/{address}/place", (string network, string address, PlaceBody body) => WithAsync(home, network, address, d =>
+            body.Object is { } id && home.Objects.Get(id) is null ? Task.FromResult(Answers.Of(Error.NotFound(DomoticsErrors.ObjectNotFound, "The room is not there."))) : Answers.OfAsync(d.MoveAsync(body.Object is { } o ? home.Objects.Get(o) : null))));
+        app.MapPost("/api/devices/{network}/{address}/refresh", (string network, string address) => WithAsync(home, network, address, d =>
+        {
+            if (d.Link.IsAwake) return Answers.OfAsync(d.Network.RefreshDeviceAsync(d));
+            _ = d.Network.RefreshDeviceAsync(d);
+            return Task.FromResult(Results.Json(new { ok = true, queued = true, message = $"{d.Name} is asked when it wakes up." }));
+        }));
+        app.MapPost("/api/devices/{network}/{address}/forget", (string network, string address) => WithAsync(home, network, address, d => Answers.OfAsync(d.Network.RemoveDeadDeviceAsync(d))));
+
+        // ── Rooms ───────────────────────────────────────────────────────────
+        app.MapPost("/api/objects", async (ObjectBody body) =>
+        {
+            var parent = body.Parent is { } p ? home.Objects.Get(p) : null;
+            var r = await home.Objects.AddAsync(body.Name ?? "", parent);
+            if (r.IsSuccess && body.Icon is { Length: > 0 }) r = await home.Objects.SaveAsync(r.Value! with { Icon = body.Icon });
+            return r.IsFailure ? Answers.Of(r.Error!) : Results.Json(new { id = r.Value!.Id });
+        });
+        app.MapPut("/api/objects/{id:int}", async (int id, ObjectBody body) =>
+        {
+            if (home.Objects.Get(id) is not { } o) return Answers.Of(Error.NotFound(DomoticsErrors.ObjectNotFound, "The room is not there."));
+            var r = await home.Objects.SaveAsync(o with { Name = body.Name ?? o.Name, ParentId = body.Parent, Icon = body.Icon });
+            return r.IsFailure ? Answers.Of(r.Error!) : Results.Json(new { ok = true });
+        });
+        app.MapDelete("/api/objects/{id:int}", async (int id) => home.Objects.Get(id) is { } o ? Answers.Of(await home.Objects.RemoveAsync(o)) : Answers.Of(Error.NotFound(DomoticsErrors.ObjectNotFound, "The room is not there.")));
+
+        // ── The catalogue ───────────────────────────────────────────────────
+        var known = home.Catalog.OrderBy(e => e.Name, StringComparer.OrdinalIgnoreCase).ToList();
+        // People search for "dimmer", and only the description says that. Made once, in the background.
+        var words = Task.Run(() => known.ToDictionary(e => e, e => $"{e.Name} {e.Id} {e.Create().Info.Description}"));
+        app.MapGet("/api/catalog", async (string? q, string? protocol) =>
+        {
+            var (all, asked) = (await words, (q ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries));
+            var found = known.Where(e => (protocol is null || e.Speaks(protocol)) && asked.All(w => all[e].Contains(w, StringComparison.OrdinalIgnoreCase))).ToList();
+            return new { total = found.Count, all = known.Count, items = found.Take(30).Select(e => new { id = e.Id, name = e.Name, description = all[e][(e.Name.Length + e.Id.Length + 2)..], protocols = e.Connections.Select(c => c.Protocol).Distinct() }) };
+        });
+        app.MapGet("/api/catalog/{vendor}/{device}", (string vendor, string device) =>
+        {
+            if (known.Find(e => e.Id == $"{vendor}/{device}") is not { } entry) return Results.NotFound();
+            var d = entry.Create();
+            return Results.Json(new
+            {
+                id = entry.Id, name = entry.Name, description = d.Info.Description, manufacturer = d.Info.Manufacturer, homepage = d.Info.Vendor?.Homepage, manual = d.Info.Links.Manual, instructions = d.Info.Instructions,
+                protocols = entry.Connections.Select(c => c.Protocol).Distinct(), settings = d.Settings.Defined.Select(s => s.Name).Distinct().Count(), status = d.Info.Status, source = d.Info.Source?.Url,
+            });
+        });
+    }
+
+    private static async Task Report(Task<Result> sending, Device d, DeviceSetting setting, Feed feed)
+    {
+        var r = await sending;
+        feed.Send("device", new { key = d.Key });
+        feed.Tell(r.IsSuccess ? "done" : "failed", $"{d.Name}: {setting.Label} {(r.IsSuccess ? "was set" : $"was not set. {r.Error!.Message}")}");
+    }
+
+    private static JsonNode Protocol(string name, string label, bool available) => new JsonObject { ["name"] = name, ["label"] = label, ["available"] = available };
+
+    /// <summary>What an overview shows of a device.</summary>
+    private static JsonObject Tile(Device d)
+    {
+        var o = DeviceJson.Snapshot(d);
+        o["protocol"] = d.Network.Protocol;
+        o["ready"] = d.IsReady;
+        o["sleeps"] = d.IsSleeping;
+        o["product"] = d.Info.FullName;
+        o["id"] = d.Info.Id;
+        o["category"] = d.Info.Category;
+        o["capabilities"] = new JsonArray([.. DeviceJson.Describe(d)["capabilities"]!.AsArray().Select(c => c!.DeepClone())]);
+        o["endpoints"] = new JsonObject(d.Capabilities.Select(c => c.Endpoint).Where(e => e > 0).Distinct().Select(e => KeyValuePair.Create($"{e}", (JsonNode?)d.NameOfEndpoint(e))));
+        if (d.As<IThermostat>() is { } t) (o["min"], o["max"]) = (t.Min, t.Max);
+        if (d.Network is SimulatedNetwork) o["simulated"] = true;
+        return o;
+    }
+
+    public static IResult With(DomoticsLibrary home, string network, string address, Func<Device, IResult> then) =>
+        home.Devices.FirstOrDefault(d => d.Network.Name.Equals(network, StringComparison.OrdinalIgnoreCase) && d.Address == address) is { } device ? then(device)
+            : Answers.Of(Error.NotFound(DomoticsErrors.DeviceNotFound, "The device is not there."));
+
+    public static async Task<IResult> WithAsync(DomoticsLibrary home, string network, string address, Func<Device, Task<IResult>> then) =>
+        home.Devices.FirstOrDefault(d => d.Network.Name.Equals(network, StringComparison.OrdinalIgnoreCase) && d.Address == address) is { } device ? await then(device)
+            : Answers.Of(Error.NotFound(DomoticsErrors.DeviceNotFound, "The device is not there."));
+}

@@ -220,6 +220,37 @@ public abstract class Network : IAsyncDisposable
         return saved;
     }
 
+    // ── How it is connected ─────────────────────────────────────────────────
+
+    /// <summary>Whether it has a map: its devices pass on messages for each other.</summary>
+    public virtual bool HasMap => false;
+
+    /// <summary>How the devices are connected, as it is known now. Nothing is sent.</summary>
+    public virtual Result<NetworkMap> GetMap() => NoMap();
+
+    /// <summary>Reads again how the devices are connected.</summary>
+    /// <param name="cancellationToken">Cancels waiting.</param>
+    public virtual Task<Result> RefreshMapAsync(CancellationToken cancellationToken = default) => Task.FromResult<Result>(NoMap());
+
+    /// <summary>Sends a device a few messages, and tells how well they arrive. A device that sleeps must be awake.</summary>
+    /// <param name="device">The device.</param>
+    /// <param name="cancellationToken">Stops the test.</param>
+    public virtual Task<Result<LinkTest>> TestLinkAsync(Device device, CancellationToken cancellationToken = default) => Task.FromResult<Result<LinkTest>>(NoMap());
+
+    /// <summary>Lets devices find new ways to the controller. It can take minutes, and the network is slower meanwhile.</summary>
+    /// <param name="devices">The devices, or null for all.</param>
+    /// <param name="progress">Is told how far it is, or null.</param>
+    /// <param name="cancellationToken">Stops it after the device it is working on.</param>
+    public virtual Task<Result<RepairResult>> RepairAsync(IReadOnlyList<Device>? devices = null, IProgress<RepairProgress>? progress = null, CancellationToken cancellationToken = default) =>
+        Task.FromResult<Result<RepairResult>>(NoMap());
+
+    private Error NoMap() => Error.Validation(DomoticsErrors.NotSupported, $"The devices of the network {Name} do not pass on messages.");
+
+    /// <summary>Asks a device for all of its values again. One that sleeps answers when it wakes up.</summary>
+    /// <param name="device">The device.</param>
+    /// <param name="cancellationToken">Cancels waiting.</param>
+    public abstract Task<Result> RefreshDeviceAsync(Device device, CancellationToken cancellationToken = default);
+
     // ── For protocols: what happened ────────────────────────────────────────
 
     /// <summary>The devices are known: reads their names. Call it before <see cref="IsConnected"/> becomes true.</summary>

@@ -17,6 +17,8 @@
     <ProjectReference Include="..\Domotics.TestDevice\Domotics.TestDevice.csproj" />
   </ItemGroup>
   <ItemGroup>
+    <!-- The rules of the demo app. They only need the common part. -->
+    <Compile Include="..\..\CL.Domotics\demoapp\Rules\*.cs" Link="Demo\%(Filename)%(Extension)" />
     <None Include="Vectors\**" CopyToOutputDirectory="PreserveNewest" />
     <Using Include="Xunit" />
     <Using Include="CL.Domotics" />

@@ -1,6 +1,17 @@
 
 namespace CL.Domotics;
 
+/// <summary>What the values of a state are. It is known also before the first value came.</summary>
+public enum StateKind
+{
+    /// <summary>Yes or no.</summary>
+    Flag,
+    /// <summary>A number, or one of the <see cref="DeviceState.Options"/>.</summary>
+    Number,
+    /// <summary>Text.</summary>
+    Text,
+}
+
 /// <summary>
 /// What a device is or measures right now, under a name that is the same for every device: see <see cref="StateNames"/>.
 /// </summary>
@@ -10,6 +21,12 @@ public sealed record DeviceState(string Name, object? Value)
 {
     /// <summary>The name for people.</summary>
     public required string Label { get; init; }
+
+    /// <summary>What its values are.</summary>
+    public StateKind Kind { get; init; }
+
+    /// <summary>The names of its values, when there are only some; else empty.</summary>
+    public IReadOnlyDictionary<long, string> Options { get; init; } = new Dictionary<long, string>();
 
     /// <summary>Unit, or null.</summary>
     public string? Unit { get; init; }
@@ -105,29 +122,29 @@ internal static class DeviceStates
 
     private static IEnumerable<DeviceState> Of(IDeviceCapability c)
     {
-        DeviceState Make(string name, string label, object? value, string? unit = null, string? text = null) =>
-            new(name, value) { Label = label, Unit = unit, Text = text, Endpoint = c.Endpoint, UpdatedAt = c.UpdatedAt };
+        DeviceState Make(string name, string label, object? value, StateKind kind, string? unit = null, string? text = null) =>
+            new(name, value) { Label = label, Kind = kind, Unit = unit, Text = text, Endpoint = c.Endpoint, UpdatedAt = c.UpdatedAt };
 
-        if (c is ISwitch on) yield return Make(StateNames.On, "On", on.IsOn);
-        if (c is IDimmer dimmer) yield return Make(StateNames.Level, "Brightness", dimmer.Level, "%");
-        if (c is IColorLight light) yield return Make(StateNames.Color, "Colour", light.Color);
-        if (c is ICover cover) yield return Make(StateNames.Position, "Position", cover.Position, "%");
-        if (c is ILock door) yield return Make(StateNames.Locked, "Locked", door.IsLocked);
-        if (c is ISiren siren) yield return Make(StateNames.Playing, "Playing", siren.IsPlaying);
+        if (c is ISwitch on) yield return Make(StateNames.On, "On", on.IsOn, StateKind.Flag);
+        if (c is IDimmer dimmer) yield return Make(StateNames.Level, "Brightness", dimmer.Level, StateKind.Number, "%");
+        if (c is IColorLight light) yield return Make(StateNames.Color, "Colour", light.Color, StateKind.Text);
+        if (c is ICover cover) yield return Make(StateNames.Position, "Position", cover.Position, StateKind.Number, "%");
+        if (c is ILock door) yield return Make(StateNames.Locked, "Locked", door.IsLocked, StateKind.Flag);
+        if (c is ISiren siren) yield return Make(StateNames.Playing, "Playing", siren.IsPlaying, StateKind.Flag);
         if (c is IThermostat t)
         {
-            if (t.Temperature is { } measured) yield return Make(StateNames.Temperature, "Temperature", measured, t.Unit);
-            yield return Make(StateNames.TargetTemperature, "Set temperature", t.TargetTemperature, t.Unit);
-            if (t.Modes.Count > 0) yield return Make(StateNames.Mode, "Mode", t.Mode, null, t.Mode is { } m ? t.Modes.GetValueOrDefault(m) : null);
+            if (t.Temperature is { } measured) yield return Make(StateNames.Temperature, "Temperature", measured, StateKind.Number, t.Unit);
+            yield return Make(StateNames.TargetTemperature, "Set temperature", t.TargetTemperature, StateKind.Number, t.Unit);
+            if (t.Modes.Count > 0) yield return Make(StateNames.Mode, "Mode", t.Mode, StateKind.Number, null, t.Mode is { } m ? t.Modes.GetValueOrDefault(m) : null) with { Options = t.Modes };
         }
         foreach (var r in (c as IMeter)?.Readings ?? (c as ISensor)?.Readings ?? [])
-            yield return new DeviceState(r.State, r.Value) { Label = r.Name, Unit = r.Unit, Endpoint = c.Endpoint, UpdatedAt = r.UpdatedAt };
+            yield return new DeviceState(r.State, r.Value) { Label = r.Name, Kind = StateKind.Number, Unit = r.Unit, Endpoint = c.Endpoint, UpdatedAt = r.UpdatedAt };
         foreach (var d in (c as IDetector)?.Detections ?? [])
-            yield return new DeviceState(d.State, d.IsActive) { Label = d.Name, Text = d.Text, Endpoint = c.Endpoint, UpdatedAt = d.UpdatedAt };
+            yield return new DeviceState(d.State, d.IsActive) { Label = d.Name, Kind = StateKind.Flag, Text = d.Text, Endpoint = c.Endpoint, UpdatedAt = d.UpdatedAt };
         if (c is IBattery battery)
         {
-            yield return Make(StateNames.Battery, "Battery", battery.Level, "%");
-            if (battery.IsLow is { } low) yield return Make(StateNames.BatteryLow, "Battery low", low);
+            yield return Make(StateNames.Battery, "Battery", battery.Level, StateKind.Number, "%");
+            if (battery.IsLow is { } low) yield return Make(StateNames.BatteryLow, "Battery low", low, StateKind.Flag);
         }
     }
 }
