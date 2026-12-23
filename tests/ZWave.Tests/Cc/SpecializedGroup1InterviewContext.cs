@@ -61,7 +61,7 @@ internal sealed class SpecializedGroup1InterviewContext(CommandClasses cc, byte 
         var hex = Respond(get);
         if (hex is not null && CcRegistry.Parse(Convert.FromHexString(hex), NodeId, CcContext, EndpointIndex) is TReport report && get.IsExpectedReport(report))
         {
-            foreach (var update in report.GetValues())
+            foreach (var update in Persist(report, GetValue).ToList())
             {
                 if (update.IsEvent) continue;
                 Values[update.Id] = update.Value;
@@ -71,6 +71,15 @@ internal sealed class SpecializedGroup1InterviewContext(CommandClasses cc, byte 
         }
         return Task.FromResult<Result<TReport>>(Error.Timeout(ZWaveErrors.ResponseTimeout, "no response"));
     }
+
+    /// <summary>
+    /// The values the driver stores for a report: from <c>GetValues(Func&lt;ValueId, object?&gt;)</c> where the report has it,
+    /// else from <c>GetValues()</c>.
+    /// </summary>
+    public static IEnumerable<ValueUpdate> Persist(CL.ZWave.Cc.CommandClass report, Func<ValueId, object?> storedValue) =>
+        report.GetType().GetMethod("GetValues", [typeof(Func<ValueId, object?>)]) is { } method
+            ? (IEnumerable<ValueUpdate>)method.Invoke(report, [storedValue])!
+            : report.GetValues();
 
     public object? GetValue(ValueId id) => Values.GetValueOrDefault(id);
 

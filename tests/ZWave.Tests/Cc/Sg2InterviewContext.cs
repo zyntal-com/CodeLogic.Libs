@@ -1,5 +1,6 @@
 using CL.ZWave;
 using CL.ZWave.Cc;
+using CL.ZWave.Cc.Specialized;
 using CL.ZWave.Core;
 using CodeLogic.Core.Results;
 
@@ -45,16 +46,31 @@ internal sealed class Sg2InterviewContext(CommandClasses cc, byte version, Func<
             var parsed = CcRegistry.Parse(Convert.FromHexString(hex), NodeId, CcContext);
             if (get.IsExpectedReport(parsed))
             {
-                foreach (var u in parsed.GetValues())
-                {
-                    if (!u.IsEvent) Values[u.Id] = u.Value;
-                    if (u.Metadata is not null) Metadata.TryAdd(u.Id, u.Metadata);
-                }
+                Store(parsed);
                 return Task.FromResult(Result<TReport>.Success((TReport)parsed));
             }
         }
         Result<TReport> timeout = Error.Timeout(ZWaveErrors.ResponseTimeout, "no response");
         return Task.FromResult(timeout);
+    }
+
+    /// <summary>Stores a report's values and metadata; like in the driver, new metadata replaces the old.</summary>
+    public void Store(CommandClass report)
+    {
+        var updates = report switch
+        {
+            ThermostatModeReport r => r.GetValues(GetValue),
+            ThermostatFanModeReport r => r.GetValues(GetValue),
+            ThermostatSetpointReport r => r.GetValues(GetValue),
+            HumidityControlModeReport r => r.GetValues(GetValue),
+            HumidityControlSetpointReport r => r.GetValues(GetValue),
+            _ => report.GetValues(GetValue),
+        };
+        foreach (var u in updates.ToList())
+        {
+            if (!u.IsEvent) Values[u.Id] = u.Value;
+            if (u.Metadata is not null) Metadata[u.Id] = u.Metadata;
+        }
     }
 
     public object? GetValue(ValueId id) => Values.GetValueOrDefault(id);

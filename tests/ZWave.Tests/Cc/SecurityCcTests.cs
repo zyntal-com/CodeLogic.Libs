@@ -147,8 +147,14 @@ public class SecurityCcTests
 
         var set = new Security2KexSet(false, false, 1, 0, [SecurityClass.S2Unauthenticated]);
         Assert.Equal("9F0600020101", CcTest.Hex(set));
-        Assert.True(set.IsExpectedReport(CcTest.Parse<Security2KexReport>("9F0501020101")));
-        Assert.True(set.IsExpectedReport(CcTest.Parse<Security2KexFail>("9F0707")));
+        // Only the echo is answered, with the echoed KEX Report or KEX Fail (zwave-js getExpectedResponseForKEXSet).
+        Assert.False(set.ExpectsReport);
+        Assert.False(set.IsExpectedReport(CcTest.Parse<Security2KexReport>("9F0501020101")));
+        var echo = new Security2KexSet(false, true, 1, 0, [SecurityClass.S2Unauthenticated]);
+        Assert.True(echo.ExpectsReport);
+        Assert.True(echo.IsExpectedReport(CcTest.Parse<Security2KexReport>("9F0501020101")));
+        Assert.False(echo.IsExpectedReport(CcTest.Parse<Security2KexReport>("9F0500020101")));
+        Assert.True(echo.IsExpectedReport(CcTest.Parse<Security2KexFail>("9F0707")));
 
         Assert.Equal("9F0901", CcTest.Hex(new Security2NetworkKeyGet(SecurityClass.S2Unauthenticated)));
         var nk = CcTest.Parse<Security2NetworkKeyReport>("9F0A04" + Convert.ToHexString(Key));

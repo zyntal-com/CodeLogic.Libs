@@ -1,5 +1,6 @@
 using System.Threading.Channels;
 using CL.ZWave.Core;
+using CL.ZWave.Serial.Modes;
 using CL.ZWave.Transport;
 using CodeLogic.Core.Logging;
 using CodeLogic.Core.Results;
@@ -30,7 +31,7 @@ namespace CL.ZWave.Serial.Host;
 /// <c>Driver.serialport_onData</c> and <c>Driver.drainSerialAPIQueue</c>.
 /// </para>
 /// </remarks>
-public sealed class SerialApiHost : IAsyncDisposable
+public sealed partial class SerialApiHost : IAsyncDisposable
 {
     private static readonly byte[] AckBytes = [(byte)SerialFrameHeader.Ack];
     private static readonly byte[] NakBytes = [(byte)SerialFrameHeader.Nak];
@@ -101,8 +102,13 @@ public sealed class SerialApiHost : IAsyncDisposable
         var handler = FrameTraced;
         var log = _log.IsEnabled(LogLevel.Trace);
         if (handler is null && !log) return;
-        var entry = SerialTraceDecoder.Frame(direction, bytes, Time.GetUtcNow(), discarded);
-        if (log) _log.Trace($"Z-Wave {entry}");
+        Trace(SerialTraceDecoder.Frame(direction, bytes, Time.GetUtcNow(), discarded));
+    }
+
+    private void Trace(SerialTraceEntry entry)
+    {
+        var handler = FrameTraced;
+        if (_log.IsEnabled(LogLevel.Trace)) _log.Trace($"Z-Wave {entry}");
         if (handler is null) return;
         try
         {
@@ -159,6 +165,7 @@ public sealed class SerialApiHost : IAsyncDisposable
         _incoming.Writer.TryComplete();
         try { await Task.WhenAll(_readLoop, _dispatchLoop).ConfigureAwait(false); }
         catch (Exception ex) when (ex is OperationCanceledException or ChannelClosedException) { }
+        OnConnectionEnded();
         lifetime.Dispose();
     }
 
@@ -200,6 +207,7 @@ public sealed class SerialApiHost : IAsyncDisposable
 
             for (var attempt = 1; ; attempt++)
             {
+                if (NotInSerialApiMode() is { } wrongMode) return wrongMode;
                 var result = await ExecuteOnceGuardedAsync(request, frame, cancellationToken).ConfigureAwait(false);
                 if (result.IsFailure && attempt < Timeouts.ControllerAttempts)
                 {
@@ -479,7 +487,8 @@ public sealed class SerialApiHost : IAsyncDisposable
             {
                 var read = await _transport.ReadAsync(buffer, ct).ConfigureAwait(false);
                 if (read == 0) break;
-                foreach (var frame in _parser.Push(buffer.AsSpan(0, read)))
+                var serialApi = RouteReceived(buffer.AsMemory(0, read));
+                foreach (var frame in _parser.Push(serialApi.Span))
                     await HandleFrameAsync(frame, ct).ConfigureAwait(false);
             }
         }
@@ -492,6 +501,7 @@ public sealed class SerialApiHost : IAsyncDisposable
         if (!ct.IsCancellationRequested)
         {
             _running = false;
+            OnConnectionEnded();
             var error = Error.Unavailable(ZWaveErrors.NotConnected, $"The connection to {_transport.Name} was lost.");
             _log.Warning($"Z-Wave: connection to {_transport.Name} lost");
             AbortCurrentCommand(error);
@@ -531,6 +541,7 @@ public sealed class SerialApiHost : IAsyncDisposable
                     break;
                 }
                 await WriteAsync(AckBytes, ct).ConfigureAwait(false);
+                if (parsed.Value is { Type: MessageType.Request, Function: FunctionType.SerialApiStarted }) OnSerialApiStarted();
                 _incoming.Writer.TryWrite(parsed.Value!);
                 break;
         }
@@ -575,7 +586,7 @@ public sealed class SerialApiHost : IAsyncDisposable
 
     // ── Helpers ───────────────────────────────────────────────────────────────
 
-    private async Task<Result> WriteAsync(ReadOnlyMemory<byte> data, CancellationToken ct)
+    private async Task<Result> WriteAsync(ReadOnlyMemory<byte> data, CancellationToken ct, string? text = null)
     {
         try
         {
@@ -587,7 +598,8 @@ public sealed class SerialApiHost : IAsyncDisposable
         }
         try
         {
-            TraceFrame(TraceDirection.Out, data.Span);
+            if (text is null) TraceFrame(TraceDirection.Out, data.Span);
+            else TraceText(TraceDirection.Out, Mode == SerialMode.Cli ? TraceKind.Cli : TraceKind.Bootloader, text, data.Span);
             await _transport.WriteAsync(data, ct).ConfigureAwait(false);
             return Result.Success();
         }

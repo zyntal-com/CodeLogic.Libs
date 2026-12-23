@@ -15,7 +15,8 @@ namespace CL.ZWave.Library;
 /// <code>
 /// {
 ///   "S2Unauthenticated": "...", "S2Authenticated": "...", "S2AccessControl": "...", "S0Legacy": "...",
-///   "LongRangeS2Authenticated": "...", "LongRangeS2AccessControl": "..."
+///   "LongRangeS2Authenticated": "...", "LongRangeS2AccessControl": "...",
+///   "LearnModePrivateKey": "..." (64 characters)
 /// }
 /// </code>
 /// </example>
@@ -32,6 +33,16 @@ public sealed class ZWaveKeyStore
 
     /// <summary>Keys for Long Range nodes, by class.</summary>
     public IReadOnlyDictionary<SecurityClass, byte[]> LongRangeKeys { get; }
+
+    /// <summary>
+    /// The private key behind the DSK of this controller (see <see cref="CL.ZWave.Driver.ZWaveDriver.LearnModeDsk"/>). Null for the keys of a
+    /// joined network.
+    /// </summary>
+    public byte[]? LearnModePrivateKey { get; private init; }
+
+    /// <summary>The file with the keys of a network this controller joined. It is separate, so <c>keys.json</c> is never overwritten.</summary>
+    /// <param name="homeId">The home ID of that network.</param>
+    public static string JoinedFileName(uint homeId) => $"keys-{homeId:x8}.json";
 
     private ZWaveKeyStore(Dictionary<SecurityClass, byte[]> classic, Dictionary<SecurityClass, byte[]> longRange)
     {
@@ -50,6 +61,7 @@ public sealed class ZWaveKeyStore
             var longRange = new Dictionary<SecurityClass, byte[]>();
             foreach (var c in Classic) classic[c] = Read(root, c.ToString(), ref changed);
             foreach (var c in LongRange) longRange[c] = Read(root, $"LongRange{c}", ref changed);
+            var learnMode = Read(root, nameof(LearnModePrivateKey), ref changed, 32);
             if (changed)
             {
                 var dir = Path.GetDirectoryName(Path.GetFullPath(path));
@@ -57,7 +69,7 @@ public sealed class ZWaveKeyStore
                 Write(path, root.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
             }
             RestrictPermissions(path); // also a file someone put there with looser permissions
-            return new ZWaveKeyStore(classic, longRange);
+            return new ZWaveKeyStore(classic, longRange) { LearnModePrivateKey = learnMode };
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException)
         {
@@ -69,15 +81,67 @@ public sealed class ZWaveKeyStore
         }
     }
 
-    private static byte[] Read(JsonObject root, string name, ref bool changed)
+    /// <summary>
+    /// Loads the keys of a network this controller joined. Only the classes it was granted are in the file; nothing is generated.
+    /// Null when there is no such file: the controller did not join that network.
+    /// </summary>
+    /// <param name="path">The file (see <see cref="JoinedFileName"/>).</param>
+    public static Result<ZWaveKeyStore?> LoadJoined(string path)
     {
-        if (root[name] is JsonValue v && v.TryGetValue<string>(out var hex) && !string.IsNullOrWhiteSpace(hex))
+        try
         {
-            var key = Convert.FromHexString(hex.Trim());
-            if (key.Length != 16) throw new FormatException($"{name} must be 16 bytes (32 hex characters).");
-            return key;
+            if (!File.Exists(path)) return Result<ZWaveKeyStore?>.Success(null);
+            var root = JsonNode.Parse(File.ReadAllText(path))?.AsObject() ?? [];
+            var classic = new Dictionary<SecurityClass, byte[]>();
+            var longRange = new Dictionary<SecurityClass, byte[]>();
+            foreach (var c in Classic)
+                if (ReadExisting(root, c.ToString(), 16) is { } key) classic[c] = key;
+            foreach (var c in LongRange)
+                if (ReadExisting(root, $"LongRange{c}", 16) is { } key) longRange[c] = key;
+            return new ZWaveKeyStore(classic, longRange);
         }
-        var generated = RandomNumberGenerator.GetBytes(16);
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException or FormatException)
+        {
+            return Error.Validation(ZWaveErrors.KeysInvalid, $"The key file {path} could not be read: {ex.Message}");
+        }
+    }
+
+    /// <summary>
+    /// Saves the keys of a network this controller joined. Without security the file has no keys, which tells that those of
+    /// <c>keys.json</c> do not belong to this network.
+    /// </summary>
+    /// <param name="path">The file (see <see cref="JoinedFileName"/>).</param>
+    /// <param name="networkKeys">Keys for classic nodes, by class.</param>
+    /// <param name="longRangeKeys">Keys for Long Range nodes, by class.</param>
+    public static Result SaveJoined(string path, IReadOnlyDictionary<SecurityClass, byte[]> networkKeys, IReadOnlyDictionary<SecurityClass, byte[]> longRangeKeys)
+    {
+        try
+        {
+            JsonObject root = [];
+            foreach (var (c, key) in networkKeys) root[c.ToString()] = Convert.ToHexString(key);
+            foreach (var (c, key) in longRangeKeys) root[$"LongRange{c}"] = Convert.ToHexString(key);
+            if (Path.GetDirectoryName(Path.GetFullPath(path)) is { Length: > 0 } dir) Directory.CreateDirectory(dir);
+            Write(path, root.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+            RestrictPermissions(path);
+            return Result.Success();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return Error.Unavailable(ZWaveErrors.KeysInvalid, $"The key file {path} could not be written: {ex.Message}");
+        }
+    }
+
+    private static byte[]? ReadExisting(JsonObject root, string name, int length)
+    {
+        if (root[name] is not JsonValue v || !v.TryGetValue<string>(out var hex) || string.IsNullOrWhiteSpace(hex)) return null;
+        var key = Convert.FromHexString(hex.Trim());
+        return key.Length == length ? key : throw new FormatException($"{name} must be {length} bytes ({length * 2} hex characters).");
+    }
+
+    private static byte[] Read(JsonObject root, string name, ref bool changed, int length = 16)
+    {
+        if (ReadExisting(root, name, length) is { } key) return key;
+        var generated = RandomNumberGenerator.GetBytes(length);
         root[name] = Convert.ToHexString(generated);
         changed = true;
         return generated;

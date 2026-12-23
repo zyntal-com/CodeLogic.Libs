@@ -87,7 +87,7 @@ public class EntryControlCcTests
         Assert.Equal(20, r.MaxKeyCacheSize);
         Assert.Equal(2, r.MinKeyCacheTimeout);
         Assert.Equal(9, r.MaxKeyCacheTimeout);
-        Assert.Equal(r.SupportedEventTypes, CcTest.Values(r)[EntryControlCc.SupportedEventTypes()]);
+        Assert.Equal(new[] { 3, 5, 6, 25 }, CcTest.Values(r)[EntryControlCc.SupportedEventTypes()]);
         Assert.Equal("6F050104046800000201140209", CcTest.Hex(r));
     }
 
@@ -115,4 +115,19 @@ public class EntryControlCcTests
         Assert.IsType<EntryControlConfigurationGet>(def.PollValue!(EntryControlCc.KeyCacheTimeout()));
         Assert.Null(def.PollValue(EntryControlCc.SupportedKeys()));
     }
+
+    [Fact]
+    public void Key_cache_timeout_is_sent_with_the_stored_size()
+    {
+        var def = CcRegistry.Get(CommandClasses.EntryControl)!;
+        var options = new ValueSetOptions { StoredValues = new Dictionary<ValueId, object?> { [EntryControlCc.KeyCacheSize(1)] = 8 } };
+        Assert.Equal("6F060805", CcTest.Hex(def.SetValue!(EntryControlCc.KeyCacheTimeout(1), 5, options)!));
+        Assert.Throws<ArgumentException>(() => def.SetValue!(EntryControlCc.KeyCacheTimeout(0), 5, options)); // other endpoint: size unknown
+        Assert.Throws<ArgumentException>(() => def.SetValue!(EntryControlCc.KeyCacheTimeout(1), 256, options));
+        Assert.Throws<ArgumentException>(() => def.SetValue!(EntryControlCc.KeyCacheSize(1), 33, options));
+        Assert.Throws<ArgumentException>(() => def.SetValue!(EntryControlCc.KeyCacheSize(1), 0, options));
+    }
+
+    [Fact]
+    public void Ascii_data_that_is_only_padding_is_invalid() => CcTest.Parse<UnknownCommand>("6F0101020202FFFF");
 }

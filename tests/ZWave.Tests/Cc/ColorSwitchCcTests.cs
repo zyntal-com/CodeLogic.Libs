@@ -167,6 +167,63 @@ public class ColorSwitchCcTests
         Assert.Single(ctx.Sent);
         Assert.Empty(ctx.Metadata);
     }
+
+    [Fact]
+    public void Reports_update_the_compound_and_hex_colors()
+    {
+        var stored = new Dictionary<ValueId, object?>
+        {
+            [ColorSwitchCc.SupportsHexColorValue()] = true,
+            [ColorSwitchCc.HexColorValue()] = "102030",
+            [ColorSwitchCc.CurrentColorValue()] = new Dictionary<string, int> { ["red"] = 0x10, ["green"] = 0x20, ["blue"] = 0x30 },
+        };
+        var values = CcTest.Parse<ColorSwitchReport>("33040380FF00").GetValues(id => stored.GetValueOrDefault(id)).ToDictionary(v => v.Id, v => v.Value);
+        Assert.Equal(0x80, values[ColorSwitchCc.CurrentColorChannelValue(ColorComponent.Green)]);
+        Assert.Equal(new Dictionary<string, int> { ["red"] = 0x10, ["green"] = 0x80, ["blue"] = 0x30 }, values[ColorSwitchCc.CurrentColorValue()]);
+        Assert.Equal(new Dictionary<string, int> { ["green"] = 0xFF }, values[ColorSwitchCc.TargetColorValue()]);
+        Assert.Equal("108030", values[ColorSwitchCc.HexColorValue()]);
+
+        // White does not change the hex color, and a node without RGB has none.
+        Assert.DoesNotContain(CcTest.Parse<ColorSwitchReport>("330400FF").GetValues(id => stored.GetValueOrDefault(id)), v => v.Id == ColorSwitchCc.HexColorValue());
+        Assert.DoesNotContain(CcTest.Parse<ColorSwitchReport>("330402FF").GetValues(_ => null), v => v.Id == ColorSwitchCc.HexColorValue());
+    }
+
+    [Fact]
+    public void A_compound_color_that_is_not_stored_is_built_from_the_channels()
+    {
+        var stored = new Dictionary<ValueId, object?>
+        {
+            [ColorSwitchCc.CurrentColorChannelValue(ColorComponent.Red)] = 1,
+            [ColorSwitchCc.CurrentColorChannelValue(ColorComponent.Blue)] = 3,
+        };
+        var current = CcTest.Parse<ColorSwitchReport>("33040302").GetValues(id => stored.GetValueOrDefault(id)).Single(v => v.Id == ColorSwitchCc.CurrentColorValue());
+        Assert.Equal(new Dictionary<string, int> { ["red"] = 1, ["green"] = 2, ["blue"] = 3 }, current.Value);
+    }
+
+    [Fact]
+    public void Compound_sets_leave_out_components_the_node_does_not_have()
+    {
+        var def = CcRegistry.Get(CommandClasses.ColorSwitch)!;
+        var options = new ValueSetOptions { StoredValues = new Dictionary<ValueId, object?> { [ColorSwitchCc.SupportedColorComponentsValue()] = new[] { 2, 3, 4 } } };
+        var set = def.SetValue!(ColorSwitchCc.TargetColorValue(), new Dictionary<string, int> { ["warmWhite"] = 5, ["red"] = 1 }, options)!;
+        Assert.Equal("33050102" + "01FF", CcTest.Hex(set));
+        Assert.Null(def.SetValue(ColorSwitchCc.TargetColorValue(), new Dictionary<string, int> { ["warmWhite"] = 5 }, options));
+    }
+
+    [Fact]
+    public void Values_after_a_set()
+    {
+        var stored = new Dictionary<ValueId, object?>
+        {
+            [ColorSwitchCc.SupportsHexColorValue(1)] = true,
+            [ColorSwitchCc.CurrentColorValue(1)] = new Dictionary<string, int> { ["warmWhite"] = 7 },
+        };
+        var values = ColorSwitchCc.ValuesAfterSet(ColorSwitchSet.FromHex("#ff8000"), 1, id => stored.GetValueOrDefault(id)).ToDictionary(v => v.Id, v => v.Value);
+        Assert.Equal(0x80, values[ColorSwitchCc.CurrentColorChannelValue(ColorComponent.Green, 1)]);
+        Assert.Equal(new Dictionary<string, int> { ["warmWhite"] = 7, ["red"] = 0xFF, ["green"] = 0x80, ["blue"] = 0 }, values[ColorSwitchCc.CurrentColorValue(1)]);
+        Assert.Equal(new Dictionary<string, int> { ["red"] = 0xFF, ["green"] = 0x80, ["blue"] = 0 }, values[ColorSwitchCc.TargetColorValue(1)]);
+        Assert.Equal("ff8000", values[ColorSwitchCc.HexColorValue(1)]);
+    }
 }
 
 /// <summary>A scripted <see cref="ICcInterviewContext"/> for the Color Switch, Sound Switch and Protection tests.</summary>

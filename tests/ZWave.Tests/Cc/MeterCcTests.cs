@@ -209,4 +209,20 @@ public class MeterCcTests
         Assert.Equal("Reset accumulated values", v3.Metadata[MeterCc.ResetAll()].Label);
         Assert.Single(v3.Sent.OfType<MeterGet>());
     }
+
+    [Fact]
+    public void A_reset_sets_the_accumulated_readings_to_zero()
+    {
+        var kWh = MeterCc.MeterValue(1, MeterRateType.Consumed, 0, 1);
+        var stored = new Dictionary<ValueId, object?>
+        {
+            [kWh] = 12.5,
+            [MeterCc.MeterValue(1, MeterRateType.Consumed, 2, 1)] = 100.0, // W: not accumulated
+            [MeterCc.MeterValue(1, MeterRateType.Consumed, 0, 2)] = 3.0, // another endpoint
+        };
+        Assert.Equal([new ValueUpdate(kWh, 0d)], MeterCc.ValuesAfterReset(MeterCc.ResetAll(1), stored));
+        Assert.Equal([new ValueUpdate(kWh, 0d)], MeterCc.ValuesAfterReset(MeterCc.ResetSingle(1, MeterRateType.Consumed, 0, 1), stored));
+        Assert.Empty(MeterCc.ValuesAfterReset(MeterCc.ResetSingle(1, MeterRateType.Consumed, 2, 1), stored));
+        Assert.Empty(MeterCc.ValuesAfterReset(kWh, stored));
+    }
 }

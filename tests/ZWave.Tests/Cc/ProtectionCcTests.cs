@@ -76,6 +76,9 @@ public class ProtectionCcTests
     [InlineData("1E", ProtectionTimeoutUnit.Seconds, 30)]
     [InlineData("41", ProtectionTimeoutUnit.Minutes, 2)]
     [InlineData("7F", ProtectionTimeoutUnit.Minutes, 64)]
+    [InlineData("3C", ProtectionTimeoutUnit.Seconds, 60)]
+    [InlineData("C1", ProtectionTimeoutUnit.Minutes, 130)]
+    [InlineData("FE", ProtectionTimeoutUnit.Minutes, 191)]
     [InlineData("FF", ProtectionTimeoutUnit.Infinite, 0)]
     public void Timeout_report(string hex, ProtectionTimeoutUnit unit, int value)
     {
@@ -83,6 +86,7 @@ public class ProtectionCcTests
         Assert.Equal(unit, report.Timeout.Unit);
         Assert.Equal(value, report.Timeout.Value);
         Assert.Equal(report.Timeout, CcTest.Values(report)[ProtectionCc.TimeoutValue()]);
+        Assert.Equal("750B" + hex, CcTest.Hex(report));
     }
 
     [Fact]
@@ -90,7 +94,11 @@ public class ProtectionCcTests
     {
         Assert.Equal("75091E", CcTest.Hex(new ProtectionTimeoutSet(new ProtectionTimeout(30, ProtectionTimeoutUnit.Seconds))));
         Assert.Equal("75093C", CcTest.Hex(new ProtectionTimeoutSet(new ProtectionTimeout(90, ProtectionTimeoutUnit.Seconds)))); // clamped to 60
-        Assert.Equal("750942", CcTest.Hex(new ProtectionTimeoutSet(new ProtectionTimeout(2, ProtectionTimeoutUnit.Minutes))));
+        Assert.Equal("750941", CcTest.Hex(new ProtectionTimeoutSet(new ProtectionTimeout(2, ProtectionTimeoutUnit.Minutes))));
+        Assert.Equal("75093C", CcTest.Hex(new ProtectionTimeoutSet(new ProtectionTimeout(1, ProtectionTimeoutUnit.Minutes)))); // minutes start at 2
+        Assert.Equal("7509FE", CcTest.Hex(new ProtectionTimeoutSet(new ProtectionTimeout(500, ProtectionTimeoutUnit.Minutes))));
+        Assert.NotNull(CcTest.Parse<UnknownCommand>("75093D").Reason); // 0x3D-0x40 are reserved
+        Assert.NotNull(CcTest.Parse<UnknownCommand>("750B40").Reason);
         Assert.Equal("7509FF", CcTest.Hex(new ProtectionTimeoutSet(ProtectionTimeout.Infinite)));
         Assert.Equal("750900", CcTest.Hex(new ProtectionTimeoutSet(new ProtectionTimeout(0, ProtectionTimeoutUnit.Minutes))));
         Assert.Equal(ProtectionTimeoutUnit.Infinite, CcTest.Parse<ProtectionTimeoutSet>("7509FF").Timeout.Unit);
@@ -143,5 +151,34 @@ public class ProtectionCcTests
         Assert.True((await ProtectionCc.Definition.Interviewer!.InterviewAsync(ctx, CancellationToken.None)).IsSuccess);
         Assert.IsType<ProtectionGet>(Assert.Single(ctx.Sent));
         Assert.Equal(1, ctx.Values[ProtectionCc.LocalProtectionStateValue()]);
+    }
+
+    [Fact]
+    public void Setting_one_half_keeps_the_stored_other_half()
+    {
+        var def = CcRegistry.Get(CommandClasses.Protection)!;
+        var options = new ValueSetOptions
+        {
+            StoredValues = new Dictionary<ValueId, object?>
+            {
+                [ProtectionCc.LocalProtectionStateValue(1)] = 2,
+                [ProtectionCc.RfProtectionStateValue(1)] = 1,
+            },
+        };
+        Assert.Equal("75010101", CcTest.Hex(def.SetValue!(ProtectionCc.LocalProtectionStateValue(1), 1, options)!));
+        Assert.Equal("75010200", CcTest.Hex(def.SetValue(ProtectionCc.RfProtectionStateValue(1), 0, options)!));
+    }
+
+    [Fact]
+    public void Reports_name_only_the_supported_states()
+    {
+        var stored = new Dictionary<ValueId, object?>
+        {
+            [ProtectionCc.SupportedLocalStatesValue()] = new[] { 0, 2 },
+            [ProtectionCc.SupportedRfStatesValue()] = new[] { 0 },
+        };
+        var values = CcTest.Parse<ProtectionReport>("75030000").GetValues(id => stored.GetValueOrDefault(id)).ToList();
+        Assert.Equal([0L, 2L], values[0].Metadata!.States!.Keys.Order());
+        Assert.Equal([0L], values[1].Metadata!.States!.Keys);
     }
 }

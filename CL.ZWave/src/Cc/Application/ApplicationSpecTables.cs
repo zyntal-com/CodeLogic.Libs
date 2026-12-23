@@ -120,6 +120,21 @@ internal static class Group1Helpers
     /// <summary>zwave-js <c>num2hex</c>: <c>0x</c> and at least two lowercase hex digits.</summary>
     public static string Hex(int value) => "0x" + value.ToString("x2", CultureInfo.InvariantCulture);
 
+    /// <summary>
+    /// A value given to a setter as a byte. Throws <see cref="ArgumentException"/> below <paramref name="min"/> or above
+    /// 255, so a wrong number is reported instead of wrapping around to another one.
+    /// </summary>
+    public static byte ToByte(object? value, int min = 0)
+    {
+        var number = Cch.ToInt(value);
+        return number >= min && number <= byte.MaxValue
+            ? (byte)number
+            : throw new ArgumentException($"The value {number} must be between {min} and {byte.MaxValue}.");
+    }
+
+    /// <summary>A stored value of the node a setter is building a command for (null: none, or not known).</summary>
+    public static object? Stored(this ValueSetOptions options, ValueId id) => options.StoredValues?.GetValueOrDefault(id);
+
     /// <summary>A list value as stored in the value DB, read back as ints (null when missing or not a list).</summary>
     public static IReadOnlyList<int>? IntList(object? value)
     {
@@ -154,6 +169,9 @@ internal static class Group1Helpers
         }
         return Duration.FromTime(TimeSpan.FromSeconds(minutes * 60 + seconds));
     }
+
+    /// <summary>A stored duration that may be sent in a Set: null when there is none or it is unknown (Set cannot carry that).</summary>
+    public static Duration? SettableDuration(object? stored) => DurationFrom(stored) is { Kind: not DurationKind.Unknown } d ? d : null;
 
     /// <summary>Encodes a duration for a report (zwave-js <c>serializeReport</c>): unknown is 0xFE, default 0x00.</summary>
     public static byte EncodeReport(Duration duration) => duration.Kind switch

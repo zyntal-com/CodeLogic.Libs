@@ -28,8 +28,15 @@ public static class X25519
     /// <summary>The public key of a 32-byte private key.</summary>
     public static byte[] PublicKeyFromPrivate(ReadOnlySpan<byte> privateKey) => ScalarMult(privateKey, BasePoint);
 
-    /// <summary>The shared secret of our private key and the peer's public key.</summary>
-    public static byte[] SharedSecret(ReadOnlySpan<byte> privateKey, ReadOnlySpan<byte> peerPublicKey) => ScalarMult(privateKey, peerPublicKey);
+    /// <summary>
+    /// The shared secret of our private key and the peer's public key. Throws <see cref="ArgumentException"/> for a public key
+    /// that gives an all-zero secret, which anyone could predict.
+    /// </summary>
+    public static byte[] SharedSecret(ReadOnlySpan<byte> privateKey, ReadOnlySpan<byte> peerPublicKey)
+    {
+        var secret = ScalarMult(privateKey, peerPublicKey);
+        return secret.AsSpan().ContainsAnyExcept((byte)0) ? secret : throw new ArgumentException("The public key is not valid.", nameof(peerPublicKey));
+    }
 
     /// <summary>The X25519 function: scalar (clamped) times the u-coordinate <paramref name="point"/>.</summary>
     public static byte[] ScalarMult(ReadOnlySpan<byte> scalar, ReadOnlySpan<byte> point)

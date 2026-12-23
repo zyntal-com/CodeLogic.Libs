@@ -54,6 +54,9 @@ public static class ThermostatModeCc
     public static ValueMetadata ModeMetadata(IEnumerable<int>? supported = null) =>
         ValueMetadata.Number("Thermostat mode", 0, 255) with { States = Sg2.States(ModeNames, supported) };
 
+    /// <summary>Metadata of "manufacturerData".</summary>
+    public static ValueMetadata ManufacturerDataMetadata { get; } = new() { Kind = ValueKind.Buffer, Label = "Manufacturer data" };
+
     /// <summary>The definition.</summary>
     public static CcDefinition Definition { get; } = new(CommandClasses.ThermostatMode, 3, new Dictionary<byte, CcParser>
     {
@@ -65,7 +68,7 @@ public static class ThermostatModeCc
     })
     {
         Interviewer = new Interviewer(),
-        SetValue = (id, value, _) => id.Property == "mode" ? new ThermostatModeSet((byte)Cch.ToInt(value)) : null,
+        SetValue = (id, value, _) => id.Property == "mode" ? new ThermostatModeSet(Sg2.Member(ModeNames, value, "thermostat mode")) : null,
         PollValue = id => id.Property == "mode" ? new ThermostatModeGet() : null,
     };
 
@@ -84,6 +87,7 @@ public static class ThermostatModeCc
             ctx.Log("received supported thermostat modes: " + string.Join(", ", modes.Select(m => Sg2.Name(ModeNames, m))));
             // ThermostatModeCCSupportedReport.persistValues: restrict the mode states to the supported ones.
             ctx.SetMetadata(Mode(ctx.EndpointIndex), ModeMetadata(modes));
+            if (ctx.Version >= 3) ctx.SetMetadata(ManufacturerData(ctx.EndpointIndex), ManufacturerDataMetadata);
             return await RefreshValuesAsync(ctx, ct).ConfigureAwait(false);
         }
 
@@ -148,6 +152,9 @@ public sealed class ThermostatModeGet : CcGet<ThermostatModeReport>
 /// <param name="manufacturerData">Manufacturer data (mode "Manufacturer specific", version 3).</param>
 public sealed class ThermostatModeReport(byte mode, byte[]? manufacturerData = null) : CommandClass
 {
+    // "manufacturerData" is a value from version 3; an older node's report is parsed the same but not stored.
+    private bool _belowVersion3;
+
     /// <summary>The mode.</summary>
     public byte Mode => mode;
 
@@ -172,11 +179,27 @@ public sealed class ThermostatModeReport(byte mode, byte[]? manufacturerData = n
     /// <inheritdoc/>
     public override IEnumerable<ValueUpdate> GetValues()
     {
-        // The mode metadata restricted to the supported states is set by the interview; this is the default.
+        // Without stored data every known mode is a state; see the overload for the supported ones.
         yield return new ValueUpdate(Value("mode"), (int)mode, ThermostatModeCc.ModeMetadata());
-        if (manufacturerData is not null)
-            yield return new ValueUpdate(Value("manufacturerData"), manufacturerData,
-                new ValueMetadata { Kind = ValueKind.Buffer, Label = "Manufacturer data" });
+        if (manufacturerData is not null && !_belowVersion3)
+            yield return new ValueUpdate(Value("manufacturerData"), manufacturerData, ThermostatModeCc.ManufacturerDataMetadata);
+    }
+
+    /// <summary>
+    /// The values with the mode states restricted to the stored supported modes. A known mode the node did not report as
+    /// supported is added to them, since some devices use one anyway (zwave-js <c>persistValues</c>).
+    /// </summary>
+    /// <param name="storedValue">Reads a stored value of the node.</param>
+    public override IEnumerable<ValueUpdate> GetValues(Func<ValueId, object?> storedValue)
+    {
+        var supported = Sg2.Numbers(storedValue(Value("supportedModes")));
+        if (supported is not null && ThermostatModeCc.ModeNames.ContainsKey(mode) && !supported.Contains(mode))
+        {
+            supported = Sg2.List(supported.Append(mode).Order());
+            yield return new ValueUpdate(Value("supportedModes"), supported);
+        }
+        foreach (var update in GetValues())
+            yield return update.Id.Property == "mode" ? update with { Metadata = ThermostatModeCc.ModeMetadata(supported) } : update;
     }
 
     internal static ThermostatModeReport Parse(CcFrame frame, CcContext context)
@@ -185,7 +208,8 @@ public sealed class ThermostatModeReport(byte mode, byte[]? manufacturerData = n
         var first = r.ReadByte();
         var mode = (byte)(first & 0x1F);
         if (mode != ThermostatModeCc.ManufacturerSpecific) return new ThermostatModeReport(mode);
-        return new ThermostatModeReport(mode, r.ReadBytes(first >> 5).ToArray());
+        var version = Math.Max((byte)1, context.GetSupportedVersion(frame.NodeId, frame.EndpointIndex, CommandClasses.ThermostatMode));
+        return new ThermostatModeReport(mode, r.ReadBytes(first >> 5).ToArray()) { _belowVersion3 = version < 3 };
     }
 }
 

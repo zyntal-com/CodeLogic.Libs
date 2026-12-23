@@ -66,6 +66,12 @@ public sealed record ValueMetadata
     /// <summary>Highest value.</summary>
     public double? Max { get; init; }
 
+    /// <summary>Least number of characters or bytes of a <see cref="ValueKind.String"/> or <see cref="ValueKind.Buffer"/>.</summary>
+    public int? MinLength { get; init; }
+
+    /// <summary>Greatest number of characters or bytes of a <see cref="ValueKind.String"/> or <see cref="ValueKind.Buffer"/>.</summary>
+    public int? MaxLength { get; init; }
+
     /// <summary>Unit.</summary>
     public string? Unit { get; init; }
 
@@ -98,7 +104,7 @@ public sealed record ValueMetadata
 
 /// <summary>
 /// A command that carries a "precision/scale/size" number whose encoding can be fixed for devices that accept only
-/// one (device file <c>compat.floatEncoding</c>).
+/// one (zwave-js <c>overrideFloatEncoding</c>).
 /// </summary>
 public interface IFloatEncoded
 {
@@ -140,7 +146,12 @@ public readonly record struct Duration(DurationKind Kind, TimeSpan Value = defau
     };
 
     /// <summary>Decodes a set byte (0xFF device default).</summary>
-    public static Duration ParseSet(byte b) => b == 0xFF ? Default : ParseReport(b);
+    public static Duration ParseSet(byte b) => b switch
+    {
+        0xFF => Default,
+        0xFE => FromTime(TimeSpan.FromMinutes(127)), // means "unknown" only in reports
+        _ => ParseReport(b),
+    };
 
     /// <summary>Encodes for a set command: up to 127 s in seconds, up to 126 min in minutes, else default.</summary>
     public byte Encode()
@@ -186,13 +197,14 @@ public static class CcEncoding
         var precision = (data[0] & 0xE0) >> 5;
         var scale = (byte)((data[0] & 0x18) >> 3);
         var size = data[0] & 0x07;
-        if (size == 0 && allowEmpty) return (0, scale, 1);
-        if (size is not (1 or 2 or 4)) throw new PayloadTooShortException(2, data.Length); // invalid size
+        if (data[0] == 0 && allowEmpty) return (0, scale, 1);
+        if (size is < 1 or > 4) throw new PayloadTooShortException(2, data.Length); // invalid size
         if (data.Length < 1 + size) throw new PayloadTooShortException(1 + size, data.Length);
         long raw = size switch
         {
             1 => (sbyte)data[1],
             2 => (short)((data[1] << 8) | data[2]),
+            3 => ((sbyte)data[1] << 16) | (data[2] << 8) | data[3],
             _ => (int)((uint)data[1] << 24 | (uint)data[2] << 16 | (uint)data[3] << 8 | data[4]),
         };
         return (Math.Round(raw / Math.Pow(10, precision), precision), scale, 1 + size);
@@ -219,14 +231,17 @@ public static class CcEncoding
     public static PayloadWriter WriteFloatWithScale(this PayloadWriter writer, double value, byte scale, int? precision = null, int? size = null)
     {
         var p = precision ?? GetPrecision(value);
-        var raw = Math.Round(value * Math.Pow(10, p));
+        var raw = RoundHalfUp(value * Math.Pow(10, p));
         // Without a fixed precision, give up decimals until the value fits in 4 bytes.
         while (precision is null && p > 0 && raw is < int.MinValue or > int.MaxValue)
-            raw = Math.Round(value * Math.Pow(10, --p));
+            raw = RoundHalfUp(value * Math.Pow(10, --p));
         if (raw is < int.MinValue or > int.MaxValue || double.IsNaN(raw))
             throw new ArgumentOutOfRangeException(nameof(value), value, $"{value} does not fit in 4 bytes with {p} decimal place(s).");
         return WriteFloat(writer, (long)raw, p, scale, size);
     }
+
+    // As JavaScript rounds, so that a fixed precision gives the same bytes as zwave-js.
+    private static double RoundHalfUp(double value) => Math.Floor(value + 0.5);
 
     private static PayloadWriter WriteFloat(PayloadWriter writer, long raw, int p, byte scale, int? size)
     {

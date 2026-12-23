@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using CL.ZWave.Core;
 using CL.ZWave.Nodes;
 using CodeLogic.Core.Results;
 
@@ -65,13 +66,13 @@ public sealed partial class ZWaveDriver
     /// <param name="nodeId">The node.</param>
     public bool IsRefreshPending(ushort nodeId) => _refreshPending.ContainsKey(nodeId);
 
-    private async Task<Result> RefreshNodeAsync(ZWaveNode node, CancellationToken ct)
+    private async Task<Result> RefreshNodeAsync(ZWaveNode node, CancellationToken ct, Func<CommandClasses, byte, bool>? only = null)
     {
         if (!_refreshing.TryAdd(node.Id, 0)) return Result.Success(); // already running
         node.KeepAwake = true;
         try
         {
-            var r = await new NodeRefresh(this).RefreshAsync(node, ct).ConfigureAwait(false);
+            var r = await new NodeRefresh(this).RefreshAsync(node, ct, only).ConfigureAwait(false);
             _log.Debug($"Z-Wave: node {node.Id} refreshed{(r.IsFailure ? $" with a failure: {r.Error!.Message}" : "")}");
             try
             {
@@ -94,8 +95,8 @@ public sealed partial class ZWaveDriver
     // Called when a node wakes up: refresh it if that was waiting for the wake-up.
     private void RefreshAfterWakeUp(ZWaveNode node)
     {
-        if (!_refreshPending.TryRemove(node.Id, out _)) return;
         var token = _cts?.Token ?? CancellationToken.None;
-        _ = Task.Run(() => RefreshNodeAsync(node, token), CancellationToken.None);
+        if (_refreshPending.TryRemove(node.Id, out _)) _ = Task.Run(() => RefreshNodeAsync(node, token), CancellationToken.None);
+        else if (Options.RefreshStaleValues) _ = Task.Run(() => RefreshStaleValuesAsync(node, token), CancellationToken.None);
     }
 }

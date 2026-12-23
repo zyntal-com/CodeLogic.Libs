@@ -222,7 +222,7 @@ public sealed partial class ZWaveDriver
         }
 
         var m = Context.SecurityManager2For(node.Id);
-        var keys = node.IsLongRange ? Options.LongRangeNetworkKeys : Options.NetworkKeys;
+        var keys = node.IsLongRange ? LongRangeNetworkKeys : NetworkKeys;
         if (m is null)
         {
             Ungrant();
@@ -247,7 +247,7 @@ public sealed partial class ZWaveDriver
             }
             Ungrant();
             m.DeleteNonce(node.Id);
-            m.TempKeys.Remove(node.Id);
+            m.TempKeys.TryRemove(node.Id, out _);
             if (user)
             {
                 try { callbacks.Abort?.Invoke(); }
@@ -423,7 +423,7 @@ public sealed partial class ZWaveDriver
 
         foreach (var c in SecurityClasses.Order) node.SetSecurityClass(c, granted.Contains(c));
         m.DeleteNonce(node.Id);
-        m.TempKeys.Remove(node.Id);
+        m.TempKeys.TryRemove(node.Id, out _);
         _log.Info($"Z-Wave: node {node.Id} was granted {string.Join(", ", granted)}");
         return null;
     }

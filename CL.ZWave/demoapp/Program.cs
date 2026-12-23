@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Threading.Channels;
+using CL.ZWave.Devices;
 using CL.ZWave.Devices.Views;
 using CL.ZWave.Driver;
 using CL.ZWave.Mesh;
@@ -11,18 +12,18 @@ using CodeLogic;
 using CodeLogic.Core.Events;
 using static CodeLogic.CodeLogic;
 
-// CL.ZWave demo: shows every node's views (from its .app.json, or the generic view) in a browser, live.
+// CL.ZWave demo: shows every node's views (from its device class, or the generic view) in a browser, live.
 //
 //   dotnet run --project CL.ZWave/demoapp -- [--port COM3] [--allow-writes] [--urls http://localhost:5080]
 //
-// Read-only unless --allow-writes is given: writes and feature actions are refused. The controller does not interview
+// Read-only unless --allow-writes is given: writes and device functions are refused. The controller does not interview
 // on start (interviewOnStart false in the config this demo writes); it shows what the network cache knows and what
 // nodes report.
 
 var allowWrites = args.Contains("--allow-writes");
 var port = ArgValue("--port");
 
-// Write a starting config on first run: the device collection next to the demo, no interview on start.
+// Write a starting config on first run: no interview on start.
 var libraryDir = Path.Combine(AppContext.BaseDirectory, "CodeLogic", "Libraries", "CL.ZWave");
 var configPath = Path.Combine(libraryDir, "config.zwave.json");
 if (!File.Exists(configPath))
@@ -31,7 +32,6 @@ if (!File.Exists(configPath))
     File.WriteAllText(configPath, JsonSerializer.Serialize(new
     {
         enabled = true,
-        deviceFolders = new[] { "devices" },
         controllers = new[] { new { name = "Default", port = port ?? "", interviewOnStart = false, useCache = true, serialLog = true } },
     }, new JsonSerializerOptions { WriteIndented = true }));
     Console.WriteLine($"Wrote {configPath}");
@@ -43,6 +43,7 @@ if (!init.Success) return 1;
 await Libraries.LoadAsync<ZWaveLibrary>();
 await ConfigureAsync();
 var zwave = Libraries.Get<ZWaveLibrary>()!;
+zwave.UseDevices(); // every device of CL.ZWave.Devices
 
 // Live log: every controller's log lines (Debug included) go to a ring buffer and to the open /api/stream streams.
 // Attached before Start, so the start-up lines are included.
@@ -78,8 +79,7 @@ app.UseStaticFiles();
 app.MapGet("/api/info", () => new
 {
     allowWrites,
-    deviceFiles = zwave.DeviceRepository.Devices.Count,
-    deviceFileErrors = zwave.DeviceRepository.Errors.Select(e => e.ToString()),
+    devices = zwave.CatalogDevices.Count,
     serialLogs = zwave.Controllers.Values.Where(c => c.Config.SerialLog)
         .Select(c => Path.Combine(libraryDir, "logs", $"zwave-serial-{c.Name.ToLowerInvariant()}.log")),
 });
@@ -98,8 +98,8 @@ app.MapGet("/api/nodes", () => zwave.Controllers.Values.Where(c => c.Driver is n
     {
         controller = c.Name,
         id = n.Id,
-        name = n.DeviceFile is { } f ? $"{f.Manufacturer} {f.Name}" : $"Node {n.Id}",
-        deviceId = n.DeviceFile?.Id,
+        name = n.Device?.DisplayName ?? $"Node {n.Id}",
+        deviceId = (n.Device as Device)?.Info.Id,
         status = n.Status.ToString(),
         ready = n.IsReady,
         sleeping = n.IsSleeping,
@@ -212,6 +212,15 @@ app.MapGet("/api/battery", () => zwave.Controllers.Values.Where(c => c.Driver is
     });
 }).OrderBy(n => n.battery ?? 101).ThenBy(n => n.id));
 
+// Everything about the devices in one answer, without live values: the same as devices.json.
+app.MapGet("/api/devices/{controller}", (string controller) =>
+{
+    var c = zwave.Controller(controller);
+    if (c.IsFailure) return Results.NotFound();
+    var d = c.Value!.DescribeDevices();
+    return d.IsFailure ? Results.NotFound() : Results.Text(d.Value!.ToJson(), "application/json");
+});
+
 app.MapGet("/api/nodes/{controller}/{id:int}/views", (string controller, int id) =>
 {
     var c = zwave.Controller(controller);
@@ -247,7 +256,7 @@ app.MapGet("/api/stream", async (HttpContext http, CancellationToken ct) =>
         bus.Subscribe<ZWaveNodeStatusEvent>(e => channel.Writer.TryWrite(("event", new { type = "status", controller = e.Controller, nodeId = e.NodeId, status = e.Status.ToString() }))),
         bus.Subscribe<ZWaveNodeRefreshedEvent>(e => channel.Writer.TryWrite(("event", new { type = "refreshed", controller = e.Controller, nodeId = e.NodeId, success = e.Success, error = e.Error, time = DateTimeOffset.Now }))),
         bus.Subscribe<ZWaveNodeReadyEvent>(e => channel.Writer.TryWrite(("event", new { type = "ready", controller = e.Controller, nodeId = e.NodeId }))),
-        bus.Subscribe<ZWaveFeatureEvent>(e => channel.Writer.TryWrite(("event", new { type = "feature", controller = e.Controller, nodeId = e.NodeId, feature = e.Feature, name = e.Name, data = e.Data, time = DateTimeOffset.Now }))),
+        bus.Subscribe<ZWaveDeviceEvent>(e => channel.Writer.TryWrite(("event", new { type = "feature", controller = e.Controller, nodeId = e.NodeId, feature = e.Source, name = e.Name, data = e.Data, time = DateTimeOffset.Now }))),
         bus.Subscribe<ZWaveValueNotificationEvent>(e => channel.Writer.TryWrite(("event", new { type = "notification", controller = e.Controller, nodeId = e.NodeId, commandClass = e.ValueId.CommandClass.ToString(), property = e.ValueId.Property, key = e.ValueId.PropertyKey, value = e.Value, time = DateTimeOffset.Now }))),
         bus.Subscribe<ZWaveNodeRoutesChangedEvent>(e => channel.Writer.TryWrite(("mesh", new { type = "routes", controller = e.Controller, nodeId = e.NodeId }))),
         bus.Subscribe<ZWaveNeighborsRefreshedEvent>(e => channel.Writer.TryWrite(("mesh", new { type = "neighbors", controller = e.Controller }))),

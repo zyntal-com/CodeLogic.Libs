@@ -27,6 +27,9 @@ public sealed record ZWaveTimeouts
     /// <summary>Wait for <c>SerialApiStarted</c> after a soft reset before polling the controller.</summary>
     public TimeSpan SerialApiStarted { get; init; } = TimeSpan.FromSeconds(5);
 
+    /// <summary>Timeouts and attempts for the bootloader and for detecting it.</summary>
+    public Modes.BootloaderTimeouts Bootloader { get; init; } = new();
+
     /// <summary>Attempts per frame on ACK timeout and on CAN.</summary>
     public int ControllerAttempts { get; init; } = 3;
 

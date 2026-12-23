@@ -3,6 +3,7 @@ using CL.ZWave.Cc.Encapsulation;
 using CL.ZWave.Core;
 using CL.ZWave.Security;
 using CL.ZWave.Serial;
+using CL.ZWave.Serial.Api.Application;
 
 namespace ZWave.Tests.Mocks;
 
@@ -46,7 +47,15 @@ internal sealed partial class MockNetwork
     public void SendToController(ushort from, byte[] ccBytes, byte status = 0) =>
         Controller.SendRequest(FunctionType.ApplicationCommand, [status, (byte)from, (byte)ccBytes.Length, .. ccBytes]);
 
+    private readonly Lock _order = new();
+
+    // The fake controller handles every frame in a task of its own; on the air one frame comes after the other.
     private Task HandleAsync(SerialMessage msg, FakeController c)
+    {
+        lock (_order) return HandleInOrderAsync(msg, c);
+    }
+
+    private Task HandleInOrderAsync(SerialMessage msg, FakeController c)
     {
         if (msg.Function == FunctionType.GetNodeProtocolInfo)
         {
@@ -102,6 +111,15 @@ internal sealed partial class MockNetwork
         {
             return Task.CompletedTask;
         }
+        if (msg.Function is FunctionType.SendDataMulticast or FunctionType.SendDataMulticastBridge)
+        {
+            var m = msg.Payload.Span;
+            if (msg.Function == FunctionType.SendDataMulticastBridge) m = m[1..];
+            var ids = m.Slice(1, m[0]).ToArray();
+            m = m[(1 + ids.Length)..];
+            HandleGroupFrame(msg.Function, m.Slice(1, m[0]).ToArray(), m[m[0] + 2], ids, FrameType.Multicast, (m[m[0] + 1] & 0x01) != 0, c);
+            return Task.CompletedTask;
+        }
         if (msg.Function != FunctionType.SendData)
         {
             return Task.CompletedTask;
@@ -111,16 +129,39 @@ internal sealed partial class MockNetwork
         var len = p[1];
         var bytes = p.Slice(2, len).ToArray();
         var callbackId = p[2 + len + 1];
+        if (nodeId == 0xFF)
+        {
+            HandleGroupFrame(FunctionType.SendData, bytes, callbackId, [.. _nodes.Keys.Select(k => (byte)k)], FrameType.Broadcast, false, c);
+            return Task.CompletedTask;
+        }
         c.SendResponse(FunctionType.SendData, 0x01);
         if (!_nodes.TryGetValue(nodeId, out var node) || !node.Acks || (node.IsSleeping && !node.Awake))
         {
             c.SendRequest(FunctionType.SendData, callbackId, 0x01); // NoAck
             return Task.CompletedTask;
         }
-        if (node.Route is { } route) c.SendRequest(FunctionType.SendData, [callbackId, 0x00, .. route.ToTxReport()]);
-        else c.SendRequest(FunctionType.SendData, callbackId, 0x00);
-        node.Receive(bytes);
+        // The host sends the next command as soon as it has the callback; the node still handles this one first.
+        lock (node.Delivery)
+        {
+            if (node.Route is { } route) c.SendRequest(FunctionType.SendData, [callbackId, 0x00, .. route.ToTxReport()]);
+            else c.SendRequest(FunctionType.SendData, callbackId, 0x00);
+            node.Receive(bytes);
+        }
         return Task.CompletedTask;
+    }
+
+    /// <summary>Every multicast and broadcast: how it was sent and which nodes it was for.</summary>
+    public RecordedList<(FunctionType Function, FrameType Type, byte[] Nodes, byte[] Bytes)> GroupFrames { get; } = [];
+
+    private void HandleGroupFrame(FunctionType function, byte[] bytes, byte callbackId, byte[] ids, FrameType type, bool ack, FakeController c)
+    {
+        lock (GroupFrames) GroupFrames.Add((function, type, ids, bytes));
+        c.SendResponse(function, 0x01);
+        // The controller only knows about missing nodes when it sends them copies: the ACK option, never in a broadcast.
+        var missed = ack && type == FrameType.Multicast && ids.Any(i => !_nodes.TryGetValue(i, out var n) || !n.Acks);
+        c.SendRequest(function, callbackId, (byte)(missed ? 0x01 : 0x00));
+        foreach (var id in ids)
+            if (_nodes.TryGetValue(id, out var node) && !(node.IsSleeping && !node.Awake) && !node.MissesMulticast) node.Receive(bytes, type);
     }
 
     private byte _addCallback;
@@ -248,17 +289,52 @@ internal sealed class MockNode
     /// <summary>Answers a received (innermost) command; return the replies.</summary>
     public Func<CommandClass, IEnumerable<CommandClass>> Handler { get; set; } = _ => [];
 
+    /// <summary>How the node answers supervised commands.</summary>
+    public SupervisionStatus SupervisionAnswer { get; set; } = SupervisionStatus.Success;
+
+    /// <summary>Whether its answer to a supervised command says that more reports follow.</summary>
+    public bool MoreUpdates { get; set; }
+
+    /// <summary>The session of the last supervised command.</summary>
+    public byte LastSupervisionSession { get; private set; }
+
     /// <summary>Everything the node decoded (innermost commands).</summary>
     public RecordedList<CommandClass> Received { get; } = [];
+
+    /// <summary>Held while a frame is delivered, so the node handles them one after the other.</summary>
+    public Lock Delivery { get; } = new();
 
     /// <summary>Raw frames received.</summary>
     public RecordedList<byte[]> Frames { get; } = [];
 
-    public void Receive(byte[] bytes)
+    /// <summary>Whether the node does not hear multicasts and broadcasts.</summary>
+    public bool MissesMulticast { get; set; }
+
+    /// <summary>Commands decoded from a multicast or broadcast.</summary>
+    public RecordedList<CommandClass> ReceivedInGroup { get; } = [];
+
+    /// <summary>How often the controller sent this node the state of a multicast group.</summary>
+    public int MulticastStates { get; private set; }
+
+    public void Receive(byte[] bytes, FrameType frameType = FrameType.Singlecast)
     {
         lock (Frames) Frames.Add(bytes);
         if (Silent) return;
-        var cc = CcRegistry.Parse(bytes, MockNetwork.ControllerId, Context);
+        var cc = CcRegistry.Parse(bytes, MockNetwork.ControllerId, Context, 0, frameType);
+        if (frameType != FrameType.Singlecast)
+        {
+            var inGroup = cc;
+            while (inGroup is IEncapsulatingCc { Encapsulated: { } next }) inGroup = next;
+            if (inGroup is UnknownCommand) return; // a node says so after its follow-up
+            lock (ReceivedInGroup) ReceivedInGroup.Add(inGroup);
+            foreach (var reply in Handler(inGroup)) Reply(reply, 0, SecurityClass.None);
+            return;
+        }
+        // A follow-up of a multicast this node could not decrypt.
+        var outOfSync = cc is Security2MessageEncapsulation { MulticastGroupId: { } group }
+            && Context.SecurityManager2!.GetPeerMpanState(MockNetwork.ControllerId, group) != MpanState.Mpan;
+        if (cc is Security2MessageEncapsulation s2 && s2.Extensions.Any(e => e.Type == Security2ExtensionType.Mpan)) MulticastStates++;
+        if (cc is Security2MessageEncapsulation { Encapsulated: null }) return;
         switch (cc)
         {
             case UnknownCommand { Error: Security2DecodeException e } when e.Error is Security2DecodeError.NoSpan or Security2DecodeError.CannotDecode:
@@ -292,7 +368,7 @@ internal sealed class MockNode
         var current = cc;
         while (current is IEncapsulatingCc { Encapsulated: { } inner })
         {
-            if (current is SupervisionGet sg) supervision = sg;
+            if (current is SupervisionGet sg) LastSupervisionSession = (supervision = sg).SessionId;
             if (current is MultiChannelEncapsulation mc) endpoint = mc.Destination;
             current = inner;
         }
@@ -300,12 +376,13 @@ internal sealed class MockNode
         if (current is CL.ZWave.Cc.Management.WakeUpNoMoreInformation) Awake = false;
 
         var replies = Handler(current).ToList();
-        if (supervision is not null) replies.Add(new SupervisionReport(supervision.SessionId, SupervisionStatus.Success));
-        foreach (var reply in replies) Reply(reply, endpoint, security);
+        if (supervision is not null) replies.Add(new SupervisionReport(supervision.SessionId, SupervisionAnswer, moreUpdatesFollow: MoreUpdates));
+        if (outOfSync && supervision is null) Send(new Security2NonceReport(false, true));
+        foreach (var reply in replies) Reply(reply, endpoint, security, outOfSync);
     }
 
     /// <summary>Sends a command to the controller the way the node received its last one.</summary>
-    public void Reply(CommandClass reply, byte endpoint, SecurityClass security)
+    public void Reply(CommandClass reply, byte endpoint, SecurityClass security, bool outOfSync = false)
     {
         reply.NodeId = MockNetwork.ControllerId;
         if (endpoint > 0)
@@ -324,7 +401,7 @@ internal sealed class MockNode
                 Send(reply);
                 break;
             default:
-                Send(new Security2MessageEncapsulation(reply));
+                Send(new Security2MessageEncapsulation(reply, extensions: outOfSync ? [Security2Extension.Mos()] : null));
                 break;
         }
     }

@@ -86,4 +86,22 @@ public class SceneControllerConfigurationCcTests
         Assert.Equal(12, ctx.Values[SceneControllerConfigurationCc.SceneId(2)]);
         Assert.Equal([CommandClasses.Association], Def.Interviewer!.DependsOn);
     }
+
+    [Fact]
+    public void Scene_and_duration_are_set_together_with_the_stored_other_one()
+    {
+        var options = new ValueSetOptions
+        {
+            StoredValues = new Dictionary<ValueId, object?>
+            {
+                [SceneControllerConfigurationCc.AssociationGroupCount()] = 3,
+                [SceneControllerConfigurationCc.SceneId(2)] = 9,
+                [SceneControllerConfigurationCc.DimmingDuration(2)] = Duration.FromTime(TimeSpan.FromSeconds(4)),
+            },
+        };
+        Assert.Equal("2D01020504", CcTest.Hex(Def.SetValue!(SceneControllerConfigurationCc.SceneId(2), 5, options)!));
+        Assert.Equal("2D01020906", CcTest.Hex(Def.SetValue(SceneControllerConfigurationCc.DimmingDuration(2), "6s", options)!));
+        Assert.Null(Def.SetValue(SceneControllerConfigurationCc.DimmingDuration(3), "6s", options)); // no scene: nothing to send
+        Assert.Throws<ArgumentException>(() => Def.SetValue(SceneControllerConfigurationCc.SceneId(4), 5, options)); // only 3 groups
+    }
 }

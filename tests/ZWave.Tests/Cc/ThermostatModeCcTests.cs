@@ -99,4 +99,46 @@ public class ThermostatModeCcTests
         Assert.IsType<ThermostatModeGet>(def.PollValue!(ThermostatModeCc.Mode()));
         Assert.Null(def.PollValue(ThermostatModeCc.ManufacturerData()));
     }
+
+    [Fact]
+    public async Task Later_reports_keep_the_supported_states_and_add_an_unreported_mode()
+    {
+        var ctx = new Sg2InterviewContext(CommandClasses.ThermostatMode, 3, get => get is ThermostatModeSupportedGet ? "400507" : "400302");
+        Assert.True((await ThermostatModeCc.Definition.Interviewer!.InterviewAsync(ctx, CancellationToken.None)).IsSuccess);
+        Assert.Equal("Manufacturer data", ctx.Metadata[ThermostatModeCc.ManufacturerData()].Label);
+
+        ctx.Store(CcTest.Parse<ThermostatModeReport>("400301"));
+        Assert.Equal([0L, 1L, 2L], ctx.Metadata[ThermostatModeCc.Mode()].States!.Keys);
+
+        // A known mode that was not reported as supported becomes a state, in order.
+        ctx.Values[ThermostatModeCc.SupportedModes()] = new[] { 0, 2, 13 }; // int[] after a restart from the cache
+        ctx.Store(CcTest.Parse<ThermostatModeReport>("400301"));
+        Assert.Equal([0, 1, 2, 13], (IReadOnlyList<int>)ctx.Values[ThermostatModeCc.SupportedModes()]!);
+        Assert.Equal([0L, 1L, 2L, 13L], ctx.Metadata[ThermostatModeCc.Mode()].States!.Keys);
+
+        // An unknown mode (0x0E) does not.
+        ctx.Store(CcTest.Parse<ThermostatModeReport>("40030E"));
+        Assert.Equal(4, ((IReadOnlyList<int>)ctx.Values[ThermostatModeCc.SupportedModes()]!).Count);
+        Assert.Equal(14, ctx.Values[ThermostatModeCc.Mode()]);
+    }
+
+    [Fact]
+    public void Manufacturer_data_is_a_value_from_version_3()
+    {
+        var old = CcTest.Parse<ThermostatModeReport>("40033F01", version: 2);
+        Assert.Equal(new byte[] { 0x01 }, old.ManufacturerData);
+        Assert.Single(old.GetValues());
+    }
+
+    [Theory]
+    [InlineData(257)] // would be sent as "Heat" when cut to 5 bits
+    [InlineData(14)]
+    [InlineData(-1)]
+    [InlineData(1.5)]
+    public void Set_value_refuses_unknown_modes(double value) => Assert.Throws<ArgumentException>(() =>
+        ThermostatModeCc.Definition.SetValue!(ThermostatModeCc.Mode(), value, ValueSetOptions.None));
+
+    [Fact]
+    public void A_supported_mode_without_a_name_stays_a_state() =>
+        Assert.Equal("unknown (0x0e)", ThermostatModeCc.ModeMetadata([0, 14]).States![14]);
 }

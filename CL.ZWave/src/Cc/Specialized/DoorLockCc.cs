@@ -70,6 +70,13 @@ public static class DoorLockCc
     public static ValueId BoltSupported(byte endpoint = 0) => Value("boltSupported", endpoint);
     /// <summary>"latchSupported" (internal).</summary>
     public static ValueId LatchSupported(byte endpoint = 0) => Value("latchSupported", endpoint);
+    /// <summary>
+    /// "supportedDoorLockModes" (internal, int[] of <see cref="DoorLockMode"/>, version 4). zwave-js keeps these only in the
+    /// metadata; they are stored here so that later reports offer the same states.
+    /// </summary>
+    public static ValueId SupportedDoorLockModes(byte endpoint = 0) => Value("supportedDoorLockModes", endpoint);
+    /// <summary>"supportedOperationTypes" (internal, int[] of <see cref="DoorLockOperationType"/>, version 4).</summary>
+    public static ValueId SupportedOperationTypes(byte endpoint = 0) => Value("supportedOperationTypes", endpoint);
     /// <summary>"doorStatus".</summary>
     public static ValueId DoorStatus(byte endpoint = 0) => Value("doorStatus", endpoint);
     /// <summary>"boltStatus".</summary>
@@ -83,6 +90,9 @@ public static class DoorLockCc
         "operationType", "outsideHandlesCanOpenDoorConfiguration", "insideHandlesCanOpenDoorConfiguration", "lockTimeoutConfiguration",
         "autoRelockTime", "holdAndReleaseTime", "twistAssist", "blockToBlock",
     ];
+
+    // 253 minutes and 59 seconds: the largest value the minutes and seconds fields can carry.
+    private const int MaxLockTimeout = 253 * 60 + 59;
 
     /// <summary>States of a set of lock modes (all modes when null).</summary>
     public static IReadOnlyDictionary<long, string> ModeStates(IEnumerable<DoorLockMode>? modes = null) =>
@@ -129,23 +139,36 @@ public static class DoorLockCc
         static bool[]? Handles(object? v) => v switch
         {
             null => null,
-            IEnumerable<bool> b => [.. b],
+            IEnumerable<bool> b when b.Count() == 4 => [.. b],
             _ => throw new ArgumentException("Door handle configurations must be 4 booleans."),
         };
-        static int? Num(object? v) => v is null ? null : Cch.ToInt(v);
+        static int? Num(object? v, string name, int max) => v is null ? null : Sg1.InRange(Cch.ToNumber(v), name, 0, max);
         static bool? Bool(object? v) => v is null ? null : Cch.ToBool(v);
 
         bool[] allTrue = [true, true, true, true];
-        var operationType = (DoorLockOperationType)(Num(Get("operationType")) ?? 0);
+        var operationType = Get("operationType") is { } type ? Sg1.ToEnum<DoorLockOperationType>(type, "door lock operation type") : 0;
         return new DoorLockConfigurationSet(
             operationType,
             Handles(Get("outsideHandlesCanOpenDoorConfiguration")) is { Length: > 0 } o ? o : allTrue,
             Handles(Get("insideHandlesCanOpenDoorConfiguration")) is { Length: > 0 } i ? i : allTrue,
-            Num(Get("lockTimeoutConfiguration")),
-            Num(Get("autoRelockTime")),
-            Num(Get("holdAndReleaseTime")),
+            Num(Get("lockTimeoutConfiguration"), "lockTimeoutConfiguration", MaxLockTimeout),
+            Num(Get("autoRelockTime"), "autoRelockTime", ushort.MaxValue),
+            Num(Get("holdAndReleaseTime"), "holdAndReleaseTime", ushort.MaxValue),
             Bool(Get("twistAssist")),
             Bool(Get("blockToBlock")));
+    }
+
+    // zwave-js fills in unknown parameters (operation type 0, every handle enabled). That is a setting nobody asked for on
+    // a lock, so here the configuration must have been read once. A lock that never reported one can still be set by
+    // starting with the operation type.
+    private static DoorLockConfigurationSet SetConfiguration(ValueId id, object? value, Func<ValueId, object?> storedValue)
+    {
+        bool Unknown(string property) => id.Property != property && storedValue(Value(property, id.Endpoint)) is null;
+        if (Unknown("operationType")
+            || (storedValue(Value("operationType", id.Endpoint)) is not null
+                && (Unknown("outsideHandlesCanOpenDoorConfiguration") || Unknown("insideHandlesCanOpenDoorConfiguration"))))
+            throw new ArgumentException($"{id.Property} cannot be changed before the lock configuration is known; poll it first.");
+        return CreateConfigurationSet(id, value, storedValue);
     }
 
     /// <summary>The definition.</summary>
@@ -162,9 +185,9 @@ public static class DoorLockCc
     })
     {
         Interviewer = new Interviewer(),
-        // The configuration parameters are written together, using the stored values of the others. This hook cannot read
-        // stored values, so it only handles targetMode; use CreateConfigurationSet for the configuration parameters.
-        SetValue = (id, value, _) => id.Property == "targetMode" ? new DoorLockOperationSet((DoorLockMode)Cch.ToInt(value)) : null,
+        SetValue = (id, value, options) => id.Property == "targetMode" ? new DoorLockOperationSet(Sg1.ToEnum<DoorLockMode>(value, "door lock mode"))
+            : ConfigurationSetParameters.Contains(id.Property) ? SetConfiguration(id, value, Sg1.Stored(options))
+            : null,
         PollValue = id => id.Property switch
         {
             "currentMode" or "targetMode" or "duration" or "outsideHandlesCanOpenDoor" or "insideHandlesCanOpenDoor" or "latchStatus"
@@ -373,13 +396,13 @@ public sealed class DoorLockOperationReport(DoorLockMode currentMode, IReadOnlyL
         writer.Byte((byte)currentMode).Byte(DoorHandles.Encode(insideHandlesCanOpenDoor, outsideHandlesCanOpenDoor)).Byte((byte)condition);
         if (lockTimeout is { } t) writer.Byte((byte)(t / 60)).Byte((byte)(t % 60));
         else writer.Byte(0xFE).Byte(0xFE);
-        if (targetMode is { } m) writer.Byte((byte)m).Byte((duration ?? global::CL.ZWave.Cc.Duration.Default).Encode());
+        if (targetMode is { } m) writer.Byte((byte)m).Byte(Sg1.EncodeReport(duration));
     }
 
     /// <inheritdoc/>
     /// <remarks>
-    /// zwave-js stores door/bolt/latch status only when the stored "…Supported" value is set. Reports cannot read stored
-    /// values here, so they are always returned (without metadata; the interview creates the metadata of supported ones).
+    /// Without stored values the door, bolt and latch status are always returned (without metadata; the interview creates
+    /// the metadata of supported ones). See <see cref="GetValues(Func{ValueId, object?})"/>.
     /// </remarks>
     public override IEnumerable<ValueUpdate> GetValues()
     {
@@ -393,6 +416,31 @@ public sealed class DoorLockOperationReport(DoorLockMode currentMode, IReadOnlyL
         if (doorStatus is not null) yield return new ValueUpdate(Value("doorStatus"), doorStatus);
         if (boltStatus is not null) yield return new ValueUpdate(Value("boltStatus"), boltStatus);
         if (latchStatus is not null) yield return new ValueUpdate(Value("latchStatus"), latchStatus);
+    }
+
+    /// <summary>
+    /// The values as zwave-js <c>persistValues</c> stores them: door, bolt and latch status only when the lock supports
+    /// them, and the target mode with the states the lock supports.
+    /// </summary>
+    /// <param name="storedValue">Reads a stored value of the node.</param>
+    public override IEnumerable<ValueUpdate> GetValues(Func<ValueId, object?> storedValue)
+    {
+        foreach (var update in GetValues())
+        {
+            switch (update.Id.Property)
+            {
+                case "doorStatus" or "boltStatus" or "latchStatus":
+                    if (storedValue(Value(update.Id.Property.Replace("Status", "Supported", StringComparison.Ordinal))) is true)
+                        yield return update with { Metadata = DoorLockCc.Metadata[update.Id.Property] };
+                    break;
+                case "targetMode" when Sg1.Enums<DoorLockMode>(storedValue(Value("supportedDoorLockModes"))) is { } modes:
+                    yield return update with { Metadata = update.Metadata! with { States = DoorLockCc.ModeStates(modes) } };
+                    break;
+                default:
+                    yield return update;
+                    break;
+            }
+        }
     }
 
     internal static DoorLockOperationReport Parse(CcFrame frame, CcContext context)
@@ -526,8 +574,8 @@ public sealed class DoorLockConfigurationReport(DoorLockOperationType operationT
 
     /// <inheritdoc/>
     /// <remarks>
-    /// zwave-js stores the version 4 settings only when the matching "…Supported" value is set; reports cannot read stored
-    /// values here, so they are returned whenever the report carries them.
+    /// Without stored values the version 4 settings are returned whenever the report carries them. See
+    /// <see cref="GetValues(Func{ValueId, object?})"/>.
     /// </remarks>
     public override IEnumerable<ValueUpdate> GetValues()
     {
@@ -540,6 +588,30 @@ public sealed class DoorLockConfigurationReport(DoorLockOperationType operationT
         if (HoldAndReleaseTime is { } h) yield return new ValueUpdate(Value("holdAndReleaseTime"), h, m["holdAndReleaseTime"]);
         if (TwistAssist is { } tw) yield return new ValueUpdate(Value("twistAssist"), tw, m["twistAssist"]);
         if (BlockToBlock is { } b) yield return new ValueUpdate(Value("blockToBlock"), b, m["blockToBlock"]);
+    }
+
+    /// <summary>
+    /// The values as zwave-js <c>persistValues</c> stores them: the version 4 settings only when the lock supports the
+    /// feature, and the operation type with the states the lock supports.
+    /// </summary>
+    /// <param name="storedValue">Reads a stored value of the node.</param>
+    public override IEnumerable<ValueUpdate> GetValues(Func<ValueId, object?> storedValue)
+    {
+        foreach (var update in GetValues())
+        {
+            var feature = update.Id.Property switch
+            {
+                "autoRelockTime" => "autoRelockSupported",
+                "holdAndReleaseTime" => "holdAndReleaseSupported",
+                "twistAssist" => "twistAssistSupported",
+                "blockToBlock" => "blockToBlockSupported",
+                _ => null,
+            };
+            if (feature is not null && storedValue(Value(feature)) is not true) continue;
+            yield return update.Id.Property == "operationType" && Sg1.Enums<DoorLockOperationType>(storedValue(Value("supportedOperationTypes"))) is { } types
+                ? update with { Metadata = update.Metadata! with { States = DoorLockCc.OperationTypeStates(types) } }
+                : update;
+        }
     }
 
     internal static DoorLockConfigurationReport Parse(CcFrame frame, CcContext context)
@@ -656,6 +728,8 @@ public sealed class DoorLockCapabilitiesReport : CommandClass
     /// <inheritdoc/>
     public override IEnumerable<ValueUpdate> GetValues()
     {
+        yield return new ValueUpdate(Value("supportedDoorLockModes"), Sg1.Ints(SupportedDoorLockModes));
+        yield return new ValueUpdate(Value("supportedOperationTypes"), Sg1.Ints(SupportedOperationTypes));
         yield return new ValueUpdate(Value("supportedOutsideHandles"), SupportedOutsideHandles);
         yield return new ValueUpdate(Value("supportedInsideHandles"), SupportedInsideHandles);
         yield return new ValueUpdate(Value("autoRelockSupported"), AutoRelockSupported);

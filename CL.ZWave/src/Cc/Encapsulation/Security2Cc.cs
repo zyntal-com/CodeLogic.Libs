@@ -120,6 +120,7 @@ public record Security2Extension(Security2ExtensionType Type, bool Critical, byt
     internal static (List<Security2Extension> Extensions, bool MustDiscard, int BytesRead) ParseAll(ReadOnlySpan<byte> buffer, bool wasEncrypted)
     {
         List<Security2Extension> list = [];
+        var mustDiscard = false;
         var offset = 0;
         while (true)
         {
@@ -145,11 +146,13 @@ public record Security2Extension(Security2ExtensionType Type, bool Critical, byt
                 Security2ExtensionType.Mgrp => payload.Length == 1,
                 _ => true,
             };
-            if (!known && critical) return (list, true, offset);
+            // An unknown critical extension discards the command, but the others still count: the group ID of a multicast
+            // is needed to advance its MPAN.
+            if (!known && critical) mustDiscard = true;
             var keep = known && valid && (type == Security2ExtensionType.Mpan ? wasEncrypted : !wasEncrypted);
             // A length field that differs from the known length means the extension is ignored.
             if (keep && (expected is null || actual == expected)) list.Add(new Security2Extension(type, critical, payload));
-            if (!moreToFollow) return (list, false, offset);
+            if (!moreToFollow) return (list, mustDiscard, offset);
         }
     }
 }
@@ -215,7 +218,7 @@ public static class Security2Cc
     internal static SecurityClass KeyFromBits(byte bits)
     {
         var keys = SecurityClasses.FromKeyBits(bits);
-        return keys.Count == 1 ? keys[0] : throw new ArgumentException("Exactly one key must be set.");
+        return keys.Count == 1 && System.Numerics.BitOperations.PopCount(bits) == 1 ? keys[0] : throw new ArgumentException("Exactly one key must be set.");
     }
 
     internal static SecurityManager2 Manager(CcContext context, ushort peer)
@@ -696,14 +699,14 @@ public sealed class Security2KexSet(bool permitCsa, bool echo, byte selectedKexS
     /// <inheritdoc/>
     public override byte Command => Security2Cc.KexSet;
 
-    /// <inheritdoc/>
-    public override bool ExpectsReport => true;
+    /// <summary>Only the joining node's echo is answered (with the echoed KEX Report, or KEX Fail); the first KEX Set is not.</summary>
+    public override bool ExpectsReport => echo;
 
     /// <inheritdoc/>
     public override bool IsExpectedReport(CommandClass received) => received switch
     {
-        Security2KexFail => true,
-        Security2KexReport r => !echo && r.Echo,
+        Security2KexFail => echo,
+        Security2KexReport r => echo && r.Echo,
         _ => false,
     };
 

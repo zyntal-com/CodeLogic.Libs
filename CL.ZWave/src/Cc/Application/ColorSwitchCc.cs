@@ -117,7 +117,7 @@ public static class ColorSwitchCc
     /// <summary>Metadata of "duration".</summary>
     public static ValueMetadata DurationMetadata { get; } = new() { Kind = ValueKind.Duration, Label = "Remaining duration" };
     /// <summary>Metadata of "hexColor".</summary>
-    public static ValueMetadata HexColorMetadata { get; } = new() { Kind = ValueKind.String, Label = "RGB Color", Writeable = true };
+    public static ValueMetadata HexColorMetadata { get; } = new() { Kind = ValueKind.String, Label = "RGB Color", Writeable = true, MinLength = 6, MaxLength = 7 }; // 7: "#rrggbb"
 
     /// <summary>Metadata of "currentColor" for one component.</summary>
     public static ValueMetadata CurrentColorChannelMetadata(ColorComponent component) =>
@@ -164,12 +164,17 @@ public static class ColorSwitchCc
         {
             case "targetColor" when id.PropertyKey is not null:
                 if (id.KeyAsInt() is not { } key) throw new ArgumentException($"Unsupported property key {id.PropertyKey} for targetColor.");
-                return new ColorSwitchSet([new((ColorComponent)key, Cch.ToInt(value))], duration);
+                return new ColorSwitchSet([new((ColorComponent)Group1Helpers.ToByte(key), Cch.ToInt(value))], duration);
             case "targetColor":
             {
                 var table = ReadColorTable(value);
-                // zwave-js strips unsupported components using the stored supportedColorComponents; the setter has no
-                // value access here, so every given component is sent. Nothing to send: nothing to do.
+                // Some devices do not react at all to a command with a component they do not have (zwave-js GH#2527).
+                if (options.Stored(SupportedColorComponentsValue(id.Endpoint)) is { } stored)
+                {
+                    var supported = ReadComponents(stored);
+                    table.RemoveAll(c => !supported.Contains((int)c.Key));
+                }
+                // Nothing to send: nothing to do.
                 return table.Count == 0 ? null : new ColorSwitchSet(table, duration);
             }
             case "hexColor":
@@ -257,36 +262,83 @@ public static class ColorSwitchCc
     }
 
     /// <summary>
-    /// zwave-js <c>ColorSwitchCCReport.persistValues</c>: merges a channel report into the compound
-    /// "currentColor" / "targetColor" values and "hexColor". Done here for the reports the interview requests;
-    /// the driver must do the same for unsolicited reports (it needs read access to the stored values).
+    /// Merges a channel report into the compound "currentColor" / "targetColor" values and "hexColor" during the interview.
+    /// The same values come from <see cref="ColorSwitchReport.GetValues(Func{ValueId, object?})"/>.
     /// </summary>
     public static void UpdateCompoundValues(ICcInterviewContext ctx, ColorSwitchReport report)
     {
-        var ep = ctx.EndpointIndex;
-        if (TableKeys.TryGetValue(report.ColorComponent, out var key))
-        {
-            ctx.SetValue(CurrentColorValue(ep), Merge(ctx.GetValue(CurrentColorValue(ep)), key, report.CurrentValue));
-            if (report.TargetValue is { } target)
-                ctx.SetValue(TargetColorValue(ep), Merge(ctx.GetValue(TargetColorValue(ep)), key, target));
-        }
-        if (ctx.GetValue(SupportsHexColorValue(ep)) is true
-            && report.ColorComponent is ColorComponent.Red or ColorComponent.Green or ColorComponent.Blue)
-        {
-            var hex = ctx.GetValue(HexColorValue(ep)) as string ?? "000000";
-            var numeric = int.TryParse(hex, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var n) ? n : 0;
-            var shift = ((int)ColorComponent.Blue - (int)report.ColorComponent) * 8;
-            numeric = (numeric & ~(0xFF << shift)) | (report.CurrentValue << shift);
-            ctx.SetValue(HexColorValue(ep), numeric.ToString("x6", CultureInfo.InvariantCulture));
-        }
+        ArgumentNullException.ThrowIfNull(ctx);
+        ArgumentNullException.ThrowIfNull(report);
+        foreach (var v in CompoundValues(ctx.GetValue, ctx.EndpointIndex, report)) ctx.SetValue(v.Id, v.Value);
     }
 
-    private static Dictionary<string, int> Merge(object? existing, string key, int value)
+    /// <summary>The compound values after a channel report (zwave-js <c>ColorSwitchCCReport.persistValues</c>).</summary>
+    internal static IEnumerable<ValueUpdate> CompoundValues(Func<ValueId, object?> storedValue, byte endpoint, ColorSwitchReport report)
+    {
+        KeyValuePair<ColorComponent, int> current = new(report.ColorComponent, report.CurrentValue);
+        if (TableKeys.ContainsKey(report.ColorComponent))
+        {
+            yield return new ValueUpdate(CurrentColorValue(endpoint), Merge(storedValue, CurrentColorValue(endpoint), [current]), CurrentColorMetadata);
+            if (report.TargetValue is { } target)
+                yield return new ValueUpdate(TargetColorValue(endpoint),
+                    Merge(storedValue, TargetColorValue(endpoint), [new(report.ColorComponent, target)]), TargetColorMetadata);
+        }
+        if (MergeHex(storedValue, endpoint, [current]) is { } hex) yield return new ValueUpdate(HexColorValue(endpoint), hex, HexColorMetadata);
+    }
+
+    /// <summary>
+    /// The values to store after a Set the node did not refuse (zwave-js <c>updateCurrentColor</c>): the current level of
+    /// every channel that was set, the compound current and target colors, and the hex color. zwave-js stores these instead
+    /// of the value that was set, whether that was a channel, a compound color or a hex color.
+    /// </summary>
+    /// <param name="set">The command that was sent.</param>
+    /// <param name="endpoint">The endpoint.</param>
+    /// <param name="storedValue">Reads a stored value of the node.</param>
+    public static IReadOnlyList<ValueUpdate> ValuesAfterSet(ColorSwitchSet set, byte endpoint, Func<ValueId, object?> storedValue)
+    {
+        ArgumentNullException.ThrowIfNull(set);
+        ArgumentNullException.ThrowIfNull(storedValue);
+        List<KeyValuePair<ColorComponent, int>> colors = [.. set.Colors.Select(c => new KeyValuePair<ColorComponent, int>(c.Key, Math.Clamp(c.Value, 0, 0xFF)))];
+        List<ValueUpdate> updates = [.. colors.Select(c => new ValueUpdate(CurrentColorChannelValue(c.Key, endpoint), c.Value))];
+        updates.Add(new ValueUpdate(CurrentColorValue(endpoint), Merge(storedValue, CurrentColorValue(endpoint), colors)));
+        updates.Add(new ValueUpdate(TargetColorValue(endpoint), Merge(storedValue, TargetColorValue(endpoint), colors)));
+        if (MergeHex(storedValue, endpoint, colors) is { } hex) updates.Add(new ValueUpdate(HexColorValue(endpoint), hex));
+        return updates;
+    }
+
+    /// <summary>The hex color with changed channels, or null when it is not supported or none of its channels changed.</summary>
+    private static string? MergeHex(Func<ValueId, object?> storedValue, byte endpoint, IEnumerable<KeyValuePair<ColorComponent, int>> changes)
+    {
+        List<KeyValuePair<ColorComponent, int>> rgb = [.. changes.Where(c => c.Key is ColorComponent.Red or ColorComponent.Green or ColorComponent.Blue)];
+        if (rgb.Count == 0 || storedValue(SupportsHexColorValue(endpoint)) is not true) return null;
+        var hex = storedValue(HexColorValue(endpoint)) as string ?? "000000";
+        var numeric = int.TryParse(hex.TrimStart('#'), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var n) ? n : 0;
+        foreach (var (component, level) in rgb)
+        {
+            var shift = ((int)ColorComponent.Blue - (int)component) * 8;
+            numeric = (numeric & ~(0xFF << shift)) | (level << shift);
+        }
+        return numeric.ToString("x6", CultureInfo.InvariantCulture);
+    }
+
+    /// <summary>
+    /// A compound color with changed channels. When the compound value is not stored (it is not kept over a restart) it is
+    /// built from the stored channels.
+    /// </summary>
+    private static Dictionary<string, int> Merge(Func<ValueId, object?> storedValue, ValueId compound, IEnumerable<KeyValuePair<ColorComponent, int>> changes)
     {
         var ret = new Dictionary<string, int>();
-        if (existing is IEnumerable<KeyValuePair<string, int>> e)
-            foreach (var (k, v) in e) ret[k] = v;
-        ret[key] = value;
+        if (storedValue(compound) is IEnumerable<KeyValuePair<string, int>> existing)
+        {
+            foreach (var (k, v) in existing) ret[k] = v;
+        }
+        else
+        {
+            foreach (var (component, key) in TableKeys)
+                if (storedValue(compound with { PropertyKey = Cch.Key((int)component) }) is { } level) ret[key] = Cch.ToInt(level);
+        }
+        foreach (var (component, level) in changes)
+            if (TableKeys.TryGetValue(component, out var key)) ret[key] = level;
         return ret;
     }
 }
@@ -380,7 +432,7 @@ public sealed class ColorSwitchReport(ColorComponent colorComponent, byte curren
     protected override void WritePayload(PayloadWriter writer, CcContext context)
     {
         writer.Byte((byte)colorComponent).Byte(currentValue);
-        if (targetValue is { } t && duration is { } d) writer.Byte(t).Byte(d.Encode());
+        if (targetValue is { } t && duration is { } d) writer.Byte(t).Byte(Group1Helpers.EncodeReport(d));
     }
 
     /// <inheritdoc/>
@@ -392,6 +444,17 @@ public sealed class ColorSwitchReport(ColorComponent colorComponent, byte curren
             yield return new ValueUpdate(Value("targetColor", Cch.Key((int)colorComponent)), (int)t,
                 ColorSwitchCc.TargetColorChannelMetadata(colorComponent));
         if (duration is { } d) yield return new ValueUpdate(Value("duration"), d, ColorSwitchCc.DurationMetadata);
+    }
+
+    /// <summary>
+    /// The values, with access to stored values: also the compound "currentColor" and "targetColor" and, when the node has
+    /// red, green and blue, "hexColor" (zwave-js <c>persistValues</c>).
+    /// </summary>
+    /// <param name="storedValue">Reads a stored value of the node.</param>
+    public override IEnumerable<ValueUpdate> GetValues(Func<ValueId, object?> storedValue)
+    {
+        ArgumentNullException.ThrowIfNull(storedValue);
+        return GetValues().Concat(ColorSwitchCc.CompoundValues(storedValue, EndpointIndex, this));
     }
 
     internal static ColorSwitchReport Parse(CcFrame frame, CcContext context)
@@ -442,7 +505,7 @@ public sealed class ColorSwitchSet(IReadOnlyList<KeyValuePair<ColorComponent, in
     {
         writer.Byte((byte)(colors.Count & 0x1F));
         foreach (var (c, v) in colors) writer.Byte((byte)c).Byte((byte)Math.Clamp(v, 0, 0xFF));
-        writer.Byte((duration ?? global::CL.ZWave.Cc.Duration.Default).Encode());
+        if (!context.LeavesOut(this, 2)) writer.Byte((duration ?? global::CL.ZWave.Cc.Duration.Default).Encode());
     }
 
     internal static ColorSwitchSet Parse(CcFrame frame, CcContext context)
@@ -491,11 +554,11 @@ public sealed class ColorSwitchStartLevelChange(ColorComponent colorComponent, C
     public override byte Command => ColorSwitchCc.StartLevelChange;
 
     /// <inheritdoc/>
-    protected override void WritePayload(PayloadWriter writer, CcContext context) => writer
-        .Byte((byte)(((byte)direction << 6) | (ignoreStartLevel ? 0x20 : 0)))
-        .Byte((byte)colorComponent)
-        .Byte(startLevel)
-        .Byte((duration ?? global::CL.ZWave.Cc.Duration.Default).Encode());
+    protected override void WritePayload(PayloadWriter writer, CcContext context)
+    {
+        writer.Byte((byte)(((byte)direction << 6) | (ignoreStartLevel ? 0x20 : 0))).Byte((byte)colorComponent).Byte(startLevel);
+        if (!context.LeavesOut(this, 3)) writer.Byte((duration ?? global::CL.ZWave.Cc.Duration.Default).Encode());
+    }
 
     internal static ColorSwitchStartLevelChange Parse(CcFrame frame, CcContext context)
     {

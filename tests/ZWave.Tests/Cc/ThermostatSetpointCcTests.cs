@@ -149,4 +149,34 @@ public class ThermostatSetpointCcTests
         Assert.Equal(0x0B, poll.SetpointType);
         Assert.Null(def.PollValue(ThermostatSetpointCc.SupportedSetpointTypes()));
     }
+
+    [Fact]
+    public void Set_value_uses_the_scale_the_device_reported()
+    {
+        var stored = new ValueSetOptions { StoredValues = new Dictionary<ValueId, object?> { [ThermostatSetpointCc.SetpointScale(1)] = 1 } };
+        var def = ThermostatSetpointCc.Definition;
+        Assert.Equal("4301010946", CcTest.Hex(def.SetValue!(ThermostatSetpointCc.Setpoint(1), 70, stored)!));
+        // Another type has no known scale: Celsius.
+        Assert.Equal("4301020114", CcTest.Hex(def.SetValue(ThermostatSetpointCc.Setpoint(2), 20, stored)!));
+        // An explicit scale wins.
+        Assert.Equal("4301010114", CcTest.Hex(def.SetValue(ThermostatSetpointCc.Setpoint(1), new ThermostatSetpointValue(20, 0), stored)!));
+    }
+
+    [Fact]
+    public async Task Reports_keep_the_range_and_update_the_unit()
+    {
+        var ctx = new Sg2InterviewContext(CommandClasses.ThermostatSetpoint, 3, get => get switch
+        {
+            ThermostatSetpointSupportedGet => "430502",
+            ThermostatSetpointCapabilitiesGet => "430A010105011E",
+            _ => "4303010114",
+        });
+        Assert.True((await ThermostatSetpointCc.Definition.Interviewer!.InterviewAsync(ctx, CancellationToken.None)).IsSuccess);
+        var meta = ctx.Metadata[ThermostatSetpointCc.Setpoint(1)];
+        Assert.Equal((5.0, 30.0, "°C"), (meta.Min, meta.Max, meta.Unit));
+
+        ctx.Store(CcTest.Parse<ThermostatSetpointReport>("4303010949"));
+        meta = ctx.Metadata[ThermostatSetpointCc.Setpoint(1)];
+        Assert.Equal((5.0, 30.0, "°F"), (meta.Min, meta.Max, meta.Unit));
+    }
 }

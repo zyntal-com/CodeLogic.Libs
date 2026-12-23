@@ -10,6 +10,7 @@ public static partial class CcRegistry
         .. ApplicationGroup2(),
         .. SpecializedGroup1(),
         .. SpecializedGroup2(),
+        .. SpecializedGroup3(),
     ];
 
     private static IEnumerable<CcDefinition> CoreDefinitions() =>

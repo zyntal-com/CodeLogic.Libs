@@ -68,6 +68,13 @@ public abstract class CommandClass
     /// <summary>Values this command reports, keyed with its own endpoint.</summary>
     public virtual IEnumerable<ValueUpdate> GetValues() => [];
 
+    /// <summary>
+    /// Values this command reports, for commands whose meaning depends on what is stored already (zwave-js
+    /// <c>persistValues</c>): the driver uses this one. The same as <see cref="GetValues()"/> for all others.
+    /// </summary>
+    /// <param name="storedValue">Reads a stored value of the node.</param>
+    public virtual IEnumerable<ValueUpdate> GetValues(Func<ValueId, object?> storedValue) => GetValues();
+
     /// <summary>A value ID of this CC on this command's endpoint.</summary>
     protected ValueId Value(string property, string? propertyKey = null) => new(Cc, EndpointIndex, property, propertyKey);
 
@@ -114,6 +121,23 @@ public interface IMultiEncapsulatingCc
     IReadOnlyList<CommandClass> EncapsulatedCommands { get; }
 }
 
+/// <summary>
+/// A report that a node may split over several frames. The driver collects them and stores and delivers only the
+/// merged one (zwave-js <c>PartialCCSessionManager</c>).
+/// </summary>
+public interface IPartialReport
+{
+    /// <summary>How many more frames follow; 0 in the last (or only) one.</summary>
+    byte ReportsToFollow { get; }
+
+    /// <summary>Tells apart reports of the same type that may arrive mixed, e.g. the group or parameter.</summary>
+    int PartialSession { get; }
+
+    /// <summary>Merges the frames.</summary>
+    /// <param name="segments">All frames in the order they arrived; this one is the last.</param>
+    CommandClass Merge(IReadOnlyList<CommandClass> segments);
+}
+
 /// <summary>A command the registry does not know (or could not parse); keeps the raw frame.</summary>
 /// <param name="frame">The frame.</param>
 /// <param name="reason">Why it is not typed, when parsing failed.</param>
@@ -136,5 +160,5 @@ public sealed class UnknownCommand(CcFrame frame, string? reason = null, Excepti
     public override byte Command => frame.Command;
 
     /// <inheritdoc/>
-    protected override void WritePayload(PayloadWriter writer, CcContext context) => writer.Bytes(frame.Payload.Span);
+    public override byte[] Serialize(CcContext context) => CcRegistry.FrameBytes(frame);
 }

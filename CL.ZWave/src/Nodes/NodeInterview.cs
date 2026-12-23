@@ -32,6 +32,24 @@ public sealed class NodeInterview(ZWaveDriver driver)
         CommandClasses.MultiCommand, CommandClasses.CRC16Encapsulation, CommandClasses.TransportService,
     ];
 
+    /// <summary>Command classes that switch or set something (zwave-js <c>actuatorCCs</c>, and one it does not have).</summary>
+    internal static readonly HashSet<CommandClasses> ActuatorCcs =
+    [
+        CommandClasses.BarrierOperator, CommandClasses.BinarySwitch, CommandClasses.ColorSwitch, CommandClasses.DoorLock,
+        CommandClasses.MultilevelSwitch, CommandClasses.SimpleAVControl, CommandClasses.SoundSwitch, CommandClasses.ThermostatSetpoint,
+        CommandClasses.ThermostatMode, CommandClasses.WindowCovering, CommandClasses.MoveToPositionWindowCovering,
+    ];
+
+    /// <summary>Command classes that measure or detect something (zwave-js <c>sensorCCs</c>).</summary>
+    internal static readonly HashSet<CommandClasses> SensorCcs =
+    [
+        CommandClasses.AlarmSensor, CommandClasses.Battery, CommandClasses.BinarySensor, CommandClasses.EnergyProduction, CommandClasses.Meter,
+        CommandClasses.MultilevelSensor, CommandClasses.Notification, CommandClasses.PulseMeter,
+    ];
+
+    private const int DetectAttempts = 3;
+    private static readonly TimeSpan DetectRetryDelay = TimeSpan.FromMilliseconds(500);
+
     private ILogger Log => driver.Logger;
 
     /// <summary>Interviews a node, resuming after the last completed stage.</summary>
@@ -39,14 +57,35 @@ public sealed class NodeInterview(ZWaveDriver driver)
     {
         if (node.Id == driver.Context.OwnNodeId) return Result.Success();
         if (!driver.TryBeginInterview(node.Id)) return Result.Success(); // one is running already; it carries on
+        // Also ends with the driver. Otherwise every question still open would fail at once, and the node would count as ready.
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, driver.Stopping);
         try
         {
-            return await InterviewCoreAsync(node, cancellationToken).ConfigureAwait(false);
+            return await InterviewCoreAsync(node, linked.Token).ConfigureAwait(false);
+        }
+        catch (NodeLostException)
+        {
+            return driver.Host.IsRunning
+                ? Error.Timeout(ZWaveErrors.NodeTimeout, $"Node {node.Id} stopped answering; its interview continues when it is back.")
+                : Error.Unavailable(ZWaveErrors.NotConnected, $"The connection to the controller was lost during the interview of node {node.Id}.");
+        }
+        catch (OperationCanceledException) when (linked.IsCancellationRequested)
+        {
+            return Error.Unavailable(ZWaveErrors.Cancelled, $"The interview of node {node.Id} was stopped; it starts over from its last completed stage.");
         }
         finally
         {
             driver.EndInterview(node.Id);
         }
+    }
+
+    // The node or the controller is gone: what is still to be asked would be recorded as "not supported".
+    private sealed class NodeLostException : Exception;
+
+    private void ThrowIfLost(ZWaveNode node, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        if (node.Status == NodeStatus.Dead || !driver.Host.IsRunning) throw new NodeLostException();
     }
 
     private async Task<Result> InterviewCoreAsync(ZWaveNode node, CancellationToken cancellationToken)
@@ -119,7 +158,12 @@ public sealed class NodeInterview(ZWaveDriver driver)
         var awake = await driver.WaitForWakeUpAsync(node, ct, driver.WakeUpTimeout(node)).ConfigureAwait(false);
         if (awake.IsFailure) return awake;
         var nif = await driver.Host.SendAsync(new RequestNodeInfoRequest(node.Id), ct).ConfigureAwait(false);
-        if (nif.IsFailure) return nif.Error!;
+        if (nif.IsFailure)
+        {
+            // A node that does not answer a ping either is dead: the interview continues when it is back.
+            if (node.CanBeReached) _ = await driver.PingNodeAsync(node.Id, ct).ConfigureAwait(false);
+            return nif.Error!;
+        }
         if (nif.Value is not ApplicationUpdateNodeInfo update)
             return Error.Timeout(ZWaveErrors.NodeTimeout, $"Node {node.Id} did not send its node information.");
         ApplyNodeInfo(node, update.Node);
@@ -131,19 +175,28 @@ public sealed class NodeInterview(ZWaveDriver driver)
     public static void ApplyNodeInfo(ZWaveNode node, NodeUpdatePayload payload)
     {
         node.DeviceClass = payload.DeviceClass;
-        foreach (var cc in payload.CommandClasses.Supported) node.UpdateCc(cc, s => s with { IsSupported = true });
-        foreach (var cc in payload.CommandClasses.Controlled) node.UpdateCc(cc, s => s with { IsControlled = true });
+        // Basic must not be listed; whether a node has it is found out at the end of the interview.
+        foreach (var cc in payload.CommandClasses.Supported.Where(c => c != CommandClasses.Basic)) node.UpdateCc(cc, s => s with { IsSupported = true });
+        foreach (var cc in payload.CommandClasses.Controlled.Where(c => c != CommandClasses.Basic)) node.UpdateCc(cc, s => s with { IsControlled = true });
     }
 
     private async Task<Result> InterviewCcsAsync(ZWaveNode node, CancellationToken ct)
     {
         await DetectSecurityAsync(node, 0, ct).ConfigureAwait(false);
+        DropRedundant(node, 0);
 
         foreach (var cc in RootFirst.Where(c => node.Supports(c)))
         {
             await InterviewCcAsync(node, 0, cc, ct).ConfigureAwait(false);
-            if (cc == CommandClasses.ManufacturerSpecific) driver.AttachDevice(node);
+            // Which device it is may depend on the firmware, which only Version tells.
+            if (cc == CommandClasses.ManufacturerSpecific) driver.AttachDevice(node, firmwareMayFollow: node.Supports(CommandClasses.Version));
+            else if (cc == CommandClasses.Version) driver.AttachDevice(node);
         }
+        driver.AttachDevice(node);
+        ApplyClassQuirks(node);
+        // A command class that was only added now.
+        if (node.Device?.Quirks.Adds(CommandClasses.WakeUp, 0) == true) await InterviewCcAsync(node, 0, CommandClasses.WakeUp, ct).ConfigureAwait(false);
+        if (!node.Supports(CommandClasses.Version)) AssumeVersions(node, 0);
 
         foreach (var cc in Order(node, 0).Where(c => !RootFirst.Contains(c)))
             await InterviewCcAsync(node, 0, cc, ct).ConfigureAwait(false);
@@ -152,18 +205,86 @@ public sealed class NodeInterview(ZWaveDriver driver)
         foreach (var ep in node.EndpointIndexes)
         {
             await DetectSecurityAsync(node, ep, ct).ConfigureAwait(false);
-            // Versions are asked on the root device only (zwave-js); endpoints use the root's versions.
+            DropRedundant(node, ep);
+            // Asks the root device for the versions it does not know itself; for the others endpoints use the root's.
+            if (node.Supports(CommandClasses.Version)) await InterviewCcAsync(node, ep, CommandClasses.Version, ct).ConfigureAwait(false);
+            else AssumeVersions(node, ep);
+            ApplyClassQuirks(node, ep);
             foreach (var cc in Order(node, ep).Where(c => c != CommandClasses.Version))
                 await InterviewCcAsync(node, ep, cc, ct).ConfigureAwait(false);
         }
 
-        // Basic last, and only where no other actuator CC took its role (the Basic interviewer checks).
-        if (node.Supports(CommandClasses.Basic)) await InterviewCcAsync(node, 0, CommandClasses.Basic, ct).ConfigureAwait(false);
-        foreach (var ep in node.EndpointIndexes.Where(e => node.Supports(CommandClasses.Basic, e)))
-            await InterviewCcAsync(node, ep, CommandClasses.Basic, ct).ConfigureAwait(false);
+        // Basic last. Nodes do not list it, so it is tried wherever it may exist; no answer means it does not.
+        foreach (var ep in (byte[])[0, .. node.EndpointIndexes])
+        {
+            var quirks = node.Device?.Quirks ?? Devices.DeviceQuirks.None;
+            if (!quirks.Removes(CommandClasses.Basic, ep) && (quirks.Adds(CommandClasses.Basic, ep) || MaySupportBasic(node, ep)))
+            {
+                node.UpdateCc(CommandClasses.Basic, s => s with { IsSupported = true }, ep);
+                await InterviewCcAsync(node, ep, CommandClasses.Basic, ct).ConfigureAwait(false);
+            }
+            else if (node.Supports(CommandClasses.Basic, ep))
+            {
+                node.UpdateCc(CommandClasses.Basic, s => s with { IsSupported = false }, ep);
+            }
+        }
 
+        ApplyClassQuirks(node);
         node.InterviewStage = InterviewStage.CommandClasses;
         return Result.Success();
+    }
+
+    /// <summary>
+    /// Adds the command classes a device does not tell about, and removes those that do not work (zwave-js
+    /// <c>applyCommandClassesCompatFlag</c>).
+    /// </summary>
+    /// <param name="node">The node.</param>
+    /// <param name="only">One endpoint, or null for all that exist.</param>
+    internal static void ApplyClassQuirks(ZWaveNode node, byte? only = null)
+    {
+        if (node.Device?.Quirks is not { } quirks) return;
+        List<byte> endpoints = only is { } one ? [one] : [0, .. node.EndpointIndexes];
+        foreach (var a in quirks.AddedClasses.Where(a => endpoints.Contains(a.Endpoint)))
+        {
+            node.UpdateCc(a.CommandClass, s => s with
+            {
+                IsSupported = s.IsSupported || a.IsSupported,
+                IsControlled = s.IsControlled || a.IsControlled,
+                Secure = s.Secure || a.IsSecure,
+                Version = a.Version ?? Math.Max(s.Version, (byte)1),
+            }, a.Endpoint);
+        }
+        foreach (var ep in endpoints)
+        {
+            foreach (var r in quirks.RemovedClasses.Where(r => r.Endpoints.Contains(ep))) node.RemoveCc(r.CommandClass, ep);
+        }
+    }
+
+    // Window Covering does all that Multilevel Switch does, and more precisely: the latter must not be offered next to it.
+    private static void DropRedundant(ZWaveNode node, byte endpoint)
+    {
+        if (node.Supports(CommandClasses.WindowCovering, endpoint) && node.Supports(CommandClasses.MultilevelSwitch, endpoint))
+            node.RemoveCc(CommandClasses.MultilevelSwitch, endpoint);
+    }
+
+    // Without the Version command class the versions cannot be asked: assume what we implement, as zwave-js does.
+    private static void AssumeVersions(ZWaveNode node, byte endpoint)
+    {
+        foreach (var cc in node.CommandClasses.Where(c => c.Key.Endpoint == endpoint && c.Value.Version == 0).Select(c => c.Key.Cc).ToList())
+            node.UpdateCc(cc, s => s with { Version = node.DefinitionOf(cc)?.ImplementedVersion ?? 0 }, endpoint);
+    }
+
+    /// <summary>
+    /// Whether an endpoint may have Basic (zwave-js <c>maySupportBasicCC</c>): not next to a command class that
+    /// does the same better, and not for device classes that rule it out.
+    /// </summary>
+    internal static bool MaySupportBasic(ZWaveNode node, byte endpoint)
+    {
+        if (ActuatorCcs.Any(cc => node.Supports(cc, endpoint))) return false;
+        var deviceClass = endpoint == 0 ? node.DeviceClass : node.GetValue(MultiChannelCc.EndpointDeviceClass(endpoint)) as DeviceClass?;
+        return deviceClass is not ({ Generic: 0x01 or 0x31 } or { Generic: 0x02, Specific: 0x07 } or { Generic: 0x07, Specific: 0x01 }
+            or { Generic: 0x0F, Specific: 0x01 or 0x03 } or { Generic: 0x18, Specific: 0x01 } or { Generic: 0x21, Specific: 0x01 }
+            or { Generic: 0x40, Specific: 0x0B });
     }
 
     /// <summary>Creates endpoint CC entries from the Multi Channel interview results.</summary>
@@ -181,14 +302,14 @@ public sealed class NodeInterview(ZWaveDriver driver)
     public static IReadOnlyList<CommandClasses> Order(ZWaveNode node, byte endpoint)
     {
         var candidates = node.SupportedCcs(endpoint)
-            .Where(c => !NotGeneric.Contains(c) && CcRegistry.Get(c)?.Interviewer is not null)
+            .Where(c => !NotGeneric.Contains(c) && node.DefinitionOf(c)?.Interviewer is not null)
             .ToHashSet();
         var ordered = new List<CommandClasses>();
         var visiting = new HashSet<CommandClasses>();
         void Visit(CommandClasses cc)
         {
             if (ordered.Contains(cc) || !visiting.Add(cc)) return; // already placed, or a cycle: break it
-            foreach (var dep in CcRegistry.Get(cc)!.Interviewer!.DependsOn.Where(candidates.Contains)) Visit(dep);
+            foreach (var dep in node.DefinitionOf(cc)!.Interviewer!.DependsOn.Where(candidates.Contains)) Visit(dep);
             ordered.Add(cc);
         }
         foreach (var cc in candidates.OrderBy(c => (ushort)c)) Visit(cc);
@@ -197,7 +318,7 @@ public sealed class NodeInterview(ZWaveDriver driver)
 
     private async Task InterviewCcAsync(ZWaveNode node, byte endpoint, CommandClasses cc, CancellationToken ct)
     {
-        var interviewer = CcRegistry.Get(cc)?.Interviewer;
+        var interviewer = node.DefinitionOf(cc)?.Interviewer;
         if (interviewer is null) return;
         if (driver.RunDeviceHook(node, d => d.SkipInterview(cc, endpoint)))
         {
@@ -208,9 +329,11 @@ public sealed class NodeInterview(ZWaveDriver driver)
         try
         {
             var r = await interviewer.InterviewAsync(context, ct).ConfigureAwait(false);
+            ThrowIfLost(node, ct);
             if (r.IsFailure) Log.Debug($"Z-Wave: node {node.Id} endpoint {endpoint}: {cc} interview failed: {r.Error!.Message}");
+            if (cc == CommandClasses.Notification) driver.ApplyNotificationQuirks(node, endpoint);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException and not OutOfMemoryException)
+        catch (Exception ex) when (ex is not OperationCanceledException and not NodeLostException and not OutOfMemoryException)
         {
             Log.Error($"Z-Wave: node {node.Id} endpoint {endpoint}: {cc} interview threw", ex);
         }
@@ -230,10 +353,20 @@ public sealed class NodeInterview(ZWaveDriver driver)
             var classes = endpoint == 0
                 ? SecurityClasses.Order.Where(c => SecurityClasses.IsS2(c) && node.HasSecurityClass(c) != false && m.HasKeysFor(c)).ToList()
                 : node.HighestSecurityClass is { } h && SecurityClasses.IsS2(h) ? [h] : [];
+            // A class the node is known to have must not be forgotten because an answer got lost: ask again, and keep it.
+            var known = node.HighestSecurityClass is { } highest && SecurityClasses.IsS2(highest) ? highest : (SecurityClass?)null;
+            if (known is { } only && endpoint == 0) classes = [.. classes.Where(c => c == only)];
             foreach (var c in classes)
             {
-                var r = await driver.SendCommandAsync(new Security2CommandsSupportedGet { NodeId = node.Id, EndpointIndex = endpoint },
-                    probe with { SecurityClass = c }, ct).ConfigureAwait(false);
+                Result<CommandClass?> r;
+                for (var attempt = 1; ; attempt++)
+                {
+                    r = await driver.SendCommandAsync(new Security2CommandsSupportedGet { NodeId = node.Id, EndpointIndex = endpoint },
+                        probe with { SecurityClass = c }, ct).ConfigureAwait(false);
+                    if (r.IsSuccess || known is null || endpoint != 0 || attempt == DetectAttempts || r.Error!.Code == ZWaveErrors.Cancelled) break;
+                    await Task.Delay(DetectRetryDelay, driver.Host.Time, ct).ConfigureAwait(false);
+                }
+                if (!r.IsSuccess) ThrowIfLost(node, ct); // no answer then says nothing about the class
                 if (r.IsSuccess && r.Value is Security2CommandsSupportedReport report)
                 {
                     MarkSecure(node, endpoint, report.SupportedCommandClasses);
@@ -246,27 +379,35 @@ public sealed class NodeInterview(ZWaveDriver driver)
                     }
                     return;
                 }
-                if (endpoint == 0) node.SetSecurityClass(c, false);
+                if (endpoint == 0 && known is null) node.SetSecurityClass(c, false);
+            }
+            if (known is not null)
+            {
+                // Without the list, plain commands would most likely be ignored: use security for all of the endpoint.
+                if (endpoint > 0) foreach (var cc in node.SupportedCcs(endpoint)) node.UpdateCc(cc, s => s with { Secure = true }, endpoint);
+                Log.Warning($"Z-Wave: node {node.Id} endpoint {endpoint} did not say which command classes it supports with {known}");
+                return;
             }
         }
 
         var s0Possible = endpoint == 0 ? node.HasSecurityClass(SecurityClass.S0Legacy) != false : node.HighestSecurityClass == SecurityClass.S0Legacy;
         if (node.Supports(CommandClasses.Security) && ctx.SecurityManagerS0 is not null && s0Possible && node.HighestSecurityClass is null or SecurityClass.S0Legacy or SecurityClass.None)
         {
-            var supported = new List<CommandClasses>();
-            var r = await driver.SendCommandAsync(new SecurityCommandsSupportedGet { NodeId = node.Id, EndpointIndex = endpoint },
-                probe with { SecurityClass = SecurityClass.S0Legacy, ReportTimeout = TimeSpan.FromSeconds(5) }, ct).ConfigureAwait(false);
-            while (r.IsSuccess && r.Value is SecurityCommandsSupportedReport report)
+            var known = node.HasSecurityClass(SecurityClass.S0Legacy) == true;
+            Result<CommandClass?> r;
+            for (var attempt = 1; ; attempt++)
             {
-                supported.AddRange(report.CommandClasses.Supported);
-                if (report.ReportsToFollow == 0) break;
-                var next = await driver.WaitForAsync((inner, _) => inner.NodeId == node.Id && inner is SecurityCommandsSupportedReport, TimeSpan.FromSeconds(5), ct)
-                    .ConfigureAwait(false);
-                r = next.IsFailure ? Error.Timeout(ZWaveErrors.NodeTimeout, "missing report") : next.Value;
+                r = await driver.SendCommandAsync(new SecurityCommandsSupportedGet { NodeId = node.Id, EndpointIndex = endpoint },
+                    probe with { SecurityClass = SecurityClass.S0Legacy, ReportTimeout = TimeSpan.FromSeconds(5) }, ct).ConfigureAwait(false);
+                if (r.IsSuccess || !known || endpoint != 0 || attempt == DetectAttempts || r.Error!.Code == ZWaveErrors.Cancelled) break;
+                await Task.Delay(DetectRetryDelay, driver.Host.Time, ct).ConfigureAwait(false);
             }
-            if (r.IsSuccess)
+            if (!r.IsSuccess) ThrowIfLost(node, ct); // no answer then says nothing about the class
+            if (r.IsSuccess && r.Value is SecurityCommandsSupportedReport report)
             {
-                MarkSecure(node, endpoint, supported);
+                MarkSecure(node, endpoint, report.CommandClasses.Supported);
+                foreach (var cc in report.CommandClasses.Controlled)
+                    node.UpdateCc(cc, s => s with { IsControlled = s.IsControlled || cc != CommandClasses.Basic, Secure = true }, endpoint);
                 if (endpoint == 0)
                 {
                     node.SetSecurityClass(SecurityClass.S0Legacy, true);
@@ -285,7 +426,8 @@ public sealed class NodeInterview(ZWaveDriver driver)
 
     private static void MarkSecure(ZWaveNode node, byte endpoint, IEnumerable<CommandClasses> ccs)
     {
-        foreach (var cc in ccs) node.UpdateCc(cc, s => s with { IsSupported = true, Secure = true }, endpoint);
+        // Whether Basic is supported is found out at the end of the interview.
+        foreach (var cc in ccs) node.UpdateCc(cc, s => s with { IsSupported = s.IsSupported || cc != CommandClasses.Basic, Secure = true }, endpoint);
     }
 }
 
@@ -305,12 +447,14 @@ internal sealed class NodeInterviewContext(ZWaveDriver driver, ZWaveNode node, b
 
     public byte VersionOf(CommandClasses other)
     {
-        var implemented = CcRegistry.ImplementedVersion(other);
+        var implemented = node.DefinitionOf(other)?.ImplementedVersion ?? 0;
         var v = node.GetVersion(other, endpoint);
         if (v == 0) v = 1;
         return implemented == 0 ? v : Math.Min(v, implemented);
     }
 
+    public ICcInterviewContext? Root => endpoint == 0 ? null : new NodeInterviewContext(driver, node, 0, cc, priority, source);
+    public bool IsFrequentListening => node.Protocol is { IsListening: false, FrequentListening: not FrequentListening.No };
     public bool IsListeningOrFlirs => node.CanBeReached;
     public IReadOnlyList<byte> EndpointIndexes => node.EndpointIndexes;
 
@@ -318,7 +462,7 @@ internal sealed class NodeInterviewContext(ZWaveDriver driver, ZWaveNode node, b
     {
         command.NodeId = node.Id;
         command.EndpointIndex = endpoint;
-        var r = await driver.SendCommandAsync(command, new SendCommandOptions { NoReport = true, Priority = priority }, cancellationToken).ConfigureAwait(false);
+        var r = await driver.SendCommandAsync(command, new SendCommandOptions { NoReport = true, UseSupervision = true, Priority = priority }, cancellationToken).ConfigureAwait(false);
         return r.IsSuccess ? Result.Success() : r.Error!;
     }
 

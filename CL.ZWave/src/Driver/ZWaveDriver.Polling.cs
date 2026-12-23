@@ -1,17 +1,17 @@
 using CL.ZWave.Cc;
 using CL.ZWave.Core;
-using CL.ZWave.Devices.Files;
+using CL.ZWave.Devices;
 using CL.ZWave.Nodes;
 
 namespace CL.ZWave.Driver;
 
-// Tier I: opt-in polling of values that a device does not report by itself (device file "poll").
+// Tier I: opt-in polling of values that a device does not report by itself (DeviceHandler.Polls).
 public sealed partial class ZWaveDriver
 {
     private readonly Dictionary<(ushort Node, ValueId Value), DateTimeOffset> _lastPolled = [];
 
     /// <summary>
-    /// Reads the values that device files ask to poll and that are due, at the lowest priority. A value is due when
+    /// Reads the values that devices ask to poll (<see cref="DeviceHandler.Polls"/>) and that are due, at the lowest priority. A value is due when
     /// neither a report nor an earlier poll touched it within its interval; devices that report are never polled.
     /// Nodes that sleep or are dead are left alone.
     /// </summary>
@@ -25,8 +25,8 @@ public sealed partial class ZWaveDriver
         foreach (var node in _nodes.Values.OrderBy(n => n.Id))
         {
             if (done >= maxPolls) break;
-            if (!node.IsReady || node.IsSleeping || node.Status == NodeStatus.Dead || node.DeviceFile is not { Poll.Count: > 0 } file) continue;
-            foreach (var poll in file.Poll)
+            if (!node.IsReady || node.IsSleeping || node.Status == NodeStatus.Dead || node.Device?.Polls is not { Count: > 0 } polls) continue;
+            foreach (var poll in polls)
             {
                 if (done >= maxPolls || cancellationToken.IsCancellationRequested) return done;
                 var interval = TimeSpan.FromSeconds(Math.Max(poll.Seconds, DevicePoll.MinSeconds));

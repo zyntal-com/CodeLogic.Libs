@@ -22,21 +22,21 @@ public class TimeParametersCcTests
         Assert.Equal("8B0107EA0C0A0D2D1E", CcTest.Hex(new TimeParametersSet(Instant), version: 2));
         Assert.Equal(expectedLocal, CcTest.Hex(new TimeParametersSet(Instant), version: 1));
 
-        Assert.Equal(Instant, CcTest.Parse<TimeParametersSet>("8B0107EA0C0A0D2D1E").DateAndTime);
+        Assert.Equal(Instant, CcTest.Parse<TimeParametersSet>("8B0107EA0C0A0D2D1E", version: 2).DateAndTime);
     }
 
     [Fact]
     public void Get_and_report()
     {
         Assert.Equal("8B02", CcTest.Hex(new TimeParametersGet()));
-        var report = CcTest.Parse<TimeParametersReport>("8B0307EA0C0A0D2D1E");
+        var report = CcTest.Parse<TimeParametersReport>("8B0307EA0C0A0D2D1E", version: 2);
         Assert.Equal(Instant, report.DateAndTime);
         Assert.True(new TimeParametersGet().IsExpectedReport(report));
         var value = Assert.Single(report.GetValues());
         Assert.Equal(TimeParametersCc.DateAndTime(), value.Id);
         Assert.Equal(Instant, value.Value);
         Assert.Equal("Date and Time", value.Metadata!.Label);
-        Assert.Equal("8B0307EA0C0A0D2D1E", CcTest.Hex(report));
+        Assert.Equal("8B0307EA0C0A0D2D1E", CcTest.Hex(report, version: 2));
     }
 
     [Theory]
@@ -76,5 +76,16 @@ public class TimeParametersCcTests
         var set = Assert.IsType<TimeParametersSet>(Assert.Single(ctx.Sent));
         Assert.False(set.UseLocalTime);
         Assert.True(Math.Abs((set.DateAndTime - DateTimeOffset.Now).TotalMinutes) < 1);
+    }
+
+    [Fact]
+    public void Nodes_without_time_cc_version_2_report_local_time()
+    {
+        var local = Instant.ToLocalTime().DateTime;
+        var hex = $"8B03{local.Year:X4}{local.Month:X2}{local.Day:X2}{local.Hour:X2}{local.Minute:X2}{local.Second:X2}";
+        var report = CcTest.Parse<TimeParametersReport>(hex, version: 1);
+        Assert.Equal(Instant, report.DateAndTime);
+        Assert.Equal(hex, CcTest.Hex(report, version: 1));
+        Assert.Equal(Instant, CcTest.Parse<TimeParametersSet>("8B01" + hex[4..], version: 1).DateAndTime);
     }
 }

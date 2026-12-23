@@ -43,6 +43,17 @@ public static class HumidityControlSetpointCc
     /// <summary>"setpointScale" for a setpoint type: the scale the device reported, used when setting.</summary>
     public static ValueId SetpointScale(int setpointType, byte endpoint = 0) => new(CommandClasses.HumidityControlSetpoint, endpoint, "setpointScale", Cch.Key(setpointType));
 
+    /// <summary>"setpointMin" for a setpoint type (internal): the lowest value of the capabilities.</summary>
+    /// <remarks>
+    /// zwave-js keeps the range only in the metadata of "setpoint". Storing it lets every report rebuild that metadata,
+    /// also after a restart from the network cache.
+    /// </remarks>
+    public static ValueId SetpointMin(int setpointType, byte endpoint = 0) => new(CommandClasses.HumidityControlSetpoint, endpoint, "setpointMin", Cch.Key(setpointType));
+    /// <summary>"setpointMax" for a setpoint type (internal): the highest value of the capabilities.</summary>
+    public static ValueId SetpointMax(int setpointType, byte endpoint = 0) => new(CommandClasses.HumidityControlSetpoint, endpoint, "setpointMax", Cch.Key(setpointType));
+    /// <summary>"supportedScales" for a setpoint type (internal): the states of its "setpointScale".</summary>
+    public static ValueId SupportedScales(int setpointType, byte endpoint = 0) => new(CommandClasses.HumidityControlSetpoint, endpoint, "supportedScales", Cch.Key(setpointType));
+
     /// <summary>Metadata of a setpoint value.</summary>
     public static ValueMetadata SetpointMetadata(int setpointType, string? unit = null, double? min = null, double? max = null) =>
         ValueMetadata.Number($"Setpoint ({Sg2.Name(TypeNames, setpointType)})", min, max, unit);
@@ -63,9 +74,8 @@ public static class HumidityControlSetpointCc
 
     /// <summary>The definition.</summary>
     /// <remarks>
-    /// <see cref="CcDefinition.SetValue"/> accepts a number (sent with scale 0, percent) or a <see cref="HumidityControlSetpointValue"/>.
-    /// zwave-js reads the scale the device reported from the value DB ("setpointScale"); a setter here has no access to
-    /// stored values, so callers pass <see cref="HumidityControlSetpointValue"/> with that scale to keep it.
+    /// <see cref="CcDefinition.SetValue"/> accepts a number, sent in the scale the device last reported for the setpoint
+    /// ("setpointScale"; percent when none is known), or a <see cref="HumidityControlSetpointValue"/> with its own scale.
     /// </remarks>
     public static CcDefinition Definition { get; } = new(CommandClasses.HumidityControlSetpoint, 2, new Dictionary<byte, CcParser>
     {
@@ -81,13 +91,14 @@ public static class HumidityControlSetpointCc
     })
     {
         Interviewer = new Interviewer(),
-        SetValue = (id, value, _) =>
+        SetValue = (id, value, options) =>
         {
             if (id.Property != "setpoint") return null;
             var type = id.KeyAsInt() ?? throw new ArgumentException("\"setpoint\" must be further specified by a numeric property key");
             return value is HumidityControlSetpointValue v
                 ? new HumidityControlSetpointSet((byte)type, v.Value, v.Scale)
-                : new HumidityControlSetpointSet((byte)type, Cch.ToNumber(value), 0);
+                : new HumidityControlSetpointSet((byte)type, Cch.ToNumber(value),
+                    (byte)(Sg2.Number(Sg2.Stored(options, SetpointScale(type, id.Endpoint))) ?? 0));
         },
         PollValue = id =>
         {
@@ -125,6 +136,7 @@ public static class HumidityControlSetpointCc
                         return $"{s} {unit} - {label}";
                     })));
                     ctx.SetMetadata(SetpointScale(type, ctx.EndpointIndex), SetpointScaleMetadata(type, supported));
+                    ctx.SetValue(SupportedScales(type, ctx.EndpointIndex), supported); // the report does not name the type
                 }
                 var caps = await ctx.GetAsync(new HumidityControlSetpointCapabilitiesGet((byte)type), ct).ConfigureAwait(false);
                 if (caps.IsSuccess)
@@ -249,6 +261,32 @@ public sealed class HumidityControlSetpointReport(byte type, double value, byte 
         yield return new ValueUpdate(Value("setpoint", Cch.Key(type)), value,
             HumidityControlSetpointCc.SetpointMetadata(type, Sg2.Scale(Sg2.HumidityScales, scale).Unit));
         yield return new ValueUpdate(Value("setpointScale", Cch.Key(type)), (int)scale, HumidityControlSetpointCc.SetpointScaleMetadata(type));
+    }
+
+    /// <summary>
+    /// The values with the stored range of the setpoint in its metadata; only the unit follows the reported scale
+    /// (zwave-js <c>persistValues</c>).
+    /// </summary>
+    /// <param name="storedValue">Reads a stored value of the node.</param>
+    public override IEnumerable<ValueUpdate> GetValues(Func<ValueId, object?> storedValue)
+    {
+        var key = Cch.Key(type);
+        foreach (var update in GetValues())
+        {
+            yield return update.Id.Property switch
+            {
+                "setpoint" => update with
+                {
+                    Metadata = HumidityControlSetpointCc.SetpointMetadata(type, update.Metadata?.Unit,
+                        Sg2.Number(storedValue(Value("setpointMin", key))), Sg2.Number(storedValue(Value("setpointMax", key)))),
+                },
+                "setpointScale" => update with
+                {
+                    Metadata = HumidityControlSetpointCc.SetpointScaleMetadata(type, Sg2.Numbers(storedValue(Value("supportedScales", key)))),
+                },
+                _ => update,
+            };
+        }
     }
 
     internal static HumidityControlSetpointReport Parse(CcFrame frame, CcContext context)
@@ -389,6 +427,14 @@ public sealed class HumidityControlSetpointCapabilitiesReport(byte type, double 
 
     /// <inheritdoc/>
     public override byte Command => HumidityControlSetpointCc.CapabilitiesReport;
+
+    /// <inheritdoc/>
+    public override IEnumerable<ValueUpdate> GetValues()
+    {
+        if (type == 0) yield break;
+        yield return new ValueUpdate(Value("setpointMin", Cch.Key(type)), minValue);
+        yield return new ValueUpdate(Value("setpointMax", Cch.Key(type)), maxValue);
+    }
 
     /// <summary>The setpoint metadata these capabilities define (zwave-js persistValues).</summary>
     public ValueMetadata SetpointMetadata()

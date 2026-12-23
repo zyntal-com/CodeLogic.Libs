@@ -97,10 +97,33 @@ public class CentralSceneCcTests
         Assert.Equal(new Dictionary<long, string> { [0] = "KeyPressed", [1] = "KeyReleased" }, scene2.States);
         var set = Assert.IsType<CentralSceneConfigurationSet>(ctx.Sent.Last());
         Assert.True(set.SlowRefresh);
+        Assert.True(ctx.Metadata[CentralSceneCc.SlowRefresh()].Writeable);
         Assert.Contains(CommandClasses.Association, Def.Interviewer!.DependsOn);
 
         var v2 = new Group1InterviewContext(CommandClasses.CentralScene, 2, _ => CcTest.Parse<CentralSceneSupportedReport>("5B0202820103"));
         Assert.True(v2.Interview().IsSuccess);
         Assert.DoesNotContain(v2.Sent, c => c is CentralSceneConfigurationSet);
+    }
+
+    [Fact]
+    public void Notifications_keep_the_scene_metadata_of_the_interview()
+    {
+        var pressed = CcTest.Parse<CentralSceneNotification>("5B03078002");
+        var stored = new Dictionary<ValueId, object?> { [CentralSceneCc.SceneCount()] = 2 };
+        var known = Assert.Single(pressed.GetValues(id => stored.GetValueOrDefault(id)));
+        Assert.Null(known.Metadata);
+        Assert.True(known.IsEvent);
+        stored[CentralSceneCc.SceneCount()] = 1;
+        Assert.Equal("Scene 002", Assert.Single(pressed.GetValues(id => stored.GetValueOrDefault(id))).Metadata!.Label);
+        Assert.NotNull(Assert.Single(pressed.GetValues(_ => null)).Metadata);
+    }
+
+    [Fact]
+    public void Only_the_root_device_is_interviewed()
+    {
+        var ctx = new Group1InterviewContext(CommandClasses.CentralScene, 3, _ => CcTest.Parse<CentralSceneSupportedReport>("5B0202820103"), endpoint: 1);
+        Assert.True(ctx.Interview().IsSuccess);
+        Assert.Empty(ctx.Sent);
+        Assert.Empty(ctx.Metadata);
     }
 }

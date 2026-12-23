@@ -269,6 +269,78 @@ public class NodeTests
     }
 
     [Fact]
+    public async Task An_interview_that_is_cut_off_by_the_end_of_the_driver_is_not_complete()
+    {
+        var rig = await StartAsync();
+        var node = rig.Driver.GetOrAddNode(5);
+        var asked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        rig.Network.Add(new MockNode(5)
+        {
+            Nif = [CommandClasses.ManufacturerSpecific, CommandClasses.BinarySwitch, CommandClasses.Battery, CommandClasses.Security2],
+            Handler = cc =>
+            {
+                if (cc is BinarySwitchGet) asked.TrySetResult(); // and no answer
+                return cc is ManufacturerSpecificGet ? [new ManufacturerSpecificReport(0x0060, 0x0015, 0x0001)] : [];
+            },
+        });
+        var ready = false;
+        rig.Driver.NodeReady += _ => ready = true;
+        var interview = rig.Driver.InterviewNodeAsync(5); // without a token, as an application may do
+        await asked.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+        await rig.DisposeAsync();
+
+        Assert.Equal(ZWaveErrors.Cancelled, (await interview.WaitAsync(TimeSpan.FromSeconds(5))).Error!.Code);
+        Assert.Equal(InterviewStage.NodeInfo, node.InterviewStage);
+        Assert.False(ready);
+    }
+
+    [Fact]
+    public async Task A_node_that_stops_answering_is_not_complete_and_its_interview_continues_when_it_is_back()
+    {
+        await using var rig = await StartAsync();
+        var mock = SwitchNode(5);
+        var answer = mock.Handler;
+        mock.Handler = cc =>
+        {
+            if (cc is ManufacturerSpecificGet) mock.Acks = false; // unplugged after its first answer
+            return answer(cc);
+        };
+        rig.Network.Add(mock);
+        var node = rig.Driver.GetOrAddNode(5);
+
+        var r = await rig.Driver.InterviewNodeAsync(5).WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.Equal(ZWaveErrors.NodeTimeout, r.Error!.Code);
+        Assert.Equal((NodeStatus.Dead, false), (node.Status, node.IsReady));
+
+        mock.Handler = answer;
+        mock.Acks = true;
+        mock.Send(new BasicReport(0xFF));
+        await WaitUntilAsync(() => node.IsReady);
+        Assert.Equal(true, node.GetValue(BinarySwitchCc.CurrentValue()));
+    }
+
+    [Fact]
+    public async Task A_node_that_never_answers_is_dead()
+    {
+        await using var rig = await StartAsync();
+        rig.Network.Add(SwitchNode(5)).Acks = false;
+        rig.Network.Controller.OnRequest = Wrap(rig.Network.Controller.OnRequest!);
+        var node = rig.Driver.GetOrAddNode(5);
+        Assert.True((await rig.Driver.InterviewNodeAsync(5).WaitAsync(TimeSpan.FromSeconds(10))).IsFailure);
+        Assert.Equal(NodeStatus.Dead, node.Status);
+
+        // The node information request fails as well.
+        static Func<CL.ZWave.Serial.SerialMessage, FakeController, Task> Wrap(Func<CL.ZWave.Serial.SerialMessage, FakeController, Task> inner) => (m, c) =>
+        {
+            if (m.Function != CL.ZWave.Serial.FunctionType.RequestNodeInfo) return inner(m, c);
+            c.SendResponse(m.Function, 0x01);
+            c.SendRequest(CL.ZWave.Serial.FunctionType.ApplicationUpdateRequest, 0x81, 0x00);
+            return Task.CompletedTask;
+        };
+    }
+
+    [Fact]
     public async Task The_wake_up_wait_is_a_few_wake_up_intervals_or_the_fallback()
     {
         await using var rig = await StartAsync();
@@ -377,7 +449,7 @@ public class NodeTests
         node.SetValue(new ValueId(CommandClasses.ThermostatSetpoint, 0, "setpoint", "1"), 23.5);
         node.SetValue(new ValueId(CommandClasses.MultiChannel, 0, "endpointIndizes"), new byte[] { 1, 2 });
         node.SetValue(new ValueId(CommandClasses.MultiChannel, 1, "endpointCCs"), new[] { CommandClasses.BinarySwitch });
-        node.SetValue(new ValueId(CommandClasses.Basic, 0, "duration"), Duration.Unknown); // not cacheable: dropped
+        node.SetValue(new ValueId(CommandClasses.Basic, 0, "duration"), new object()); // not cacheable: dropped
 
         var json = NetworkCache.Serialize(0xC0FFEE01, [node]);
         var restored = Assert.Single(NetworkCache.Deserialize(json, 0xC0FFEE01).ValueOrThrow());
@@ -435,6 +507,115 @@ public class NodeTests
         {
             File.Delete(path);
         }
+    }
+
+    [Fact]
+    public async Task The_controllers_own_associations_survive_a_restart()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"zwave-test-{Guid.NewGuid():N}.json");
+        try
+        {
+            await using (var rig = await StartAsync())
+            {
+                var node = rig.Network.Add(new MockNode(5));
+                rig.Driver.GetOrAddNode(5);
+                var changes = 0;
+                rig.Driver.ControllerAssociationsChanged += () => Interlocked.Increment(ref changes);
+                node.Send(new MultiChannelAssociationSet(1, [], [new EndpointAddress(5, 2)]));
+                node.Send(new MultiChannelAssociationSet(1, [], [new EndpointAddress(5, 2)]));
+                node.Send(new AssociationSet(1, [6])); // full
+                await WaitUntilAsync(() => rig.Driver.ControllerAssociations.Count == 1);
+                await Task.Delay(100);
+                Assert.Equal(1, changes);
+                (await rig.Driver.SaveCacheAsync(path)).ThrowIfFailure();
+            }
+            await using (var rig = await StartAsync())
+            {
+                (await rig.Driver.LoadCacheAsync(path)).ThrowIfFailure();
+                Assert.Equal([new ControllerAssociation(5, 2)], rig.Driver.ControllerAssociations);
+                rig.Driver.RemoveNode(5);
+                Assert.Empty(rig.Driver.ControllerAssociations);
+                (await rig.Driver.SaveCacheAsync(path)).ThrowIfFailure();
+                (await rig.Driver.LoadCacheAsync(path)).ThrowIfFailure();
+                Assert.Empty(rig.Driver.ControllerAssociations);
+            }
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    // ── Configuration parameters of old devices ─────────────────────────────
+
+    /// <summary>A device with parameters 3 (2 bytes) and 7 (1 byte).</summary>
+    private static async Task<(Rig Rig, MockNode Mock, ZWaveNode Node)> OldDeviceAsync(bool tellsTheFirst, byte version = 1)
+    {
+        var rig = await StartAsync(new ZWaveDriverOptions { ReportTimeout = TimeSpan.FromMilliseconds(150) });
+        var mock = rig.Network.Add(new MockNode(5)
+        {
+            Handler = cc => cc switch
+            {
+                ConfigurationGet { Parameter: 3 } => [new ConfigurationReport(3, -300, 2)],
+                ConfigurationGet { Parameter: 7 } => [new ConfigurationReport(7, 1, 1)],
+                ConfigurationGet when tellsTheFirst => [new ConfigurationReport(3, -300, 2)],
+                _ => [],
+            },
+        });
+        var node = rig.Driver.GetOrAddNode(5);
+        node.SetCc(CommandClasses.Configuration, new CcSupport(true, Version: version));
+        return (rig, mock, node);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Parameters_of_old_devices_are_found_by_asking_for_each_number(bool tellsTheFirst)
+    {
+        var (rig, mock, node) = await OldDeviceAsync(tellsTheFirst);
+        await using var _ = rig;
+        var steps = new List<ConfigurationScanProgress>();
+
+        var found = (await rig.Driver.ScanConfigurationParametersAsync(5, last: 9, progress: new Direct<ConfigurationScanProgress>(steps.Add))).ValueOrThrow();
+
+        Assert.Equal(new Dictionary<int, int> { [3] = 2, [7] = 1 }, found);
+        Assert.Equal(tellsTheFirst ? [1, 4, 5, 6, 7, 8, 9] : Enumerable.Range(1, 9), steps.Select(s => s.Parameter));
+        Assert.Equal(2, steps[^1].Found);
+        Assert.Equal(-300L, node.GetValue(ConfigurationCc.ParamValue(3)));
+        Assert.True(node.GetMetadata(ConfigurationCc.ParamValue(3)) is { Writeable: true, Min: -32768, Max: 32767 });
+        Assert.False(node.KeepAwake);
+
+        // The size is known now, so a small value is written with the right one.
+        (await rig.Driver.SetValueAsync(5, ConfigurationCc.ParamValue(3), 1)).ThrowIfFailure();
+        await WaitUntilAsync(() => { lock (mock.Received) return mock.Received.Any(c => c is ConfigurationSet { Parameter: 3, ValueSize: 2 }); });
+    }
+
+    [Fact]
+    public async Task A_scan_stops_for_new_devices_unreachable_nodes_and_when_cancelled()
+    {
+        var (rig, mock, node) = await OldDeviceAsync(false, version: 3);
+        await using var _ = rig;
+        Assert.Equal(ZWaveErrors.NotSupported, (await rig.Driver.ScanConfigurationParametersAsync(5)).Error!.Code);
+        node.SetCc(CommandClasses.Configuration, new CcSupport(true, Version: 2));
+        Assert.True((await rig.Driver.ScanConfigurationParametersAsync(5, 5, 4)).IsFailure);
+        Assert.True((await rig.Driver.ScanConfigurationParametersAsync(99)).IsFailure);
+        Assert.Empty(mock.Frames);
+
+        using var cancel = new CancellationTokenSource();
+        var stopped = await rig.Driver.ScanConfigurationParametersAsync(5, progress: new Direct<ConfigurationScanProgress>(p =>
+        {
+            if (p.Parameter == 5) cancel.Cancel();
+        }), cancellationToken: cancel.Token);
+        Assert.Equal(ZWaveErrors.Cancelled, stopped.Error!.Code);
+        Assert.Equal(-300L, node.GetValue(ConfigurationCc.ParamValue(3)));
+
+        mock.Acks = false;
+        Assert.Equal(ZWaveErrors.CallbackFailed, (await rig.Driver.ScanConfigurationParametersAsync(5)).Error!.Code);
+    }
+
+    private sealed class Direct<T>(Action<T> action) : IProgress<T>
+    {
+        public void Report(T value) => action(value);
     }
 
     private static async Task WaitUntilAsync(Func<bool> condition)

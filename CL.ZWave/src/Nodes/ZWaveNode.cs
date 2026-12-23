@@ -31,24 +31,28 @@ public sealed class ZWaveNode(ushort id)
     public NodeProtocolInfo? Protocol { get; set; }
 
     /// <summary>
-    /// The device-specific handler, when one matches this node's manufacturer and product IDs (a code handler from
-    /// <c>ZWaveDriverOptions.Devices</c>, else a <see cref="Devices.DeviceFileHandler"/> for a device file); attached
-    /// once Manufacturer Specific is known.
+    /// What knows this device: the handler from <c>ZWaveDriverOptions.Devices</c> or <c>CatalogDevices</c> for its manufacturer
+    /// and product IDs, attached once Manufacturer Specific is known, else the one from <c>DefaultDevice</c>, or null.
     /// </summary>
     public Devices.DeviceHandler? Device { get; internal set; }
 
     /// <summary>The device handler as <typeparamref name="T"/>, or null when the node has another or none.</summary>
     public T? GetDevice<T>() where T : Devices.DeviceHandler => Device as T;
 
-    /// <summary>The device file applied to this node, or null.</summary>
-    public Devices.Files.DeviceFile? DeviceFile => (Device as Devices.DeviceFileHandler)?.File;
+    /// <summary>How a command class works on this node: its device's own definition, else the standard one, or null.</summary>
+    public CcDefinition? DefinitionOf(CommandClasses cc) => Device?.DefinitionFor(cc) ?? CcRegistry.Get(cc);
 
-    /// <summary>The app file of this node's device file, or null.</summary>
-    public Devices.Files.DeviceAppFile? AppFile => (Device as Devices.DeviceFileHandler)?.Entry.App;
+    /// <summary>What the user calls the device, or null.</summary>
+    public string? CustomName { get; internal set; }
 
-    /// <summary>A feature of the device file as <typeparamref name="T"/>, or null.</summary>
-    /// <param name="id">The feature ID from the device file.</param>
-    public T? GetFeature<T>(string id) where T : Devices.Features.DeviceFeature => (Device as Devices.DeviceFileHandler)?.GetFeature<T>(id);
+    /// <summary>The number of the object of the home it was put in (<see cref="Devices.Device.Object"/>), or null.</summary>
+    public int? ObjectId { get; internal set; }
+
+    /// <summary>What the user calls its endpoints, e.g. the outlets of a power strip.</summary>
+    public IReadOnlyDictionary<byte, string> EndpointNames { get; internal set; } = new Dictionary<byte, string>();
+
+    /// <summary>The device class whose settings were read already, so that a new one gets them once.</summary>
+    internal string? SettingsReadFor { get; set; }
 
     /// <summary>Device class.</summary>
     public DeviceClass? DeviceClass { get; set; }

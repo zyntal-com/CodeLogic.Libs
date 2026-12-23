@@ -113,6 +113,15 @@ public class SoundSwitchCcTests
         Assert.Equal("Tone 1 (10 sec)", tone.States[1]);
         Assert.Equal("default", tone.States[0xFF]);
         Assert.Equal(255, tone.Max);
+        Assert.True(ctx.Metadata[SoundSwitchCc.VolumeValue()].Writeable);
+        Assert.Equal("Tone 3", ctx.Values[SoundSwitchCc.ToneNameValue(3)]);
+        Assert.Equal(30, ctx.Values[SoundSwitchCc.ToneDurationValue(3)]);
+        Assert.False(ctx.Values.ContainsKey(SoundSwitchCc.ToneDurationValue(2)));
+
+        // Later reports keep the metadata with the tones.
+        Assert.All(new SoundSwitchTonePlayReport(1, 10).GetValues(ctx.GetValue), v => Assert.Null(v.Metadata));
+        Assert.All(new SoundSwitchConfigurationReport(1, 10).GetValues(ctx.GetValue), v => Assert.Null(v.Metadata));
+        Assert.All(new SoundSwitchTonePlayReport(1, 10).GetValues(_ => null), v => Assert.NotNull(v.Metadata));
     }
 
     [Fact]
@@ -124,4 +133,18 @@ public class SoundSwitchCcTests
         Assert.Empty(ctx.Metadata);
         Assert.True((await SoundSwitchCc.Definition.Interviewer.RefreshValuesAsync(ctx, CancellationToken.None)).IsSuccess);
     }
+
+    [Fact]
+    public void Playing_a_tone_uses_the_stored_volume()
+    {
+        var def = CcRegistry.Get(CommandClasses.SoundSwitch)!;
+        var options = new ValueSetOptions { StoredValues = new Dictionary<ValueId, object?> { [SoundSwitchCc.VolumeValue()] = 60 } };
+        Assert.Equal("7908013C", CcTest.Hex(def.SetValue!(SoundSwitchCc.ToneIdValue(), 1, options)!));
+        Assert.Equal("7908010A", CcTest.Hex(def.SetValue(SoundSwitchCc.ToneIdValue(), 1, options with { Volume = 10 })!));
+        Assert.Equal("79080000", CcTest.Hex(def.SetValue(SoundSwitchCc.ToneIdValue(), 0, options)!));
+    }
+
+    [Fact]
+    public void Tone_names_end_at_the_first_nul() =>
+        Assert.Equal("Be", CcTest.Parse<SoundSwitchToneInfoReport>("7904030005" + "05" + "4265006570").Name);
 }

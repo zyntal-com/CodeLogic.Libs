@@ -496,6 +496,30 @@ public static class UserCredentialCc
         CredentialModifierType(type, slot, endpoint), CredentialModifierNodeId(type, slot, endpoint),
     ];
 
+    /// <summary>
+    /// The stored credentials with their owner. Stored values cannot be listed, so every slot of the supported types is
+    /// looked up (all slots of all types while the capabilities are unknown).
+    /// </summary>
+    internal static IEnumerable<(UserCredentialType Type, int Slot, int Owner)> StoredCredentials(Func<ValueId, object?> storedValue, byte endpoint)
+    {
+        var types = Sg1.Enums<UserCredentialType>(storedValue(SupportedCredentialTypes(endpoint)))
+            ?? [.. Enum.GetValues<UserCredentialType>().Where(t => t != UserCredentialType.None)];
+        foreach (var type in types)
+        {
+            var slots = storedValue(CredentialCapabilities(type, endpoint)) is UserCredentialCapability c ? c.NumberOfCredentialSlots : ushort.MaxValue;
+            for (var slot = 1; slot <= slots; slot++)
+                if (AsInt(storedValue(CredentialOwner(type, slot, endpoint))) is { } owner) yield return (type, slot, owner);
+        }
+    }
+
+    /// <summary>The stored user IDs, in ascending order (see <see cref="StoredCredentials"/>).</summary>
+    internal static IEnumerable<int> StoredUsers(Func<ValueId, object?> storedValue, byte endpoint)
+    {
+        var users = AsInt(storedValue(SupportedUsers(endpoint))) ?? ushort.MaxValue;
+        for (var userId = 1; userId <= users; userId++)
+            if (storedValue(UserType(userId, endpoint)) is not null) yield return userId;
+    }
+
     /// <summary>Ports zwave-js <c>UserCredentialCC.interview</c> and <c>refreshValues</c>.</summary>
     private sealed class UserCredentialInterviewer : ICcInterviewer
     {
@@ -563,17 +587,24 @@ public static class UserCredentialCc
 
             if (!skipFullSync)
             {
+                var stored = StoredUsersWithCredentials(ctx);
                 int nextUserId = 0, previousUserId = 0;
+                var reachedEndOfList = false;
                 do
                 {
                     ctx.Log($"querying user with UUID {nextUserId}...");
                     var user = await ctx.GetAsync(new UserCredentialUserGet((ushort)nextUserId), ct).ConfigureAwait(false);
-                    if (user.IsFailure || user.Value!.UserId == 0) break;
+                    if (user.IsFailure) break;
+                    if (user.Value!.UserId == 0)
+                    {
+                        // The device reports UUID 0 when it has no users.
+                        reachedEndOfList = true;
+                        break;
+                    }
                     int currentUserId = user.Value.UserId;
 
                     // Purge cached data of users in the gap between the last reported user and this one.
-                    for (var gap = previousUserId + 1; gap < currentUserId; gap++)
-                        foreach (var id in UserValueIds(gap, ep)) ctx.SetValue(id, null);
+                    foreach (var gap in stored.Keys.Where(u => u > previousUserId && u < currentUserId).ToList()) PurgeUser(ctx, gap, stored);
 
                     int? userChecksum = null;
                     var syncCredentials = true;
@@ -591,16 +622,22 @@ public static class UserCredentialCc
 
                     if (syncCredentials)
                     {
-                        await QueryCredentialsForUserAsync(ctx, currentUserId, ct).ConfigureAwait(false);
-                        if (userChecksum is not null) ctx.SetValue(UserChecksum(currentUserId, ep), userChecksum);
+                        var complete = await QueryCredentialsForUserAsync(ctx, currentUserId, stored.GetValueOrDefault(currentUserId) ?? [], ct).ConfigureAwait(false);
+                        // Only after a complete walk, so the next refresh repeats an incomplete one.
+                        if (complete && userChecksum is not null) ctx.SetValue(UserChecksum(currentUserId, ep), userChecksum);
                     }
 
                     previousUserId = currentUserId;
                     nextUserId = user.Value.NextUserId ?? 0;
+                    if (nextUserId == 0) reachedEndOfList = true;
                 } while (nextUserId > 0);
-            }
 
-            if (allUsersChecksum is not null) ctx.SetValue(AllUsersChecksum(ep), allUsersChecksum);
+                if (reachedEndOfList)
+                {
+                    foreach (var userId in stored.Keys.Where(u => u > previousUserId).ToList()) PurgeUser(ctx, userId, stored);
+                    if (allUsersChecksum is not null) ctx.SetValue(AllUsersChecksum(ep), allUsersChecksum);
+                }
+            }
 
             if (supportsAdminCode)
             {
@@ -624,18 +661,76 @@ public static class UserCredentialCc
             return Result.Success();
         }
 
-        private static async Task QueryCredentialsForUserAsync(ICcInterviewContext ctx, int userId, CancellationToken ct)
+        // zwave-js getCachedUsersAndCredentials: the stored users and owners of credentials, with their credentials.
+        private static SortedDictionary<int, List<(UserCredentialType Type, int Slot)>> StoredUsersWithCredentials(ICcInterviewContext ctx)
+        {
+            var ret = new SortedDictionary<int, List<(UserCredentialType Type, int Slot)>>();
+            foreach (var userId in StoredUsers(ctx.GetValue, ctx.EndpointIndex)) ret[userId] = [];
+            foreach (var (type, slot, owner) in StoredCredentials(ctx.GetValue, ctx.EndpointIndex))
+            {
+                if (owner == 0) continue; // no user
+                if (!ret.TryGetValue(owner, out var credentials)) ret[owner] = credentials = [];
+                credentials.Add((type, slot));
+            }
+            return ret;
+        }
+
+        private static void Clear(ICcInterviewContext ctx, IEnumerable<ValueId> ids)
+        {
+            foreach (var update in Sg1.Clear(ids, ctx.GetValue)) ctx.SetValue(update.Id, null);
+        }
+
+        private static void PurgeUser(ICcInterviewContext ctx, int userId, SortedDictionary<int, List<(UserCredentialType Type, int Slot)>> stored)
+        {
+            Clear(ctx, UserValueIds(userId, ctx.EndpointIndex));
+            foreach (var (type, slot) in stored[userId]) PurgeCredential(ctx, userId, type, slot);
+            stored.Remove(userId);
+        }
+
+        private static void PurgeCredential(ICcInterviewContext ctx, int userId, UserCredentialType type, int slot)
+        {
+            // Keep the credential if it moved to another user since the walk started.
+            if (AsInt(ctx.GetValue(CredentialOwner(type, slot, ctx.EndpointIndex))) != userId) return;
+            Clear(ctx, CredentialValueIds(type, slot, ctx.EndpointIndex));
+        }
+
+        /// <summary>
+        /// Reads all credentials of a user and purges the stored ones the node no longer reports. Returns whether the walk
+        /// reached the end of the list.
+        /// </summary>
+        private static async Task<bool> QueryCredentialsForUserAsync(ICcInterviewContext ctx, int userId,
+            List<(UserCredentialType Type, int Slot)> storedCredentials, CancellationToken ct)
         {
             var nextType = UserCredentialType.None;
             var nextSlot = 0;
+            var reported = new HashSet<(UserCredentialType Type, int Slot)>();
+            (UserCredentialType Type, int Slot) last = default;
+            var reachedEndOfList = false;
             do
             {
                 ctx.Log($"querying credential for user {userId}, type {(int)nextType}, slot {nextSlot}...");
                 var cred = await ctx.GetAsync(new UserCredentialCredentialGet((ushort)userId, nextType, (ushort)nextSlot), ct).ConfigureAwait(false);
-                if (cred.IsFailure || cred.Value!.CredentialSlot == 0) break;
+                if (cred.IsFailure) break;
+                if (cred.Value!.CredentialSlot == 0)
+                {
+                    // The node reports slot 0 when the user has no credentials.
+                    reachedEndOfList = true;
+                    break;
+                }
+                last = (cred.Value.CredentialType, cred.Value.CredentialSlot);
+                reported.Add(last);
                 nextType = cred.Value.NextCredentialType ?? UserCredentialType.None;
                 nextSlot = cred.Value.NextCredentialSlot ?? 0;
+                if (nextType == UserCredentialType.None && nextSlot == 0) reachedEndOfList = true;
             } while (nextType != UserCredentialType.None || nextSlot != 0);
+
+            // Credentials after the last reported one are only purged when the walk reached the end.
+            foreach (var key in storedCredentials)
+            {
+                if (reported.Contains(key) || (!reachedEndOfList && key.CompareTo(last) > 0)) continue;
+                PurgeCredential(ctx, userId, key.Type, key.Slot);
+            }
+            return reachedEndOfList;
         }
     }
 }
@@ -1045,9 +1140,8 @@ public sealed class UserCredentialUserReport(UserCredentialUserReportType report
 
     /// <inheritdoc/>
     /// <remarks>
-    /// Deletions are reported as null values. zwave-js also removes the deleted user's credentials (found by their
-    /// stored owner) and, for "delete all", every cached user and credential; that needs a value store lookup the
-    /// framework does not offer here.
+    /// Deletions are reported as null values. Without stored values the credentials of a deleted user are not known; see
+    /// <see cref="GetValues(Func{ValueId, object?})"/>.
     /// </remarks>
     public override IEnumerable<ValueUpdate> GetValues()
     {
@@ -1056,7 +1150,7 @@ public sealed class UserCredentialUserReport(UserCredentialUserReportType report
             if (reportType == UserCredentialUserReportType.UserDeleted) yield return new(Value("allUsersChecksum"), null);
             yield break;
         }
-        if (reportType is UserCredentialUserReportType.UserDeleted or UserCredentialUserReportType.UserModifyRejectedLocationEmpty)
+        if (IsGone)
         {
             foreach (var id in UserCredentialCc.UserValueIds(userId, EndpointIndex)) yield return new(id, null);
             yield return new(Value("allUsersChecksum"), null);
@@ -1074,6 +1168,32 @@ public sealed class UserCredentialUserReport(UserCredentialUserReportType report
         yield return new(Value("userName", key), userName, meta);
         yield return new(Value("userModifierType", key), (int)modifierType);
         yield return new(Value("userModifierNodeId", key), (int)modifierNodeId);
+    }
+
+    // The user does not exist (any more): deleted, a modify hit an empty location, or a User Get was answered with
+    // modifier type "does not exist".
+    private bool IsGone => reportType is UserCredentialUserReportType.UserDeleted or UserCredentialUserReportType.UserModifyRejectedLocationEmpty
+        || (reportType == UserCredentialUserReportType.ResponseToGet && modifierType == UserCredentialModifierType.DoesNotExist);
+
+    /// <summary>
+    /// The values as zwave-js <c>persistValues</c> stores them: a deleted user also loses its credentials, and "all users
+    /// deleted" clears every stored user and credential. Cleared values are null.
+    /// </summary>
+    /// <param name="storedValue">Reads a stored value of the node.</param>
+    public override IEnumerable<ValueUpdate> GetValues(Func<ValueId, object?> storedValue)
+    {
+        var deleteAll = userId == 0 && reportType == UserCredentialUserReportType.UserDeleted;
+        if (!deleteAll && (userId == 0 || !IsGone)) return GetValues();
+
+        var ep = EndpointIndex;
+        IEnumerable<int> users = deleteAll ? UserCredentialCc.StoredUsers(storedValue, ep) : [userId];
+        return Sg1.Clear(
+        [
+            .. users.SelectMany(u => UserCredentialCc.UserValueIds(u, ep)),
+            .. UserCredentialCc.StoredCredentials(storedValue, ep).Where(c => deleteAll || c.Owner == userId)
+                .SelectMany(c => UserCredentialCc.CredentialValueIds(c.Type, c.Slot, ep)),
+            Value("allUsersChecksum"),
+        ], storedValue);
     }
 
     internal static UserCredentialUserReport Parse(CcFrame frame, CcContext context)
@@ -1256,8 +1376,8 @@ public sealed class UserCredentialCredentialReport(UserCredentialCredentialRepor
 
     /// <inheritdoc/>
     /// <remarks>
-    /// Deletions are reported as null values. A wildcard delete (type None or slot 0) makes zwave-js remove every
-    /// matching cached credential, which needs a value store lookup the framework does not offer here.
+    /// Deletions are reported as null values. Without stored values the credentials of a wildcard delete (type None or
+    /// slot 0) are not known; see <see cref="GetValues(Func{ValueId, object?})"/>.
     /// </remarks>
     public override IEnumerable<ValueUpdate> GetValues()
     {
@@ -1268,6 +1388,13 @@ public sealed class UserCredentialCredentialReport(UserCredentialCredentialRepor
             yield break;
         }
         if (credentialType == UserCredentialType.None || credentialSlot == 0) yield break;
+        if (IsEmptySlot)
+        {
+            // With a user ID the report only says that this user has no credential there; another one may.
+            if (userId == 0)
+                foreach (var id in UserCredentialCc.CredentialValueIds(credentialType, credentialSlot, EndpointIndex)) yield return new(id, null);
+            yield break;
+        }
         var rejectionWithReadBack = reportType == UserCredentialCredentialReportType.CredentialAddRejectedLocationOccupied && credentialReadBack;
         if (reportType is not (UserCredentialCredentialReportType.ResponseToGet or UserCredentialCredentialReportType.CredentialAdded
             or UserCredentialCredentialReportType.CredentialModified) && !rejectionWithReadBack) yield break;
@@ -1278,6 +1405,33 @@ public sealed class UserCredentialCredentialReport(UserCredentialCredentialRepor
         yield return new(UserCredentialCc.CredentialOwner(credentialType, credentialSlot, ep), (int)userId);
         yield return new(UserCredentialCc.CredentialModifierType(credentialType, credentialSlot, ep), (int)modifierType);
         yield return new(UserCredentialCc.CredentialModifierNodeId(credentialType, credentialSlot, ep), (int)modifierNodeId);
+    }
+
+    // A Credential Get for an empty slot is answered with modifier type "does not exist".
+    private bool IsEmptySlot => _isResponseToGet && modifierType == UserCredentialModifierType.DoesNotExist;
+
+    /// <summary>
+    /// The values as zwave-js <c>persistValues</c> stores them: a wildcard delete clears every matching stored credential,
+    /// and an empty slot clears a credential stored for the same user. Cleared values are null.
+    /// </summary>
+    /// <param name="storedValue">Reads a stored value of the node.</param>
+    public override IEnumerable<ValueUpdate> GetValues(Func<ValueId, object?> storedValue)
+    {
+        var ep = EndpointIndex;
+        var single = credentialType != UserCredentialType.None && credentialSlot != 0;
+        if (reportType is UserCredentialCredentialReportType.CredentialDeleted or UserCredentialCredentialReportType.CredentialModifyRejectedLocationEmpty)
+        {
+            return Sg1.Clear(single
+                ? UserCredentialCc.CredentialValueIds(credentialType, credentialSlot, ep)
+                : [.. UserCredentialCc.StoredCredentials(storedValue, ep)
+                    .Where(c => (userId == 0 || c.Owner == userId) && (credentialType == UserCredentialType.None || c.Type == credentialType))
+                    .SelectMany(c => UserCredentialCc.CredentialValueIds(c.Type, c.Slot, ep))], storedValue);
+        }
+        if (!single || !IsEmptySlot) return GetValues();
+        var owner = UserCredentialCc.AsInt(storedValue(UserCredentialCc.CredentialOwner(credentialType, credentialSlot, ep)));
+        return userId == 0 || owner == userId
+            ? Sg1.Clear(UserCredentialCc.CredentialValueIds(credentialType, credentialSlot, ep), storedValue)
+            : [];
     }
 
     internal static UserCredentialCredentialReport Parse(CcFrame frame, CcContext context)

@@ -40,6 +40,8 @@ public static class MultilevelSwitchCc
     public static ValueId DurationValue(byte endpoint = 0) => new(CommandClasses.MultilevelSwitch, endpoint, "duration");
     /// <summary>"restorePrevious" (write-only: sets the target to 0xFF).</summary>
     public static ValueId RestorePrevious(byte endpoint = 0) => new(CommandClasses.MultilevelSwitch, endpoint, "restorePrevious");
+    /// <summary>"event" (stateless): the level of a Set the node sent to the controller.</summary>
+    public static ValueId EventValue(byte endpoint = 0) => new(CommandClasses.MultilevelSwitch, endpoint, "event");
     /// <summary>"switchType" (internal).</summary>
     public static ValueId SwitchTypeValue(byte endpoint = 0) => new(CommandClasses.MultilevelSwitch, endpoint, "switchType");
 
@@ -73,6 +75,18 @@ public static class MultilevelSwitchCc
         _ => ("Down", "Up"),
     };
 
+    /// <summary>Metadata of "currentValue".</summary>
+    public static ValueMetadata CurrentValueMetadata { get; } = ValueMetadata.ReadOnlyNumber("Current value", 0, 99);
+
+    /// <summary>Metadata of "targetValue".</summary>
+    public static ValueMetadata TargetValueMetadata { get; } = ValueMetadata.Number("Target value", 0, 99);
+
+    /// <summary>Metadata of "restorePrevious".</summary>
+    public static ValueMetadata RestorePreviousMetadata { get; } = ValueMetadata.WriteOnly(ValueKind.Boolean, "Restore previous value") with
+    {
+        States = new Dictionary<long, string> { [1] = "Restore" },
+    };
+
     /// <summary>The definition.</summary>
     public static CcDefinition Definition { get; } = new(CommandClasses.MultilevelSwitch, 4, new Dictionary<byte, CcParser>
     {
@@ -101,7 +115,7 @@ public static class MultilevelSwitchCc
             value = 255;
         }
         if (property == "targetValue")
-            return new MultilevelSwitchSet((byte)Cch.ToInt(value), options.TransitionDuration);
+            return new MultilevelSwitchSet(Group1Helpers.ToByte(value), options.TransitionDuration);
         var index = Array.IndexOf(LevelChangePropertyArray, property);
         if (index < 0) return null;
         if (!Cch.ToBool(value)) return new MultilevelSwitchStopLevelChange();
@@ -115,6 +129,10 @@ public static class MultilevelSwitchCc
         public async Task<Result> InterviewAsync(ICcInterviewContext ctx, CancellationToken ct)
         {
             ctx.Log($"Interviewing {ctx.CommandClass}...");
+            // Reports before version 4 have no target, but the level can still be set (zwave-js creates these values automatically).
+            ctx.SetMetadata(CurrentValue(ctx.EndpointIndex), CurrentValueMetadata);
+            ctx.SetMetadata(TargetValue(ctx.EndpointIndex), TargetValueMetadata);
+            ctx.SetMetadata(RestorePrevious(ctx.EndpointIndex), RestorePreviousMetadata);
             if (ctx.Version >= 3)
             {
                 ctx.Log("requesting switch type...");
@@ -196,15 +214,27 @@ public sealed class MultilevelSwitchSet(byte targetValue, Duration? duration = n
     public override byte Command => MultilevelSwitchCc.Set;
 
     /// <inheritdoc/>
-    protected override void WritePayload(PayloadWriter writer, CcContext context) =>
+    protected override void WritePayload(PayloadWriter writer, CcContext context)
+    {
         // zwave-js always sends the duration byte (only a device-config compat flag removes it for v1).
-        writer.Byte(targetValue).Byte((duration ?? global::CL.ZWave.Cc.Duration.Default).Encode());
+        writer.Byte(targetValue);
+        if (!context.LeavesOut(this, 2)) writer.Byte((duration ?? global::CL.ZWave.Cc.Duration.Default).Encode());
+    }
+
+    /// <inheritdoc/>
+    /// <remarks>A node that sends a Set does not report its own level, so it is an event (zwave-js <c>handleMultilevelSwitchCommand</c>).</remarks>
+    public override IEnumerable<ValueUpdate> GetValues()
+    {
+        yield return new ValueUpdate(Value("event"), (int)targetValue,
+            ValueMetadata.ReadOnlyNumber("Event value", 0, 255) with { Stateless = true }, IsEvent: true);
+    }
 
     internal static MultilevelSwitchSet Parse(CcFrame frame, CcContext context)
     {
         var r = frame.Reader();
         var target = r.ReadByte();
-        return new MultilevelSwitchSet(target, r.TryReadByte() is { } d ? global::CL.ZWave.Cc.Duration.ParseReport(d) : null);
+        // 0xFF is the device default, the same as no duration.
+        return new MultilevelSwitchSet(target, r.TryReadByte() is { } d and not 0xFF ? global::CL.ZWave.Cc.Duration.ParseReport(d) : null);
     }
 }
 
@@ -226,6 +256,10 @@ public sealed class MultilevelSwitchGet : CcGet<MultilevelSwitchReport>
 public sealed class MultilevelSwitchReport(int? currentValue, int? targetValue = null, Duration? duration = null, bool hasTarget = false)
     : CommandClass
 {
+    // Reserved bytes are not a level: the stored value stays as it is (zwave-js parseMaybeNumber yields undefined).
+    private bool _currentIsReserved;
+    private bool _targetIsReserved;
+
     /// <summary>Current level.</summary>
     public int? CurrentValue => currentValue;
 
@@ -252,23 +286,48 @@ public sealed class MultilevelSwitchReport(int? currentValue, int? targetValue =
     /// <inheritdoc/>
     public override IEnumerable<ValueUpdate> GetValues()
     {
-        // zwave-js also mirrors these values to Window Covering CC when that CC is supported; that needs the value DB and is not done here.
-        yield return new ValueUpdate(Value("currentValue"), currentValue, ValueMetadata.ReadOnlyNumber("Current value", 0, 99));
-        if (HasTarget)
+        if (!_currentIsReserved) yield return new ValueUpdate(Value("currentValue"), currentValue, MultilevelSwitchCc.CurrentValueMetadata);
+        if (!HasTarget) yield break;
+        if (!_targetIsReserved) yield return new ValueUpdate(Value("targetValue"), targetValue, MultilevelSwitchCc.TargetValueMetadata);
+        yield return new ValueUpdate(Value("duration"), duration, new ValueMetadata { Kind = ValueKind.Duration, Label = "Remaining duration" });
+    }
+
+    /// <summary>
+    /// The values, with access to stored values (zwave-js <c>persistValues</c>): on an endpoint with Window Covering CC the
+    /// report describes the covering, so it is stored as the values of its first parameter that has a position (or its
+    /// first parameter) instead.
+    /// </summary>
+    /// <param name="storedValue">Reads a stored value of the node.</param>
+    public override IEnumerable<ValueUpdate> GetValues(Func<ValueId, object?> storedValue)
+    {
+        ArgumentNullException.ThrowIfNull(storedValue);
+        if (Group1Helpers.IntList(storedValue(Specialized.WindowCoveringCc.SupportedParameters(EndpointIndex))) is not { Count: > 0 } parameters)
+            return GetValues();
+        // Odd parameters support a position.
+        var parameter = parameters.Where(p => p % 2 == 1).Cast<int?>().FirstOrDefault() ?? parameters[0];
+        return GetValues().Select(v => new ValueUpdate(v.Id.Property switch
         {
-            yield return new ValueUpdate(Value("targetValue"), targetValue, ValueMetadata.Number("Target value", 0, 99));
-            yield return new ValueUpdate(Value("duration"), duration, new ValueMetadata { Kind = ValueKind.Duration, Label = "Remaining duration" });
-        }
+            "currentValue" => Specialized.WindowCoveringCc.CurrentValue(parameter, EndpointIndex),
+            "targetValue" => Specialized.WindowCoveringCc.TargetValue(parameter, EndpointIndex),
+            _ => Specialized.WindowCoveringCc.DurationValue(parameter, EndpointIndex),
+        }, v.Value));
     }
 
     internal static MultilevelSwitchReport Parse(CcFrame frame, CcContext context)
     {
         var r = frame.Reader();
-        var current = CcEncoding.ParseLevel(r.ReadByte()) as int?;
-        if (r.Remaining >= 2)
-            return new MultilevelSwitchReport(current, CcEncoding.ParseLevel(r.ReadByte()) as int?,
-                global::CL.ZWave.Cc.Duration.ParseReport(r.ReadByte()), true);
-        return new MultilevelSwitchReport(current);
+        var current = r.ReadByte();
+        if (r.Remaining < 2)
+            return new MultilevelSwitchReport(CcEncoding.ParseLevel(current) as int?) { _currentIsReserved = IsReserved(current) };
+        var target = r.ReadByte();
+        return new MultilevelSwitchReport(CcEncoding.ParseLevel(current) as int?, CcEncoding.ParseLevel(target) as int?,
+            global::CL.ZWave.Cc.Duration.ParseReport(r.ReadByte()), true)
+        {
+            _currentIsReserved = IsReserved(current),
+            _targetIsReserved = IsReserved(target),
+        };
+
+        static bool IsReserved(byte b) => b is > 99 and < 0xFE;
     }
 }
 
@@ -299,10 +358,11 @@ public sealed class MultilevelSwitchStartLevelChange(LevelChangeDirection direct
     public override byte Command => MultilevelSwitchCc.StartLevelChange;
 
     /// <inheritdoc/>
-    protected override void WritePayload(PayloadWriter writer, CcContext context) =>
-        writer.Byte((byte)(((byte)direction << 6) | (ignoreStartLevel ? 0b0010_0000 : 0)))
-            .Byte(startLevel)
-            .Byte((duration ?? global::CL.ZWave.Cc.Duration.Default).Encode());
+    protected override void WritePayload(PayloadWriter writer, CcContext context)
+    {
+        writer.Byte((byte)(((byte)direction << 6) | (ignoreStartLevel ? 0b0010_0000 : 0))).Byte(startLevel);
+        if (!context.LeavesOut(this, 2)) writer.Byte((duration ?? global::CL.ZWave.Cc.Duration.Default).Encode());
+    }
 
     internal static MultilevelSwitchStartLevelChange Parse(CcFrame frame, CcContext context)
     {

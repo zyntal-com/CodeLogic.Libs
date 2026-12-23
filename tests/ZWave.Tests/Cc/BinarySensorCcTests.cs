@@ -101,4 +101,16 @@ public class BinarySensorCcTests
         var timeout = new Group1InterviewContext(CommandClasses.BinarySensor, 2, _ => null);
         Assert.True(timeout.Interview().IsFailure);
     }
+
+    [Fact]
+    public void Basic_values_map_to_a_sensor_type_the_endpoint_has()
+    {
+        Assert.Equal(BinarySensorCc.State(0xFF, 1), BinarySensorCc.MapBasic(1, 255, _ => false).Id);
+        HashSet<ValueId> known = [BinarySensorCc.State(0x0C, 1), BinarySensorCc.State(0x08, 1)];
+        var mapped = BinarySensorCc.MapBasic(1, 255, known.Contains);
+        Assert.Equal(BinarySensorCc.State(0x08, 1), mapped.Id); // the lowest type
+        Assert.Equal(true, mapped.Value);
+        known.Add(BinarySensorCc.State(0xFF, 1));
+        Assert.Equal(BinarySensorCc.State(0xFF, 1), BinarySensorCc.MapBasic(1, 0, known.Contains).Id);
+    }
 }

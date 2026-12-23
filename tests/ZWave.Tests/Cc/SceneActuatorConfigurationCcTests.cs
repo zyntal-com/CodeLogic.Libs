@@ -88,4 +88,24 @@ public class SceneActuatorConfigurationCcTests
         Assert.Equal("Dimming duration (255)", ctx.Metadata[SceneActuatorConfigurationCc.DimmingDuration(255)].Label);
         Assert.Empty(ctx.Sent);
     }
+
+    [Fact]
+    public void Level_and_duration_are_set_together_with_the_stored_other_one()
+    {
+        var options = new ValueSetOptions
+        {
+            StoredValues = new Dictionary<ValueId, object?>
+            {
+                [SceneActuatorConfigurationCc.Level(4, 1)] = 50,
+                [SceneActuatorConfigurationCc.DimmingDuration(4, 1)] = Duration.FromTime(TimeSpan.FromSeconds(7)),
+                [SceneActuatorConfigurationCc.DimmingDuration(5, 1)] = Duration.Unknown,
+            },
+        };
+        Assert.Equal("2C0104078063", CcTest.Hex(Def.SetValue!(SceneActuatorConfigurationCc.Level(4, 1), 99, options)!));
+        Assert.Equal("2C0104058032", CcTest.Hex(Def.SetValue(SceneActuatorConfigurationCc.DimmingDuration(4, 1), "5s", options)!));
+        Assert.Equal("2C0104028063", CcTest.Hex(Def.SetValue(SceneActuatorConfigurationCc.Level(4, 1), 99,
+            options with { TransitionDuration = Duration.FromTime(TimeSpan.FromSeconds(2)) })!));
+        Assert.Equal("2C0105008063", CcTest.Hex(Def.SetValue(SceneActuatorConfigurationCc.Level(5, 1), 99, options)!)); // unknown cannot be set
+        Assert.Throws<ArgumentException>(() => Def.PollValue!(SceneActuatorConfigurationCc.Level(0)));
+    }
 }

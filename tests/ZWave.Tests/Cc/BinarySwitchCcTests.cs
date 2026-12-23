@@ -6,12 +6,12 @@ namespace ZWave.Tests.Cc;
 public class BinarySwitchCcTests
 {
     [Fact]
-    public void Set_adds_the_duration_only_from_version_2()
+    public void Set_always_sends_the_duration()
     {
         var set = new BinarySwitchSet(true, Duration.FromTime(TimeSpan.FromSeconds(5)));
-        Assert.Equal("2501FF", CcTest.Hex(set, version: 1));
+        Assert.Equal("2501FF05", CcTest.Hex(set, version: 1));
         Assert.Equal("2501FF05", CcTest.Hex(set, version: 2));
-        Assert.Equal("250100", CcTest.Hex(new BinarySwitchSet(false)));
+        Assert.Equal("250100FF", CcTest.Hex(new BinarySwitchSet(false))); // zwave-js: the default duration is 0xFF
     }
 
     [Fact]
@@ -65,4 +65,36 @@ public class BinarySwitchCcTests
     [InlineData(60 * 200, (byte)0xFE)]
     public void Duration_encoding(int seconds, byte expected) =>
         Assert.Equal(expected, Duration.FromTime(TimeSpan.FromSeconds(seconds)).Encode());
+
+    [Fact]
+    public void Report_with_an_unknown_target_keeps_the_duration()
+    {
+        var report = CcTest.Parse<BinarySwitchReport>("2503FFFE05");
+        Assert.True(report.HasTarget);
+        Assert.Null(report.TargetValue);
+        var values = CcTest.Values(report);
+        Assert.Null(values[BinarySwitchCc.TargetValue()]);
+        Assert.Equal(Duration.FromTime(TimeSpan.FromSeconds(5)), values[BinarySwitchCc.DurationValue()]);
+        Assert.Equal("2503FFFE05", CcTest.Hex(report));
+        Assert.Equal("2503FF0000", CcTest.Hex(new BinarySwitchReport(true, false))); // no duration: 0
+    }
+
+    [Fact]
+    public void Reserved_values_do_not_replace_the_stored_state()
+    {
+        Assert.Empty(CcTest.Parse<BinarySwitchReport>("250342").GetValues());
+        Assert.Equal([BinarySwitchCc.CurrentValue(), BinarySwitchCc.DurationValue()],
+            CcTest.Parse<BinarySwitchReport>("2503FF4200").GetValues().Select(v => v.Id));
+        Assert.Null(Assert.Single(CcTest.Parse<BinarySwitchReport>("2503FE").GetValues()).Value); // 0xFE is "unknown"
+    }
+
+    [Fact]
+    public void Interview_makes_the_target_of_a_version_1_switch_known()
+    {
+        var ctx = new Group1InterviewContext(CL.ZWave.Core.CommandClasses.BinarySwitch, 1, _ => CcTest.Parse<BinarySwitchReport>("2503FF"));
+        Assert.True(ctx.Interview().IsSuccess);
+        Assert.Equal(true, ctx.Values[BinarySwitchCc.CurrentValue()]);
+        Assert.True(ctx.Metadata[BinarySwitchCc.TargetValue()].Writeable);
+        Assert.False(ctx.Values.ContainsKey(BinarySwitchCc.TargetValue()));
+    }
 }

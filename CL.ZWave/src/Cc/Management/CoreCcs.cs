@@ -1,4 +1,5 @@
 using System.Text;
+using CL.ZWave.Cc.Application;
 using CL.ZWave.Core;
 using CL.ZWave.Serial.Api.Capability;
 using CodeLogic.Core.Results;
@@ -62,7 +63,7 @@ public static class BasicCc
         Interviewer = new BasicInterviewer(),
         SetValue = (id, value, _) => id.Property switch
         {
-            "targetValue" => new BasicSet((byte)Math.Clamp(Cch.ToInt(value), 0, 99)),
+            "targetValue" => new BasicSet((byte)Math.Clamp(Cch.ToInt(value), 0, 255)),
             "restorePrevious" => new BasicSet(0xFF),
             _ => null,
         },
@@ -70,18 +71,31 @@ public static class BasicCc
         CurrentValueFor = id => id.Property == "targetValue" ? CurrentValue(id.Endpoint) : null,
     };
 
+    internal static ValueMetadata TargetValueMetadata { get; } = ValueMetadata.Number("Target value", 0, 255);
+
+    private static ValueMetadata RestorePreviousMetadata { get; } = ValueMetadata.WriteOnly(ValueKind.Boolean, "Restore previous value") with
+    {
+        States = new Dictionary<long, string> { [1] = "Restore" },
+    };
+
     private sealed class BasicInterviewer : ICcInterviewer
     {
         public async Task<Result> InterviewAsync(ICcInterviewContext ctx, CancellationToken ct)
         {
+            // Assume that Basic CC is supported (it is never in the NIF), so its values are handled correctly.
+            ctx.SetSupported(CommandClasses.Basic, true);
             ctx.Log("querying Basic CC state...");
             var resp = await ctx.GetAsync(new BasicGet(), ct).ConfigureAwait(false);
-            if (resp.IsFailure)
+            if (resp.IsFailure || resp.Value!.CurrentValue is null)
             {
                 // SDS14223: no Basic Report means Basic CC is not supported.
                 ctx.Log("No response to Basic Get command, assuming Basic CC is unsupported...");
                 ctx.SetSupported(CommandClasses.Basic, false);
+                return Result.Success();
             }
+            // The writeable values exist on every version, also when the report does not carry them.
+            ctx.SetMetadata(TargetValue(ctx.EndpointIndex), TargetValueMetadata);
+            ctx.SetMetadata(RestorePrevious(ctx.EndpointIndex), RestorePreviousMetadata);
             return Result.Success();
         }
 
@@ -150,16 +164,18 @@ public sealed class BasicReport(int? currentValue, int? targetValue = null, Dura
     /// <inheritdoc/>
     protected override void WritePayload(PayloadWriter writer, CcContext context)
     {
-        writer.Byte((byte)(currentValue ?? 0xFE));
-        if (targetValue is { } t && duration is { } d) writer.Byte((byte)t).Byte(d.Encode());
+        // Always all three fields, unknown when not given: version 1 nodes ignore what they do not know.
+        writer.Byte((byte)(currentValue ?? 0xFE)).Byte((byte)(targetValue ?? 0xFE))
+            .Byte((duration ?? global::CL.ZWave.Cc.Duration.Unknown).Encode());
     }
 
     /// <inheritdoc/>
     public override IEnumerable<ValueUpdate> GetValues()
     {
         yield return new ValueUpdate(Value("currentValue"), currentValue, ValueMetadata.ReadOnlyNumber("Current value", 0, 99));
-        if (targetValue is not null)
-            yield return new ValueUpdate(Value("targetValue"), targetValue, ValueMetadata.Number("Target value", 0, 255));
+        // A version 2 report (with a duration) can also say that the target is unknown.
+        if (targetValue is not null || duration is not null)
+            yield return new ValueUpdate(Value("targetValue"), targetValue, BasicCc.TargetValueMetadata);
         if (duration is not null)
             yield return new ValueUpdate(Value("duration"), duration, new ValueMetadata { Kind = ValueKind.Duration, Label = "Remaining duration" });
     }
@@ -167,7 +183,9 @@ public sealed class BasicReport(int? currentValue, int? targetValue = null, Dura
     internal static BasicReport Parse(CcFrame frame, CcContext context)
     {
         var r = frame.Reader();
-        var current = CcEncoding.ParseLevel(r.ReadByte()) as int?;
+        var level = r.ReadByte();
+        if (level is > 99 and < 0xFE) throw new ArgumentException($"Invalid Basic value {level}.");
+        var current = CcEncoding.ParseLevel(level) as int?;
         if (r.Remaining >= 2)
             return new BasicReport(current, CcEncoding.ParseLevel(r.ReadByte()) as int?, global::CL.ZWave.Cc.Duration.ParseReport(r.ReadByte()));
         return new BasicReport(current);
@@ -264,6 +282,13 @@ public static class VersionCc
                 if (ctx.EndpointIndex > 0 && ctx.CcContext.GetSupportedVersion(ctx.NodeId, 0, cc) > 0) continue;
                 toQuery.Add(cc);
             }
+            // CCs the node only controls have a version too (they stay controlled).
+            foreach (var cc in CcRegistry.Definitions.Select(d => d.CommandClass).Where(c => ctx.Controls(c) && !ctx.Supports(c)).Order())
+            {
+                if (cc is CommandClasses.Version or CommandClasses.Basic) continue;
+                if (ctx.EndpointIndex > 0 && ctx.CcContext.GetSupportedVersion(ctx.NodeId, 0, cc) > 0) continue;
+                toQuery.Add(cc);
+            }
             foreach (var cc in toQuery) await QueryCcVersionAsync(ctx, cc, ct).ConfigureAwait(false);
 
             // Capabilities (root only, version 3).
@@ -291,13 +316,14 @@ public static class VersionCc
         {
             var what = ctx.EndpointIndex == 0 ? "node" : "endpoint";
             // Only query CCs we implement.
-            if (CcRegistry.ImplementedVersion(cc) == 0)
+            if ((CcRegistry.Get(cc, ctx.NodeId, ctx.CcContext)?.ImplementedVersion ?? 0) == 0)
             {
                 ctx.Log($"  skipping query for {cc} ({Hex(cc)}) because max implemented version is 0");
                 return null;
             }
             ctx.Log($"  querying the CC version for {cc}...");
-            var resp = await ctx.GetAsync(new VersionCommandClassGet(cc), ct).ConfigureAwait(false);
+            // The root device answers for the command classes of its endpoints too.
+            var resp = await (ctx.Root ?? ctx).GetAsync(new VersionCommandClassGet(cc), ct).ConfigureAwait(false);
             if (resp.IsFailure)
             {
                 ctx.Log($"CC version query for {cc} timed out - assuming the {what} supports version 1...");
@@ -381,12 +407,19 @@ public sealed class VersionReport(ZWaveLibraryType libraryType, string protocolV
         writer.Byte((byte)libraryType);
         WriteVersion(writer, protocolVersion);
         WriteVersion(writer, firmwareVersions[0]);
-        if (hardwareVersion is { } hw)
-        {
-            writer.Byte(hw).Byte((byte)(firmwareVersions.Count - 1));
-            foreach (var fw in firmwareVersions.Skip(1)) WriteVersion(writer, fw);
-        }
+        // The hardware version and the firmware count are always written (0 when not given), as zwave-js does.
+        writer.Byte(hardwareVersion ?? 0).Byte((byte)(firmwareVersions.Count - 1));
+        foreach (var fw in firmwareVersions.Skip(1)) WriteVersion(writer, fw);
     }
+
+    private static ValueMetadata LibraryTypeMetadata { get; } = ValueMetadata.ReadOnlyNumber("Library type") with
+    {
+        States = new Dictionary<long, string>
+        {
+            [0] = "Unknown", [1] = "Static Controller", [2] = "Controller", [3] = "Enhanced Slave", [4] = "Slave", [5] = "Installer",
+            [6] = "Routing Slave", [7] = "Bridge Controller", [8] = "Device under Test", [9] = "N/A", [10] = "AV Remote", [11] = "AV Device",
+        },
+    };
 
     private static void WriteVersion(PayloadWriter writer, string version)
     {
@@ -398,7 +431,7 @@ public sealed class VersionReport(ZWaveLibraryType libraryType, string protocolV
     /// <inheritdoc/>
     public override IEnumerable<ValueUpdate> GetValues()
     {
-        yield return new ValueUpdate(new(Cc, 0, "libraryType"), (int)libraryType, ValueMetadata.ReadOnlyNumber("Library type"));
+        yield return new ValueUpdate(new(Cc, 0, "libraryType"), (int)libraryType, LibraryTypeMetadata);
         yield return new ValueUpdate(new(Cc, 0, "protocolVersion"), protocolVersion, new ValueMetadata { Kind = ValueKind.String, Label = "Z-Wave protocol version" });
         yield return new ValueUpdate(new(Cc, 0, "firmwareVersions"), firmwareVersions, new ValueMetadata { Kind = ValueKind.Any, Label = "Z-Wave chip firmware versions" });
         if (hardwareVersion is not null)
@@ -543,6 +576,28 @@ public sealed class VersionZWaveSoftwareReport : CommandClass
 
     /// <inheritdoc/>
     public override byte Command => VersionCc.ZWaveSoftwareReport;
+
+    /// <inheritdoc/>
+    protected override void WritePayload(PayloadWriter writer, CcContext context)
+    {
+        WriteVersion(writer, SdkVersion);
+        WriteVersion(writer, ApplicationFrameworkApiVersion);
+        writer.UInt16(ApplicationFrameworkApiVersion is null ? (ushort)0 : ApplicationFrameworkBuildNumber ?? 0);
+        WriteVersion(writer, HostInterfaceVersion);
+        writer.UInt16(HostInterfaceVersion is null ? (ushort)0 : HostInterfaceBuildNumber ?? 0);
+        WriteVersion(writer, ZWaveProtocolVersion);
+        writer.UInt16(ZWaveProtocolVersion is null ? (ushort)0 : ZWaveProtocolBuildNumber ?? 0);
+        WriteVersion(writer, ApplicationVersion);
+        writer.UInt16(ApplicationVersion is null ? (ushort)0 : ApplicationBuildNumber ?? 0);
+    }
+
+    // "major[.minor[.patch]]", missing parts are 0; null (unused) is 0.0.0.
+    private static void WriteVersion(PayloadWriter writer, string? version)
+    {
+        var parts = version?.Split('.') ?? [];
+        for (var i = 0; i < 3; i++)
+            writer.Byte(i < parts.Length ? byte.Parse(parts[i], System.Globalization.CultureInfo.InvariantCulture) : (byte)0);
+    }
 
     /// <inheritdoc/>
     public override IEnumerable<ValueUpdate> GetValues()
@@ -721,11 +776,20 @@ public sealed class ManufacturerSpecificDeviceSpecificGet(DeviceIdType type) : C
 /// <param name="deviceId">The ID.</param>
 public sealed class ManufacturerSpecificDeviceSpecificReport(DeviceIdType type, string deviceId) : CommandClass
 {
+    /// <summary>Creates a report with a binary ID; <see cref="DeviceId"/> is its hex form.</summary>
+    /// <param name="type">Which ID.</param>
+    /// <param name="deviceId">The ID.</param>
+    public ManufacturerSpecificDeviceSpecificReport(DeviceIdType type, byte[] deviceId)
+        : this(type, "0x" + Convert.ToHexStringLower(deviceId)) => BinaryDeviceId = deviceId;
+
     /// <summary>Which ID.</summary>
     public DeviceIdType Type => type;
 
     /// <summary>The ID.</summary>
     public string DeviceId => deviceId;
+
+    /// <summary>The bytes of a binary ID; null when the ID is text.</summary>
+    public byte[]? BinaryDeviceId { get; }
 
     /// <inheritdoc/>
     public override CommandClasses Cc => CommandClasses.ManufacturerSpecific;
@@ -734,9 +798,18 @@ public sealed class ManufacturerSpecificDeviceSpecificReport(DeviceIdType type, 
     public override byte Command => ManufacturerSpecificCc.DeviceSpecificReport;
 
     /// <inheritdoc/>
+    protected override void WritePayload(PayloadWriter writer, CcContext context)
+    {
+        // Data format (0 UTF-8, 1 binary) and length share a byte; the length has 5 bits.
+        var data = BinaryDeviceId ?? Encoding.UTF8.GetBytes(deviceId);
+        var length = Math.Min(data.Length, 0x1F);
+        writer.Byte((byte)((byte)type & 0x07)).Byte((byte)((BinaryDeviceId is null ? 0 : 1 << 5) | length)).Bytes(data.AsSpan(0, length));
+    }
+
+    /// <inheritdoc/>
     public override IEnumerable<ValueUpdate> GetValues()
     {
-        var name = type switch { DeviceIdType.FactoryDefault => "Factory Default", DeviceIdType.SerialNumber => "Serial Number", _ => "Pseudo Random" };
+        var name = type.ToString();
         yield return new ValueUpdate(new(Cc, 0, "deviceId", name), deviceId, new ValueMetadata { Kind = ValueKind.String, Label = $"Device ID ({name})" });
     }
 
@@ -746,12 +819,14 @@ public sealed class ManufacturerSpecificDeviceSpecificReport(DeviceIdType type, 
         var type = (DeviceIdType)(r.ReadByte() & 0x07);
         var b = r.ReadByte();
         var format = b >> 5;
+        // Factory Default can be asked for, but the report names the actual type.
+        if (type is not (DeviceIdType.SerialNumber or DeviceIdType.PseudoRandom)) throw new ArgumentException($"Invalid device ID type {(byte)type}.");
         if (format > 1) throw new ArgumentException("Unknown device ID data format.");
+        if ((b & 0x1F) == 0) throw new ArgumentException("The device ID is empty.");
         var data = r.ReadBytes(b & 0x1F);
-        var text = format == 0
-            ? new string([.. Encoding.UTF8.GetString(data).Where(c => !char.IsControl(c))])
-            : "0x" + Convert.ToHexStringLower(data);
-        return new ManufacturerSpecificDeviceSpecificReport(type, text);
+        return format == 0
+            ? new ManufacturerSpecificDeviceSpecificReport(type, Group1Helpers.StripControlCharacters(Encoding.UTF8.GetString(data)))
+            : new ManufacturerSpecificDeviceSpecificReport(type, data.ToArray());
     }
 }
 
@@ -865,9 +940,14 @@ public static class ApplicationStatusCc
         [Busy] = (f, _) =>
         {
             var r = f.Reader();
-            return new ApplicationBusy((ApplicationStatusKind)r.ReadByte(), r.ReadByte());
+            var status = (ApplicationStatusKind)r.ReadByte();
+            // The wait time only means something for "try again in N seconds"; some nodes leave it out otherwise.
+            return new ApplicationBusy(status, status == ApplicationStatusKind.TryAgainInWaitTime ? r.TryReadByte() ?? 0 : (byte)0);
         },
-        [RejectedRequest] = (f, _) => new ApplicationRejectedRequest(f.Reader().ReadByte()),
+        // The status field MUST be 0.
+        [RejectedRequest] = (f, _) => f.Reader().ReadByte() is var status and 0
+            ? new ApplicationRejectedRequest(status)
+            : throw new ArgumentException("Invalid status in Application Rejected Request."),
     });
 }
 
@@ -878,7 +958,7 @@ public sealed class ApplicationBusy(ApplicationStatusKind status, byte waitTime)
 {
     /// <summary>What to do.</summary>
     public ApplicationStatusKind Status => status;
-    /// <summary>Seconds to wait.</summary>
+    /// <summary>Seconds to wait (0 when not given).</summary>
     public byte WaitTime => waitTime;
 
     /// <inheritdoc/>
@@ -918,7 +998,13 @@ public static class DeviceResetLocallyCc
 
     /// <summary>The definition.</summary>
     public static CcDefinition Definition { get; } = new(CommandClasses.DeviceResetLocally, 1,
-        new Dictionary<byte, CcParser> { [Notification] = (_, _) => new DeviceResetLocallyNotification() });
+        new Dictionary<byte, CcParser>
+        {
+            // It has no payload; anything else may be a damaged frame, which must not remove the node.
+            [Notification] = (f, _) => f.Payload.IsEmpty
+                ? new DeviceResetLocallyNotification()
+                : throw new ArgumentException("Device Reset Locally Notification must not have a payload."),
+        });
 }
 
 /// <summary>The node was reset to factory defaults and left the network.</summary>
