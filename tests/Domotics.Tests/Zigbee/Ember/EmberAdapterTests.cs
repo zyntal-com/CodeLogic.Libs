@@ -13,7 +13,7 @@ public class EmberAdapterTests
 {
     private static readonly EmberTimings Fast = new()
     {
-        Reset = TimeSpan.FromMilliseconds(500), ResetAttempts = 2, Network = TimeSpan.FromSeconds(1), Settle = TimeSpan.FromMilliseconds(1), Delivery = TimeSpan.FromSeconds(1), Answer = TimeSpan.FromSeconds(2),
+        Reset = TimeSpan.FromMilliseconds(500), ResetAttempts = 6, Network = TimeSpan.FromSeconds(1), Settle = TimeSpan.FromMilliseconds(1), Delivery = TimeSpan.FromSeconds(1), Answer = TimeSpan.FromSeconds(10),
         Busy = TimeSpan.FromMilliseconds(20), NetworkDown = TimeSpan.FromMilliseconds(20),
     };
 

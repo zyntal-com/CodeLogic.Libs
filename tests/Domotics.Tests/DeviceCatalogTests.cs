@@ -8,12 +8,12 @@ using static Domotics.Tests.DeviceHandlerTests;
 
 namespace Domotics.Tests;
 
-/// <summary>Every product of CL.Domotics.Devices: over two thousand, most of them made from the zwave-js database.</summary>
+/// <summary>Every Z-Wave product of CL.Domotics.Devices: over two thousand, most of them made from the zwave-js database.</summary>
 public class DeviceCatalogTests
 {
     private static readonly Lazy<IReadOnlyList<Device>> All = new(() => [.. Entries.Select(e => e.Create())]);
 
-    private static IReadOnlyList<DeviceEntry> Entries => CL.Domotics.Devices.Catalog.All;
+    private static IReadOnlyList<DeviceEntry> Entries { get; } = [.. CL.Domotics.Devices.Catalog.All.Where(e => e.Speaks(ProtocolNames.ZWave))];
 
     /// <summary>One of each, without a node.</summary>
     public static IReadOnlyList<Device> Devices => All.Value;

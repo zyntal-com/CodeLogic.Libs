@@ -12,4 +12,14 @@ internal static class Sources
         Version = ZWaveJsVersion, File = file, License = "MIT",
         Url = $"https://github.com/zwave-js/zwave-js/blob/v{ZWaveJsVersion}/packages/config/config/devices/{file}",
     };
+
+    private const string ZigbeeHerdsmanVersion = "26.146.0";
+
+    /// <summary>A file of zigbee-herdsman-converters, the devices of Zigbee2MQTT.</summary>
+    /// <param name="file">The file, e.g. <c>ikea.ts</c>.</param>
+    public static DeviceSource ZigbeeHerdsman(string file) => new("zigbee-herdsman-converters")
+    {
+        Version = ZigbeeHerdsmanVersion, File = file, License = "MIT",
+        Url = $"https://github.com/Koenkk/zigbee-herdsman-converters/blob/v{ZigbeeHerdsmanVersion}/src/devices/{file}",
+    };
 }

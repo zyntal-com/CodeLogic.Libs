@@ -2,7 +2,8 @@
 //
 //   dotnet run CL.Domotics.Devices/tools/Generate.cs -- <folder of zwave-js> [--only 0x010f/fgs-223.json,...] [--out <folder>]
 //
-// Output: src/<Manufacturer>/<Device>/<Device>.g.cs, a list per manufacturer, and Catalog.g.cs and Vendors.g.cs for all of them. Files ending in
+// Output: src/<Manufacturer>/<Device>/<Device>.g.cs, a list per manufacturer, and Catalog.g.cs and Vendors.g.cs for all of them. The Zigbee products are made by the
+// tools in zigbee/, and are left alone; they are in the same lists. Files ending in
 // .g.cs are replaced every time. Never edit them; instead:
 // - add to a product in files of your own next to it: they are parts of the same classes, with "partial void Customize()" for the settings and the
 //   Z-Wave part, or a class for a part that it does not have yet (functions, guides, setup);
@@ -119,12 +120,6 @@ internal sealed partial class Generator(string zwaveJs, string output, string to
             foreach (var brand in brands.Keys.Where(b => own.All(o => o.Brand != b) && devices.All(d => d.Brand != b)).ToList()) brands.Remove(brand);
         }
         foreach (var d in devices) written[Path.Combine(output, d.Brand, d.Class, d.Class + ".g.cs")] = Device(d);
-        foreach (var brand in brands.Values.Distinct().Order(StringComparer.Ordinal))
-        {
-            var entries = own.Where(o => o.Brand == brand).Select(o => o.Class).Concat(devices.Where(d => d.Brand == brand).Select(d => d.Class)).Order(StringComparer.Ordinal).ToList();
-            if (entries.Count > 0) written[Path.Combine(output, brand, brand + "Devices.g.cs")] = Brand(brand, entries, devices.FirstOrDefault(d => d.Brand == brand)?.Manufacturer ?? brand);
-        }
-        written[Path.Combine(output, "Catalog.g.cs")] = All([.. brands.Values.Distinct().Order(StringComparer.Ordinal)]);
         written[Path.Combine(output, "Vendors.g.cs")] = VendorList();
 
         if (_problems.Count > 0)
@@ -133,7 +128,7 @@ internal sealed partial class Generator(string zwaveJs, string output, string to
             Console.Error.WriteLine($"{_problems.Distinct().Count()} problems; nothing was written.");
             return 1;
         }
-        foreach (var old in only is not null || !Directory.Exists(output) ? [] : Directory.EnumerateFiles(output, "*.g.cs", SearchOption.AllDirectories).Where(f => !written.ContainsKey(f)).ToList())
+        foreach (var old in only is not null || !Directory.Exists(output) ? [] : Directory.EnumerateFiles(output, "*.g.cs", SearchOption.AllDirectories).Where(f => !written.ContainsKey(f) && !IsShared(f)).ToList())
         {
             File.Delete(old);
             for (var dir = Path.GetDirectoryName(old)!; dir != output && !Directory.EnumerateFileSystemEntries(dir).Any(); dir = Path.GetDirectoryName(dir)!) Directory.Delete(dir);
@@ -146,9 +141,34 @@ internal sealed partial class Generator(string zwaveJs, string output, string to
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
             File.WriteAllText(path, lines);
         }
+        WriteLists();
         Console.WriteLine($"zwave-js {_version}: {devices.Count} classes of {brands.Values.Distinct().Count()} brands, and {own.Count} written by hand");
         foreach (var (what, n) in _counts) Console.WriteLine($"  {n,6}  {what}");
         return 0;
+    }
+
+    // Files of the products of other protocols, and the lists of all of them.
+    private static bool IsShared(string file) => file.EndsWith(".zigbee.g.cs", StringComparison.Ordinal) || file.EndsWith("Devices.g.cs", StringComparison.Ordinal) || Path.GetFileName(file) == "Catalog.g.cs";
+
+    // The lists have the products of every protocol, so they are made from the files that are there. zigbee/lists.cjs writes the same.
+    private void WriteLists()
+    {
+        void Save(string path, string text)
+        {
+            var lines = text.Replace("\r\n", "\n");
+            if (!File.Exists(path) || File.ReadAllText(path).Replace("\r\n", "\n") != lines) File.WriteAllText(path, lines);
+        }
+        var brands = new List<string>();
+        foreach (var brand in Directory.GetDirectories(output).Select(d => Path.GetFileName(d)).Order(StringComparer.Ordinal))
+        {
+            var classes = Directory.GetDirectories(Path.Combine(output, brand)).Where(d => Directory.EnumerateFiles(d, "*.cs").Any(f => File.ReadAllText(f).Contains("DeviceEntry Entry {", StringComparison.Ordinal)))
+                .Select(d => Path.GetFileName(d)).Order(StringComparer.Ordinal).ToList();
+            var list = Path.Combine(output, brand, brand + "Devices.g.cs");
+            if (classes.Count == 0) { File.Delete(list); continue; }
+            brands.Add(brand);
+            Save(list, Brand(brand, classes));
+        }
+        Save(Path.Combine(output, "Catalog.g.cs"), All(brands));
     }
 
     private sealed record Entry(string Brand, string Manufacturer, string File, string Source, JsonObject Json, List<(int, int, int)> Ids)
@@ -717,12 +737,12 @@ internal sealed partial class Generator(string zwaveJs, string output, string to
 
     // ── Lists ────────────────────────────────────────────────────────────────
 
-    private static string Brand(string brand, List<string> classes, string manufacturer) => $$"""
-        // <auto-generated>Written by tools/Generate.cs.</auto-generated>
+    private static string Brand(string brand, List<string> classes) => $$"""
+        // <auto-generated>Written by the tools of this library.</auto-generated>
         #nullable enable
         namespace CL.Domotics.Devices.{{brand}};
 
-        /// <summary>The devices of {{Xml(manufacturer)}}.</summary>
+        /// <summary>The devices of {{brand}}, whatever protocol they speak.</summary>
         public static class {{brand}}Devices
         {
             /// <summary>All of them.</summary>
@@ -735,7 +755,7 @@ internal sealed partial class Generator(string zwaveJs, string output, string to
         """;
 
     private static string All(List<string> brands) => $$"""
-        // <auto-generated>Written by tools/Generate.cs.</auto-generated>
+        // <auto-generated>Written by the tools of this library.</auto-generated>
         #nullable enable
         namespace CL.Domotics.Devices;
 
@@ -780,7 +800,7 @@ internal sealed partial class Generator(string zwaveJs, string output, string to
             namespace CL.Domotics.Devices;
 
             /// <summary>The manufacturers.</summary>
-            public static class Vendors
+            public static partial class Vendors
             {
 
             """);

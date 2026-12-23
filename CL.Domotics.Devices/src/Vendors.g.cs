@@ -3,7 +3,7 @@
 namespace CL.Domotics.Devices;
 
 /// <summary>The manufacturers.</summary>
-public static class Vendors
+public static partial class Vendors
 {
     /// <summary>ABUS.</summary>
     public static Vendor ABUS { get; } = new("ABUS");

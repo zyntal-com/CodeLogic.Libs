@@ -43,22 +43,24 @@ const isStandard = (o) => o.dp === undefined && (standard[o.cluster]?.includes(o
 /** The one place that all values of a feature are sent to, with [value, raw], or null. */
 function target(f) {
     if (!f.sent?.length) return null;
+    // A number of eight bytes is not a number, but many things packed together.
+    if (f.sent.some(([, ops]) => ops.some((o) => o.type === 0x27 || o.type === 0x1f || o.type === 0x0f))) return null;
     const places = new Map();
     let used = 0;
     for (const [value, ops] of f.sent) {
-        if (ops.some((o) => o.op === "failed" || o.op === "unknown" || o.op === "command")) continue;
+        if (ops.some((o) => o.op === "failed" || o.op === "unknown" || o.op === "command" || (o.op === "write" && o.type === undefined))) continue;
         used++;
         for (const o of ops) { const k = keyOf(o); if (!places.has(k)) places.set(k, { place: o, pairs: [] }); places.get(k).pairs.push([value, o.value]); }
     }
     if (used === 0 || used < f.sent.length * 0.6 || places.size === 0) return null;
-    if (places.size === 1) { const [p] = places.values(); return p.pairs.length === used && p.pairs.every(([, r]) => ["number", "boolean", "string"].includes(typeof r)) ? p : null; }
+    if (places.size === 1) { const [p] = places.values(); return p.pairs.length === used && p.pairs.every(([, r]) => (typeof r === "number" ? Number.isInteger(r) ? Number.isSafeInteger(r) : true : ["boolean", "string"].includes(typeof r))) ? p : null; }
     // Something else is always sent with it, e.g. a switch to the right way of working: only what changes says something, and then the rest would be lost.
     return null;
 }
 
 /** Where a feature is shown, the place that says most about it first. */
 function source(f, prefer) {
-    const all = (f.shown ?? []).map((s) => ({ place: s, samples: s.samples, kinds: new Set(s.samples.map(([, v]) => JSON.stringify(v))).size })).map((s) => ({ ...s, fitting: s.samples.filter(([, v]) => (f.type === "binary" ? v === f.on || v === f.off : f.type === "enum" ? f.values.includes(v) : isNumber(v))).length }))
+    const all = (f.shown ?? []).filter((s) => s.dp !== undefined || s.type !== undefined).map((s) => ({ place: s, samples: s.samples, kinds: new Set(s.samples.map(([, v]) => JSON.stringify(v))).size })).map((s) => ({ ...s, fitting: s.samples.filter(([, v]) => (f.type === "binary" ? v === f.on || v === f.off : f.type === "enum" ? f.values.includes(v) : isNumber(v))).length }))
         .filter((s) => s.fitting > 0 && (s.kinds > 1 || f.type === "binary"));
     if (all.length === 0) return null;
     const good = prefer ? all.find((s) => keyOf(s.place) === keyOf(prefer) && (s.place.dp === undefined || s.place.datatype === prefer.datatype)) : null;
@@ -84,7 +86,8 @@ function press(text) {
 /** Describes one product. */
 function describe(p) {
     const r = { settings: [], readings: [], detections: [], switches: [], dimmers: [], covers: [], thermostat: null, lock: null, battery: null, buttons: [], quirks: {}, missing: [], covered: 0, total: 0 };
-    const place = (o, f) => (o.dp !== undefined ? { dp: o.dp, datatype: o.datatype } : { cluster: o.cluster, id: o.id, type: o.type, manufacturer: o.manufacturer ?? null, endpoint: f.endpoint ? f.endpoint : 0 });
+    const first = Math.min(...Object.values(p.endpoints), Object.keys(p.endpoints).length ? 255 : 1);
+    const place = (o, f) => (o.dp !== undefined ? { dp: o.dp, datatype: o.datatype } : { cluster: o.cluster, id: o.id, type: o.type, manufacturer: o.manufacturer ?? null, endpoint: f.endpoint ? f.endpoint : o.op === "write" && o.endpoint !== first ? o.endpoint : 0 });
     const several = (name) => p.features.filter((f) => f.name === name).length > 1;
     // Some name several outputs that are all on one endpoint: then the order is the number.
     const number = (f) => { const all = p.features.filter((o) => o.name === f.name && o.parent === f.parent && o.endpointName); if (!f.endpointName || all.length < 2) return 0; const ids = all.map((o) => o.endpoint); return new Set(ids).size === ids.length && ids.every((i) => i > 0) ? f.endpoint : all.indexOf(f) + 1; };
@@ -251,8 +254,19 @@ function describe(p) {
         }
         miss(f);
     }
+    // Several settings in one place: values that exclude each other are fine, but of bits each one would delete the others.
+    const places = Map.groupBy(r.settings, (s) => JSON.stringify(s.place));
+    for (const list of places.values()) {
+        if (list.length < 2) continue;
+        const keys = list.map((s) => Object.keys(s.options ?? {}));
+        if (keys.every((k) => k.length > 0) && new Set(keys.flat()).size === keys.flat().length && !(list[0].place.type >= 0x18 && list[0].place.type <= 0x1f)) continue;
+        const same = keys[0].length > 0 && keys.every((k) => k.join() === keys[0].join());
+        for (const s of same ? list.slice(1) : list) { r.settings.splice(r.settings.indexOf(s), 1); if (!same) { r.missing.push(s.property); r.covered--; } }
+    }
     if (r.thermostat && !r.thermostat.target) { if (!r.thermostat.standard && r.thermostat.measured) r.readings.push({ property: "local_temperature", name: "local_temperature", label: "Temperature", unit: "°C", state: { known: "Temperature" }, place: r.thermostat.measured.place, divisor: r.thermostat.measured.divisor, endpoint: 0 }); r.thermostat = null; }
     r.covers = r.covers.filter((c) => c.command || c.position);
+    // Each output needs a number of its own.
+    for (const list of [[...r.dimmers.map((d) => d.switch), ...r.switches], r.covers]) if (new Set(list.map((x) => x.endpoint)).size < list.length) list.forEach((x, i) => { x.endpoint = i + 1; });
     if (p.meta.coverInverted) r.quirks.coverInverted = true;
     if (p.meta.battery?.dontDividePercentage) r.quirks.wholeBattery = true;
     if (p.meta.battery?.voltageToPercentage) r.quirks.curve = p.meta.battery.voltageToPercentage;

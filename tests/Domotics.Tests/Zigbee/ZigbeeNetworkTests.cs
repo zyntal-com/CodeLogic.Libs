@@ -14,7 +14,7 @@ public class ZigbeeNetworkTests
     // ── Whose network it is ─────────────────────────────────────────────────
 
     [Fact]
-    public async Task AnEmptyStickGetsANetworkAndItsKeyIsSavedFirst()
+    public async Task An_empty_stick_gets_a_network_and_its_key_is_saved_first()
     {
         await using var rig = await new ZigbeeRig().StartAsync();
         var made = rig.Radio.Formed!;
@@ -26,7 +26,7 @@ public class ZigbeeNetworkTests
     }
 
     [Fact]
-    public async Task ANetworkInTheStickIsKept()
+    public async Task A_network_in_the_stick_is_kept()
     {
         await using var rig = await new ZigbeeRig { Radio = new() { Holds = new(0x1A62, new(0xDDDD), 20), Key = [.. Enumerable.Range(1, 16).Select(i => (byte)i)] } }.StartAsync();
         Assert.Null(rig.Radio.Formed);
@@ -35,7 +35,7 @@ public class ZigbeeNetworkTests
     }
 
     [Fact]
-    public async Task AnotherNetworkInTheStickIsNeverReplacedByItself()
+    public async Task Another_network_in_the_stick_is_never_replaced_by_itself()
     {
         await using var rig = await new ZigbeeRig().StartAsync();
         await rig.Network.StopAsync();
@@ -47,7 +47,7 @@ public class ZigbeeNetworkTests
     }
 
     [Fact]
-    public async Task AnEmptyStickTakesOverAndTheDevicesAreToldTheNewAddress()
+    public async Task An_empty_stick_takes_over_and_the_devices_are_told_the_new_address()
     {
         await using var rig = await new ZigbeeRig().StartAsync();
         var key = rig.Radio.Formed!.NetworkKey;
@@ -64,7 +64,7 @@ public class ZigbeeNetworkTests
     }
 
     [Fact]
-    public async Task DevicesAreKnownAgainAfterARestart()
+    public async Task Devices_are_known_again_after_a_restart()
     {
         await using var rig = await new ZigbeeRig().StartAsync();
         var climate = ZigbeeRig.Climate();
@@ -81,7 +81,7 @@ public class ZigbeeNetworkTests
     }
 
     [Fact]
-    public async Task AStickThatWasPulledIsLookedFor()
+    public async Task A_stick_that_was_pulled_is_looked_for()
     {
         await using var rig = await new ZigbeeRig().StartAsync();
         var old = rig.Radio;
@@ -94,7 +94,7 @@ public class ZigbeeNetworkTests
     // ── Devices nobody knows ────────────────────────────────────────────────
 
     [Fact]
-    public async Task AColourBulbCanDoWhatItSays()
+    public async Task A_colour_bulb_can_do_what_it_says()
     {
         await using var rig = await new ZigbeeRig().StartAsync();
         var bulb = ZigbeeRig.ColorBulb();
@@ -124,7 +124,7 @@ public class ZigbeeNetworkTests
     }
 
     [Fact]
-    public async Task ReportsBecomeStates()
+    public async Task Reports_become_states()
     {
         await using var rig = await new ZigbeeRig().StartAsync();
         var climate = ZigbeeRig.Climate();
@@ -139,7 +139,7 @@ public class ZigbeeNetworkTests
     }
 
     [Fact]
-    public async Task ADoorSensorIsEnrolledAndSpeaksInItsOwnWay()
+    public async Task A_door_sensor_is_enrolled_and_speaks_in_its_own_way()
     {
         await using var rig = await new ZigbeeRig().StartAsync();
         var door = ZigbeeRig.DoorSensor();
@@ -156,7 +156,7 @@ public class ZigbeeNetworkTests
     }
 
     [Fact]
-    public async Task ARemoteHasButtons()
+    public async Task A_remote_has_buttons()
     {
         await using var rig = await new ZigbeeRig().StartAsync();
         var remote = ZigbeeRig.Remote();
@@ -174,7 +174,7 @@ public class ZigbeeNetworkTests
     }
 
     [Fact]
-    public async Task APlugWithTwoOutletsAndAMeter()
+    public async Task A_plug_with_two_outlets_and_a_meter()
     {
         await using var rig = await new ZigbeeRig().StartAsync();
         var strip = ZigbeeRig.Make(NodeKind.Router).Named("Acme", "Strip").Endpoint(1, 0x0051, [0, 6, 0x0702, 0x0B04]).Endpoint(2, 0x0051, [6])
@@ -189,7 +189,7 @@ public class ZigbeeNetworkTests
     }
 
     [Fact]
-    public async Task AThermostatACoverAndALock()
+    public async Task A_thermostat_a_cover_and_a_lock()
     {
         await using var rig = await new ZigbeeRig().StartAsync();
         var valve = ZigbeeRig.Make(NodeKind.EndDevice).Named("Acme", "Valve", 3).Endpoint(1, 0x0301, [0, 1, 0x0201]).Has(1, 0x0201, 0, ZclType.Int16, 1980L).Has(1, 0x0201, 0x12, ZclType.Int16, 2100L).Has(1, 0x0201, 0x1C, ZclType.Enum8, 4L)
@@ -224,7 +224,7 @@ public class ZigbeeNetworkTests
     // ── Devices that sleep, and those that are gone ─────────────────────────
 
     [Fact]
-    public async Task WhatIsForASleepingDeviceWaitsAndOnlyTheLastOneCounts()
+    public async Task What_is_for_a_sleeping_device_waits_and_only_the_last_one_counts()
     {
         await using var rig = await new ZigbeeRig().StartAsync();
         var valve = ZigbeeRig.Make(NodeKind.EndDevice).Named("Acme", "Valve", 3).Endpoint(1, 0x0301, [0, 1, 0x0201]).Has(1, 0x0201, 0, ZclType.Int16, 1980L).Has(1, 0x0201, 0x12, ZclType.Int16, 2100L);
@@ -247,7 +247,7 @@ public class ZigbeeNetworkTests
     }
 
     [Fact]
-    public async Task ALampWithoutPowerIsOfflineUntilItComesBack()
+    public async Task A_lamp_without_power_is_offline_until_it_comes_back()
     {
         await using var rig = await new ZigbeeRig().StartAsync();
         var bulb = ZigbeeRig.ColorBulb();
@@ -268,7 +268,7 @@ public class ZigbeeNetworkTests
     }
 
     [Fact]
-    public async Task DevicesLeaveAndAreReplaced()
+    public async Task Devices_leave_and_are_replaced()
     {
         await using var rig = await new ZigbeeRig().StartAsync();
         var bulb = ZigbeeRig.ColorBulb();
@@ -294,7 +294,7 @@ public class ZigbeeNetworkTests
     }
 
     [Fact]
-    public async Task AnswersToWhatDevicesAsk()
+    public async Task Answers_to_what_devices_ask()
     {
         await using var rig = await new ZigbeeRig().StartAsync();
         var climate = ZigbeeRig.Climate();
@@ -309,7 +309,7 @@ public class ZigbeeNetworkTests
     }
 
     [Fact]
-    public async Task TheChannelMovesAndGroupsAreMade()
+    public async Task The_channel_moves_and_groups_are_made()
     {
         await using var rig = await new ZigbeeRig().StartAsync();
         (await rig.Network.ChangeChannelAsync(25)).ThrowIfFailure();
@@ -324,7 +324,7 @@ public class ZigbeeNetworkTests
     }
 
     [Fact]
-    public async Task TuyaDatapointsAreSetAndHeard()
+    public async Task Tuya_datapoints_are_set_and_heard()
     {
         await using var rig = await new ZigbeeRig().StartAsync();
         var plug = ZigbeeRig.Make(NodeKind.Router, 4098).Named("_TZE200_abc", "TS0601").Endpoint(1, 0x0051, [0, 4, 5, 0xEF00]);

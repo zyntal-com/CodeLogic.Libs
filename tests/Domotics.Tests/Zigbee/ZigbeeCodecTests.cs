@@ -17,7 +17,7 @@ public class ZigbeeCodecTests
 
     // The example of the Zigbee specification (Base Device Behavior, 10.1): an install code, its check sum and its key.
     [Fact]
-    public void AnInstallCodeGivesTheKeyOfTheSpecification()
+    public void An_install_code_gives_the_key_of_the_specification()
     {
         var code = Hex("83FED3407A939723A5C639B26916D505");
         Assert.Equal(0xB5C3, ZigbeeCrypto.Crc16X25(code));
@@ -31,7 +31,7 @@ public class ZigbeeCodecTests
     [InlineData("|000D6F00114F7A3B|83FED3407A939723A5C639B26916D505C3B5|")]
     [InlineData("G$M:12345$A:000D6F00114F7A3B$I:83FED3407A939723A5C639B26916D505C3B5")]
     [InlineData("HUE:Z:83FED3407A939723A5C639B26916D505C3B5 M:000D6F00114F7A3B D:L3B")]
-    public void TheCodesOnLabelsAreRead(string text)
+    public void The_codes_on_labels_are_read(string text)
     {
         var (device, key) = InstallCode.Read(text).ValueOrThrow();
         Assert.Equal("0x000d6f00114f7a3b", device.ToString());
@@ -39,7 +39,7 @@ public class ZigbeeCodecTests
     }
 
     [Fact]
-    public void ChecksumsAreThoseOfTheCatalogue()
+    public void Checksums_are_those_of_the_catalogue()
     {
         // https://reveng.sourceforge.io/crc-catalogue/16.htm: the check of "123456789".
         Assert.Equal(0x906E, ZigbeeCrypto.Crc16X25("123456789"u8));
@@ -48,7 +48,7 @@ public class ZigbeeCodecTests
 
     // Frames from the tests of zigbee-herdsman, test/zcl.test.ts.
     [Fact]
-    public void AReportWithATextIsRead()
+    public void A_report_with_a_text_is_read()
     {
         var frame = ZclFrame.Read(Hex("18 4A 0A 05 00 42 12 6C 75 6D 69 2E 73 65 6E 73 6F 72 5F 77 6C 65 61 6B 2E 61 71 31"))!;
         Assert.True(frame.Header is { IsGeneral: true, FromServer: true, NoDefaultResponse: true, Sequence: 74, Command: 10 });
@@ -58,7 +58,7 @@ public class ZigbeeCodecTests
     }
 
     [Fact]
-    public void AXiaomiStructureIsRead()
+    public void A_Xiaomi_structure_is_read()
     {
         // 0xFF01: battery 3.005 V in 1, temperature in 3, and more; it says that it is a text, and is cut off at the end.
         var xiaomi = new CL.Domotics.Devices.Xiaomi.XiaomiManufacturer();
@@ -78,7 +78,7 @@ public class ZigbeeCodecTests
     [InlineData(ZclType.String, "Hi", "024869")]
     [InlineData(ZclType.String, null, "FF")]
     [InlineData(ZclType.Enum16, 0x0015L, "1500")]
-    public void ValuesGoThereAndBack(ZclType type, object? value, string hex)
+    public void Values_go_there_and_back(ZclType type, object? value, string hex)
     {
         var w = new ZigbeeWriter();
         ZclCodec.Write(w, type, value);
@@ -87,7 +87,7 @@ public class ZigbeeCodecTests
     }
 
     [Fact]
-    public void WrongValuesAreRefused()
+    public void Wrong_values_are_refused()
     {
         Assert.Throws<ArgumentException>(() => ZclCodec.Write(new(), ZclType.UInt8, 256));
         Assert.Throws<ArgumentException>(() => ZclCodec.Write(new(), ZclType.Int8, -129));
@@ -98,7 +98,7 @@ public class ZigbeeCodecTests
     }
 
     [Fact]
-    public void EveryClusterHasItsCommandsOnce()
+    public void Every_cluster_has_its_commands_once()
     {
         // In the table of zigbee-herdsman these three have two commands with the same number. Nobody uses them.
         Assert.All(ZclClusters.All.Where(c => c.Id is not (0x001B or 0x0021 or 0x0904)), c =>
@@ -110,7 +110,7 @@ public class ZigbeeCodecTests
     }
 
     [Fact]
-    public void OptionalParametersCanBeLeftOut()
+    public void Optional_parameters_can_be_left_out()
     {
         var c = ZclClusters.GenLevelCtrl.Command("moveToLevelWithOnOff");
         Assert.Equal("FE0A00", Convert.ToHexString(ZclCodec.WriteCommand(c, new Dictionary<string, object?> { ["level"] = 254, ["transtime"] = 10 })));
@@ -119,7 +119,7 @@ public class ZigbeeCodecTests
     }
 
     [Fact]
-    public void TablesOfDevicesAreRead()
+    public void Tables_of_devices_are_read()
     {
         // One neighbour of three: a router, always on, that is a child and is heard with 200.
         var (total, entries) = ZdoMessages.ReadNeighbors(Hex("00 03 00 01 1122334455667788 0100000000158D00 3412 15 02 01 C8"));
@@ -128,7 +128,7 @@ public class ZigbeeCodecTests
     }
 
     [Fact]
-    public void ABackupGoesThereAndBackInTheOpenFormat()
+    public void A_backup_goes_there_and_back_in_the_open_format()
     {
         var b = new CoordinatorBackup
         {
@@ -150,7 +150,7 @@ public class ZigbeeCodecTests
     [InlineData("00ff00", 0.300, 0.600)]
     [InlineData("0000ff", 0.150, 0.060)]
     [InlineData("ffffff", 0.313, 0.329)]
-    public void ColoursAreTheirPoints(string color, double x, double y)
+    public void Colours_are_their_points(string color, double x, double y)
     {
         var p = ColorMath.ToXy(ColorMath.Parse(color)!.Value);
         Assert.Equal((x, y), (Math.Round(p.X, 3), Math.Round(p.Y, 3)));
@@ -160,14 +160,14 @@ public class ZigbeeCodecTests
     }
 
     [Fact]
-    public void ABatteryLosesItsVoltageSlowlyAndThenFast()
+    public void A_battery_loses_its_voltage_slowly_and_then_fast()
     {
         Assert.Equal((0, 6, 42, 100), (BatteryCurve.ButtonCell.LevelAt(2000), BatteryCurve.ButtonCell.LevelAt(2440), BatteryCurve.ButtonCell.LevelAt(2900), BatteryCurve.ButtonCell.LevelAt(3100)));
         Assert.Equal(50, new BatteryCurve(2000, 3000).LevelAt(2500));
     }
 
     [Fact]
-    public void WhatIsKnownAboutDevicesGoesThereAndBack()
+    public void What_is_known_about_devices_goes_there_and_back()
     {
         var n = new ZigbeeNode(new(0x00158D0001020304), 0x1234)
         {
