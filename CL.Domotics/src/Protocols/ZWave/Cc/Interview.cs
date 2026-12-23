@@ -29,18 +29,18 @@ public enum UserCodeAction
 }
 
 /// <summary>
-/// Device knowledge an interviewer may use instead of its spec defaults, supplied by the node's device handler
+/// Device knowledge an interviewer may use instead of its spec defaults, supplied by the <see cref="Devices.ZWavePart"/> of its product
 /// (zwave-js uses its device config for the same purposes). Every member may answer "unknown".
 /// </summary>
 public interface IDeviceInterviewOverrides
 {
-    /// <summary>The lifeline association groups, or null when the device handler does not say.</summary>
+    /// <summary>The lifeline association groups, or null when the device class does not say.</summary>
     IReadOnlyList<int>? LifelineGroups => null;
 
     /// <summary>What to do with user codes on the first interview, or null for the global setting.</summary>
     UserCodeAction? UserCodes => null;
 
-    /// <summary>Whether the value was preset by the device handler, so the interviewer must not probe it.</summary>
+    /// <summary>Whether the value was preset by the device class, so the interviewer must not probe it.</summary>
     bool IsPreset(ValueId id) => false;
 
     /// <summary>Whether the controller must be in a lifeline group without an endpoint, although the device takes one.</summary>
@@ -49,7 +49,7 @@ public interface IDeviceInterviewOverrides
     /// <summary>Whether the controller must be in a lifeline group with its endpoint 0, where a plain node would do.</summary>
     bool UsesEndpointAssociation(int group) => false;
 
-    /// <summary>Whether the device handler knows every configuration parameter, so that the device is not asked to list them.</summary>
+    /// <summary>Whether the device class knows every configuration parameter, so that the device is not asked to list them.</summary>
     bool KnowsAllSettings => false;
 
     /// <summary>Whether a value can be read; false for parameters that can only be written.</summary>
@@ -59,7 +59,7 @@ public interface IDeviceInterviewOverrides
 /// <summary>What a CC interview can do: talk to the endpoint and read or write its values.</summary>
 public interface ICcInterviewContext
 {
-    /// <summary>Overrides from the node's device handler, or null.</summary>
+    /// <summary>Overrides from the node's device class, or null.</summary>
     IDeviceInterviewOverrides? Device => null;
 
     /// <summary>

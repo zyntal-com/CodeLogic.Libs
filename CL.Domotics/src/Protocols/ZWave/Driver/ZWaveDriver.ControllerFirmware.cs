@@ -78,7 +78,7 @@ public sealed partial class ZWaveDriver
     private bool UsesBootloaderForUpdates => NvmAccess != NvmAccessKind.Legacy500;
 
     private static Error ControllerUpdateBusy() =>
-        Error.Conflict(ZWaveErrors.FirmwareUpdateBusy, "The firmware of the controller is being updated.");
+        Error.Conflict(DomoticsErrors.Busy, "The firmware of the controller is being updated.");
 
     /// <summary>
     /// Updates the controller's own firmware from a file: a ZIP archive with one firmware file, or the firmware file
@@ -127,9 +127,9 @@ public sealed partial class ZWaveDriver
         try
         {
             if (!_firmwareSessions.IsEmpty)
-                return Error.Conflict(ZWaveErrors.FirmwareUpdateBusy, "The firmware of a node is being updated.");
+                return Error.Conflict(DomoticsErrors.Busy, "The firmware of a node is being updated.");
             var mode = Mode;
-            if (mode == SerialMode.Unknown) return Error.Unavailable(ZWaveErrors.NotConnected, "The controller is not connected or does not answer.");
+            if (mode == SerialMode.Unknown) return Error.Unavailable(DomoticsErrors.NotConnected, "The controller is not connected or does not answer.");
 
             var isGbl = image.Span.StartsWith(GblMagic);
             Result<ControllerFirmwareUpdateResult> result;
@@ -152,7 +152,7 @@ public sealed partial class ZWaveDriver
             ReportMode();
             RaiseSafely(() => ControllerFirmwareUpdateFinished?.Invoke(outcome), nameof(ControllerFirmwareUpdateFinished));
             return outcome.Status == ControllerFirmwareUpdateStatus.Cancelled
-                ? Error.Unavailable(ZWaveErrors.Cancelled, outcome.Mode == SerialMode.SerialApi
+                ? Error.Unavailable(DomoticsErrors.Cancelled, outcome.Mode == SerialMode.SerialApi
                     ? "The firmware update of the controller was cancelled; the controller runs its old firmware."
                     : "The firmware update of the controller was cancelled; the controller has no working firmware until an update succeeds.")
                 : result;
@@ -193,8 +193,8 @@ public sealed partial class ZWaveDriver
         var status = error.Code switch
         {
             ZWaveErrors.OtwFailed => ControllerFirmwareUpdateStatus.Aborted,
-            ZWaveErrors.Cancelled => ControllerFirmwareUpdateStatus.Cancelled,
-            ZWaveErrors.NotConnected => ControllerFirmwareUpdateStatus.ConnectionLost,
+            DomoticsErrors.Cancelled => ControllerFirmwareUpdateStatus.Cancelled,
+            DomoticsErrors.NotConnected => ControllerFirmwareUpdateStatus.ConnectionLost,
             ZWaveErrors.ControllerRestartFailed => ControllerFirmwareUpdateStatus.ApplicationNotStarted,
             _ => ControllerFirmwareUpdateStatus.Failed,
         };
@@ -223,7 +223,7 @@ public sealed partial class ZWaveDriver
             {
                 await RecoverFromFailedEnterAsync().ConfigureAwait(false);
                 // A command line without the command, or a write that failed: nothing happened yet.
-                if (attempt == 1 && entered.Error!.Code == ZWaveErrors.NotSupported) return entered.Error;
+                if (attempt == 1 && entered.Error!.Code == DomoticsErrors.NotSupported) return entered.Error;
                 return new ControllerFirmwareUpdateResult(ControllerFirmwareUpdateStatus.BootloaderNotEntered, Mode, entered.Error!.Message);
             }
             ReportMode();

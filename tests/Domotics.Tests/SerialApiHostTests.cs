@@ -271,7 +271,7 @@ public class SerialApiHostTests
         await WaitUntilAsync(() => fake.Requests.Count == 1);
         fake.Unplug();
 
-        Assert.Equal(ZWaveErrors.NotConnected, (await pending).Error?.Code);
+        Assert.Equal(DomoticsErrors.NotConnected, (await pending).Error?.Code);
         await lost.Task.WaitAsync(TimeSpan.FromSeconds(2));
         Assert.False(host.IsRunning);
     }

@@ -28,10 +28,10 @@ public sealed partial class ZWaveDriver
     /// <returns>An error when the node is not known, or supports neither User Credential CC nor User Code CC there.</returns>
     public Result<AccessControlApi> GetAccessControl(ushort nodeId, byte endpoint = 0)
     {
-        if (!_nodes.TryGetValue(nodeId, out var node)) return Error.NotFound(ZWaveErrors.PayloadInvalid, $"Node {nodeId} is not in the network.");
+        if (!_nodes.TryGetValue(nodeId, out var node)) return Error.NotFound(DomoticsErrors.Invalid, $"Node {nodeId} is not in the network.");
         return AccessControlApi.IsSupported(node, endpoint)
             ? new AccessControlApi(this, node, endpoint)
-            : Error.Validation(ZWaveErrors.NotSupported, $"Node {nodeId} endpoint {endpoint} has no users or credentials.");
+            : Error.Validation(DomoticsErrors.NotSupported, $"Node {nodeId} endpoint {endpoint} has no users or credentials.");
     }
 
     internal void RaiseAccessControlChange(ZWaveNode node, byte endpoint, AccessControlChange change) =>

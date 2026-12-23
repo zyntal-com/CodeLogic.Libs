@@ -7,7 +7,7 @@ using CodeLogic.Core.Results;
 namespace CL.Domotics.Protocols.ZWave.Controller;
 
 /// <summary>What the controller reports about itself and its network.</summary>
-/// <remarks>Ported from zwave-js <c>ZWaveController.queryCapabilities</c> and <c>identify</c> (Controller.ts).</remarks>
+/// <remarks>Ported from zwave-js <c>ZWaveNetwork.queryCapabilities</c> and <c>identify</c> (Controller.ts).</remarks>
 public sealed record ControllerIdentity
 {
     /// <summary>Library version string, e.g. "Z-Wave 6.09".</summary>

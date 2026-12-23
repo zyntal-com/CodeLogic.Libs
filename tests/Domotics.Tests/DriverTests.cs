@@ -102,7 +102,7 @@ public class DriverTests
         await using var rig = await StartAsync();
         rig.Network.Add(new MockNode(2));
         var r = await rig.Driver.SendCommandAsync(new ThermostatSetpointSet(1, 1000.0 / 3, 0, precision: 7) { NodeId = 2 });
-        Assert.Equal(ZWaveErrors.PayloadInvalid, r.Error!.Code);
+        Assert.Equal(DomoticsErrors.Invalid, r.Error!.Code);
     }
 
     [Fact]
@@ -111,7 +111,7 @@ public class DriverTests
         await using var rig = await StartAsync();
         rig.Network.Add(new MockNode(2));
         var r = await rig.Driver.GetAsync(new BinarySwitchGet { NodeId = 2 });
-        Assert.Equal(ZWaveErrors.NodeTimeout, r.Error!.Code);
+        Assert.Equal(DomoticsErrors.Timeout, r.Error!.Code);
     }
 
     [Fact]
@@ -120,7 +120,7 @@ public class DriverTests
         await using var rig = await StartAsync();
         var node = rig.Network.Add(new MockNode(2) { Acks = false });
         var r = await rig.Driver.SendCommandAsync(new BinarySwitchSet(true) { NodeId = 2 }, new SendCommandOptions { MaxSendAttempts = 2 });
-        Assert.Equal(ZWaveErrors.CallbackFailed, r.Error!.Code);
+        Assert.Equal(DomoticsErrors.Unreachable, r.Error!.Code);
         Assert.Equal(2, rig.Fake.Requests.Count(m => m.Function == CL.Domotics.Protocols.ZWave.Serial.FunctionType.SendData));
         Assert.Equal(NodeStatus.Dead, rig.Driver.Nodes[2].Status);
         Assert.Empty(node.Received);

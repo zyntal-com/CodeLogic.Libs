@@ -126,8 +126,8 @@ public class CapabilityTests
         var (door, _, doorMock) = Add(rig, 10, Any, CommandClasses.BarrierOperator);
         (await door.As<ICover>()!.OpenAsync()).ThrowIfFailure();
         Assert.NotNull(Last<BarrierOperatorSet>(doorMock));
-        Assert.Equal(ZWaveErrors.NotSupported, (await door.As<ICover>()!.SetPositionAsync(50)).Error!.Code);
-        Assert.Equal(ZWaveErrors.NotSupported, (await door.As<ICover>()!.StopAsync()).Error!.Code);
+        Assert.Equal(DomoticsErrors.NotSupported, (await door.As<ICover>()!.SetPositionAsync(50)).Error!.Code);
+        Assert.Equal(DomoticsErrors.NotSupported, (await door.As<ICover>()!.StopAsync()).Error!.Code);
     }
 
     [Fact]
@@ -181,7 +181,7 @@ public class CapabilityTests
         plugNode.SetValue(MeterCc.MeterValue(1, MeterRateType.Consumed, 0), 12.5);
         plugNode.SetMetadata(MeterCc.MeterValue(1, MeterRateType.Consumed, 0), new ValueMetadata { Label = "Energy", Unit = "kWh" });
         Assert.Equal((12.5, null), (plug.As<IMeter>()!.Energy, plug.As<IMeter>()!.Power));
-        Assert.Equal(ZWaveErrors.NotSupported, (await plug.As<IMeter>()!.ResetAsync()).Error!.Code);
+        Assert.Equal(DomoticsErrors.NotSupported, (await plug.As<IMeter>()!.ResetAsync()).Error!.Code);
     }
 
     [Fact]
@@ -197,13 +197,12 @@ public class CapabilityTests
         var door = new ValueId(CommandClasses.Notification, 0, "Access Control", "Door state");
         node.SetMetadata(door, new ValueMetadata { Label = "Door state", States = new Dictionary<long, string> { [0x16] = "Open", [0x17] = "Closed" } });
         node.SetValue(door, 0x17);
-        Assert.Equal((false, "Closed"), (sensor.As<IDetector>()!.Detections[0].IsActive, sensor.As<IDetector>()!.Detections[0].State));
+        Assert.Equal((false, "Closed"), (sensor.As<IDetector>()!.Detections[0].IsActive, sensor.As<IDetector>()!.Detections[0].Text));
         node.SetValue(door, 0x16);
         Assert.True(sensor.As<IDetector>()!.Detections[0].IsActive);
 
         node.SetValue(CentralSceneCc.SceneCount(), 2);
         Assert.Equal(["Button 1", "Button 2"], sensor.As<IButtons>()!.Buttons.Select(b => b.Label));
-        Assert.Contains("\"buttons\"", new DevicesDescription(default, "x", [DeviceDescription.Of(sensor)]).ToJson());
     }
 
     private sealed class Special : TestDevice, ISwitch

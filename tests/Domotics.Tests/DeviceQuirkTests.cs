@@ -16,12 +16,12 @@ namespace Domotics.Tests;
 /// <summary>What devices do differently from the specification: every option of <see cref="DeviceQuirks"/>.</summary>
 public class DeviceQuirkTests
 {
-    private class Quirky(DeviceQuirks quirks) : TestDevice
+    private class Quirky(DeviceQuirks quirks) : ZWavePart
     {
         public override DeviceQuirks Quirks => quirks;
     }
 
-    private static Task<Rig> StartAsync(DeviceQuirks quirks) => DeviceHandlerTests.StartAsync(TestDevice.For(() => new Quirky(quirks)));
+    private static Task<Rig> StartAsync(DeviceQuirks quirks) => DeviceHandlerTests.StartAsync(TestDevice.ForPart(() => new Quirky(quirks)));
 
     private static MockNode Node(ushort id, CommandClasses[] nif, Func<CommandClass, IEnumerable<CommandClass>?>? handler = null, (ushort, ushort, ushort)? product = null, string firmware = "1.5") => new(id)
     {
@@ -116,7 +116,7 @@ public class DeviceQuirkTests
         await using var rig = await DeviceHandlerTests.StartAsync();
         var mock = Node(5, [CommandClasses.Notification, CommandClasses.Version], product: (0x0313, 0x0701, 0x0002));
         var node = await InterviewAsync(rig, mock);
-        Assert.Equal("Hoppe E0400Z-EF", node.Device!.DisplayName);
+        Assert.Equal("Hoppe E0400Z-EF", node.Device!.Info.FullName);
         var handle = NotificationCc.NotificationVariable("Access Control", "Door handle state");
 
         mock.Send(new NotificationReport(notificationType: 6, notificationEvent: 1)); // "manual lock" is a closed handle
@@ -143,7 +143,7 @@ public class DeviceQuirkTests
     [Fact]
     public async Task The_device_answers_for_itself()
     {
-        await using var rig = await DeviceHandlerTests.StartAsync(TestDevice.For(() => new Answering()));
+        await using var rig = await DeviceHandlerTests.StartAsync(TestDevice.ForPart(() => new Answering()));
         var mock = Node(5, [CommandClasses.ThermostatMode], cc => cc is ThermostatModeGet ? [new ThermostatModeReport(1)] : null);
         var node = await InterviewAsync(rig, mock);
         Assert.Equal([0, 1, 31], ((IEnumerable<int>)node.GetValue(ThermostatModeCc.SupportedModes())!).ToArray());
@@ -152,7 +152,7 @@ public class DeviceQuirkTests
         Assert.Equal("Fully Open", node.GetMetadata(ThermostatModeCc.Mode())!.States![31]);
     }
 
-    private sealed class Answering : TestDevice
+    private sealed class Answering : ZWavePart
     {
         public Answering()
         {
@@ -170,7 +170,7 @@ public class DeviceQuirkTests
         (await host.StartAsync()).ThrowIfFailure();
         await using var driver = new CL.Domotics.Protocols.ZWave.Driver.ZWaveDriver(host, new CL.Domotics.Protocols.ZWave.Driver.ZWaveDriverOptions
         {
-            ReportTimeout = TimeSpan.FromMilliseconds(300), Devices = TestDevice.For(() => new Quirky(new DeviceQuirks { NotificationsNeedReset = true })),
+            ReportTimeout = TimeSpan.FromMilliseconds(300), Catalog = TestDevice.ForPart(() => new Quirky(new DeviceQuirks { NotificationsNeedReset = true })),
         }) { NotificationResetDelay = TimeSpan.FromMilliseconds(600) };
         driver.Start(MockNetwork.HomeId, MockNetwork.ControllerId);
         var mock = network.Add(Node(5, [CommandClasses.Notification]));
@@ -354,7 +354,7 @@ public class DeviceQuirkTests
         Assert.Null(device.Settings.Find("LEDIndicatorConfirmConfigurationChange")); // since 2.20
         Assert.NotNull(device.Settings.LEDIndicatorConfirmConfigurationChange);
         Assert.Equal(7L, Convert.ToInt64(device.Settings.AutoTurnOffTimer.Value));
-        Assert.Contains(device.Associations, a => a.Group == 4);
+        Assert.Contains(rig.Driver.Nodes[5].Link!.Part.Associations, a => a.Group == 4);
 
         var newer = Assert.IsType<CL.Domotics.Devices.Zooz.ZEN72>((await InterviewAsync(rig, Configurable(6, "2.20", (0x027A, 0x7000, 0xA002)))).Device);
         Assert.NotNull(newer.Settings.Find("LEDIndicatorConfirmConfigurationChange"));
@@ -380,12 +380,12 @@ public class DeviceQuirkTests
         Assert.Equal(new Version(2, 20), DeviceTraits.Of(restored).Firmware);
 
         node.RemoveValue(new ValueId(CommandClasses.Version, 0, "firmwareVersions")); // as from an old cache
-        Assert.Null(((Device)node.Device!).Settings.Find("LEDIndicatorConfirmConfigurationChange"));
+        Assert.Null(node.Device!.Settings.Find("LEDIndicatorConfirmConfigurationChange"));
         var found = new RecordedList<ushort>();
         await rig.Driver.ReadMissingFirmwareAsync(n => found.Add(n.Id), default);
         await rig.Driver.ReadMissingFirmwareAsync(n => found.Add(n.Id), default); // only once
         Assert.Equal([5], found.ToList());
-        Assert.NotNull(((Device)node.Device!).Settings.Find("LEDIndicatorConfirmConfigurationChange"));
+        Assert.NotNull(node.Device!.Settings.Find("LEDIndicatorConfirmConfigurationChange"));
     }
 
     [Fact]

@@ -1,13 +1,16 @@
 // Writes a class file for every product in the zwave-js device database:
 //
-//   dotnet run CL.Domotics.Devices/tools/Generate.cs -- <folder of zwave-js>
+//   dotnet run CL.Domotics.Devices/tools/Generate.cs -- <folder of zwave-js> [--only 0x010f/fgs-223.json,...] [--out <folder>]
 //
-// Output: src/Manufacturers/<Brand>/<Product>/<Product>.g.cs, <Brand>Devices.g.cs per brand, and AllDevices.g.cs. Files ending in
+// Output: src/<Manufacturer>/<Device>/<Device>.g.cs, a list per manufacturer, and Catalog.g.cs and Vendors.g.cs for all of them. Files ending in
 // .g.cs are replaced every time. Never edit them; instead:
-// - add to a product in <Product>.cs next to it: another part of the class, with "partial void Customize()";
-// - or write <Product>.cs by hand with a CatalogEntry of its own. Products listed there are left out here.
+// - add to a product in files of your own next to it: they are parts of the same classes, with "partial void Customize()" for the settings and the
+//   Z-Wave part, or a class for a part that it does not have yet (functions, guides, setup);
+// - or write <Device>.cs by hand with an Entry of its own. Products listed there are left out here.
+// Websites of manufacturers are in vendors.json.
 //
 // It stops at anything it does not know, so that nothing of a newer zwave-js gets lost without notice.
+// With --only it writes just these products, and leaves every other file alone.
 #:property PublishAot=false
 #:property CLStrongName=false
 #:property GenerateDocumentationFile=false
@@ -21,16 +24,17 @@ using System.Text.RegularExpressions;
 
 // Numbers and names are the same on every machine.
 CultureInfo.CurrentCulture = CultureInfo.DefaultThreadCurrentCulture = CultureInfo.InvariantCulture;
-if (args.Length != 1 || !Directory.Exists(Path.Combine(args[0], "packages/config/config/devices")))
+string? Option(string name) => Array.IndexOf(args, name) is >= 0 and var at && at + 1 < args.Length ? args[at + 1] : null;
+if (args.Length == 0 || !Directory.Exists(Path.Combine(args[0], "packages/config/config/devices")))
 {
-    Console.Error.WriteLine("Usage: dotnet run Generate.cs -- <folder of zwave-js>");
+    Console.Error.WriteLine("Usage: dotnet run Generate.cs -- <folder of zwave-js> [--only <file>,...] [--out <folder>]");
     return 1;
 }
-return new Generator(Path.GetFullPath(args[0]), Path.GetFullPath(Path.Combine(Here(), "../src/Manufacturers"))).Run();
+return new Generator(Path.GetFullPath(args[0]), Path.GetFullPath(Option("--out") ?? Path.Combine(Here(), "../src")), Here(), Option("--only")?.Split(',').ToHashSet()).Run();
 
 static string Here([CallerFilePath] string path = "") => Path.GetDirectoryName(path)!;
 
-internal sealed partial class Generator(string zwaveJs, string output)
+internal sealed partial class Generator(string zwaveJs, string output, string tools, IReadOnlySet<string>? only)
 {
     private readonly string _root = Path.Combine(zwaveJs, "packages/config/config/devices");
     private readonly string _version = JsonNode.Parse(File.ReadAllText(Path.Combine(zwaveJs, "packages/config/package.json")))!["version"]!.GetValue<string>();
@@ -52,7 +56,7 @@ internal sealed partial class Generator(string zwaveJs, string output)
     private static readonly HashSet<string> Reserved = new(StringComparer.OrdinalIgnoreCase)
     {
         // Members of DeviceSettings, and of every object.
-        "Defined", "Find", "For", "Add", "Variant", "Item", "GetEnumerator", "Equals", "GetHashCode", "GetType", "ToString", "MemberwiseClone", "Finalize", "Customize",
+        "Defined", "Known", "IsComplete", "Device", "IsAttached", "OnAttached", "Find", "For", "Add", "Variant", "Item", "GetEnumerator", "Equals", "GetHashCode", "GetType", "ToString", "MemberwiseClone", "Finalize", "Customize",
     };
 
     public int Run()
@@ -81,6 +85,7 @@ internal sealed partial class Generator(string zwaveJs, string output)
             devices.Add(new Entry(brands[brand], manufacturer, Path.GetFileNameWithoutExtension(file).ToLowerInvariant(), Source(file), json, ids));
         }
 
+        // The names below come from all of them, so that one written alone gets the same name.
         // Class names: from the label; products of a brand with the same one get their firmware or IDs added.
         foreach (var same in devices.GroupBy(d => (d.Brand, Name: ClassName(d)), new PairComparer()))
         {
@@ -105,13 +110,22 @@ internal sealed partial class Generator(string zwaveJs, string output)
             if (!usedIds.Add(d.Id) && !usedIds.Add(d.Id += $"-{d.Ids[0].Item1:x4}")) Problem(d, $"the ID {d.Id} is taken");
         }
 
+        var manufacturers = devices.Select(d => d.Manufacturer).ToList();
+        ReadVendors(manufacturers);
+        if (only is not null)
+        {
+            devices.RemoveAll(d => !only.Contains(d.Source));
+            foreach (var missing in only.Except(devices.Select(d => d.Source))) Problem(null, $"{missing} is not there");
+            foreach (var brand in brands.Keys.Where(b => own.All(o => o.Brand != b) && devices.All(d => d.Brand != b)).ToList()) brands.Remove(brand);
+        }
         foreach (var d in devices) written[Path.Combine(output, d.Brand, d.Class, d.Class + ".g.cs")] = Device(d);
         foreach (var brand in brands.Values.Distinct().Order(StringComparer.Ordinal))
         {
             var entries = own.Where(o => o.Brand == brand).Select(o => o.Class).Concat(devices.Where(d => d.Brand == brand).Select(d => d.Class)).Order(StringComparer.Ordinal).ToList();
             if (entries.Count > 0) written[Path.Combine(output, brand, brand + "Devices.g.cs")] = Brand(brand, entries, devices.FirstOrDefault(d => d.Brand == brand)?.Manufacturer ?? brand);
         }
-        written[Path.Combine(output, "AllDevices.g.cs")] = All([.. brands.Values.Distinct().Order(StringComparer.Ordinal)]);
+        written[Path.Combine(output, "Catalog.g.cs")] = All([.. brands.Values.Distinct().Order(StringComparer.Ordinal)]);
+        written[Path.Combine(output, "Vendors.g.cs")] = VendorList();
 
         if (_problems.Count > 0)
         {
@@ -119,7 +133,7 @@ internal sealed partial class Generator(string zwaveJs, string output)
             Console.Error.WriteLine($"{_problems.Distinct().Count()} problems; nothing was written.");
             return 1;
         }
-        foreach (var old in Directory.EnumerateFiles(output, "*.g.cs", SearchOption.AllDirectories).Where(f => !written.ContainsKey(f)).ToList())
+        foreach (var old in only is not null || !Directory.Exists(output) ? [] : Directory.EnumerateFiles(output, "*.g.cs", SearchOption.AllDirectories).Where(f => !written.ContainsKey(f)).ToList())
         {
             File.Delete(old);
             for (var dir = Path.GetDirectoryName(old)!; dir != output && !Directory.EnumerateFileSystemEntries(dir).Any(); dir = Path.GetDirectoryName(dir)!) Directory.Delete(dir);
@@ -174,74 +188,82 @@ internal sealed partial class Generator(string zwaveJs, string output)
         var settings = Settings(d);
 
         var label = Text(json["label"]!, last: true);
-        var name = Plain($"{d.Manufacturer} {label}");
+        var name = $"{Known(d.Manufacturer)} {Without(d.Manufacturer, label)}";
         var description = Text(json["description"]!, last: true);
         var s = new StringBuilder();
         s.Append($"""
             // <auto-generated>
             // From the zwave-js device database {_version}, {d.Source}. Copyright (c) AlCalzone, MIT license (see THIRD-PARTY-NOTICES.md).
-            // Written by tools/Generate.cs. Add to it in {d.Class}.cs next to it.
+            // Written by tools/Generate.cs. Add to it in files of your own next to it.
             // </auto-generated>
             #nullable enable
 
             """);
+        if (constructor.Count > 0 || members.Count > 0) usings.Add("CL.Domotics.Protocols.ZWave.Devices");
+        usings.Add("CL.Domotics.Protocols.ZWave.Devices"); // the connection
         foreach (var u in usings) s.Append($"using {u};\n");
-        if (usings.Count > 0) s.Append('\n');
-        s.Append($"namespace CL.Domotics.Devices.{d.Brand};\n\n");
+        s.Append($"\nnamespace CL.Domotics.Devices.{d.Brand};\n\n");
         s.Append($"/// <summary>{Xml(name)}: {Xml(Sentence(description))}</summary>\n");
         s.Append($"public partial class {d.Class} : Device\n{{\n");
-        s.Append("    /// <summary>The products, and how to create the device.</summary>\n");
+        s.Append("    /// <summary>The product in the catalogue.</summary>\n");
         var ids = string.Join(", ", d.Ids.Distinct().Select(i => $"new(0x{i.Item1:X4}, 0x{i.Item2:X4}, 0x{i.Item3:X4})"));
-        s.Append($"    public static DeviceDefinition CatalogEntry {{ get; }} = new({Quote(name)},\n        [{ids}], () => new {d.Class}())");
         var (min, max) = Firmware(json);
         var init = new List<string>();
         if (min is not null) init.Add($"FirmwareMin = new({VersionArguments(min)})");
         if (max is not null) init.Add($"FirmwareMax = new({VersionArguments(max)})");
-        if (json["preferred"]?.GetValue<bool>() == true) init.Add("IsPreferred = true");
-        s.Append(init.Count == 0 ? ";\n\n" : $"\n    {{\n        {string.Join(",\n        ", init)},\n    }};\n\n");
-        s.Append($"    /// <summary>Creates the device.</summary>\n    public {d.Class}()\n    {{\n");
-        foreach (var line in constructor) s.Append($"        {line.Replace("\n", "\n        ")}\n");
-        s.Append("        Customize();\n    }\n\n    partial void Customize();\n\n");
-        Info(d, s);
-        if (settings is not null)
-        {
-            s.Append($"\n    /// <inheritdoc/>\n    public override {d.Class}Settings Settings {{ get; }} = new();\n");
-            s.Append("\n    /// <inheritdoc/>\n    public override bool KnowsAllSettings => true;\n");
-        }
-        foreach (var m in members) s.Append($"\n    {m.Replace("\n", "\n    ")}\n");
-        s.Append("}\n");
+        s.Append($"    public static DeviceEntry Entry {{ get; }} = new({Quote(d.Id)}, {Quote(name)}, () => new {d.Class}(),\n        new ZWaveConnection([{ids}]){(init.Count == 0 ? "" : $" {{ {string.Join(", ", init)} }}")})");
+        s.Append(json["preferred"]?.GetValue<bool>() == true ? "\n    {\n        IsPreferred = true,\n    };\n" : ";\n");
+        s.Append($"\n    /// <inheritdoc/>\n    public override {d.Class}Info Info {{ get; }} = new();\n");
+        if (settings is not null) s.Append($"\n    /// <inheritdoc/>\n    public override {d.Class}Settings Settings {{ get; }} = new();\n");
+        var hasPart = constructor.Count > 0 || members.Count > 0;
+        if (hasPart) s.Append($"\n    /// <inheritdoc/>\n    public override IReadOnlyList<ProtocolPart> Protocols {{ get; }} = [new {d.Class}ZWave()];\n");
+        s.Append("}\n\n");
+        Info(d, s, name);
         if (settings is not null) s.Append('\n').Append(settings);
+        if (hasPart)
+        {
+            s.Append($"\n/// <summary>What Z-Wave needs to know about the {Xml(name)}.</summary>\npublic partial class {d.Class}ZWave : ZWavePart\n{{\n    /// <summary>Creates the part.</summary>\n    public {d.Class}ZWave()\n    {{\n");
+            foreach (var line in constructor) s.Append($"        {line.Replace("\n", "\n        ")}\n");
+            s.Append("        Customize();\n    }\n\n    partial void Customize();\n");
+            foreach (var m in members) s.Append($"\n    {m.Replace("\n", "\n    ")}\n");
+            s.Append("}\n");
+        }
         return EmptyIndent().Replace(s.ToString(), "\n");
     }
 
-    private void Info(Entry d, StringBuilder s)
+    // The properties are set in the constructor. One that depends on the version of the device is overridden instead.
+    private void Info(Entry d, StringBuilder s, string name)
     {
         var json = d.Json;
-        var lines = new List<string>
+        var sets = new List<string> { $"Id = {Quote(d.Id)}", $"Vendor = Vendors.{VendorName(d.Manufacturer)}" };
+        var overrides = new List<string>();
+        void Property(string type, string property, string code, bool conditional)
         {
-            $"Id = {Quote(d.Id)}",
-            $"Manufacturer = {Quote(d.Manufacturer)}",
-            $"Name = {Conditional(json["label"]!)}",
-            $"Description = {Conditional(json["description"]!)}",
-        };
-        var isConditional = json["label"] is JsonArray || json["description"] is JsonArray;
+            if (conditional) overrides.Add($"    /// <inheritdoc/>\n    public override {type} {property} => {code.Replace("\n", "\n    ")};\n");
+            else sets.Add($"{property} ={(code[0] == '\n' ? "" : " ")}{code}");
+        }
+        static bool Differs(JsonNode? value) => value is JsonArray a && a.Any(x => x is JsonObject o && o.ContainsKey("$if"));
+
+        Property("string", "Name", Differs(json["label"]) ? Conditional(json["label"]!) : Quote(Without(d.Manufacturer, Text(json["label"]!))), Differs(json["label"]));
+        Property("string?", "Description", Conditional(json["description"]!), Differs(json["description"]));
         if (json["metadata"] is JsonObject metadata)
         {
             var instructions = new List<string>();
+            var instructionsDiffer = false;
             foreach (var (key, value) in metadata)
             {
-                isConditional |= value is JsonArray a && a.Any(x => x is JsonObject o && o.ContainsKey("$if"));
                 switch (key)
                 {
-                    case "inclusion": instructions.Add($"Inclusion = {Conditional(value!)}"); break;
-                    case "exclusion": instructions.Add($"Exclusion = {Conditional(value!)}"); break;
-                    case "reset": instructions.Add($"Reset = {Conditional(value!)}"); break;
-                    case "wakeup": instructions.Add($"WakeUp = {Conditional(value!)}"); break;
-                    case "manual": lines.Add($"Manual = {Conditional(value!)}"); Count("manuals"); break;
+                    case "inclusion": instructions.Add($"Add = {Conditional(value!)}"); instructionsDiffer |= Differs(value); break;
+                    case "exclusion": instructions.Add($"Remove = {Conditional(value!)}"); instructionsDiffer |= Differs(value); break;
+                    case "reset": instructions.Add($"Reset = {Conditional(value!)}"); instructionsDiffer |= Differs(value); break;
+                    case "wakeup": instructions.Add($"WakeUp = {Conditional(value!)}"); instructionsDiffer |= Differs(value); break;
+                    case "manual": Property("DeviceLinks", "Links", $"new() {{ Manual = {Conditional(value!)} }}", Differs(value)); Count("manuals"); break;
                     case "comments":
-                        var notes = (value is JsonArray list ? list.Select(x => (JsonObject)x!) : [(JsonObject)value!]).Select(c =>
-                            Condition(d, c) is { } when ? $".. {when.Replace("v.", "Traits.")} ? [{Quote(Text(c["text"]!))}] : (string[])[]" : Quote(Text(c["text"]!)));
-                        lines.Add($"Notes =\n        [\n            {string.Join(",\n            ", notes)},\n        ]");
+                        var notes = (value is JsonArray list ? list.Select(x => (JsonObject)x!) : [(JsonObject)value!]).ToList();
+                        var differ = notes.Any(c => c["$if"] is not null);
+                        Property("IReadOnlyList<string>", "Notes", $"\n[\n    {string.Join(",\n    ", notes.Select(c =>
+                            Condition(d, c) is { } when ? $".. {when.Replace("v.", "Traits.")} ? [{Quote(Text(c["text"]!))}] : (string[])[]" : Quote(Text(c["text"]!))))},\n]", differ);
                         Count("notes");
                         break;
                     default: Problem(d, $"unknown metadata {key}"); break;
@@ -250,37 +272,42 @@ internal sealed partial class Generator(string zwaveJs, string output)
             if (instructions.Count > 0)
             {
                 Count("instructions");
-                lines.Add($"Instructions = new()\n        {{\n            {string.Join(",\n            ", instructions)},\n        }}");
+                Property("DeviceInstructions", "Instructions", $"new()\n{{\n    {string.Join(",\n    ", instructions)},\n}}", instructionsDiffer);
             }
         }
         if (json["scenes"] is JsonObject scenes)
         {
             Count("devices with named buttons");
-            lines.Add($"Buttons =\n        [\n            {string.Join(",\n            ", scenes.Select(x =>
+            Property("IReadOnlyList<DeviceButton>", "Buttons", $"\n[\n    {string.Join(",\n    ", scenes.Select(x =>
             {
                 Only(d, (JsonObject)x.Value!, "scene", "label", "description");
                 return $"new({x.Key}, {Quote(Text(x.Value!["label"]!))}{(x.Value["description"] is { } t ? $", {Quote(Text(t))}" : "")})";
-            }))},\n        ]");
+            }))},\n]", false);
         }
         if (json["endpoints"] is JsonObject endpoints)
         {
             foreach (var (_, e) in endpoints) Only(d, (JsonObject)e!, "endpoint", "label", "associations", "paramInformation", "$if");
             var named = endpoints.Where(e => e.Value!["label"] is not null).ToList();
-            foreach (var e in named) isConditional |= e.Value!["$if"] is not null;
             if (named.Count > 0)
             {
                 Count("devices with named endpoints");
                 // An endpoint that only some versions have keeps its name: without the endpoint it is never looked up.
-                lines.Add($"Endpoints = new Dictionary<int, string> {{ {string.Join(", ", named.Select(e => $"[{e.Key}] = {Quote(Text(e.Value!["label"]!, last: true))}"))} }}");
+                Property("IReadOnlyDictionary<int, string>", "Endpoints", $"new Dictionary<int, string> {{ {string.Join(", ", named.Select(e => $"[{e.Key}] = {Quote(Text(e.Value!["label"]!, last: true))}"))} }}", false);
             }
         }
         if (json["endpointGroups"] is JsonObject groups)
         {
             foreach (var (_, g) in groups) Only(d, (JsonObject)g!, "endpoint group", "label", "endpoints", "isMainDevice");
-            lines.Add($"Parts = [{string.Join(", ", groups.Select(g => $"new({Quote(Text(g.Value!["label"]!))}, [{string.Join(", ", g.Value["endpoints"]!.AsArray())}]{(g.Value["isMainDevice"]?.GetValue<bool>() == true ? ", IsMain: true" : "")})"))}]");
+            Property("IReadOnlyList<DevicePart>", "Parts", $"[{string.Join(", ", groups.Select(g => $"new({Quote(Text(g.Value!["label"]!))}, [{string.Join(", ", g.Value["endpoints"]!.AsArray())}]{(g.Value["isMainDevice"]?.GetValue<bool>() == true ? ", IsMain: true" : "")})"))}]", false);
         }
-        lines.Add($"Credits = {Quote($"zwave-js device database ({d.Source}), MIT license")}");
-        s.Append($"    /// <inheritdoc/>\n    public override DeviceInfo Info {(isConditional ? "=>" : "{ get; } =")} new()\n    {{\n        {string.Join(",\n        ", lines)},\n    }};\n");
+        sets.Add($"Source = Sources.ZWaveJs({Quote(d.Source)})");
+        sets.Add("Status = DeviceClassStatus.Generated");
+        s.Append($"/// <summary>What the {Xml(name)} is.</summary>\npublic partial class {d.Class}Info : DeviceInfo\n{{\n    /// <summary>Fills it in.</summary>\n    public {d.Class}Info()\n    {{\n");
+        foreach (var line in sets) s.Append($"        {line.Replace("\n", "\n        ")};\n");
+        s.Append("    }\n");
+        foreach (var o in overrides) s.Append('\n').Append(o);
+        if (overrides.Count > 0) s.Append("\n    private DeviceTraits Traits => DeviceTraits.Of(this);\n");
+        s.Append("}\n");
     }
 
     private void Associations(Entry d, List<string> constructor)
@@ -310,7 +337,7 @@ internal sealed partial class Generator(string zwaveJs, string output)
 
     // ── Settings ─────────────────────────────────────────────────────────────
 
-    private sealed record Setting(string Key, int Parameter, long? Mask, int Endpoint, string Label, string? When, string Initializer, string? Description)
+    private sealed record Setting(string Key, int Parameter, long? Mask, int Endpoint, string Label, string Address, string Initializer, string? Description)
     {
         public string Name { get; set; } = "";
     }
@@ -340,15 +367,14 @@ internal sealed partial class Generator(string zwaveJs, string output)
         }
         var groups = all.GroupBy(x => x.Name).ToList();
         var s = new StringBuilder();
-        s.Append($"/// <summary>The settings of the {Xml(Plain($"{d.Manufacturer} {Text(d.Json["label"]!, last: true)}"))}.</summary>\n");
+        s.Append($"/// <summary>The settings of the {Xml($"{Known(d.Manufacturer)} {Without(d.Manufacturer, Text(d.Json["label"]!, last: true))}")}.</summary>\n");
         s.Append($"public partial class {d.Class}Settings : DeviceSettings\n{{\n    /// <summary>Creates the settings.</summary>\n    public {d.Class}Settings()\n    {{\n");
         foreach (var x in all)
         {
             var single = groups.First(g => g.Key == x.Name).Count() == 1;
-            var arguments = $"{x.Parameter}, nameof({x.Name}){(x.Mask is { } m ? $", 0x{m:X}" : "")}{(x.Endpoint > 0 ? $"{(x.Mask is null ? ", null" : "")}, {x.Endpoint}" : "")}";
-            s.Append($"        {(single ? $"{x.Name} = " : "")}Add(new DeviceSetting({arguments})\n        {{\n{x.Initializer}        }});\n");
+            s.Append($"        {(single ? $"{x.Name} = " : "")}Add(new DeviceSetting(nameof({x.Name}), {x.Address})\n        {{\n{x.Initializer}        }});\n");
         }
-        s.Append("        Customize();\n    }\n\n    partial void Customize();\n");
+        s.Append("        Customize();\n    }\n\n    partial void Customize();\n\n    /// <inheritdoc/>\n    public override bool IsComplete => true;\n");
         foreach (var g in groups)
         {
             var x = g.First();
@@ -393,7 +419,6 @@ internal sealed partial class Generator(string zwaveJs, string output)
                 Line("Description", description is null ? null : Quote(description));
                 Line("Purpose", p["$purpose"] is { } u ? Purpose(d, Text(u)) : null);
                 if (p["valueSize"] is null) Problem(d, $"parameter {parameter} has no size");
-                else if (Whole(p["valueSize"]!) is var size and not 1) Line("Size", $"{size}");
                 Line("Min", Number("minValue"));
                 Line("Max", Number("maxValue"));
                 if (p["allowed"] is JsonArray allowed)
@@ -403,7 +428,6 @@ internal sealed partial class Generator(string zwaveJs, string output)
                 }
                 Line("Default", Number("defaultValue") ?? Number("default")); // "default" is a slip in one file
                 Line("Unit", p["unit"] is { } unit ? Quote(Text(unit)) : null);
-                if (Flag("unsigned")) Line("IsUnsigned", "true");
                 if (readOnly) Line("IsReadOnly", "true");
                 if (Flag("writeOnly")) Line("IsWriteOnly", "true");
                 if (Flag("hidden")) Line("IsHidden", "true");
@@ -413,8 +437,12 @@ internal sealed partial class Generator(string zwaveJs, string output)
                 if (distinct.Count > 0) Line("Options", $"new Dictionary<long, string> {{ {string.Join(", ", distinct.Select(x => $"[{Whole(x["value"]!)}] = {Quote(Text(x["label"]!))}"))} }}");
                 if (distinct.Count > 0 && !readOnly && p["allowManualEntry"]?.GetValue<bool>() == false) Line("OnlyOptions", "true");
                 Line("Recommended", p["recommendedValue"] is { } r ? $"new({Whole(r)}, \"Recommended by zwave-js.\")" : null);
-                Line("When", condition is null ? null : $"v => {condition}");
-                return new Setting($"{endpoint}/{parameter}/{mask}", parameter, mask, endpoint, label, condition, s.ToString(), description);
+                var more = new List<string>();
+                if (Flag("unsigned")) more.Add("IsUnsigned = true");
+                if (condition is not null) more.Add($"When = v => {condition}");
+                var size = p["valueSize"] is { } bytes ? Whole(bytes) : 1;
+                var address = $"new ZWaveParameter({parameter}{(size == 1 ? "" : $", {size}")}{(mask is { } m ? $", BitMask: 0x{m:X}" : "")}{(endpoint > 0 ? $", Endpoint: {endpoint}" : "")}){(more.Count == 0 ? "" : $" {{ {string.Join(", ", more)} }}")}";
+                return new Setting($"{endpoint}/{parameter}/{mask}", parameter, mask, endpoint, label, address, s.ToString(), description);
             }
 
             bool Flag(string name) => p[name]?.GetValue<bool>() == true;
@@ -698,9 +726,9 @@ internal sealed partial class Generator(string zwaveJs, string output)
         public static class {{brand}}Devices
         {
             /// <summary>All of them.</summary>
-            public static IReadOnlyList<DeviceDefinition> All { get; } =
+            public static IReadOnlyList<DeviceEntry> All { get; } =
             [
-                {{string.Join(",\n        ", classes.Select(c => $"{c}.CatalogEntry"))}},
+                {{string.Join(",\n        ", classes.Select(c => $"{c}.Entry"))}},
             ];
         }
 
@@ -711,9 +739,9 @@ internal sealed partial class Generator(string zwaveJs, string output)
         #nullable enable
         namespace CL.Domotics.Devices;
 
-        public static partial class ZWaveDevices
+        public static partial class Catalog
         {
-            private static IReadOnlyList<DeviceDefinition> LoadAll() =>
+            private static IReadOnlyList<DeviceEntry> LoadAll() =>
             [
                 {{string.Join(",\n        ", brands.Select(b => $".. {b}.{b}Devices.All"))}},
             ];
@@ -721,12 +749,60 @@ internal sealed partial class Generator(string zwaveJs, string output)
 
         """;
 
-    // Classes written by hand: a CatalogEntry in a file that is not generated.
+    // A manufacturer once, also when only its form of company is written in two ways.
+    private readonly Dictionary<string, string> _vendorNames = new(StringComparer.OrdinalIgnoreCase);
+    private string VendorName(string manufacturer) => _vendorNames.TryGetValue(manufacturer, out var known) ? known : _vendorNames[manufacturer] = Identifier(manufacturer, "Unknown") is var id && char.IsLetter(id[0]) ? id : "Brand" + Identifier(manufacturer, "Unknown").TrimStart('_');
+
+    // The one way to write each manufacturer, and its links.
+    private readonly SortedDictionary<string, (string Name, JsonObject? Links)> _vendors = new(StringComparer.Ordinal);
+    private string Known(string manufacturer) => _vendors[VendorName(manufacturer)].Name;
+
+    // "Zooz Zooz ZEN21" is "Zooz ZEN21".
+    private static string Without(string manufacturer, string label) =>
+        label.StartsWith(manufacturer + " ", StringComparison.OrdinalIgnoreCase) ? label[(manufacturer.Length + 1)..] : label;
+
+    private void ReadVendors(IEnumerable<string> manufacturers)
+    {
+        var known = (JsonObject)JsonNode.Parse(File.ReadAllText(Path.Combine(tools, "vendors.json")))!;
+        // Those without a product in the database are only there for classes written by hand.
+        foreach (var g in manufacturers.Concat(known.Select(k => k.Key)).Distinct(StringComparer.Ordinal).GroupBy(VendorName, StringComparer.OrdinalIgnoreCase))
+        {
+            var name = g.FirstOrDefault(known.ContainsKey) ?? g.First();
+            _vendors[g.Key] = (name, known[name] as JsonObject);
+        }
+    }
+
+    private string VendorList()
+    {
+        var s = new StringBuilder("""
+            // <auto-generated>Written by tools/Generate.cs. Websites are in tools/vendors.json.</auto-generated>
+            #nullable enable
+            namespace CL.Domotics.Devices;
+
+            /// <summary>The manufacturers.</summary>
+            public static class Vendors
+            {
+
+            """);
+        foreach (var (property, (name, known)) in _vendors)
+        {
+            var links = new List<string>();
+            foreach (var (key, value) in known ?? [])
+            {
+                if (key is "homepage" or "support") links.Add($"{char.ToUpperInvariant(key[0])}{key[1..]} = {Quote(value!.GetValue<string>())}");
+                else Problem(null, $"vendors.json: unknown property {key} of {name}");
+            }
+            s.Append($"    /// <summary>{Xml(name)}.</summary>\n    public static Vendor {property} {{ get; }} = new({Quote(name)}){(links.Count == 0 ? "" : $" {{ {string.Join(", ", links)} }}")};\n\n");
+        }
+        return s.ToString().TrimEnd() + "\n}\n";
+    }
+
+    // Classes written by hand: an Entry in a file that is not generated.
     private List<(string Brand, string Class, List<(int, int, int)> Ids, string Id)> OwnDevices() =>
     [
-        .. Directory.EnumerateFiles(output, "*.cs", SearchOption.AllDirectories).Where(f => !f.EndsWith(".g.cs", StringComparison.Ordinal))
-            .Select(f => (Path: Path.GetRelativePath(output, f).Replace('\\', '/').Split('/'), Text: File.ReadAllText(f)))
-            .Where(f => f.Path.Length == 3 && f.Text.Contains("DeviceDefinition CatalogEntry", StringComparison.Ordinal))
+        .. Directory.EnumerateFiles(Path.Combine(tools, "../src"), "*.cs", SearchOption.AllDirectories).Where(f => !f.EndsWith(".g.cs", StringComparison.Ordinal))
+            .Select(f => (Path: Path.GetRelativePath(Path.Combine(tools, "../src"), f).Replace('\\', '/').Split('/'), Text: File.ReadAllText(f)))
+            .Where(f => f.Path.Length == 3 && f.Text.Contains("DeviceEntry Entry", StringComparison.Ordinal))
             .Select(f => (f.Path[0], f.Path[1], ProductIds().Matches(f.Text).Select(m => (Convert.ToInt32(m.Groups[1].Value, 16), Convert.ToInt32(m.Groups[2].Value, 16), Convert.ToInt32(m.Groups[3].Value, 16))).ToList(), OwnId().Match(f.Text).Groups[1].Value)),
     ];
 
@@ -853,7 +929,7 @@ internal sealed partial class Generator(string zwaveJs, string output)
 
     private void ReadCommandClasses()
     {
-        var code = File.ReadAllText(Path.Combine(output, "../../../CL.Domotics/src/Core/CommandClasses.cs"));
+        var code = File.ReadAllText(Path.Combine(tools, "../../CL.Domotics/src/Protocols/ZWave/Core/CommandClasses.cs"));
         foreach (Match m in EnumMember().Matches(code))
         {
             _commandClasses[m.Groups[1].Value] = m.Groups[1].Value;
@@ -879,9 +955,6 @@ internal sealed partial class Generator(string zwaveJs, string output)
         JsonObject o => Text(o["value"]!),
         _ => node.GetValue<string>().Trim(),
     };
-
-    // "Zooz Zooz ZEN21" is "Zooz ZEN21".
-    private static string Plain(string name) => Regex.Replace(name, @"^(\S+) \1\b", "$1", RegexOptions.IgnoreCase);
 
     private static string Sentence(string text) => WhiteSpace().Replace(text, " ").Trim() is var t && t.Length > 0 && char.IsLetterOrDigit(t[^1]) ? t + "." : t;
     private static string Xml(string text) => WhiteSpace().Replace(text, " ").Replace("&", "&amp;").Replace("<", "&lt;").Replace(">", "&gt;");
@@ -939,7 +1012,7 @@ internal sealed partial class Generator(string zwaveJs, string output)
     [GeneratedRegex(@"^(?:v\.\w+\([\w, ]+\)|&&|\|\||[()\s])+$")] private static partial Regex Clean();
     [GeneratedRegex(@"^\s*(\w+)\s*=\s*0x([0-9a-fA-F]+)", RegexOptions.Multiline)] private static partial Regex EnumMember();
     [GeneratedRegex(@"new\(0x([0-9a-fA-F]+), 0x([0-9a-fA-F]+), 0x([0-9a-fA-F]+)\)")] private static partial Regex ProductIds();
-    [GeneratedRegex(@"\bId = ""([^""]+)""")] private static partial Regex OwnId();
+    [GeneratedRegex(@"DeviceEntry Entry \{ get; \} = new\(""([^""]+)""")] private static partial Regex OwnId();
     [GeneratedRegex(@"[^A-Za-z0-9]")] private static partial Regex NotAlphanumeric();
     [GeneratedRegex(@"[^a-z0-9]+")] private static partial Regex NotSlug();
     [GeneratedRegex(@"[A-Za-z0-9]+")] private static partial Regex Word();

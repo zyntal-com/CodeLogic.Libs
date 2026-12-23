@@ -288,20 +288,17 @@ public class JoinNetworkTests
             var events = new TaskCompletionSource<ZWaveNetworkJoinedEvent>(TaskCreationOptions.RunContinuationsAsynchronously);
             var bus = new EventBus();
             bus.Subscribe<ZWaveNetworkJoinedEvent>(e => events.TrySetResult(e));
-            var config = new ZWaveControllerConfig
+            ZWaveNetwork Create()
             {
-                Name = "Test", Port = "mock", InterviewOnStart = false, RefreshOnConnect = false, HealthMinutes = 0,
-                RefreshStaleValues = false, AdvertiseNodeInformation = false,
-            };
-            ZWaveController Create() => new(config, ZWaveKeyStore.LoadOrCreate(keysFile).ValueOrThrow(), root, events: bus)
-            {
-                TransportFactory = () => rig.Air.Reconnect(), HostTimeouts = Fast,
-            };
+                var network = NetworkFactory.Create(root, "Test", bus, options: o => o.RefreshOnConnect = false);
+                (network.TransportFactory, network.HostTimeouts) = (() => rig.Air.Reconnect(), Fast);
+                return network;
+            }
 
             string dsk;
             await using (var controller = Create())
             {
-                Assert.Equal(ZWaveErrors.NotConnected, (await controller.JoinNetworkAsync()).Error!.Code);
+                Assert.Equal(DomoticsErrors.NotConnected, (await controller.JoinNetworkAsync()).Error!.Code);
                 (await controller.StartAsync()).ThrowIfFailure();
                 Assert.Equal(own.NetworkKeys[SecurityClass.S0Legacy], controller.Driver!.NetworkKeys[SecurityClass.S0Legacy]);
                 dsk = controller.Dsk!;
@@ -394,7 +391,7 @@ public class JoinNetworkVariantTests
     public async Task Only_the_requested_classes_are_asked_for()
     {
         await using var rig = await Rig.StartAsync();
-        Assert.Equal(ZWaveErrors.ArgumentInvalid, (await rig.B.BeginJoiningNetworkAsync(new JoinNetworkOptions { RequestedClasses = [] })).Error!.Code);
+        Assert.Equal(DomoticsErrors.Invalid, (await rig.B.BeginJoiningNetworkAsync(new JoinNetworkOptions { RequestedClasses = [] })).Error!.Code);
         (await rig.B.BeginJoiningNetworkAsync(new JoinNetworkOptions { RequestedClasses = [SecurityClass.S2Unauthenticated] })).ThrowIfFailure();
         _ = await rig.A.IncludeNodeAsync(Include(All));
         Assert.Equal([SecurityClass.S2Unauthenticated], (await rig.Finished.WaitAsync(TimeSpan.FromSeconds(10))).GrantedClasses);
@@ -512,8 +509,8 @@ public class JoinNetworkCommandTests
         Assert.Equal(new LongRangeChannelInfo(CL.Domotics.Protocols.ZWave.Serial.Api.Capability.LongRangeChannel.B, false), (await s.Driver.GetLongRangeChannelAsync()).ValueOrThrow());
         (await s.Driver.SetLongRangeChannelAsync(CL.Domotics.Protocols.ZWave.Serial.Api.Capability.LongRangeChannel.A)).ThrowIfFailure();
         Assert.Equal(0x01, s.Fake.Requests.Last().Payload.Span[0]);
-        Assert.Equal(ZWaveErrors.NotSupported, (await s.Driver.SetLongRangeChannelAsync(CL.Domotics.Protocols.ZWave.Serial.Api.Capability.LongRangeChannel.Auto)).Error!.Code);
-        Assert.Equal(ZWaveErrors.ArgumentInvalid, (await s.Driver.SetLongRangeChannelAsync(CL.Domotics.Protocols.ZWave.Serial.Api.Capability.LongRangeChannel.Unsupported)).Error!.Code);
+        Assert.Equal(DomoticsErrors.NotSupported, (await s.Driver.SetLongRangeChannelAsync(CL.Domotics.Protocols.ZWave.Serial.Api.Capability.LongRangeChannel.Auto)).Error!.Code);
+        Assert.Equal(DomoticsErrors.Invalid, (await s.Driver.SetLongRangeChannelAsync(CL.Domotics.Protocols.ZWave.Serial.Api.Capability.LongRangeChannel.Unsupported)).Error!.Code);
         Assert.Equal(1, s.Count(FunctionType.SetLongRangeChannel));
         s.Auto = true;
         (await s.Driver.SetLongRangeChannelAsync(CL.Domotics.Protocols.ZWave.Serial.Api.Capability.LongRangeChannel.Auto)).ThrowIfFailure();
@@ -531,7 +528,7 @@ public class JoinNetworkCommandTests
         s.Answer = 1;
         (await s.Driver.ShutdownAsync()).ThrowIfFailure();
         await using var old = await new Stick().StartAsync();
-        Assert.Equal(ZWaveErrors.NotSupported, (await old.Driver.ShutdownAsync()).Error!.Code);
+        Assert.Equal(DomoticsErrors.NotSupported, (await old.Driver.ShutdownAsync()).Error!.Code);
         Assert.Empty(old.Fake.Requests);
     }
 
@@ -562,7 +559,7 @@ public class JoinNetworkCommandTests
     {
         await using var s = await new Stick(FunctionType.StartWatchdog).StartAsync();
         s.Host.Context.SdkVersion = new Version(6, 81, 0);
-        Assert.Equal(ZWaveErrors.NotSupported, (await s.Driver.StartWatchdogAsync()).Error!.Code);
+        Assert.Equal(DomoticsErrors.NotSupported, (await s.Driver.StartWatchdogAsync()).Error!.Code);
         Assert.Empty(s.Fake.Requests);
     }
 

@@ -6,7 +6,7 @@ using CL.Domotics.Protocols.ZWave.Cc.Management;
 using CL.Domotics.Protocols.ZWave.Cc.Specialized;
 using CL.Domotics.Protocols.ZWave.Core;
 using CL.Domotics.Protocols.ZWave.Devices;
-using CL.Domotics.Protocols.ZWave.Home;
+using CL.Domotics.Home;
 using CL.Domotics.Protocols.ZWave.Library;
 using CL.Domotics.Protocols.ZWave.Nodes;
 using CL.Domotics.Protocols.ZWave.Serial;
@@ -26,12 +26,13 @@ public class HomeAutomationTests
         private readonly string _root;
         private readonly bool _ownsRoot;
         public MockNetwork Network { get; }
-        public ZWaveController Controller { get; }
+        public ZWaveNetwork Controller { get; }
         public RecordedList<IEvent> Events { get; } = [];
         public string Root => _root;
         public FakeController Stick { get; } = new();
+        public EventBus Bus { get; }
 
-        public House(string? root = null, IReadOnlyList<DeviceDefinition>? catalog = null, params byte[] nodes)
+        public House(string? root = null, IReadOnlyList<DeviceEntry>? catalog = null, params byte[] nodes)
         {
             _ownsRoot = root is null;
             _root = root ?? Path.Combine(Path.GetTempPath(), $"zwave-house-{Guid.NewGuid():N}");
@@ -59,22 +60,14 @@ public class HomeAutomationTests
                 return Task.CompletedTask;
             };
             var bus = new EventBus();
-            bus.Subscribe<ZWaveStateChangedEvent>(Events.Add);
-            bus.Subscribe<ZWaveButtonEvent>(Events.Add);
-            bus.Subscribe<ZWaveAddDeviceEvent>(Events.Add);
-            bus.Subscribe<ZWaveQueuedFunctionEvent>(Events.Add);
-            bus.Subscribe<ZWaveDeviceRenamedEvent>(Events.Add);
-            var config = new ZWaveControllerConfig
-            {
-                Name = "House", Port = "mock", InterviewOnStart = false, HealthMinutes = 0, RefreshStaleValues = false, AdvertiseNodeInformation = false,
-                ReportTimeoutMs = 300, DevicesFile = true,
-            };
-            Controller = new ZWaveController(config, ZWaveKeyStore.LoadOrCreate(Path.Combine(_root, "keys.json")).ValueOrThrow(), _root, events: bus,
-                catalog: () => (catalog ?? ZWaveDevices.All, GenericDevice.CatalogEntry))
-            {
-                TransportFactory = () => Stick,
-                HostTimeouts = new ZWaveTimeouts { Ack = TimeSpan.FromMilliseconds(300), Response = TimeSpan.FromMilliseconds(500), SendDataCallback = TimeSpan.FromSeconds(1), SendDataAbort = TimeSpan.FromMilliseconds(800) },
-            };
+            bus.Subscribe<StateChangedEvent>(Events.Add);
+            bus.Subscribe<ButtonEvent>(Events.Add);
+            bus.Subscribe<FunctionFinishedEvent>(Events.Add);
+            bus.Subscribe<DeviceRenamedEvent>(Events.Add);
+            Bus = bus;
+            Controller = NetworkFactory.Create(_root, events: bus, catalog: catalog, options: o => o.ReportTimeoutMs = 300, devicesFile: true);
+            Controller.TransportFactory = () => Stick;
+            Controller.HostTimeouts = new ZWaveTimeouts { Ack = TimeSpan.FromMilliseconds(300), Response = TimeSpan.FromMilliseconds(500), SendDataCallback = TimeSpan.FromSeconds(1), SendDataAbort = TimeSpan.FromMilliseconds(800) };
         }
 
         public static async Task<House> StartAsync(params MockNode[] nodes)
@@ -112,10 +105,11 @@ public class HomeAutomationTests
         },
     };
 
-    private static async Task PutAsync(ZWaveController c, ushort id, string name, HomeObject item)
+    private static async Task PutAsync(ZWaveNetwork c, ushort id, string name, HomeObject item)
     {
-        (await c.RenameDeviceAsync(id, name)).ThrowIfFailure();
-        (await c.MoveDeviceAsync(id, item)).ThrowIfFailure();
+        var device = c.GetDevice(id).ValueOrThrow();
+        (await device.RenameAsync(name)).ThrowIfFailure();
+        (await device.MoveAsync(item)).ThrowIfFailure();
     }
 
     // ── Objects of the home ────────────────────────────────────────────────
@@ -130,15 +124,15 @@ public class HomeAutomationTests
         var bath = (await c.Objects.AddAsync("Bathroom", floor)).ValueOrThrow();
         await PutAsync(c, 5, "Lamp", bath);
         await PutAsync(c, 6, "Lamp", floor);
-        Assert.Equal("House/First floor/Bathroom/Lamp", c.GetDevices()[0].Path);
-        Assert.Equal([5, 6], c.GetDevicesIn(home).Select(d => (int)d.Id));
-        Assert.Equal([6], c.GetDevicesIn(floor, direct: true).Select(d => (int)d.Id));
-        Assert.Equal([7], c.GetDevicesIn(null).Select(d => (int)d.Id));
-        Assert.Equal(5, c.FindDevice("bathroom/lamp").ValueOrThrow().Id);
-        Assert.Equal(6, c.FindDevice("First floor/Lamp").ValueOrThrow().Id);
+        Assert.Equal("House/First floor/Bathroom/Lamp", c.Devices[0].Path);
+        Assert.Equal([5, 6], c.DevicesIn(home).Select(d => (int)d.Id()));
+        Assert.Equal([6], c.DevicesIn(floor, direct: true).Select(d => (int)d.Id()));
+        Assert.Equal([7], c.DevicesIn(null).Select(d => (int)d.Id()));
+        Assert.Equal(5, c.Find("bathroom/lamp").ValueOrThrow().Id());
+        Assert.Equal(6, c.Find("First floor/Lamp").ValueOrThrow().Id());
 
         // Summaries: 1 of 2 on in the house, 2 of 3 in all.
-        SummaryLine On(HomeObject? o) => c.GetSummary(o).Single(l => l.State == StateNames.On);
+        SummaryLine On(HomeObject? o) => c.Summary(o).Single(l => l.State == StateNames.On);
         Assert.Equal((1, 2), (On(home).Active, On(home).Count));
         Assert.Equal((2, 3), (On(null).Active, On(null).Count));
         bath = (await c.Objects.SaveAsync(bath with { InSummary = false })).ValueOrThrow();
@@ -147,11 +141,11 @@ public class HomeAutomationTests
 
         // Removing a floor moves what is in it up, also the device.
         (await c.Objects.RemoveAsync(floor)).ThrowIfFailure();
-        Assert.Equal(["House/Bathroom/Lamp", "House/Lamp", "Node 7"], c.GetDevices().Select(d => d.Path));
-        (await c.MoveDeviceAsync(6, null)).ThrowIfFailure();
-        Assert.Null(c.GetDevices()[1].Object);
-        Assert.Equal(ZWaveErrors.ObjectNotFound, (await c.MoveDeviceAsync(6, floor)).Error!.Code);
-        var json = JsonDocument.Parse(c.DescribeDevices().ValueOrThrow().ToJson()).RootElement;
+        Assert.Equal(["House/Bathroom/Lamp", "House/Lamp", "Node 7"], c.Devices.Select(d => d.Path));
+        (await c.Devices[1].MoveAsync(null)).ThrowIfFailure();
+        Assert.Null(c.Devices[1].Object);
+        Assert.Equal(DomoticsErrors.ObjectNotFound, (await c.Devices[1].MoveAsync(floor)).Error!.Code);
+        var json = JsonDocument.Parse(c.DescribeDevices().ToJsonString()).RootElement;
         Assert.Equal(["House", "Bathroom"], json.GetProperty("objects").EnumerateArray().Select(o => o.GetProperty("name").GetString()));
         Assert.Equal("House/Bathroom/Lamp", json.GetProperty("devices")[0].GetProperty("path").GetString());
     }
@@ -170,7 +164,7 @@ public class HomeAutomationTests
             node.SetValue(MeterCc.MeterValue(1, MeterRateType.Consumed, 2), power);
             node.SetValue(BatteryCc.Level(), battery);
         }
-        var lines = house.Controller.GetSummary().ToDictionary(l => l.State);
+        var lines = house.Controller.Summary().ToDictionary(l => l.State);
         Assert.Equal((100d, 21.5, 15d), (lines["power"].Value, lines["temperature"].Value, lines["battery"].Value));
         Assert.Equal("Power: 100 W", lines["power"].ToString());
         Assert.Equal("On: 0 of 2", lines["on"].ToString());
@@ -219,7 +213,7 @@ public class HomeAutomationTests
             {
                 await File.WriteAllTextAsync(file, bad);
                 var broken = new HomeObjects();
-                Assert.Equal(ZWaveErrors.ObjectInvalid, broken.Load(file).Error!.Code);
+                Assert.Equal(DomoticsErrors.FileInvalid, broken.Load(file).Error!.Code);
                 Assert.Empty(broken);
                 Assert.True(broken.FileWasInvalid);
                 Assert.Equal(bad, await File.ReadAllTextAsync(file + ".bad"));
@@ -235,24 +229,23 @@ public class HomeAutomationTests
     {
         await using var house = await House.StartAsync(Lamp(5), Lamp(6), Lamp(7));
         var c = house.Controller;
-        Assert.Equal([5, 6, 7], c.GetDevices().Select(d => (int)d.Id));
-        Assert.All(c.GetDevices(), d => Assert.Equal(("House", true, true, false), (d.Controller, d.IsReady, d.IsOnline, d.IsSleeping)));
-        Assert.Equal("Node 5", c.GetDevices()[0].Name);
+        Assert.Equal([5, 6, 7], c.Devices.Select(d => (int)d.Id()));
+        Assert.All(c.Devices, d => Assert.Equal(("House", true, true, false), (d.Network.Name, d.IsReady, d.IsOnline, d.IsSleeping)));
+        Assert.Equal("Node 5", c.Devices[0].Name);
 
         var hall = (await c.Objects.AddAsync("Hall")).ValueOrThrow();
         await PutAsync(c, 5, "Lamp", (await c.Objects.AddAsync("Kitchen")).ValueOrThrow());
         await PutAsync(c, 6, " Lamp ", hall);
-        Assert.Equal(5, c.FindDevice("kitchen/LAMP").ValueOrThrow().Id);
-        Assert.Contains("Kitchen/Lamp", c.FindDevice("lamp").Error!.Message); // two of them
-        Assert.Equal(7, c.FindDevice("7").ValueOrThrow().Id);
-        Assert.Equal(ZWaveErrors.DeviceNotFound, c.FindDevice("Oven").Error!.Code);
-        Assert.Equal(6, Assert.Single(c.GetDevicesIn(hall)).Id);
-        Assert.Equal([5, 6, 7], c.GetAll<ISwitch>().Select(x => (int)x.Device.Id));
-        Assert.Equal(4, house.Events.OfType<ZWaveDeviceRenamedEvent>().Count());
+        Assert.Equal(5, c.Find("kitchen/LAMP").ValueOrThrow().Id());
+        Assert.Equal(DomoticsErrors.Ambiguous, c.Find("lamp").Error!.Code);
+        Assert.Contains("Kitchen/Lamp", c.Find("lamp").Error!.Message); // two of them
+        Assert.Equal(7, c.Find("7").ValueOrThrow().Id());
+        Assert.Equal(DomoticsErrors.DeviceNotFound, c.Find("Oven").Error!.Code);
+        Assert.Equal(6, Assert.Single(c.DevicesIn(hall)).Id());
+        Assert.Equal(4, house.Events.OfType<DeviceRenamedEvent>().Count());
 
-        Assert.Equal(ZWaveErrors.NamesInvalid, (await c.RenameDeviceAsync(5, new string('x', 101))).Error!.Code);
-        Assert.Equal(ZWaveErrors.DeviceNotFound, (await c.RenameDeviceAsync(1, "The stick")).Error!.Code);
-        Assert.Equal(ZWaveErrors.DeviceNotFound, (await c.RenameDeviceAsync(99, "Nobody")).Error!.Code);
+        Assert.Equal(DomoticsErrors.Invalid, (await c.Devices[0].RenameAsync(new string('x', 101))).Error!.Code);
+        Assert.DoesNotContain(c.Devices, d => d.Id() == 1); // the stick is not a device
     }
 
     [Fact]
@@ -266,21 +259,21 @@ public class HomeAutomationTests
                 house.Network.Add(Lamp(5));
                 (await house.Controller.StartAsync()).ThrowIfFailure();
                 await PutAsync(house.Controller, 5, "Læselampe", (await house.Controller.Objects.AddAsync("Stue")).ValueOrThrow());
-                (await house.Controller.RenameEndpointAsync(5, 2, "Top")).ThrowIfFailure();
+                (await house.Controller.Devices[0].RenameEndpointAsync(2, "Top")).ThrowIfFailure();
             }
             var file = Assert.Single(Directory.GetFiles(root, "names-*.json"));
             Assert.Contains("Læselampe", await File.ReadAllTextAsync(file)); // readable, so that people can edit it
             await using (var house = new House(root, nodes: 5))
             {
                 (await house.Controller.StartAsync()).ThrowIfFailure();
-                var d = house.Controller.FindDevice("læselampe").ValueOrThrow();
+                var d = house.Controller.Find("læselampe").ValueOrThrow();
                 Assert.Equal(("Stue/Læselampe", "Top", "Output 3"), (d.Path, d.NameOfEndpoint(2), d.NameOfEndpoint(3)));
             }
             await File.WriteAllTextAsync(file, "{ oops");
             await using (var house = new House(root, nodes: 5))
             {
                 (await house.Controller.StartAsync()).ThrowIfFailure();
-                Assert.Equal("Node 5", house.Controller.GetDevices()[0].Name);
+                Assert.Equal("Node 5", house.Controller.Devices[0].Name);
                 Assert.Equal("{ oops", await File.ReadAllTextAsync(file + ".bad"));
             }
         }
@@ -295,17 +288,15 @@ public class HomeAutomationTests
         var mock = Lamp(5);
         await using var house = await House.StartAsync(mock);
         await PutAsync(house.Controller, 5, "Lamp", (await house.Controller.Objects.AddAsync("Kitchen")).ValueOrThrow());
-        Assert.Empty(house.Events.OfType<ZWaveStateChangedEvent>()); // the interview is not news
-        Assert.False(house.Controller.GetDevices()[0].State("ON")!.Flag);
+        Assert.Empty(house.Events.OfType<StateChangedEvent>()); // the interview is not news
+        Assert.False(house.Controller.Devices[0].State("ON")!.Flag);
 
         mock.Send(new BinarySwitchReport(true));
         mock.Send(new BinarySwitchReport(true));
-        await WaitUntilAsync(() => house.Events.OfType<ZWaveStateChangedEvent>().Any());
+        await WaitUntilAsync(() => house.Events.OfType<StateChangedEvent>().Any());
         await Task.Delay(100);
-        var e = Assert.Single(house.Events.OfType<ZWaveStateChangedEvent>());
+        var e = Assert.Single(house.Events.OfType<StateChangedEvent>());
         Assert.Equal(("Lamp", "Kitchen", "on", true, false), (e.Device.Name, e.Device.Object?.Name, e.State.Name, e.State.Value, e.Previous));
-        Assert.True(e.Is(StateNames.On, true));
-        Assert.False(e.Is(StateNames.On, false));
         Assert.NotNull(e.State.UpdatedAt);
     }
 
@@ -331,7 +322,7 @@ public class HomeAutomationTests
         Set(NotificationCc.NotificationVariable("Home Security", "Motion sensor status"), 0, "Motion sensor status", null, new() { [0] = "idle", [8] = "Motion detected" });
         Set(NotificationCc.NotificationVariable("Access Control", "Door state"), 0x16, "Door state", null, new() { [0x16] = "Window/door is open", [0x17] = "Window/door is closed" });
 
-        var d = house.Controller.GetDevices()[0];
+        var d = house.Controller.Devices[0];
         Assert.Equal((21.5, "°C"), (d.State("temperature")!.Number, d.State("temperature")!.Unit));
         Assert.Equal((1.5, 60d, 80d), (d.State("energy")!.Number, d.State("power")!.Number, d.State("battery")!.Number));
         Assert.Equal(9d, d.State("electricProductionKWh")!.Number);
@@ -339,9 +330,9 @@ public class HomeAutomationTests
         Assert.Equal((true, "Window/door is open"), (d.State("door")!.Flag, d.State("door")!.Text));
         Assert.Equal(d.States.Count, d.States.Select(s => (s.Name, s.Endpoint)).Distinct().Count());
 
-        var json = JsonDocument.Parse(DeviceSnapshot.ToJson(house.Controller.GetDevices())).RootElement[0];
+        var json = JsonDocument.Parse(DeviceJson.Snapshot(d).ToJsonString()).RootElement;
         Assert.Contains(json.GetProperty("states").EnumerateArray(), s => s.GetProperty("name").GetString() == "temperature" && s.GetProperty("value").GetDouble() == 21.5);
-        var described = JsonDocument.Parse(house.Controller.DescribeDevices().ValueOrThrow().ToJson()).RootElement.GetProperty("devices")[0];
+        var described = JsonDocument.Parse(house.Controller.DescribeDevices().ToJsonString()).RootElement.GetProperty("devices")[0];
         Assert.All(described.GetProperty("states").EnumerateArray(), s => Assert.False(s.TryGetProperty("value", out _))); // no live values in the file
     }
 
@@ -354,9 +345,9 @@ public class HomeAutomationTests
         remote.Send(new CentralSceneNotification(2, CentralSceneKey.KeyHeldDown, 1));
         remote.Send(new CentralSceneNotification(3, CentralSceneKey.KeyReleased, 1));
         remote.Send(new SceneActivationSet(7));
-        await WaitUntilAsync(() => house.Events.OfType<ZWaveButtonEvent>().Count() >= 4);
+        await WaitUntilAsync(() => house.Events.OfType<ButtonEvent>().Count() >= 4);
         Assert.Equal([(2, "Lower Paddle", ButtonAction.Pressed, 2), (1, "Upper Paddle", ButtonAction.Held, 0), (1, "Upper Paddle", ButtonAction.Released, 0), (7, "Button 7", ButtonAction.Pressed, 1)],
-            house.Events.OfType<ZWaveButtonEvent>().Select(b => (b.Button.Number, b.Button.Label, b.Action, b.Presses)));
+            house.Events.OfType<ButtonEvent>().Select(b => (b.Button.Number, b.Button.Label, b.Action, b.Presses)));
     }
 
     [Fact]
@@ -365,10 +356,10 @@ public class HomeAutomationTests
         var wall = Lamp(5);
         var plug = Lamp(6);
         await using var house = await House.StartAsync(wall, plug);
-        house.Controller.StateChanged += _ => throw new InvalidOperationException("oops");
+        house.Controller.Devices[0].StateChanged += _ => throw new InvalidOperationException("oops");
         var c = house.Controller;
         var followed = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-        c.StateChanged += e => { if (e.Device.Id == 5 && e.Is(StateNames.On, true)) _ = Task.Run(async () => followed.TrySetResult((await c.RunAsync("6", "turnOn")).IsSuccess)); };
+        house.Bus.Subscribe<StateChangedEvent>(e => { if (e is { Device.Address: "5", State: { Name: StateNames.On, Flag: true } }) _ = Task.Run(async () => followed.TrySetResult((await c.Devices[1].RunAsync("turnOn")).IsSuccess)); });
         wall.Send(new BinarySwitchReport(true));
         Assert.True(await followed.Task.WaitAsync(TimeSpan.FromSeconds(5)));
         lock (plug.Delivery) lock (plug.Received) Assert.Contains(plug.Received, r => r is BinarySwitchSet { TargetValue: true });
@@ -385,12 +376,11 @@ public class HomeAutomationTests
         var kitchen = (await c.Objects.AddAsync("Kitchen")).ValueOrThrow();
         await PutAsync(c, 5, "Lamp", kitchen);
         await PutAsync(c, 6, "Fan", kitchen);
-        Assert.Equal("It is off.", (await c.RunAsync("lamp", "turnoff")).ValueOrThrow().Message);
-        Assert.Contains("Lamp cannot do \"fly\"", (await c.RunAsync("Lamp", "fly")).Error!.Message);
-        Assert.Equal(ZWaveErrors.DeviceNotFound, (await c.RunAsync("Oven", "turnOff")).Error!.Code);
+        Assert.Equal("It is off.", (await c.Find("lamp").ValueOrThrow().RunAsync("turnoff")).ValueOrThrow().Message);
+        Assert.Contains("Lamp cannot do \"fly\"", (await c.Devices[0].RunAsync("fly")).Error!.Message);
 
-        var all = await c.RunForAllAsync(c.GetDevicesIn(kitchen), "turnOff");
-        Assert.Equal([5, 6], all.Select(r => (int)r.Device.Id));
+        var all = await c.RunForAllAsync(c.DevicesIn(kitchen), "turnOff");
+        Assert.Equal([5, 6], all.Select(r => (int)r.Device.Id()));
         Assert.All(all, r => Assert.True(r.Result.IsSuccess));
         lock (other.Delivery) lock (other.Received) Assert.DoesNotContain(other.Received, r => r is BinarySwitchSet);
         Assert.Equal(3, (await c.RunForAllAsync(null, "turnOff")).Count);
@@ -423,13 +413,13 @@ public class HomeAutomationTests
         await WaitUntilAsync(() => !sleeper.Awake);
 
         var clock = System.Diagnostics.Stopwatch.StartNew();
-        var r = (await house.Controller.RunAsync("5", "turnOn")).ValueOrThrow();
+        var r = (await house.Controller.Devices[0].RunAsync("turnOn")).ValueOrThrow();
         Assert.True(r.IsQueued && clock.ElapsedMilliseconds < 1000, r.Message);
-        Assert.False((await house.Controller.GetDevices()[0].RunAsync("turnOn", new() { ["nonsense"] = 1 })).IsFailure);
-        Assert.Empty(house.Events.OfType<ZWaveQueuedFunctionEvent>());
+        Assert.False((await house.Controller.Devices[0].RunAsync("turnOn", new() { ["nonsense"] = 1 })).IsFailure);
+        Assert.Empty(house.Events.OfType<FunctionFinishedEvent>());
         sleeper.WakeUp();
-        await WaitUntilAsync(() => house.Events.OfType<ZWaveQueuedFunctionEvent>().Any());
-        Assert.Equal(("turnOn", true, "It is on."), house.Events.OfType<ZWaveQueuedFunctionEvent>().Select(e => (e.Function, e.Success, e.Message)).First());
+        await WaitUntilAsync(() => house.Events.OfType<FunctionFinishedEvent>().Any());
+        Assert.Equal(("turnOn", true, "It is on."), house.Events.OfType<FunctionFinishedEvent>().Select(e => (e.Function, e.Success, e.Message)).First());
     }
 
     // ── Adding and removing ────────────────────────────────────────────────
@@ -439,11 +429,12 @@ public class HomeAutomationTests
     {
         await using var house = await House.StartAsync(Lamp(5));
         house.Network.Joining = Lamp(8, product: (0x0176, 0x0003, 0x0003)); // TZWP-102
-        var added = (await house.Controller.AddDeviceAsync(new AddDeviceOptions { Name = "Plug", Object = (await house.Controller.Objects.AddAsync("Office")).ValueOrThrow() })).ValueOrThrow();
-        Assert.Equal((8, "Plug", "Office", true, false), ((int)added.Device.Id, added.Device.Name, added.Device.Object?.Name, added.IsReady, added.LowSecurity));
+        var stages = new RecordedList<AddDeviceStage>();
+        var added = (await house.Controller.AddDeviceAsync(new AddDeviceRequest { Name = "Plug", Object = (await house.Controller.Objects.AddAsync("Office")).ValueOrThrow(), Progress = stages.Add })).ValueOrThrow();
+        Assert.Equal((8, "Plug", "Office", true, false), ((int)added.Device.Id(), added.Device.Name, added.Device.Object?.Name, added.IsReady, added.SecurityFailed));
         Assert.IsType<CL.Domotics.Devices.Telldus.TZWP102>(added.Device);
-        Assert.Equal([AddDeviceStage.Waiting, AddDeviceStage.Reading, AddDeviceStage.Ready], house.Events.OfType<ZWaveAddDeviceEvent>().Select(e => e.Stage));
-        (await house.Controller.RunAsync("Plug", "turnOn")).ThrowIfFailure();
+        Assert.Equal([AddDeviceStage.Waiting, AddDeviceStage.Reading], stages);
+        (await house.Controller.Find("Plug").ValueOrThrow().RunAsync("turnOn")).ThrowIfFailure();
 
         var file = Assert.Single(Directory.GetFiles(house.Root, "names-*.json"));
         Assert.Contains("\"object\": 1", await File.ReadAllTextAsync(file));
@@ -455,12 +446,13 @@ public class HomeAutomationTests
         var broken = Lamp(5);
         await using var house = await House.StartAsync(broken);
         await PutAsync(house.Controller, 5, "Lamp", (await house.Controller.Objects.AddAsync("Kitchen")).ValueOrThrow());
-        Assert.True((await house.Controller.ReplaceDeviceAsync(5)).IsFailure); // it still answers
+        var old = house.Controller.Devices[0];
+        Assert.True((await house.Controller.ReplaceDeviceAsync(old)).IsFailure); // it still answers
         broken.Acks = false;
         house.Network.FailedNodes.Add(5);
         house.Network.Replacement = Lamp(5, product: (0x0176, 0x0003, 0x0003));
-        var r = (await house.Controller.ReplaceDeviceAsync(5)).ValueOrThrow();
-        Assert.Equal((5, "Lamp", "Kitchen", true), ((int)r.Device.Id, r.Device.Name, r.Device.Object?.Name, r.IsReady));
+        var r = (await house.Controller.ReplaceDeviceAsync(old)).ValueOrThrow();
+        Assert.Equal((5, "Lamp", "Kitchen", true), ((int)r.Device.Id(), r.Device.Name, r.Device.Object?.Name, r.IsReady));
         Assert.IsType<CL.Domotics.Devices.Telldus.TZWP102>(r.Device);
     }
 
@@ -469,11 +461,11 @@ public class HomeAutomationTests
     {
         var lamp = Lamp(5);
         await using var house = await House.StartAsync(lamp, Lamp(6));
-        (await house.Controller.RenameDeviceAsync(5, "Lamp")).ThrowIfFailure();
-        (await house.Controller.RenameDeviceAsync(6, "Fan")).ThrowIfFailure();
+        (await house.Controller.Devices[0].RenameAsync("Lamp")).ThrowIfFailure();
+        (await house.Controller.Devices[1].RenameAsync("Fan")).ThrowIfFailure();
         house.Network.Leaving = lamp;
-        Assert.Equal(5, (await house.Controller.RemoveDeviceAsync(TimeSpan.FromSeconds(5))).ValueOrThrow());
-        Assert.Equal([6], house.Controller.GetDevices().Select(d => (int)d.Id));
+        Assert.Equal("Lamp", (await house.Controller.RemoveDeviceAsync(TimeSpan.FromSeconds(5))).ValueOrThrow());
+        Assert.Equal([6], house.Controller.Devices.Select(d => (int)d.Id()));
         var file = Assert.Single(Directory.GetFiles(house.Root, "names-*.json"));
         await WaitUntilAsync(() => { try { return !File.ReadAllText(file).Contains("Lamp"); } catch (IOException) { return false; } });
         Assert.Contains("Fan", await File.ReadAllTextAsync(file));
@@ -483,14 +475,14 @@ public class HomeAutomationTests
     public async Task Adding_can_be_stopped_and_not_started_twice()
     {
         await using var house = await House.StartAsync();
-        var adding = house.Controller.AddDeviceAsync();
-        await WaitUntilAsync(() => house.Events.OfType<ZWaveAddDeviceEvent>().Any());
-        Assert.Equal(ZWaveErrors.NetworkBusy, (await house.Controller.AddDeviceAsync()).Error!.Code);
+        using var stop = new CancellationTokenSource();
+        var waiting = new TaskCompletionSource();
+        var adding = house.Controller.AddDeviceAsync(new AddDeviceRequest { Progress = _ => waiting.TrySetResult() }, stop.Token);
+        await waiting.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(DomoticsErrors.Busy, (await house.Controller.AddDeviceAsync()).Error!.Code);
         await Task.Delay(200);
-        house.Controller.CancelAddDevice();
+        await stop.CancelAsync();
         Assert.True((await adding.WaitAsync(TimeSpan.FromSeconds(10))).IsFailure);
-        Assert.Equal(AddDeviceStage.Failed, house.Events.OfType<ZWaveAddDeviceEvent>().Last().Stage);
-        house.Controller.CancelAddDevice(); // nothing to stop
     }
 
     // ── A newer package ────────────────────────────────────────────────────
@@ -514,7 +506,7 @@ public class HomeAutomationTests
                 mock.Context.GetSupportedVersion = (_, _, _) => 1;
                 (await old.Controller.StartAsync()).ThrowIfFailure();
                 (await old.Controller.Driver!.InterviewNodeAsync(5)).ThrowIfFailure();
-                Assert.IsType<GenericDevice>(old.Controller.GetDevices()[0]);
+                Assert.IsType<UnknownDevice>(old.Controller.Devices[0]);
             }
             Assert.Equal(0, asked);
             for (var start = 1; start <= 2; start++)
@@ -522,8 +514,8 @@ public class HomeAutomationTests
                 await using var house = new House(root, nodes: 5);
                 house.Network.Add(Plug()).Context.GetSupportedVersion = (_, _, _) => 1;
                 (await house.Controller.StartAsync()).ThrowIfFailure();
-                var plug = Assert.IsType<CL.Domotics.Devices.Telldus.TZWP102>(house.Controller.GetDevices()[0]);
-                await WaitUntilAsync(() => plug.Settings.OvercurrentProtection.Value is not null && !plug.HasUnreadSettings);
+                var plug = Assert.IsType<CL.Domotics.Devices.Telldus.TZWP102>(house.Controller.Devices[0]);
+                await WaitUntilAsync(() => plug.Settings.OvercurrentProtection.Value is not null && !((ZWaveLink)plug.Link).HasUnreadSettings);
                 await Task.Delay(300);
             }
             Assert.InRange(asked, 9, 10); // each parameter once, and not again at the second start
@@ -553,7 +545,7 @@ public class HomeAutomationTests
             rig.Driver.Nodes[id].SetCc(CommandClasses.Configuration, new CcSupport(true, Version: 1)); // as if the class were new
             devices.Add(rig.Driver.GetDevice(id).ValueOrThrow());
         }
-        var reading = Task.WhenAll(devices.Select(d => d.ReadSettingsAsync(MessagePriority.Poll, default)));
+        var reading = Task.WhenAll(devices.Select(d => ((ZWaveLink)d.Link).ReadSettingsAsync(MessagePriority.Poll, default)));
         await WaitUntilAsync(() => order.Count >= 4);
         var before = order.Count;
         (await devices[0].RunAsync("turnOn")).ThrowIfFailure();

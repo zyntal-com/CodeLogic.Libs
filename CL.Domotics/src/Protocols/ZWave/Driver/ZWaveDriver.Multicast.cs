@@ -45,11 +45,11 @@ public sealed partial class ZWaveDriver
         foreach (var id in nodeIds.Distinct())
         {
             if (id == Context.OwnNodeId) continue;
-            if (!_nodes.TryGetValue(id, out var node)) return Error.NotFound(ZWaveErrors.ArgumentInvalid, $"Node {id} is not in the network.");
+            if (!_nodes.TryGetValue(id, out var node)) return Error.NotFound(DomoticsErrors.Invalid, $"Node {id} is not in the network.");
             nodes.Add(node);
         }
         return nodes.Count == 0
-            ? Error.Validation(ZWaveErrors.ArgumentInvalid, "A group needs at least one node besides the controller.")
+            ? Error.Validation(DomoticsErrors.Invalid, "A group needs at least one node besides the controller.")
             : new VirtualNode(nodes, everyNode: false);
     }
 
@@ -71,7 +71,7 @@ public sealed partial class ZWaveDriver
     public async Task<Result<GroupSendResult>> SetGroupValueAsync(VirtualNode group, ValueId id, object? value, ValueSetOptions? options = null,
         CancellationToken cancellationToken = default)
     {
-        if (group.Nodes.All(n => n.DefinitionOf(id.CommandClass)?.SetValue is null)) return Error.Validation(ZWaveErrors.PayloadInvalid, $"{id.CommandClass} has no writeable values.");
+        if (group.Nodes.All(n => n.DefinitionOf(id.CommandClass)?.SetValue is null)) return Error.Validation(DomoticsErrors.Invalid, $"{id.CommandClass} has no writeable values.");
         var targets = group.Nodes.Select(n => new GroupTarget(n)).ToList();
         // Devices can have their own definition of the class.
         CommandClass? Build(ZWaveNode node) => node.DefinitionOf(id.CommandClass)?.SetValue?.Invoke(id, value, (options ?? ValueSetOptions.None) with { StoredValues = node.Values });
@@ -126,11 +126,11 @@ public sealed partial class ZWaveDriver
                 var command = build(t.Node);
                 if (command is null)
                 {
-                    t.Set(GroupSendStatus.NotSupported, Error.Validation(ZWaveErrors.PayloadInvalid, $"Node {t.Node.Id} cannot take this value."));
+                    t.Set(GroupSendStatus.NotSupported, Error.Validation(DomoticsErrors.Invalid, $"Node {t.Node.Id} cannot take this value."));
                     continue;
                 }
-                if (command.ExpectsReport) return Error.Validation(ZWaveErrors.PayloadInvalid, $"{command.GetType().Name} asks for a report; a group cannot answer.");
-                if (!VirtualNode.CanBeGrouped(command.Cc)) return Error.Validation(ZWaveErrors.PayloadInvalid, $"{command.Cc} works with one node at a time.");
+                if (command.ExpectsReport) return Error.Validation(DomoticsErrors.Invalid, $"{command.GetType().Name} asks for a report; a group cannot answer.");
+                if (!VirtualNode.CanBeGrouped(command.Cc)) return Error.Validation(DomoticsErrors.Invalid, $"{command.Cc} works with one node at a time.");
                 if (!CanReceive(t.Node, command.Cc, endpoint))
                 {
                     t.Set(GroupSendStatus.NotSupported);
@@ -142,12 +142,12 @@ public sealed partial class ZWaveDriver
             }
             catch (Exception ex) when (ex is ArgumentException or InvalidCastException or FormatException or OverflowException)
             {
-                t.Set(GroupSendStatus.NotSupported, Error.Validation(ZWaveErrors.PayloadInvalid, $"Invalid value for node {t.Node.Id}: {ex.Message}"));
+                t.Set(GroupSendStatus.NotSupported, Error.Validation(DomoticsErrors.Invalid, $"Invalid value for node {t.Node.Id}: {ex.Message}"));
                 continue;
             }
             if (t.Node.IsSleeping && t.Node.Status != NodeStatus.Awake)
             {
-                t.Set(GroupSendStatus.Asleep, Error.Unavailable(ZWaveErrors.NodeTimeout, $"Node {t.Node.Id} sleeps."));
+                t.Set(GroupSendStatus.Asleep, Error.Unavailable(DomoticsErrors.Timeout, $"Node {t.Node.Id} sleeps."));
                 t.Command = null;
                 continue;
             }
@@ -176,7 +176,7 @@ public sealed partial class ZWaveDriver
         }
         catch (OperationCanceledException)
         {
-            return Error.Unavailable(ZWaveErrors.Cancelled, "Sending to the group was cancelled.");
+            return Error.Unavailable(DomoticsErrors.Cancelled, "Sending to the group was cancelled.");
         }
         finally
         {
@@ -186,7 +186,7 @@ public sealed partial class ZWaveDriver
         var result = new GroupSendResult([.. targets.Select(t => new GroupNodeResult(t.Node.Id, t.Status, t.Error))]);
         if (result.Nodes.Any(n => n.Status is GroupSendStatus.Confirmed or GroupSendStatus.Working or GroupSendStatus.Sent)) return result;
         return targets.Select(t => t.Error).FirstOrDefault(e => e is not null)
-            ?? Error.Validation(ZWaveErrors.NotSupported, "No node of the group supports this command class.");
+            ?? Error.Validation(DomoticsErrors.NotSupported, "No node of the group supports this command class.");
     }
 
     // Basic is understood by every device, although it is not listed as supported.
@@ -264,7 +264,7 @@ public sealed partial class ZWaveDriver
         else if (result.Value is SupervisionReport { Status: SupervisionStatus.Working }) target.Set(GroupSendStatus.Working);
         else if (result.Value is SupervisionReport) target.Set(GroupSendStatus.Confirmed);
         else if (result.Value is Cc.Management.ApplicationRejectedRequest or Cc.Management.ApplicationBusy)
-            target.Set(GroupSendStatus.Failed, Error.Conflict(ZWaveErrors.NotSupported, $"Node {target.Node.Id} did not accept the command."));
+            target.Set(GroupSendStatus.Failed, Error.Conflict(DomoticsErrors.NotSupported, $"Node {target.Node.Id} did not accept the command."));
         else target.Set(GroupSendStatus.Sent);
     }
 
@@ -321,7 +321,7 @@ public sealed partial class ZWaveDriver
         var sent = await Host.SendAsync(request, ct).ConfigureAwait(false);
         if (sent.IsFailure)
         {
-            if (sent.Error!.Code == ZWaveErrors.Cancelled) throw new OperationCanceledException(ct);
+            if (sent.Error!.Code == DomoticsErrors.Cancelled) throw new OperationCanceledException(ct);
             _log.Debug($"Z-Wave: the multicast to nodes {string.Join(", ", ids)} failed: {sent.Error.Message}");
             // Some node did not acknowledge, but not which one: ask each of them.
             if (manager is null) return false;

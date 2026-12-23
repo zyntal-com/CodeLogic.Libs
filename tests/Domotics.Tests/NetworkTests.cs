@@ -101,7 +101,7 @@ public class NetworkTests
         Assert.Equal(ZWaveErrors.NeighborUpdateFailed, failed.Error!.Code);
 
         var self = await rig.Driver.RequestNodeNeighborUpdateAsync(MockNetwork.ControllerId);
-        Assert.Equal(ZWaveErrors.ArgumentInvalid, self.Error!.Code);
+        Assert.Equal(DomoticsErrors.Invalid, self.Error!.Code);
     }
 
     [Fact]
@@ -116,7 +116,7 @@ public class NetworkTests
         var request = Assert.Single(rig.Fake.Requests, m => m.Function == FunctionType.GetRoutingInfo);
         Assert.Equal([5, 0x40, 0], request.Payload.ToArray());
         Assert.Empty((await rig.Driver.GetNodeNeighborsAsync(6)).ValueOrThrow());
-        Assert.Equal(ZWaveErrors.ArgumentInvalid, (await rig.Driver.GetNodeNeighborsAsync(300)).Error!.Code);
+        Assert.Equal(DomoticsErrors.Invalid, (await rig.Driver.GetNodeNeighborsAsync(300)).Error!.Code);
     }
 
     // ── Return routes ───────────────────────────────────────────────────────
@@ -144,9 +144,9 @@ public class NetworkTests
 
         Assert.Equal(ZWaveErrors.RouteFailed, (await rig.Driver.AssignReturnRoutesAsync(5, 6)).Error!.Code);
         Assert.Equal(ZWaveErrors.RouteFailed, (await rig.Driver.DeleteReturnRoutesAsync(5)).Error!.Code);
-        Assert.Equal(ZWaveErrors.ArgumentInvalid, (await rig.Driver.AssignReturnRoutesAsync(6, MockNetwork.ControllerId)).Error!.Code);
-        Assert.Equal(ZWaveErrors.ArgumentInvalid, (await rig.Driver.AssignReturnRoutesAsync(6, 6)).Error!.Code);
-        Assert.Equal(ZWaveErrors.ArgumentInvalid, (await rig.Driver.DeleteReturnRoutesAsync(300)).Error!.Code);
+        Assert.Equal(DomoticsErrors.Invalid, (await rig.Driver.AssignReturnRoutesAsync(6, MockNetwork.ControllerId)).Error!.Code);
+        Assert.Equal(DomoticsErrors.Invalid, (await rig.Driver.AssignReturnRoutesAsync(6, 6)).Error!.Code);
+        Assert.Equal(DomoticsErrors.Invalid, (await rig.Driver.DeleteReturnRoutesAsync(300)).Error!.Code);
     }
 
     [Fact]
@@ -188,9 +188,9 @@ public class NetworkTests
     {
         await using var rig = await StartAsync();
 
-        Assert.Equal(ZWaveErrors.ArgumentInvalid,
+        Assert.Equal(DomoticsErrors.Invalid,
             (await rig.Driver.AssignPriorityReturnRouteAsync(5, 6, [2, 3, 4, 7, 8], ZWaveDataRate.Rate100k)).Error!.Code);
-        Assert.Equal(ZWaveErrors.ArgumentInvalid,
+        Assert.Equal(DomoticsErrors.Invalid,
             (await rig.Driver.AssignPriorityReturnRouteAsync(5, MockNetwork.ControllerId, [], ZWaveDataRate.Rate100k)).Error!.Code);
         Assert.Equal(ZWaveErrors.RouteFailed, (await rig.Driver.AssignPrioritySucReturnRouteAsync(5, [2], ZWaveDataRate.Rate40k)).Error!.Code);
         Assert.DoesNotContain(FunctionType.AssignPriorityReturnRoute, rig.RouteFunctions());
@@ -223,7 +223,7 @@ public class NetworkTests
 
         var r = await rig.Driver.SetPriorityRouteAsync(5, [2, 3, 4, 6, 7], ZWaveDataRate.Rate100k);
 
-        Assert.Equal(ZWaveErrors.ArgumentInvalid, r.Error!.Code);
+        Assert.Equal(DomoticsErrors.Invalid, r.Error!.Code);
         Assert.DoesNotContain(rig.Fake.Requests, m => m.Function == FunctionType.SetPriorityRoute);
     }
 
@@ -256,7 +256,7 @@ public class NetworkTests
         Assert.Equal(ZWaveErrors.RebuildRoutesFailed, r.Error!.Code);
         Assert.Equal(5, rig.Fake.Requests.Count(m => m.Function == FunctionType.RequestNodeNeighborUpdate));
         Assert.Empty(rig.RouteFunctions());
-        Assert.Equal(ZWaveErrors.ArgumentInvalid, (await rig.Driver.RebuildNodeRoutesAsync(MockNetwork.ControllerId)).Error!.Code);
+        Assert.Equal(DomoticsErrors.Invalid, (await rig.Driver.RebuildNodeRoutesAsync(MockNetwork.ControllerId)).Error!.Code);
     }
 
     [Fact]
@@ -375,8 +375,8 @@ public class NetworkTests
 
         (await rig.Driver.BeginJoiningNetworkAsync()).ThrowIfFailure();
         Assert.True(rig.Driver.IsJoiningNetwork);
-        Assert.Equal(ZWaveErrors.NetworkBusy, (await rig.Driver.DeleteReturnRoutesAsync(5)).Error!.Code);
-        Assert.Equal(ZWaveErrors.NetworkBusy, (await rig.Driver.BeginJoiningNetworkAsync()).Error!.Code);
+        Assert.Equal(DomoticsErrors.Busy, (await rig.Driver.DeleteReturnRoutesAsync(5)).Error!.Code);
+        Assert.Equal(DomoticsErrors.Busy, (await rig.Driver.BeginJoiningNetworkAsync()).Error!.Code);
 
         (await rig.Driver.StopJoiningNetworkAsync()).ThrowIfFailure();
         await Task.Delay(100);
@@ -451,7 +451,7 @@ public class NetworkTests
 
         var r = await rig.Driver.ReplaceFailedNodeAsync(19, new InclusionOptions { Interview = false, Timeout = TimeSpan.FromSeconds(1) });
 
-        Assert.Equal(ZWaveErrors.ReplaceFailedNodeFailed, r.Error!.Code);
+        Assert.Equal(DomoticsErrors.AddFailed, r.Error!.Code);
         Assert.True(rig.Driver.Nodes.ContainsKey(19));
     }
 
@@ -464,7 +464,7 @@ public class NetworkTests
 
         var r = await rig.Driver.ReplaceFailedNodeAsync(20, new InclusionOptions { Interview = false, Timeout = TimeSpan.FromSeconds(1) });
 
-        Assert.Equal(ZWaveErrors.ReplaceFailedNodeFailed, r.Error!.Code);
+        Assert.Equal(DomoticsErrors.AddFailed, r.Error!.Code);
         Assert.DoesNotContain(rig.Fake.Requests, m => m.Function == FunctionType.ReplaceFailedNode);
     }
 
@@ -476,7 +476,7 @@ public class NetworkTests
 
         var r = await rig.Driver.ReplaceFailedNodeAsync(21, new InclusionOptions { Interview = false, Timeout = TimeSpan.FromMilliseconds(500) });
 
-        Assert.Equal(ZWaveErrors.ReplaceFailedNodeFailed, r.Error!.Code);
+        Assert.Equal(DomoticsErrors.AddFailed, r.Error!.Code);
         Assert.Contains(rig.Fake.Requests, m => m.Function == FunctionType.AddNodeToNetwork && (m.Payload.Span[0] & 0x0F) == 0x05);
         Assert.False(rig.Driver.IsNetworkBusy);
     }

@@ -63,7 +63,8 @@ public class CompatTests
         var mock = rig.Network.Add(Valve(4));
         (await rig.Driver.InterviewNodeAsync(4)).ThrowIfFailure();
 
-        (await rig.Driver.Nodes[4].GetDevice<AC301>()!.SetTemperatureAsync(21)).ThrowIfFailure();
+        Assert.IsType<AC301>(rig.Driver.Nodes[4].Device);
+        (await rig.Driver.SetValueAsync(4, ThermostatSetpointCc.Setpoint(1), 21.0)).ThrowIfFailure();
         lock (mock.Frames)
         {
             Assert.Contains(mock.Frames, f => f.SequenceEqual(new byte[] { 0x43, 0x01, 0x01, 0x22, 0x00, 0xD2 })); // 21.0 = 210, 2 bytes
@@ -87,7 +88,7 @@ public class CompatTests
         }
     }
 
-    private sealed class Remote : TestDevice
+    private sealed class Remote : ZWavePart
     {
         public override DeviceQuirks Quirks { get; } = new() { BasicSet = BasicSetMeaning.Event };
     }
@@ -95,7 +96,7 @@ public class CompatTests
     [Fact]
     public async Task Event_mapping_reports_basic_set_as_an_event_even_with_an_actuator()
     {
-        await using var rig = await StartAsync(TestDevice.For(() => new Remote()));
+        await using var rig = await StartAsync(TestDevice.ForPart(() => new Remote()));
         var mock = rig.Network.Add(new MockNode(9)
         {
             Nif = [CommandClasses.ManufacturerSpecific, CommandClasses.BinarySwitch],

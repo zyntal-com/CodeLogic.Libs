@@ -90,7 +90,7 @@ public sealed partial class GeckoBootloader
     public Task<Result> SelectOptionAsync(string name, CancellationToken cancellationToken = default)
     {
         if (FindOption(name) is not { } option)
-            return Task.FromResult<Result>(Error.Validation(ZWaveErrors.NotSupported, $"The bootloader menu has no option \"{name}\"."));
+            return Task.FromResult<Result>(Error.Validation(DomoticsErrors.NotSupported, $"The bootloader menu has no option \"{name}\"."));
         // Whatever runs next, it is not this menu: find out again what answers.
         if (option.Name.Equals(RunName, StringComparison.OrdinalIgnoreCase)) _host.BeginModeDetection();
         return _host.WriteTextAsync(option.Number.ToString(CultureInfo.InvariantCulture), cancellationToken);
@@ -102,7 +102,7 @@ public sealed partial class GeckoBootloader
     internal async Task<Result<BootloaderUploadResult>> UploadAsync(ReadOnlyMemory<byte> image, Action<int, int> onProgress, CancellationToken ct)
     {
         if (FindOption(UploadName) is null)
-            return Error.Validation(ZWaveErrors.NotSupported, "The bootloader does not support uploading a GBL file.");
+            return Error.Validation(DomoticsErrors.NotSupported, "The bootloader does not support uploading a GBL file.");
         // An earlier upload that could not be cancelled: the bootloader would take the menu choice for data.
         if (_uploadPending && !await CancelUploadAsync().ConfigureAwait(false))
             return new BootloaderUploadResult(BootloaderUploadStatus.Timeout, "The bootloader still waits for the data of an earlier upload.", InMenu: false);

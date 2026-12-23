@@ -72,7 +72,7 @@ public sealed partial class ZWaveDriver : IAsyncDisposable
             GetHighestSecurityClass = node => _nodes.TryGetValue(node, out var n) ? n.HighestSecurityClass : null,
             HasSecurityClass = (node, c) => _nodes.TryGetValue(node, out var n) ? n.HasSecurityClass(c) : null,
             SetSecurityClass = (node, c, granted) => GetOrAddNode(node).SetSecurityClass(c, granted),
-            GetDefinition = (node, cc) => _nodes.TryGetValue(node, out var n) ? n.Device?.DefinitionFor(cc) : null,
+            GetDefinition = (node, cc) => _nodes.TryGetValue(node, out var n) ? n.Part?.DefinitionFor(cc) : null,
             GetQuirks = node => _nodes.TryGetValue(node, out var n) ? QuirksOf(n) : DeviceQuirks.None,
         };
         UseNetworkKeys(Options.NetworkKeys, Options.LongRangeNetworkKeys);
@@ -226,7 +226,7 @@ public sealed partial class ZWaveDriver : IAsyncDisposable
             var result = await SendQueuedAsync(node, command, options, cancellationToken).ConfigureAwait(false);
 
             // A sleeping node that does not ACK has gone back to sleep: wait for the next wake-up and try once more.
-            if (result.IsFailure && result.Error!.Code == ZWaveErrors.CallbackFailed && node.IsSleeping && !options.SendEvenIfAsleep)
+            if (result.IsFailure && result.Error!.Code == DomoticsErrors.Unreachable && node.IsSleeping && !options.SendEvenIfAsleep)
             {
                 SetStatus(node, NodeStatus.Asleep);
                 var awake = await WaitForWakeUpAsync(node, cancellationToken).ConfigureAwait(false);
@@ -237,12 +237,12 @@ public sealed partial class ZWaveDriver : IAsyncDisposable
         }
         catch (OperationCanceledException)
         {
-            return Error.Unavailable(ZWaveErrors.Cancelled, "The command was cancelled while queued.");
+            return Error.Unavailable(DomoticsErrors.Cancelled, "The command was cancelled while queued.");
         }
         catch (Exception ex) when (ex is ArgumentException or OverflowException)
         {
             // A value the command cannot encode, found while serializing it.
-            return Error.Validation(ZWaveErrors.PayloadInvalid, $"The command for node {node.Id} cannot be sent: {ex.Message}");
+            return Error.Validation(DomoticsErrors.Invalid, $"The command for node {node.Id} cannot be sent: {ex.Message}");
         }
         finally
         {
@@ -269,7 +269,7 @@ public sealed partial class ZWaveDriver : IAsyncDisposable
                 break;
             }
             if (result.IsSuccess && result.Value is ApplicationRejectedRequest)
-                return Error.Conflict(ZWaveErrors.NotSupported, $"Node {node.Id} rejected {command.GetType().Name}.");
+                return Error.Conflict(DomoticsErrors.NotSupported, $"Node {node.Id} rejected {command.GetType().Name}.");
             // The node is still busy with it: wait for the end, but let other commands go on (a blind takes a minute).
             if (result.IsSuccess && result.Value is SupervisionReport { Status: SupervisionStatus.Working, MoreUpdatesFollow: true } working)
             {
@@ -280,7 +280,7 @@ public sealed partial class ZWaveDriver : IAsyncDisposable
             if (result.IsFailure || result.Value is not ApplicationBusy busy) return result;
             MarkBusy(node, busy);
             if (attempt >= Math.Max(1, options.MaxSendAttempts ?? Options.MaxSendAttempts))
-                return Error.Timeout(ZWaveErrors.NodeTimeout, $"Node {node.Id} is busy and did not answer.");
+                return Error.Timeout(DomoticsErrors.Timeout, $"Node {node.Id} is busy and did not answer.");
         }
     }
 
@@ -292,7 +292,7 @@ public sealed partial class ZWaveDriver : IAsyncDisposable
         if (r.IsFailure) return r.Error!;
         return r.Value is TReport report
             ? report
-            : Error.Timeout(ZWaveErrors.NodeTimeout, $"Node {get.NodeId} did not send a {typeof(TReport).Name}.");
+            : Error.Timeout(DomoticsErrors.Timeout, $"Node {get.NodeId} did not send a {typeof(TReport).Name}.");
     }
 
     /// <summary>
@@ -339,15 +339,15 @@ public sealed partial class ZWaveDriver : IAsyncDisposable
         var node = GetOrAddNode(command.NodeId);
         // Not in plain instead: the node would not take it, and what it carries (a door code, say) would be readable on the air.
         if (options.SecurityClass is null && LacksKeyFor(node, command))
-            return Error.Validation(ZWaveErrors.SecurityNotInitialized, $"Node {node.Id} was included with {node.HighestSecurityClass}, and the network key for that is missing.");
-        RunDeviceHook(node, d => d.OnSendingCommand(command));
+            return Error.Validation(DomoticsErrors.KeyMissing, $"Node {node.Id} was included with {node.HighestSecurityClass}, and the network key for that is missing.");
+        RunDeviceHook(node, d => d.Part.OnSendingCommand(command));
         TraceCommand(TraceDirection.Out, command);
         var payload = command;
         var endpoint = command.EndpointIndex;
         SupervisionGet? supervised = null;
 
         var withoutSupervision = new ValueId(CommandClasses.Supervision, endpoint, "ccSupported", Cch.Key((ushort)command.Cc));
-        if (options.UseSupervision && !command.ExpectsReport && node.Supports(CommandClasses.Supervision) && node.Device?.UseSupervision != false
+        if (options.UseSupervision && !command.ExpectsReport && node.Supports(CommandClasses.Supervision) && node.Part?.UseSupervision != false
             && node.GetValue(withoutSupervision) is not false)
         {
             var session = (byte)(Interlocked.Increment(ref _supervisionSession) & 0x3F);
@@ -465,7 +465,7 @@ public sealed partial class ZWaveDriver : IAsyncDisposable
         SendCommandOptions options, Func<CommandClass, bool>? isAnswer, CancellationToken ct)
     {
         var m = Context.SecurityManager2For(node.Id);
-        if (m is null) return Error.Validation(ZWaveErrors.SecurityNotInitialized, "S2 is not set up (no network keys).");
+        if (m is null) return Error.Validation(DomoticsErrors.KeyMissing, "S2 is not set up (no network keys).");
         var useClass = securityClass == SecurityClass.Temporary ? (SecurityClass?)null : securityClass;
         var encap = new Security2MessageEncapsulation(payload, useClass,
             options.MulticastGroupId is { } group ? [Security2Extension.Mgrp(group)] : null);
@@ -524,7 +524,7 @@ public sealed partial class ZWaveDriver : IAsyncDisposable
         Func<CommandClass, bool>? isAnswer, CancellationToken ct)
     {
         var s0 = Context.SecurityManagerS0;
-        if (s0 is null) return Error.Validation(ZWaveErrors.SecurityNotInitialized, "S0 is not set up (no network key).");
+        if (s0 is null) return Error.Validation(DomoticsErrors.KeyMissing, "S0 is not set up (no network key).");
 
         var nonce = s0.TakeFreeNonce(node.Id);
         if (nonce is null)
@@ -555,7 +555,7 @@ public sealed partial class ZWaveDriver : IAsyncDisposable
         }
         catch (Exception ex) when (ex is InvalidOperationException or ArgumentException)
         {
-            return Error.Validation(ZWaveErrors.PayloadInvalid, $"Cannot encode {frame.GetType().Name}: {ex.Message}");
+            return Error.Validation(DomoticsErrors.Invalid, $"Cannot encode {frame.GetType().Name}: {ex.Message}");
         }
 
         var max = (node.IsLongRange ? Identity?.MaxLongRangePayloadSize : null) ?? Identity?.MaxPayloadSize ?? 46;
@@ -590,15 +590,15 @@ public sealed partial class ZWaveDriver : IAsyncDisposable
                 return Result.Success();
             }
             last = r.Error;
-            if (r.Error!.Code == ZWaveErrors.Cancelled) return r.Error;
+            if (r.Error!.Code == DomoticsErrors.Cancelled) return r.Error;
             if (attempt < attempts)
             {
                 _log.Debug($"Z-Wave: sending to node {node.Id} failed ({r.Error.Message}), attempt {attempt}; retrying");
                 try { await Task.Delay(TimeSpan.FromMilliseconds(500), Host.Time, ct).ConfigureAwait(false); }
-                catch (OperationCanceledException) { return Error.Unavailable(ZWaveErrors.Cancelled, "Cancelled."); }
+                catch (OperationCanceledException) { return Error.Unavailable(DomoticsErrors.Cancelled, "Cancelled."); }
             }
         }
-        if (last!.Code == ZWaveErrors.CallbackFailed && node.CanBeReached) SetStatus(node, NodeStatus.Dead);
+        if (last!.Code == DomoticsErrors.Unreachable && node.CanBeReached) SetStatus(node, NodeStatus.Dead);
         return last;
     }
 
@@ -650,11 +650,11 @@ public sealed partial class ZWaveDriver : IAsyncDisposable
             }
             catch (TimeoutException)
             {
-                return Error.Timeout(ZWaveErrors.NodeTimeout, "The node did not answer in time.");
+                return Error.Timeout(DomoticsErrors.Timeout, "The node did not answer in time.");
             }
             catch (OperationCanceledException)
             {
-                return Error.Unavailable(ZWaveErrors.Cancelled, "Cancelled.");
+                return Error.Unavailable(DomoticsErrors.Cancelled, "Cancelled.");
             }
         }
 
@@ -897,7 +897,7 @@ public sealed partial class ZWaveDriver : IAsyncDisposable
             if (!IsAbsorbed(node, command))
             {
                 // zwave-js: a controller must not support Basic; devices that report with a Basic Set send it unsupervised.
-                var refused = command is BasicSet && command.Encapsulation.HasFlag(EncapsulationFlags.Supervision) && node.Device?.UsesBasicSet != true;
+                var refused = command is BasicSet && command.Encapsulation.HasFlag(EncapsulationFlags.Supervision) && node.Part?.UsesBasicSet != true;
                 var handled = !refused && RunDeviceHook(node, d => d.OnCommandReceived(command));
                 if (!handled && !refused)
                 {

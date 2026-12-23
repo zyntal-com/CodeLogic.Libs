@@ -157,14 +157,14 @@ public sealed partial class ZWaveDriver
     {
         ArgumentNullException.ThrowIfNull(updates);
         options ??= new FirmwareUpdateOptions();
-        if (updates.Count == 0) return Error.Validation(ZWaveErrors.PayloadInvalid, "At least one update must be provided.");
-        if (updates.Any(u => u.Data.IsEmpty)) return Error.Validation(ZWaveErrors.PayloadInvalid, "All firmware updates must have a non-empty data buffer.");
+        if (updates.Count == 0) return Error.Validation(DomoticsErrors.Invalid, "At least one update must be provided.");
+        if (updates.Any(u => u.Data.IsEmpty)) return Error.Validation(DomoticsErrors.Invalid, "All firmware updates must have a non-empty data buffer.");
         if (updates.Select(u => u.FirmwareTarget ?? 0).Distinct().Count() != updates.Count)
-            return Error.Validation(ZWaveErrors.PayloadInvalid, "The target of all provided firmware updates must be unique.");
+            return Error.Validation(DomoticsErrors.Invalid, "The target of all provided firmware updates must be unique.");
 
         var session = new FirmwareUpdateSession();
         if (!_firmwareSessions.TryAdd(nodeId, session))
-            return Error.Conflict(ZWaveErrors.FirmwareUpdateBusy, $"A firmware update is already in progress for node {nodeId}.");
+            return Error.Conflict(DomoticsErrors.Busy, $"A firmware update is already in progress for node {nodeId}.");
         if (IsControllerFirmwareUpdateInProgress)
         {
             _firmwareSessions.TryRemove(nodeId, out _);
@@ -184,7 +184,7 @@ public sealed partial class ZWaveDriver
         }
         catch (OperationCanceledException)
         {
-            return Error.Unavailable(ZWaveErrors.Cancelled, $"The firmware update of node {nodeId} was cancelled.");
+            return Error.Unavailable(DomoticsErrors.Cancelled, $"The firmware update of node {nodeId} was cancelled.");
         }
         finally
         {
@@ -221,7 +221,7 @@ public sealed partial class ZWaveDriver
         }
         catch (OperationCanceledException)
         {
-            return Error.Unavailable(ZWaveErrors.Cancelled, "Stopped waiting for the node to confirm the abort.");
+            return Error.Unavailable(DomoticsErrors.Cancelled, "Stopped waiting for the node to confirm the abort.");
         }
         if (!aborted) return Error.Conflict(ZWaveErrors.FirmwareUpdateAbortFailed, $"Node {nodeId} did not acknowledge the aborted update.");
         _log.Info($"Z-Wave: node {nodeId}: firmware update aborted");
@@ -397,7 +397,7 @@ public sealed partial class ZWaveDriver
         var metaResult = await GetAsync(new FirmwareUpdateMetaDataGet { NodeId = node.Id }, null, ct).ConfigureAwait(false);
         if (metaResult.IsFailure)
         {
-            return metaResult.Error!.Code == ZWaveErrors.NodeTimeout
+            return metaResult.Error!.Code == DomoticsErrors.Timeout
                 ? Error.Timeout(ZWaveErrors.FirmwareUpdateFailedToStart, $"Failed to start the update: node {node.Id} did not respond in time!")
                 : metaResult.Error!;
         }
@@ -530,7 +530,7 @@ public sealed partial class ZWaveDriver
             session.Transferring = false;
             var code = report.Status switch
             {
-                FirmwareUpdateRequestStatus.ErrorFirmwareUpgradeInProgress => ZWaveErrors.FirmwareUpdateBusy,
+                FirmwareUpdateRequestStatus.ErrorFirmwareUpgradeInProgress => DomoticsErrors.Busy,
                 FirmwareUpdateRequestStatus.ErrorNotUpgradable => ZWaveErrors.FirmwareNotUpgradable,
                 _ => ZWaveErrors.FirmwareUpdateFailedToStart,
             };
@@ -595,7 +595,7 @@ public sealed partial class ZWaveDriver
                 var sent = await SendFirmwareFragmentAsync(node, num, isLast, fragment, nonSecureTransfer, ct).ConfigureAwait(false);
                 if (sent.IsFailure)
                 {
-                    if (sent.Error!.Code == ZWaveErrors.Cancelled) throw new OperationCanceledException(ct);
+                    if (sent.Error!.Code == DomoticsErrors.Cancelled) throw new OperationCanceledException(ct);
                     if (node.Status == NodeStatus.Asleep) return NodeAsleepResult;
                     // Wait for the node to request the fragment again.
                     _log.Warning($"Z-Wave: node {node.Id}: failed to send firmware fragment {num} / {numFragments}");

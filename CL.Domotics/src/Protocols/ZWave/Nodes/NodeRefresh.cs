@@ -41,9 +41,9 @@ internal sealed class NodeRefresh(ZWaveDriver driver)
         {
             foreach (var cc in NodeInterview.Order(node, endpoint).Where(c => !NotRefreshed.Contains(c) && only?.Invoke(c, endpoint) != false))
             {
-                if (ct.IsCancellationRequested) return Error.Unavailable(ZWaveErrors.Cancelled, "The refresh was cancelled.");
+                if (ct.IsCancellationRequested) return Error.Unavailable(DomoticsErrors.Cancelled, "The refresh was cancelled.");
                 var interviewer = node.DefinitionOf(cc)?.Interviewer;
-                if (interviewer is null || driver.RunDeviceHook(node, d => d.SkipInterview(cc, endpoint))) continue;
+                if (interviewer is null || driver.RunDeviceHook(node, d => d.Part.SkipInterview(cc, endpoint))) continue;
                 var context = new NodeInterviewContext(driver, node, endpoint, cc, MessagePriority.Poll, ValueSource.Refresh);
                 try
                 {
@@ -57,12 +57,12 @@ internal sealed class NodeRefresh(ZWaveDriver driver)
                 }
                 catch (OperationCanceledException)
                 {
-                    return Error.Unavailable(ZWaveErrors.Cancelled, "The refresh was cancelled.");
+                    return Error.Unavailable(DomoticsErrors.Cancelled, "The refresh was cancelled.");
                 }
                 catch (Exception ex) when (ex is not OutOfMemoryException)
                 {
                     driver.Logger.Error($"Z-Wave: node {node.Id} endpoint {endpoint}: {cc} refresh threw", ex);
-                    first ??= Error.Validation(ZWaveErrors.PayloadInvalid, ex.Message);
+                    first ??= Error.Validation(DomoticsErrors.Invalid, ex.Message);
                 }
             }
         }

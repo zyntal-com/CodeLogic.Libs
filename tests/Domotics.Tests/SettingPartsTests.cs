@@ -14,12 +14,12 @@ public class SettingPartsTests
     private sealed class PartsDevice : TestDevice
     {
         public override DeviceSettings Settings { get; } = new TestSettings(
-            new DeviceSetting(2, "Cooldown", 0xFF00) { Label = "Cooldown", Size = 2, Min = -1, Max = 15, Default = -1, Options = new Dictionary<long, string> { [-1] = "None" } },
-            new DeviceSetting(2, "Mode", 0x0F) { Label = "Mode", Size = 2, IsUnsigned = true },
-            new DeviceSetting(2, "Extra", 0xF0) { Label = "Extra", Size = 2, IsUnsigned = true, When = v => v.FirmwareAtLeast(1, 5) },
-            new DeviceSetting(41, "Threshold", 0xFFFF00) { Label = "Threshold", Size = 3, IsUnsigned = true },
-            new DeviceSetting(41, "Unit", 0x0F) { Label = "Unit", Size = 3, IsUnsigned = true },
-            new DeviceSetting(7, "Patched") { Label = "Patched", FirmwareMin = new Version(1, 5, 2) });
+            new DeviceSetting("Cooldown", new ZWaveParameter(2, 2, 0xFF00)) { Label = "Cooldown", Min = -1, Max = 15, Default = -1, Options = new Dictionary<long, string> { [-1] = "None" } },
+            new DeviceSetting("Mode", new ZWaveParameter(2, 2, 0x0F) { IsUnsigned = true }) { Label = "Mode" },
+            new DeviceSetting("Extra", new ZWaveParameter(2, 2, 0xF0) { IsUnsigned = true, When = v => v.FirmwareAtLeast(1, 5) }) { Label = "Extra" },
+            new DeviceSetting("Threshold", new ZWaveParameter(41, 3, 0xFFFF00) { IsUnsigned = true }) { Label = "Threshold" },
+            new DeviceSetting("Unit", new ZWaveParameter(41, 3, 0x0F) { IsUnsigned = true }) { Label = "Unit" },
+            new DeviceSetting("Patched", new ZWaveParameter(7) { FirmwareMin = new Version(1, 5, 2) }) { Label = "Patched" });
     }
 
     private static readonly ValueId Firmware = new(CommandClasses.Version, 0, "firmwareVersions");
@@ -86,7 +86,7 @@ public class SettingPartsTests
         var node = rig.Driver.Nodes[11];
         foreach (var c in SecurityClasses.Order) node.SetSecurityClass(c, c == SecurityClass.S2AccessControl);
         var set = await device.Settings["Mode"].SetAsync(5);
-        Assert.Equal(CL.Domotics.Protocols.ZWave.ZWaveErrors.SecurityNotInitialized, set.Error!.Code);
+        Assert.Equal(DomoticsErrors.KeyMissing, set.Error!.Code);
         Assert.Equal(0x0003, parameters[2]);
     }
 
@@ -139,11 +139,11 @@ public class SettingPartsTests
         Assert.Equal(new Version(1, 5, 2), DeviceTraits.Of(node).Firmware);
         Assert.NotNull(device.Settings.Find("Patched"));
 
-        var limited = new DeviceDefinition("Limited", [new DeviceMatch(0x1234)], () => new PartsDevice()) { FirmwareMin = new(1, 5, 1), FirmwareMax = new(1, 5, 3) };
+        var limited = new ZWaveConnection([new DeviceMatch(0x1234)]) { FirmwareMin = new(1, 5, 1), FirmwareMax = new(1, 5, 3) };
         Assert.True(limited.MatchesFirmware(DeviceTraits.Of(node).Firmware));
         Assert.False(limited.MatchesFirmware(new Version(1, 5)));
         // "1.9" is 1.9.0: a limit without a patch number does not include 1.9.1, as in zwave-js.
-        Assert.False(new DeviceSetting(1, "x") { Label = "x", FirmwareMax = new Version(1, 9) }.AppliesTo(new Version(1, 9, 1)));
-        Assert.True(new DeviceSetting(1, "x") { Label = "x", FirmwareMax = new Version(1, 9) }.AppliesTo(new Version(1, 9, 0)));
+        Assert.False(new ZWaveParameter(1) { FirmwareMax = new Version(1, 9) }.AppliesTo(new DeviceTraits(null, new Version(1, 9, 1))));
+        Assert.True(new ZWaveParameter(1) { FirmwareMax = new Version(1, 9) }.AppliesTo(new DeviceTraits(null, new Version(1, 9, 0))));
     }
 }

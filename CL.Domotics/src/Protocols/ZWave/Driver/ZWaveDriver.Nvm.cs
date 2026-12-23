@@ -306,7 +306,7 @@ public sealed partial class ZWaveDriver
         {
             _log.Info("Z-Wave: backing up the NVM");
             if (!await SetRadioAsync(false, ct).ConfigureAwait(false))
-                return Error.Conflict(ZWaveErrors.ResponseFailed, "Could not turn off the Z-Wave radio before creating the NVM backup.");
+                return Error.Conflict(DomoticsErrors.Refused, "Could not turn off the Z-Wave radio before creating the NVM backup.");
             await PauseWatchdogAsync(ct).ConfigureAwait(false);
 
             Result<byte[]> backup;
@@ -342,7 +342,7 @@ public sealed partial class ZWaveDriver
         var id = await GetNvmIdAsync(ct).ConfigureAwait(false);
         if (id.IsFailure) return id.Error!;
         if (id.Value!.ByteCount is not { } size)
-            return Error.Validation(ZWaveErrors.NotSupported, "Unknown NVM size - cannot back up the NVM.");
+            return Error.Validation(DomoticsErrors.NotSupported, "Unknown NVM size - cannot back up the NVM.");
 
         var ret = new byte[size];
         var offset = 0;
@@ -393,7 +393,7 @@ public sealed partial class ZWaveDriver
     private async Task<Result<byte[]>> ReadNvm700Async(bool ext, int size, IProgress<(int Read, int Total)>? progress, int? maxChunkSize, CancellationToken ct)
     {
         if (!ext && size > 0x1_0000)
-            return Error.Validation(ZWaveErrors.NotSupported, $"The NVM has {size} bytes, more than NVMOperations can address.");
+            return Error.Validation(DomoticsErrors.NotSupported, $"The NVM has {size} bytes, more than NVMOperations can address.");
         var ret = new byte[size];
         var offset = 0;
         var chunkSize = Math.Min(Math.Min(maxChunkSize ?? MaxNvmChunkSize700, MaxNvmChunkSize700), size);
@@ -467,7 +467,7 @@ public sealed partial class ZWaveDriver
         {
             _log.Warning("Z-Wave: restoring the NVM; the controller's network will be replaced");
             if (!await SetRadioAsync(false, ct).ConfigureAwait(false))
-                return Error.Conflict(ZWaveErrors.ResponseFailed, "Could not turn off the Z-Wave radio before restoring the NVM backup.");
+                return Error.Conflict(DomoticsErrors.Refused, "Could not turn off the Z-Wave radio before restoring the NVM backup.");
             await PauseWatchdogAsync(ct).ConfigureAwait(false);
 
             Result restored;
@@ -501,7 +501,7 @@ public sealed partial class ZWaveDriver
         var id = await GetNvmIdAsync(ct).ConfigureAwait(false);
         if (id.IsFailure) return id.Error!;
         if (id.Value!.ByteCount is not { } size)
-            return Error.Validation(ZWaveErrors.NotSupported, "Unknown NVM size - cannot restore the NVM.");
+            return Error.Validation(DomoticsErrors.NotSupported, "Unknown NVM size - cannot restore the NVM.");
 
         if (size != nvmData.Length)
         {
@@ -595,7 +595,7 @@ public sealed partial class ZWaveDriver
         if (size != nvmData.Length)
             return Error.Validation(ZWaveErrors.NvmSizeMismatch, $"The NVM data has {nvmData.Length} bytes, but the NVM has {size} - cannot restore.");
         if (!ext && size > 0x1_0000)
-            return Error.Validation(ZWaveErrors.NotSupported, $"The NVM has {size} bytes, more than NVMOperations can address.");
+            return Error.Validation(DomoticsErrors.NotSupported, $"The NVM has {size} bytes, more than NVMOperations can address.");
 
         var probe = await ProbeWriteChunkSize700Async(ext, ct).ConfigureAwait(false);
         if (probe.IsFailure) return probe.Error!;
@@ -664,18 +664,18 @@ public sealed partial class ZWaveDriver
         if (image.IsEmpty) throw new ArgumentException("The firmware image is empty.", nameof(image));
         var ctx = Host.Context;
         if (NvmAccess != NvmAccessKind.Legacy500)
-            return Error.Validation(ZWaveErrors.NotSupported, "OTW updates of 700/800-series controllers go through the bootloader; use UpdateControllerFirmwareAsync.");
+            return Error.Validation(DomoticsErrors.NotSupported, "OTW updates of 700/800-series controllers go through the bootloader; use UpdateControllerFirmwareAsync.");
         if (ctx.SdkVersion is { } sdk && sdk < OtwMinSdk500)
-            return Error.Validation(ZWaveErrors.NotSupported, $"OTW updates need SDK 6.50 or newer; the controller runs {sdk}.");
+            return Error.Validation(DomoticsErrors.NotSupported, $"OTW updates need SDK 6.50 or newer; the controller runs {sdk}.");
         if (ctx.SupportedFunctions is { } functions && !functions.Contains(FunctionType.FirmwareUpdateNvm))
-            return Error.Validation(ZWaveErrors.NotSupported, "The controller does not support FirmwareUpdateNVM.");
+            return Error.Validation(DomoticsErrors.NotSupported, "The controller does not support FirmwareUpdateNVM.");
 
         var r = await RunNvmExclusiveAsync<bool>(async ct =>
         {
             _log.Info("Z-Wave: beginning the controller firmware update");
             var init = await FirmwareUpdateNvmInitAsync(ct).ConfigureAwait(false);
             if (init.IsFailure) return init.Error!;
-            if (!init.Value) return Error.Validation(ZWaveErrors.NotSupported, "This controller does not support firmware updates.");
+            if (!init.Value) return Error.Validation(DomoticsErrors.NotSupported, "This controller does not support firmware updates.");
 
             // Avoid interruption by incoming messages.
             var turnedRadioOff = await SetRadioAsync(false, ct).ConfigureAwait(false);
@@ -718,7 +718,7 @@ public sealed partial class ZWaveDriver
     private async Task<Result<T>> RunNvmExclusiveAsync<T>(Func<CancellationToken, Task<Result<T>>> work, CancellationToken ct)
     {
         if (!await _networkLock.WaitAsync(0, ct).ConfigureAwait(false))
-            return Error.Conflict(ZWaveErrors.NetworkBusy, "Another network operation is running.");
+            return Error.Conflict(DomoticsErrors.Busy, "Another network operation is running.");
         try
         {
             IDisposable slot;
@@ -728,7 +728,7 @@ public sealed partial class ZWaveDriver
             }
             catch (OperationCanceledException)
             {
-                return Error.Unavailable(ZWaveErrors.Cancelled, "The NVM operation was cancelled while queued.");
+                return Error.Unavailable(DomoticsErrors.Cancelled, "The NVM operation was cancelled while queued.");
             }
             using (slot)
                 return await work(ct).ConfigureAwait(false);
@@ -747,7 +747,7 @@ public sealed partial class ZWaveDriver
         if (executed.IsFailure) return executed.Error!;
         var result = executed.Value!;
         if (result.Response is not TResponse response)
-            return Error.Validation(ZWaveErrors.PayloadInvalid, $"{request} returned no {typeof(TResponse).Name}.");
+            return Error.Validation(DomoticsErrors.Invalid, $"{request} returned no {typeof(TResponse).Name}.");
         if (result.Status == SerialCommandStatus.Ok) return response;
         var status = response switch
         {
@@ -772,7 +772,7 @@ public sealed partial class ZWaveDriver
         if (r.IsFailure) return r.Error!;
         return r.Value!.Size <= int.MaxValue
             ? (int)r.Value.Size
-            : Error.Validation(ZWaveErrors.NotSupported, $"The NVM reports {r.Value.Size} bytes, more than can be backed up.");
+            : Error.Validation(DomoticsErrors.NotSupported, $"The NVM reports {r.Value.Size} bytes, more than can be backed up.");
     }
 
     private Task<Result<NvmReadResult>> ReadNvm700ChunkAsync(bool ext, int offset, byte length, CancellationToken ct) =>

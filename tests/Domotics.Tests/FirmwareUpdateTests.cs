@@ -216,7 +216,7 @@ public class FirmwareUpdateTests
     [Theory]
     [InlineData(FirmwareUpdateRequestStatus.ErrorBatteryLow, ZWaveErrors.FirmwareUpdateFailedToStart)]
     [InlineData(FirmwareUpdateRequestStatus.ErrorNotUpgradable, ZWaveErrors.FirmwareNotUpgradable)]
-    [InlineData(FirmwareUpdateRequestStatus.ErrorFirmwareUpgradeInProgress, ZWaveErrors.FirmwareUpdateBusy)]
+    [InlineData(FirmwareUpdateRequestStatus.ErrorFirmwareUpgradeInProgress, DomoticsErrors.Busy)]
     public async Task A_refused_request_is_an_error(FirmwareUpdateRequestStatus answer, string code)
     {
         await using var rig = await StartAsync();
@@ -240,7 +240,7 @@ public class FirmwareUpdateTests
         var r2 = await rig.Driver.UpdateFirmwareAsync(5, new FirmwareImage(Image(10), FirmwareTarget: 2), Quick);
         Assert.Equal(ZWaveErrors.FirmwareTargetNotFound, r2.Error!.Code);
         var dup = await rig.Driver.UpdateFirmwareAsync(5, [new FirmwareImage(Image(10)), new FirmwareImage(Image(10), 0)], Quick);
-        Assert.Equal(ZWaveErrors.PayloadInvalid, dup.Error!.Code);
+        Assert.Equal(DomoticsErrors.Invalid, dup.Error!.Code);
     }
 
     [Fact]
@@ -287,7 +287,7 @@ public class FirmwareUpdateTests
         var first = rig.Driver.UpdateFirmwareAsync(5, new FirmwareImage(Image(10)), Quick);
         var second = await rig.Driver.UpdateFirmwareAsync(5, new FirmwareImage(Image(10)), Quick);
 
-        Assert.Equal(ZWaveErrors.FirmwareUpdateBusy, second.Error!.Code);
+        Assert.Equal(DomoticsErrors.Busy, second.Error!.Code);
         Assert.True(rig.Driver.IsFirmwareUpdateInProgress(5));
         await first;
     }

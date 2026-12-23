@@ -33,12 +33,12 @@ public sealed partial class ZWaveDriver
         IProgress<ConfigurationScanProgress>? progress = null, CancellationToken cancellationToken = default)
     {
         if (first is < 1 or > 255 || last < first || last > 255)
-            return Error.Validation(ZWaveErrors.ArgumentInvalid, "Parameters 1 to 255 can be scanned.");
-        if (!_nodes.TryGetValue(nodeId, out var node)) return Error.NotFound(ZWaveErrors.ArgumentInvalid, $"Node {nodeId} is not in the network.");
+            return Error.Validation(DomoticsErrors.Invalid, "Parameters 1 to 255 can be scanned.");
+        if (!_nodes.TryGetValue(nodeId, out var node)) return Error.NotFound(DomoticsErrors.Invalid, $"Node {nodeId} is not in the network.");
         if (!node.Supports(CommandClasses.Configuration, endpoint))
-            return Error.Validation(ZWaveErrors.NotSupported, $"Node {nodeId} has no configuration parameters.");
+            return Error.Validation(DomoticsErrors.NotSupported, $"Node {nodeId} has no configuration parameters.");
         if (node.GetVersion(CommandClasses.Configuration, endpoint) >= 3)
-            return Error.Validation(ZWaveErrors.NotSupported, $"Node {nodeId} lists its parameters itself; interview it instead.");
+            return Error.Validation(DomoticsErrors.NotSupported, $"Node {nodeId} lists its parameters itself; interview it instead.");
 
         var found = new Dictionary<int, int>();
         var keepAwake = node.KeepAwake;
@@ -52,11 +52,11 @@ public sealed partial class ZWaveDriver
                 // first question: later, a late answer would be taken for the wrong parameter.
                 var get = new ConfigurationGet(parameter, allowUnexpectedResponse: parameter == first && first == 1) { NodeId = nodeId, EndpointIndex = endpoint };
                 var r = await GetAsync(get, new SendCommandOptions { Priority = MessagePriority.NodeQuery }, cancellationToken).ConfigureAwait(false);
-                if (cancellationToken.IsCancellationRequested) return Error.Unavailable(ZWaveErrors.Cancelled, "The scan was cancelled.");
+                if (cancellationToken.IsCancellationRequested) return Error.Unavailable(DomoticsErrors.Cancelled, "The scan was cancelled.");
                 if (r.IsFailure)
                 {
                     // No answer or a refusal: there is no such parameter. Anything else means that the node cannot be reached.
-                    if (r.Error!.Code is ZWaveErrors.NodeTimeout or ZWaveErrors.NotSupported) continue;
+                    if (r.Error!.Code is DomoticsErrors.Timeout or DomoticsErrors.NotSupported) continue;
                     return r.Error;
                 }
                 var report = r.Value!;

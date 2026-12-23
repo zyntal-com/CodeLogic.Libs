@@ -65,15 +65,13 @@ public class ValueStateTests
     }
 
     [Fact]
-    public void Views_carry_the_state_of_their_values()
+    public void A_node_keeps_the_state_of_its_values()
     {
         var node = new ZWaveNode(2);
         var stamp = new DateTimeOffset(2026, 12, 11, 8, 0, 0, TimeSpan.Zero);
         node.SetValue(Level, 80, new ValueState(stamp, ValueSource.Cache, false));
-
-        var bound = CL.Domotics.Protocols.ZWave.Devices.Views.ViewBuilder.Bind(node, Level);
-        Assert.Equal(new ValueState(stamp, ValueSource.Cache, false), bound.State);
-        Assert.Null(CL.Domotics.Protocols.ZWave.Devices.Views.ViewBuilder.Bind(node, new ValueId(CommandClasses.Battery, 0, "other")).State);
+        Assert.Equal(new ValueState(stamp, ValueSource.Cache, false), node.GetState(Level));
+        Assert.Null(node.GetState(new ValueId(CommandClasses.Battery, 0, "other")));
     }
 
     [Fact]

@@ -66,12 +66,12 @@ public sealed class NodeInterview(ZWaveDriver driver)
         catch (NodeLostException)
         {
             return driver.Host.IsRunning
-                ? Error.Timeout(ZWaveErrors.NodeTimeout, $"Node {node.Id} stopped answering; its interview continues when it is back.")
-                : Error.Unavailable(ZWaveErrors.NotConnected, $"The connection to the controller was lost during the interview of node {node.Id}.");
+                ? Error.Timeout(DomoticsErrors.Timeout, $"Node {node.Id} stopped answering; its interview continues when it is back.")
+                : Error.Unavailable(DomoticsErrors.NotConnected, $"The connection to the controller was lost during the interview of node {node.Id}.");
         }
         catch (OperationCanceledException) when (linked.IsCancellationRequested)
         {
-            return Error.Unavailable(ZWaveErrors.Cancelled, $"The interview of node {node.Id} was stopped; it starts over from its last completed stage.");
+            return Error.Unavailable(DomoticsErrors.Cancelled, $"The interview of node {node.Id} was stopped; it starts over from its last completed stage.");
         }
         finally
         {
@@ -109,7 +109,7 @@ public sealed class NodeInterview(ZWaveDriver driver)
                 var r = await InterviewCcsAsync(node, cancellationToken).ConfigureAwait(false);
                 if (r.IsFailure) return r;
             }
-            if (node.Device is { } device)
+            if (node.Link is { } device)
             {
                 try
                 {
@@ -117,7 +117,7 @@ public sealed class NodeInterview(ZWaveDriver driver)
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException and not OutOfMemoryException)
                 {
-                    Log.Error($"Z-Wave: device handler \"{device.Definition.Name}\" of node {node.Id} failed after the interview", ex);
+                    Log.Error($"Z-Wave: device \"{device.Device.Info.FullName}\" of node {node.Id} failed after the interview", ex);
                 }
             }
             node.InterviewStage = InterviewStage.Complete;
@@ -165,7 +165,7 @@ public sealed class NodeInterview(ZWaveDriver driver)
             return nif.Error!;
         }
         if (nif.Value is not ApplicationUpdateNodeInfo update)
-            return Error.Timeout(ZWaveErrors.NodeTimeout, $"Node {node.Id} did not send its node information.");
+            return Error.Timeout(DomoticsErrors.Timeout, $"Node {node.Id} did not send its node information.");
         ApplyNodeInfo(node, update.Node);
         node.InterviewStage = InterviewStage.NodeInfo;
         return Result.Success();
@@ -195,7 +195,7 @@ public sealed class NodeInterview(ZWaveDriver driver)
         driver.AttachDevice(node);
         ApplyClassQuirks(node);
         // A command class that was only added now.
-        if (node.Device?.Quirks.Adds(CommandClasses.WakeUp, 0) == true) await InterviewCcAsync(node, 0, CommandClasses.WakeUp, ct).ConfigureAwait(false);
+        if (node.Part?.Quirks.Adds(CommandClasses.WakeUp, 0) == true) await InterviewCcAsync(node, 0, CommandClasses.WakeUp, ct).ConfigureAwait(false);
         if (!node.Supports(CommandClasses.Version)) AssumeVersions(node, 0);
 
         foreach (var cc in Order(node, 0).Where(c => !RootFirst.Contains(c)))
@@ -217,7 +217,7 @@ public sealed class NodeInterview(ZWaveDriver driver)
         // Basic last. Nodes do not list it, so it is tried wherever it may exist; no answer means it does not.
         foreach (var ep in (byte[])[0, .. node.EndpointIndexes])
         {
-            var quirks = node.Device?.Quirks ?? Devices.DeviceQuirks.None;
+            var quirks = node.Part?.Quirks ?? Devices.DeviceQuirks.None;
             if (!quirks.Removes(CommandClasses.Basic, ep) && (quirks.Adds(CommandClasses.Basic, ep) || MaySupportBasic(node, ep)))
             {
                 node.UpdateCc(CommandClasses.Basic, s => s with { IsSupported = true }, ep);
@@ -242,7 +242,7 @@ public sealed class NodeInterview(ZWaveDriver driver)
     /// <param name="only">One endpoint, or null for all that exist.</param>
     internal static void ApplyClassQuirks(ZWaveNode node, byte? only = null)
     {
-        if (node.Device?.Quirks is not { } quirks) return;
+        if (node.Part?.Quirks is not { } quirks) return;
         List<byte> endpoints = only is { } one ? [one] : [0, .. node.EndpointIndexes];
         foreach (var a in quirks.AddedClasses.Where(a => endpoints.Contains(a.Endpoint)))
         {
@@ -320,9 +320,9 @@ public sealed class NodeInterview(ZWaveDriver driver)
     {
         var interviewer = node.DefinitionOf(cc)?.Interviewer;
         if (interviewer is null) return;
-        if (driver.RunDeviceHook(node, d => d.SkipInterview(cc, endpoint)))
+        if (driver.RunDeviceHook(node, d => d.Part.SkipInterview(cc, endpoint)))
         {
-            Log.Debug($"Z-Wave: node {node.Id} endpoint {endpoint}: {cc} interview skipped by the device handler");
+            Log.Debug($"Z-Wave: node {node.Id} endpoint {endpoint}: {cc} interview skipped by the device");
             return;
         }
         var context = new NodeInterviewContext(driver, node, endpoint, cc);
@@ -363,7 +363,7 @@ public sealed class NodeInterview(ZWaveDriver driver)
                 {
                     r = await driver.SendCommandAsync(new Security2CommandsSupportedGet { NodeId = node.Id, EndpointIndex = endpoint },
                         probe with { SecurityClass = c }, ct).ConfigureAwait(false);
-                    if (r.IsSuccess || known is null || endpoint != 0 || attempt == DetectAttempts || r.Error!.Code == ZWaveErrors.Cancelled) break;
+                    if (r.IsSuccess || known is null || endpoint != 0 || attempt == DetectAttempts || r.Error!.Code == DomoticsErrors.Cancelled) break;
                     await Task.Delay(DetectRetryDelay, driver.Host.Time, ct).ConfigureAwait(false);
                 }
                 if (!r.IsSuccess) ThrowIfLost(node, ct); // no answer then says nothing about the class
@@ -399,7 +399,7 @@ public sealed class NodeInterview(ZWaveDriver driver)
             {
                 r = await driver.SendCommandAsync(new SecurityCommandsSupportedGet { NodeId = node.Id, EndpointIndex = endpoint },
                     probe with { SecurityClass = SecurityClass.S0Legacy, ReportTimeout = TimeSpan.FromSeconds(5) }, ct).ConfigureAwait(false);
-                if (r.IsSuccess || !known || endpoint != 0 || attempt == DetectAttempts || r.Error!.Code == ZWaveErrors.Cancelled) break;
+                if (r.IsSuccess || !known || endpoint != 0 || attempt == DetectAttempts || r.Error!.Code == DomoticsErrors.Cancelled) break;
                 await Task.Delay(DetectRetryDelay, driver.Host.Time, ct).ConfigureAwait(false);
             }
             if (!r.IsSuccess) ThrowIfLost(node, ct); // no answer then says nothing about the class
@@ -436,7 +436,7 @@ internal sealed class NodeInterviewContext(ZWaveDriver driver, ZWaveNode node, b
     MessagePriority priority = MessagePriority.Normal, ValueSource source = ValueSource.Report) : ICcInterviewContext
 {
     public ushort NodeId => node.Id;
-    public IDeviceInterviewOverrides? Device => node.Device;
+    public IDeviceInterviewOverrides? Device => node.Part;
     public byte EndpointIndex => endpoint;
     public CommandClasses CommandClass => cc;
     public byte Version => VersionOf(cc);

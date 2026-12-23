@@ -58,7 +58,7 @@ public sealed partial class ZWaveDriver
     /// <summary>A node finished its interview.</summary>
     public event Action<ZWaveNode>? NodeReady;
 
-    /// <summary>A device reported something of its own, e.g. a keypad that read a tag (see <see cref="DeviceHandler"/>).</summary>
+    /// <summary>A device reported something of its own, e.g. a keypad that read a tag (see <see cref="ZWavePart"/>).</summary>
     public event Action<DeviceEventArgs>? DeviceEvent;
 
     internal void RaiseDeviceEvent(DeviceEventArgs args)
@@ -116,11 +116,11 @@ public sealed partial class ZWaveDriver
             var waited = timeout?.TotalMinutes ?? 0;
             _log.Info($"Z-Wave: node {node.Id} did not wake up within {waited:0.#} minutes; marking it dead until it does");
             SetStatus(node, NodeStatus.Dead);
-            return Error.Timeout(ZWaveErrors.NodeTimeout, $"Node {node.Id} did not wake up within {waited:0.#} minutes.");
+            return Error.Timeout(DomoticsErrors.Timeout, $"Node {node.Id} did not wake up within {waited:0.#} minutes.");
         }
         catch (OperationCanceledException)
         {
-            return Error.Unavailable(ZWaveErrors.Cancelled, $"Stopped waiting for node {node.Id} to wake up.");
+            return Error.Unavailable(DomoticsErrors.Cancelled, $"Stopped waiting for node {node.Id} to wake up.");
         }
         finally
         {
@@ -191,8 +191,8 @@ public sealed partial class ZWaveDriver
     }
 
     /// <summary>
-    /// Attaches the device handler that matches the node's manufacturer and product IDs: <see cref="ZWaveDriverOptions.Devices"/>,
-    /// then <see cref="ZWaveDriverOptions.CatalogDevices"/>. Does nothing when the right one is attached or none matches.
+    /// Finds the device of a node in <see cref="ZWaveDriverOptions.Catalog"/> by its manufacturer and product IDs. Does nothing when it has the
+    /// right one already, or when none matches.
     /// </summary>
     /// <param name="node">The node.</param>
     /// <param name="firmwareMayFollow">
@@ -202,93 +202,72 @@ public sealed partial class ZWaveDriver
     {
         if (DeviceId.Of(node) is not { } id) return;
         var firmware = DeviceTraits.Of(node).Firmware;
-        var known = node.Device is not null && !HasDefaultDevice(node);
-        if (known && (firmware is null || node.Device!.Definition.MatchesFirmware(firmware)))
+        if (node.Link is { Entry: not null } known && (firmware is null || known.MatchesFirmware(firmware)))
         {
             RunDeviceHook(node, d => d.OnTraitsKnown()); // the firmware may be new
             return;
         }
-        if ((Find(Options.Devices) ?? Find(Options.CatalogDevices)) is not { } definition || ReferenceEquals(definition, node.Device?.Definition)) return;
-        Attach(node, definition, id.ToString());
+        var matches = Options.Catalog().Where(e => Of(e).Any(c => c.Matches(id))).ToList();
+        var fitting = matches.Where(e => Of(e).Any(c => c.Matches(id) && c.MatchesFirmware(firmware))).ToList();
+        // Without a firmware to go by, any of them is better than none.
+        if (fitting.Count == 0 && firmware is null && !firmwareMayFollow) fitting = matches;
+        if ((fitting.Find(e => e.IsPreferred) ?? fitting.FirstOrDefault()) is not { } entry || ReferenceEquals(entry, node.Link?.Entry)) return;
+        Attach(node, entry, id.ToString());
         if (node.IsReady) NodeInterview.ApplyClassQuirks(node);
 
-        DeviceDefinition? Find(IReadOnlyList<DeviceDefinition> all)
-        {
-            var matches = all.Where(d => d.Matches(id)).ToList();
-            var fitting = matches.Where(d => d.MatchesFirmware(firmware)).ToList();
-            // Without a firmware to go by, any of them is better than none.
-            if (fitting.Count == 0 && firmware is null && !firmwareMayFollow) fitting = matches;
-            return fitting.Find(d => d.IsPreferred) ?? fitting.FirstOrDefault();
-        }
+        static IEnumerable<ZWaveConnection> Of(DeviceEntry e) => e.Connections.OfType<ZWaveConnection>();
     }
 
-    /// <summary>
-    /// The device of a node. A node without a handler of its own gets <see cref="ZWaveDriverOptions.DefaultDevice"/>; null when
-    /// that is not set.
-    /// </summary>
-    public DeviceHandler? GetDevice(ZWaveNode node)
+    /// <summary>The device of a node; an <see cref="UnknownDevice"/> when it is not in the catalogue.</summary>
+    /// <param name="node">The node.</param>
+    public Device GetDevice(ZWaveNode node) => GetLink(node).Device;
+
+    /// <summary>The device of a node.</summary>
+    /// <param name="nodeId">The node.</param>
+    public Result<Device> GetDevice(ushort nodeId) => _nodes.TryGetValue(nodeId, out var node) ? GetDevice(node)
+        : Error.NotFound(DomoticsErrors.DeviceNotFound, $"Node {nodeId} is not in the network.");
+
+    internal ZWaveLink GetLink(ZWaveNode node)
     {
         ArgumentNullException.ThrowIfNull(node);
-        if (node.Device is null) AttachDevice(node);
-        if (node.Device is null && Options.DefaultDevice is { } definition)
-        {
-            lock (_defaultDeviceLock)
-            {
-                if (node.Device is null) Attach(node, definition, "default");
-            }
-        }
-        return node.Device;
+        if (node.Link is { } known) return known;
+        AttachDevice(node);
+        lock (_unknownDeviceLock) return node.Link ??= new ZWaveLink(this, node, null, new UnknownDevice());
     }
 
-    /// <summary>The device of a node: a known device, or a <see cref="GenericDevice"/>.</summary>
-    /// <param name="nodeId">The node.</param>
-    public Result<Device> GetDevice(ushort nodeId)
-    {
-        if (!_nodes.TryGetValue(nodeId, out var node)) return Error.NotFound(ZWaveErrors.PayloadInvalid, $"Node {nodeId} is not in the network.");
-        return GetDevice(node) switch
-        {
-            Device device => device,
-            null => Error.Validation(ZWaveErrors.PayloadInvalid, $"Node {nodeId} has no device, and there is no default one."),
-            var other => Error.Validation(ZWaveErrors.PayloadInvalid, $"Node {nodeId} has the handler {other.GetType().Name}, which is not a Device."),
-        };
-    }
+    private readonly Lock _unknownDeviceLock = new();
 
-    private readonly Lock _defaultDeviceLock = new();
-
-    private bool HasDefaultDevice(ZWaveNode node) => Options.DefaultDevice is { } d && ReferenceEquals(node.Device?.Definition, d);
-
-    private void Attach(ZWaveNode node, DeviceDefinition definition, string id)
+    private void Attach(ZWaveNode node, DeviceEntry entry, string id)
     {
         try
         {
-            var handler = definition.Create();
-            node.Device = handler;
-            handler.Attach(this, node, definition);
-            _log.Info($"Z-Wave: node {node.Id} ({id}) uses the device handler \"{definition.Name}\"");
+            // What the user called it stays, also when it is only known now.
+            node.Link = new ZWaveLink(this, node, entry, entry.Create()) { Names = node.Link?.Names ?? DeviceNames.None };
+            _log.Info($"Z-Wave: node {node.Id} ({id}) is a \"{entry.Name}\"");
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
-            node.Device = null;
-            _log.Error($"Z-Wave: device handler \"{definition.Name}\" for node {node.Id} failed to attach", ex);
+            node.Link = null;
+            _log.Error($"Z-Wave: the device \"{entry.Name}\" for node {node.Id} could not be made", ex);
         }
     }
 
-    /// <summary>Runs a device hook; a throwing handler is logged, never breaks the driver.</summary>
-    internal bool RunDeviceHook(ZWaveNode node, Func<DeviceHandler, bool> hook)
+    /// <summary>Runs something of a device class; when it throws that is logged, and never breaks the driver.</summary>
+    internal bool RunDeviceHook(ZWaveNode node, Func<ZWaveLink, bool> hook)
     {
-        if (node.Device is not { } device) return false;
+        if (node.Link is not { } link) return false;
         try
         {
-            return hook(device);
+            return hook(link);
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
-            _log.Error($"Z-Wave: device handler \"{device.Definition.Name}\" of node {node.Id} threw", ex);
+            _log.Error($"Z-Wave: the device \"{link.Device.Info.FullName}\" of node {node.Id} threw", ex);
             return false;
         }
     }
 
-    private void RunDeviceHook(ZWaveNode node, Action<DeviceHandler> hook) => RunDeviceHook(node, d =>
+    private void RunDeviceHook(ZWaveNode node, Action<ZWaveLink> hook) => RunDeviceHook(node, d =>
     {
         hook(d);
         return false;
@@ -359,7 +338,7 @@ public sealed partial class ZWaveDriver
         try
         {
             IReadOnlyList<ValueUpdate>? mapped = null;
-            RunDeviceHook(node, d => (mapped = d.MapValues(command)) is not null);
+            RunDeviceHook(node, d => (mapped = d.Part.MapValues(command)) is not null);
             updates = mapped ?? MapBasic(node, command) ?? ValuesOf(node, command).ToList();
         }
         catch (Exception ex) when (ex is InvalidOperationException or ArgumentException or KeyNotFoundException)
@@ -376,7 +355,7 @@ public sealed partial class ZWaveDriver
     /// <item>A Basic Report is mapped onto the CC the endpoint's device class stands for (Binary Sensor, Binary Switch
     /// or Multilevel Switch) when the node supports it, else stored as Basic values.</item>
     /// <item>A Basic Set is read as a report of the node's state: the Basic current value. Devices that mean something
-    /// else have a handler with <see cref="DeviceHandler.MapValues"/>.</item>
+    /// else have a handler with <see cref="ZWavePart.MapValues"/>.</item>
     /// </list>
     /// </summary>
     private List<ValueUpdate>? MapBasic(ZWaveNode node, CommandClass command)
@@ -463,7 +442,7 @@ public sealed partial class ZWaveDriver
             StoreValue(node, new ValueUpdate(id, value), ValueSource.Set);
             return Result.Success();
         }
-        if (definition?.SetValue is null) return Error.Validation(ZWaveErrors.PayloadInvalid, $"{id.CommandClass} has no writeable values.");
+        if (definition?.SetValue is null) return Error.Validation(DomoticsErrors.Invalid, $"{id.CommandClass} has no writeable values.");
         CommandClass? command;
         try
         {
@@ -471,9 +450,9 @@ public sealed partial class ZWaveDriver
         }
         catch (Exception ex) when (ex is ArgumentException or InvalidCastException or FormatException or OverflowException)
         {
-            return Error.Validation(ZWaveErrors.PayloadInvalid, $"Invalid value for {id}: {ex.Message}");
+            return Error.Validation(DomoticsErrors.Invalid, $"Invalid value for {id}: {ex.Message}");
         }
-        if (command is null) return Error.Validation(ZWaveErrors.PayloadInvalid, $"{id} is not writeable.");
+        if (command is null) return Error.Validation(DomoticsErrors.Invalid, $"{id} is not writeable.");
         command.NodeId = nodeId;
         command.EndpointIndex = id.Endpoint;
 
@@ -498,7 +477,7 @@ public sealed partial class ZWaveDriver
     {
         var node = GetOrAddNode(nodeId);
         var get = node.DefinitionOf(id.CommandClass)?.PollValue?.Invoke(id);
-        if (get is null) return Error.Validation(ZWaveErrors.PayloadInvalid, $"{id} cannot be polled.");
+        if (get is null) return Error.Validation(DomoticsErrors.Invalid, $"{id} cannot be polled.");
         // Ask for the unit the value is shown in, not for the default one.
         if (get is Cc.Application.MultilevelSensorGet { SensorType: { } type } && node.GetMetadata(id)?.Unit is { } unit
             && Cc.Application.MultilevelSensorTypes.Get(type)?.Scales.Values.FirstOrDefault(s => s.Unit == unit) is { } scale)

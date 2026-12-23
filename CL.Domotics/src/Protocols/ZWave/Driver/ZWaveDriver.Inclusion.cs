@@ -47,6 +47,9 @@ public sealed partial class ZWaveDriver
     /// <summary>A node was removed from the network (exclusion or failed-node removal).</summary>
     public event Action<ushort>? NodeRemoved;
 
+    /// <summary>A node is not in the network any more: the same as <see cref="NodeRemoved"/>, with what was known about it.</summary>
+    internal event Action<ZWaveNode>? NodeLeft;
+
     /// <summary>Whether an inclusion, exclusion or other network operation is running.</summary>
     public bool IsNetworkBusy => _networkLock.CurrentCount == 0;
 
@@ -60,14 +63,14 @@ public sealed partial class ZWaveDriver
     {
         options ??= new InclusionOptions();
         if (!await _networkLock.WaitAsync(0, cancellationToken).ConfigureAwait(false))
-            return Error.Conflict(ZWaveErrors.NetworkBusy, "Another network operation is running.");
+            return Error.Conflict(DomoticsErrors.Busy, "Another network operation is running.");
         try
         {
             using var statuses = ListenFor<AddNodeStatusReport>();
             var start = await Host.SendAsync(new AddNodeToNetworkRequest(AddNodeType.Any), cancellationToken).ConfigureAwait(false);
             if (start.IsFailure) return start.Error!;
             if (start.Value!.Status != AddNodeStatus.Ready)
-                return Error.Conflict(ZWaveErrors.InclusionFailed, "The controller could not start inclusion.");
+                return Error.Conflict(DomoticsErrors.AddFailed, "The controller could not start inclusion.");
             _log.Info("Z-Wave: inclusion started");
             return await RunAddNodeAsync(statuses, options, null, cancellationToken).ConfigureAwait(false);
         }
@@ -90,8 +93,8 @@ public sealed partial class ZWaveDriver
             {
                 await StopInclusionAsync().ConfigureAwait(false);
                 return ct.IsCancellationRequested
-                    ? Error.Unavailable(ZWaveErrors.Cancelled, "Inclusion was cancelled.")
-                    : Error.Timeout(ZWaveErrors.InclusionFailed, "No node joined in time.");
+                    ? Error.Unavailable(DomoticsErrors.Cancelled, "Inclusion was cancelled.")
+                    : Error.Timeout(DomoticsErrors.AddFailed, "No node joined in time.");
             }
             switch (report.Status)
             {
@@ -105,19 +108,19 @@ public sealed partial class ZWaveDriver
                 case AddNodeStatus.ProtocolDone:
                     var stop = await Host.SendAsync(new AddNodeToNetworkRequest(AddNodeType.Stop), CancellationToken.None).ConfigureAwait(false);
                     if (stop.IsFailure || stop.Value!.Status == AddNodeStatus.Failed)
-                        return Error.Conflict(ZWaveErrors.InclusionFailed, "The controller could not finish the inclusion.");
+                        return Error.Conflict(DomoticsErrors.AddFailed, "The controller could not finish the inclusion.");
                     break;
                 case AddNodeStatus.Done:
                     break;
                 case AddNodeStatus.Failed:
                     await StopInclusionAsync(waitForCallback: false).ConfigureAwait(false);
-                    return Error.Conflict(ZWaveErrors.InclusionFailed, "Inclusion failed.");
+                    return Error.Conflict(DomoticsErrors.AddFailed, "Inclusion failed.");
                 default:
                     continue;
             }
             break;
         }
-        if (info is null) return Error.Conflict(ZWaveErrors.InclusionFailed, "The controller did not report the new node.");
+        if (info is null) return Error.Conflict(DomoticsErrors.AddFailed, "The controller did not report the new node.");
 
         var node = GetOrAddNode(info.NodeId);
         NodeInterview.ApplyNodeInfo(node, info);
@@ -498,14 +501,14 @@ public sealed partial class ZWaveDriver
     public async Task<Result<ushort>> ExcludeNodeAsync(TimeSpan? timeout = null, CancellationToken cancellationToken = default)
     {
         if (!await _networkLock.WaitAsync(0, cancellationToken).ConfigureAwait(false))
-            return Error.Conflict(ZWaveErrors.NetworkBusy, "Another network operation is running.");
+            return Error.Conflict(DomoticsErrors.Busy, "Another network operation is running.");
         try
         {
             using var statuses = ListenFor<RemoveNodeStatusReport>();
             var start = await Host.SendAsync(new RemoveNodeFromNetworkRequest(RemoveNodeType.Any), cancellationToken).ConfigureAwait(false);
             if (start.IsFailure) return start.Error!;
             if (start.Value!.Status != RemoveNodeStatus.Ready)
-                return Error.Conflict(ZWaveErrors.ExclusionFailed, "The controller could not start exclusion.");
+                return Error.Conflict(DomoticsErrors.RemoveFailed, "The controller could not start exclusion.");
             _log.Info("Z-Wave: exclusion started");
 
             ushort? removed = null;
@@ -517,8 +520,8 @@ public sealed partial class ZWaveDriver
                 {
                     await Host.ExecuteAsync(new RemoveNodeFromNetworkRequest(RemoveNodeType.Stop)).ConfigureAwait(false);
                     return cancellationToken.IsCancellationRequested
-                        ? Error.Unavailable(ZWaveErrors.Cancelled, "Exclusion was cancelled.")
-                        : Error.Timeout(ZWaveErrors.ExclusionFailed, "No node left in time.");
+                        ? Error.Unavailable(DomoticsErrors.Cancelled, "Exclusion was cancelled.")
+                        : Error.Timeout(DomoticsErrors.RemoveFailed, "No node left in time.");
                 }
                 switch (report.Status)
                 {
@@ -530,14 +533,14 @@ public sealed partial class ZWaveDriver
                         continue;
                     case RemoveNodeStatus.Done:
                         await Host.ExecuteAsync(new RemoveNodeFromNetworkRequest(RemoveNodeType.Stop, waitForCallback: false)).ConfigureAwait(false);
-                        if (removed is not { } id) return Error.Conflict(ZWaveErrors.ExclusionFailed, "The controller did not report the removed node.");
+                        if (removed is not { } id) return Error.Conflict(DomoticsErrors.RemoveFailed, "The controller did not report the removed node.");
                         // Node ID 0 means the node was not part of this network (reset to factory defaults).
                         if (id != 0) ForgetNode(id);
                         _log.Info($"Z-Wave: node {id} left the network");
                         return id;
                     case RemoveNodeStatus.Failed:
                         await Host.ExecuteAsync(new RemoveNodeFromNetworkRequest(RemoveNodeType.Stop, waitForCallback: false)).ConfigureAwait(false);
-                        return Error.Conflict(ZWaveErrors.ExclusionFailed, "Exclusion failed.");
+                        return Error.Conflict(DomoticsErrors.RemoveFailed, "Exclusion failed.");
                 }
             }
         }
@@ -561,15 +564,15 @@ public sealed partial class ZWaveDriver
     public async Task<Result> RemoveFailedNodeAsync(ushort nodeId, CancellationToken cancellationToken = default)
     {
         if (!await _networkLock.WaitAsync(0, cancellationToken).ConfigureAwait(false))
-            return Error.Conflict(ZWaveErrors.NetworkBusy, "Another network operation is running.");
+            return Error.Conflict(DomoticsErrors.Busy, "Another network operation is running.");
         try
         {
             var r = await Host.SendAsync(new RemoveFailedNodeRequest(nodeId), cancellationToken).ConfigureAwait(false);
-            if (r.IsFailure && r.Error!.Code is ZWaveErrors.CallbackFailed or ZWaveErrors.ResponseFailed)
-                return Error.Conflict(ZWaveErrors.RemoveFailedNodeFailed, $"The controller did not remove node {nodeId}: {r.Error.Message}");
+            if (r.IsFailure && r.Error!.Code is DomoticsErrors.Unreachable or DomoticsErrors.Refused)
+                return Error.Conflict(DomoticsErrors.RemoveFailed, $"The controller did not remove node {nodeId}: {r.Error.Message}");
             if (r.IsFailure) return r.Error!;
             if (r.Value!.Status != RemoveFailedNodeStatus.NodeRemoved)
-                return Error.Conflict(ZWaveErrors.RemoveFailedNodeFailed, $"The controller did not remove node {nodeId} ({r.Value.Status}).");
+                return Error.Conflict(DomoticsErrors.RemoveFailed, $"The controller did not remove node {nodeId} ({r.Value.Status}).");
             ForgetNode(nodeId);
             _log.Info($"Z-Wave: failed node {nodeId} was removed");
             return Result.Success();
@@ -582,11 +585,13 @@ public sealed partial class ZWaveDriver
 
     private void ForgetNode(ushort nodeId)
     {
+        var left = _nodes.GetValueOrDefault(nodeId);
         RemoveNode(nodeId);
         lock (_provisioningLock)
         {
             foreach (var e in _provisioning.Where(e => e.NodeId == nodeId)) e.NodeId = null;
         }
+        if (left is not null) Raise(() => NodeLeft?.Invoke(left), nameof(NodeLeft));
         NodeRemoved?.Invoke(nodeId);
     }
 

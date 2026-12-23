@@ -35,7 +35,7 @@ public sealed partial class EndDeviceCli
         command = command.Trim();
         var name = command.Split((char[]?)null, 2)[0];
         if (!Commands.ContainsKey(name) || command.AsSpan().ContainsAny('\r', '\n'))
-            return Error.Validation(ZWaveErrors.NotSupported, $"Unknown command \"{command}\".");
+            return Error.Validation(DomoticsErrors.NotSupported, $"Unknown command \"{command}\".");
         var sent = await SendAsync(command, cancellationToken).ConfigureAwait(false);
         if (sent.IsFailure) return sent.Error!;
         if (sent.Value is not { } answer) return (string?)null;
@@ -61,7 +61,7 @@ public sealed partial class EndDeviceCli
         }
         catch (OperationCanceledException)
         {
-            return Error.Unavailable(ZWaveErrors.Cancelled, "The operation was cancelled.");
+            return Error.Unavailable(DomoticsErrors.Cancelled, "The operation was cancelled.");
         }
         try
         {
@@ -72,7 +72,7 @@ public sealed partial class EndDeviceCli
         }
         catch (OperationCanceledException)
         {
-            return Error.Unavailable(ZWaveErrors.Cancelled, "The operation was cancelled.");
+            return Error.Unavailable(DomoticsErrors.Cancelled, "The operation was cancelled.");
         }
         finally
         {

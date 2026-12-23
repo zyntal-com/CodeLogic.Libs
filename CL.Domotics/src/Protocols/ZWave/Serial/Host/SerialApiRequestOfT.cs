@@ -22,11 +22,11 @@ public static class SerialApiHostExtensions
         var result = executed.Value!;
         return result.Status switch
         {
-            SerialCommandStatus.ResponseNok => Error.Conflict(ZWaveErrors.ResponseFailed, $"The controller reported that {request} failed."),
-            SerialCommandStatus.CallbackNok => Error.Unavailable(ZWaveErrors.CallbackFailed, $"{request} failed (callback reported failure)."),
+            SerialCommandStatus.ResponseNok => Error.Conflict(DomoticsErrors.Refused, $"The controller reported that {request} failed."),
+            SerialCommandStatus.CallbackNok => Error.Unavailable(DomoticsErrors.Unreachable, $"{request} failed (callback reported failure)."),
             _ => result.Final as TResult is { } typed
                 ? typed
-                : Error.Validation(ZWaveErrors.PayloadInvalid, $"{request} returned no {typeof(TResult).Name}."),
+                : Error.Validation(DomoticsErrors.Invalid, $"{request} returned no {typeof(TResult).Name}."),
         };
     }
 }

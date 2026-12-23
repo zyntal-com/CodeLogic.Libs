@@ -391,7 +391,7 @@ public class SerialApiMessageTests
 
         var result = await host.SendAsync(new GetLongRangeNodesRequest(0));
 
-        Assert.Equal(CL.Domotics.Protocols.ZWave.ZWaveErrors.NotSupported, result.Error?.Code);
+        Assert.Equal(DomoticsErrors.NotSupported, result.Error?.Code);
         Assert.Empty(fake.Requests);
     }
 }

@@ -43,7 +43,7 @@ public sealed class SerialPortTransport(string portName, int baudRate = 115200) 
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException)
         {
-            return Task.FromResult<Result>(Error.Unavailable(ZWaveErrors.OpenFailed, $"Could not open serial port {portName}.", ex.Message));
+            return Task.FromResult<Result>(Error.Unavailable(DomoticsErrors.OpenFailed, $"Could not open serial port {portName}.", ex.Message));
         }
     }
 

@@ -1,6 +1,4 @@
-using CL.Domotics.Protocols.ZWave;
 using CL.Domotics.Protocols.ZWave.Core;
-using CL.Domotics.Protocols.ZWave.Devices;
 using CL.Domotics.Protocols.ZWave.Library;
 using CodeLogic.Core.Configuration;
 using CodeLogic.Core.Events;
@@ -8,10 +6,10 @@ using CodeLogic.Framework.Libraries;
 
 namespace Domotics.Tests;
 
-/// <summary>Tier G: config, key store and the library lifecycle without hardware.</summary>
+/// <summary>Configuration, keys and the lifecycle of the library, without hardware.</summary>
 public sealed class LibraryTests : IDisposable
 {
-    private readonly string _root = Path.Combine(Path.GetTempPath(), $"zwave-lib-{Guid.NewGuid():N}");
+    private readonly string _root = Path.Combine(Path.GetTempPath(), $"domotics-lib-{Guid.NewGuid():N}");
 
     public LibraryTests() => Directory.CreateDirectory(_root);
 
@@ -21,23 +19,32 @@ public sealed class LibraryTests : IDisposable
         catch (IOException) { }
     }
 
-    private static ZWaveConfig With(params ZWaveControllerConfig[] controllers) => new() { Controllers = [.. controllers] };
+    private static bool IsValid(params List<NetworkConfig> networks) => new DomoticsConfig { Networks = networks }.Validate().IsValid;
 
     [Fact]
-    public void Config_validates_the_controller_array()
+    public void Configuration_is_checked()
     {
-        Assert.True(new ZWaveConfig().Validate().IsValid);
-        Assert.False(new ZWaveConfig().Controllers.Single().IsConfigured);
-        Assert.True(With(new ZWaveControllerConfig { Name = "House", Port = "COM3" }, new ZWaveControllerConfig { Name = "Garage", TcpHost = "10.0.0.2" }).Validate().IsValid);
-        Assert.True(new ZWaveConfig { Enabled = false, Controllers = [new() { Name = "" }] }.Validate().IsValid);
+        Assert.True(new DomoticsConfig().Validate().IsValid);
+        Assert.Null(new DomoticsConfig().Networks.Single().Connection);
+        Assert.True(IsValid(new NetworkConfig { Name = "House", Port = "COM3" }, new() { Name = "Garage", TcpHost = "10.0.0.2" }));
+        Assert.True(new DomoticsConfig { Enabled = false, Networks = [new() { Name = "" }] }.Validate().IsValid);
 
-        Assert.False(With(new ZWaveControllerConfig { Name = "A", Port = "COM3", SendAttempts = 0 }).Validate().IsValid);
-        Assert.False(With(new ZWaveControllerConfig { Name = "A", Port = "COM3" }, new ZWaveControllerConfig { Name = "a", Port = "COM4" }).Validate().IsValid);   // duplicate name
-        Assert.False(With(new ZWaveControllerConfig { Name = "A", Port = "COM3" }, new ZWaveControllerConfig { Name = "B", Port = "com3" }).Validate().IsValid);   // same port
-        Assert.False(With(new ZWaveControllerConfig { Name = "../x", Port = "COM3" }).Validate().IsValid);                                     // folder-unsafe
-        Assert.False(new ZWaveConfig { DefaultController = "Nope", Controllers = [new() { Name = "A", Port = "COM3" }] }.Validate().IsValid);
-        // A disabled entry may share a port with an enabled one.
-        Assert.True(With(new ZWaveControllerConfig { Name = "A", Port = "COM3" }, new ZWaveControllerConfig { Name = "B", Port = "COM3", Enabled = false }).Validate().IsValid);
+        Assert.False(IsValid(new NetworkConfig { Name = "A", Port = "COM3" }, new() { Name = "a", Port = "COM4" })); // the same name
+        Assert.False(IsValid(new NetworkConfig { Name = "A", Port = "COM3" }, new() { Name = "B", Port = "com3" })); // the same port
+        Assert.False(IsValid(new NetworkConfig { Name = "../x", Port = "COM3" })); // it is a folder name
+        Assert.False(IsValid(new NetworkConfig { Name = "A", TcpHost = "x", TcpPort = 0 }));
+        Assert.False(IsValid(new NetworkConfig { Name = "A", Port = "COM3", ReconnectSeconds = 0 }));
+        // One that is off may share a port with another one.
+        Assert.True(IsValid(new NetworkConfig { Name = "A", Port = "COM3" }, new() { Name = "B", Port = "COM3", Enabled = false }));
+    }
+
+    [Theory]
+    [InlineData("""{ "networks": [ { "name": "A", "protocol": "smoke-signals", "port": "COM_X" } ] }""", "'smoke-signals' is not known")]
+    [InlineData("""{ "networks": [ { "name": "A", "port": "COM_X", "zwave": { "sendAttempts": 0 } } ] }""", "networks[0].zwave.sendAttempts")]
+    public async Task Each_protocol_checks_its_own_settings(string json, string message)
+    {
+        var (library, context) = await ConfigureAsync(json);
+        Assert.Contains(message, (await Assert.ThrowsAsync<InvalidOperationException>(() => library.OnInitializeAsync(context))).Message);
     }
 
     [Fact]
@@ -64,97 +71,65 @@ public sealed class LibraryTests : IDisposable
         Assert.Equal(Convert.FromHexString("000102030405060708090A0B0C0D0E0F"), store.NetworkKeys[SecurityClass.S2Unauthenticated]);
 
         File.WriteAllText(path, """{ "S2Unauthenticated": "0001" }""");
-        Assert.Equal(ZWaveErrors.KeysInvalid, ZWaveKeyStore.LoadOrCreate(path).Error!.Code);
+        Assert.Equal(DomoticsErrors.FileInvalid, ZWaveKeyStore.LoadOrCreate(path).Error!.Code);
     }
 
     [Fact]
-    public async Task UseDevices_adds_the_collection_and_controllers_report_views_when_connected_only()
+    public async Task Missing_sticks_do_not_fail_the_start_and_each_network_gets_its_own_keys()
     {
-        var json = """
-            { "enabled": true,
-              "controllers": [ { "name": "House", "port": "COM_DOES_NOT_EXIST_96", "reconnectSeconds": 1 } ] }
-            """;
-        File.WriteAllText(Path.Combine(_root, "config.zwave.json"), json);
-        var context = Context();
-        var library = new ZWaveLibrary();
-        library.UseDevices().UseDevices(); // twice does no harm
-        await library.OnConfigureAsync(context);
-        await context.Configuration.LoadAllAsync();
-        await library.OnInitializeAsync(context);
-
-        Assert.Equal(ZWaveDevices.All, library.CatalogDevices);
-        var house = library.Controller("House").ValueOrThrow();
-        Assert.Equal(ZWaveErrors.NotConnected, house.GetViews(2).Error!.Code);
-        await library.OnStopAsync();
-    }
-
-    [Fact]
-    public async Task Missing_controllers_do_not_fail_start_and_each_gets_its_own_keys()
-    {
-        File.WriteAllText(Path.Combine(_root, "config.zwave.json"), """
-            { "enabled": true, "defaultController": "Garage", "controllers": [
+        var (library, context) = await ConfigureAsync("""
+            { "enabled": true, "networks": [
                 { "name": "House", "port": "COM_DOES_NOT_EXIST_98", "reconnectSeconds": 1 },
                 { "name": "Garage", "port": "COM_DOES_NOT_EXIST_99", "reconnectSeconds": 1 },
                 { "name": "Off", "port": "COM_DOES_NOT_EXIST_97", "enabled": false } ] }
             """);
-        var context = Context();
-        var library = new ZWaveLibrary();
-        await library.OnConfigureAsync(context);
-        await context.Configuration.LoadAllAsync();
+        library.UseDevices().UseDevices(); // twice does no harm
+        Assert.Equal(CL.Domotics.Devices.Catalog.All, library.Catalog);
         await library.OnInitializeAsync(context);
 
-        Assert.Equal(["House", "Garage"], library.Controllers.Keys);
+        Assert.Equal(["House", "Garage"], library.Networks.Keys);
         var house = ZWaveKeyStore.LoadOrCreate(Path.Combine(_root, "House", ZWaveKeyStore.FileName)).ValueOrThrow();
         var garage = ZWaveKeyStore.LoadOrCreate(Path.Combine(_root, "Garage", ZWaveKeyStore.FileName)).ValueOrThrow();
         Assert.NotEqual(house.NetworkKeys[SecurityClass.S2Unauthenticated], garage.NetworkKeys[SecurityClass.S2Unauthenticated]);
         Assert.False(Directory.Exists(Path.Combine(_root, "Off")));
 
-        Assert.Equal("Garage", library.Controller().ValueOrThrow().Name);
-        Assert.Equal("House", library.Controller("house").ValueOrThrow().Name);
-        Assert.Equal(ZWaveErrors.ControllerNotFound, library.Controller("Off").Error!.Code);
+        var network = Assert.IsType<ZWaveNetwork>(library.Network("house").ValueOrThrow());
+        Assert.Equal(("House", ProtocolNames.ZWave), (network.Name, network.Protocol));
+        Assert.Equal(DomoticsErrors.NetworkNotFound, library.Network("Off").Error!.Code);
 
-        var log = new System.Collections.Concurrent.ConcurrentQueue<ZWaveLogEntry>();
-        library.LogWritten += log.Enqueue; // before Start: the connection attempts are included
+        var log = new System.Collections.Concurrent.ConcurrentQueue<NetworkLogEntry>();
+        foreach (var n in library.Networks.Values) n.LogWritten += log.Enqueue; // before the start: the attempts to connect are in it
         await library.OnStartAsync(context);
-        for (var i = 0; i < 100 && !(log.Any(e => e.Controller == "House") && log.Any(e => e.Controller == "Garage")); i++)
-            await Task.Delay(50); // the reconnect loop logs each failed attempt (every second here) at Debug level
-        Assert.Contains(log, e => e.Controller == "House" && e.Message.Contains("House", StringComparison.Ordinal));
-        Assert.Contains(log, e => e.Controller == "Garage");
-        Assert.All(library.Controllers.Values, c => Assert.False(c.IsConnected));
+        for (var i = 0; i < 100 && !(log.Any(e => e.Network == "House") && log.Any(e => e.Network == "Garage")); i++) await Task.Delay(50);
+        Assert.Contains(log, e => e.Network == "House" && e.Message.Contains("House", StringComparison.Ordinal));
+        Assert.Contains(log, e => e.Network == "Garage");
+        Assert.All(library.Networks.Values, n => Assert.False(n.IsConnected));
         var health = await library.HealthCheckAsync();
         Assert.True(health.IsUnhealthy);
         Assert.Contains("House: not connected", health.Message, StringComparison.Ordinal);
         Assert.Contains("Garage: not connected", health.Message, StringComparison.Ordinal);
-        Assert.Equal(ZWaveErrors.NotConnected, (await library.SetValueAsync(2, CL.Domotics.Protocols.ZWave.Cc.Application.BinarySwitchCc.TargetValue(), true)).Error!.Code);
-
+        Assert.Empty(library.Devices);
+        Assert.Equal(DomoticsErrors.DeviceNotFound, (await library.RunAsync("Lamp", "turnOn")).Error!.Code);
+        Assert.Equal(DomoticsErrors.NotConnected, (await network.AddDeviceAsync()).Error!.Code);
         await library.OnStopAsync();
     }
 
     [Fact]
-    public async Task An_unconfigured_library_stays_idle_and_reports_degraded()
+    public async Task Without_a_port_the_library_stays_idle()
     {
-        var context = Context();
-        var library = new ZWaveLibrary();
-        await library.OnConfigureAsync(context);
-        await context.Configuration.LoadAllAsync();
+        var (library, context) = await ConfigureAsync(null);
         await library.OnInitializeAsync(context);
         await library.OnStartAsync(context);
-        var health = await library.HealthCheckAsync();
-        Assert.Contains("No Z-Wave controller configured", health.Message, StringComparison.Ordinal);
-        Assert.Empty(library.Controllers);
-        Assert.Equal(ZWaveErrors.ControllerNotFound, library.Controller().Error!.Code);
-        Assert.False(Directory.Exists(Path.Combine(_root, "Default")));
+        Assert.Contains("No network has a port", (await library.HealthCheckAsync()).Message, StringComparison.Ordinal);
+        Assert.Empty(library.Networks);
+        Assert.False(Directory.Exists(Path.Combine(_root, "Home")));
         await library.OnStopAsync();
     }
 
     [Fact]
-    public async Task Disabled_library_does_nothing()
+    public async Task When_it_is_off_it_does_nothing()
     {
-        File.WriteAllText(Path.Combine(_root, "config.zwave.json"), """{ "enabled": false, "controllers": [ { "name": "A", "port": "COM_DOES_NOT_EXIST_99" } ] }""");
-        var context = Context();
-        var library = new ZWaveLibrary();
-        await library.OnConfigureAsync(context);
-        await context.Configuration.LoadAllAsync();
+        var (library, context) = await ConfigureAsync("""{ "enabled": false, "networks": [ { "name": "A", "port": "COM_DOES_NOT_EXIST_99" } ] }""");
         await library.OnInitializeAsync(context);
         await library.OnStartAsync(context);
         Assert.Contains("disabled", (await library.HealthCheckAsync()).Message, StringComparison.OrdinalIgnoreCase);
@@ -162,17 +137,18 @@ public sealed class LibraryTests : IDisposable
         Assert.False(Directory.Exists(Path.Combine(_root, "A")));
     }
 
-    private LibraryContext Context() => new()
+    private async Task<(DomoticsLibrary, LibraryContext)> ConfigureAsync(string? json)
     {
-        LibraryId = "CL.Domotics",
-        LibraryDirectory = _root,
-        ConfigDirectory = _root,
-        LocalizationDirectory = _root,
-        LogsDirectory = _root,
-        DataDirectory = _root,
-        Logger = CodeLogic.Core.Logging.NullLogger.Instance,
-        Configuration = new ConfigurationManager(_root),
-        Localization = new CodeLogic.Core.Localization.LocalizationManager(_root),
-        Events = new EventBus(),
-    };
+        if (json is not null) File.WriteAllText(Path.Combine(_root, "config.domotics.json"), json);
+        var context = new LibraryContext
+        {
+            LibraryId = "CL.Domotics", LibraryDirectory = _root, ConfigDirectory = _root, LocalizationDirectory = _root, LogsDirectory = _root, DataDirectory = _root,
+            Logger = CodeLogic.Core.Logging.NullLogger.Instance, Configuration = new ConfigurationManager(_root),
+            Localization = new CodeLogic.Core.Localization.LocalizationManager(_root), Events = new EventBus(),
+        };
+        var library = new DomoticsLibrary();
+        await library.OnConfigureAsync(context);
+        await context.Configuration.LoadAllAsync();
+        return (library, context);
+    }
 }

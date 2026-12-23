@@ -152,7 +152,7 @@ public class RefreshTests
         (await rig.Driver.RefreshAsync()).ThrowIfFailure();
 
         Assert.Equal((ushort)5, Assert.Single(rig.Refreshed).Node.Id);
-        Assert.Equal(ZWaveErrors.NotSupported, (await rig.Driver.RefreshAsync(6)).Error!.Code);
+        Assert.Equal(DomoticsErrors.NotSupported, (await rig.Driver.RefreshAsync(6)).Error!.Code);
         Assert.NotEmpty(mock.Received);
     }
 

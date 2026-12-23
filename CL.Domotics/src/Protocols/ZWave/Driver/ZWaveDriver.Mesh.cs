@@ -103,7 +103,7 @@ public sealed partial class ZWaveDriver
         var own = Context.OwnNodeId;
         var nodes = _nodes.Values.OrderBy(n => n.Id).Select(n => new MeshNode(
             n.Id,
-            n.Id == own ? "Controller" : n.Device?.DisplayName ?? $"Node {n.Id}",
+            n.Id == own ? "Controller" : (n.Link?.Entry is null ? null : n.Device!.Info.FullName) ?? $"Node {n.Id}",
             n.Id == own,
             n.Id == own || n.Protocol is { IsListening: true, IsRouting: true },
             n.IsSleeping,
@@ -135,14 +135,14 @@ public sealed partial class ZWaveDriver
     public async Task<Result<LinkTestResult>> TestLinkAsync(ushort nodeId, int count = 5, CancellationToken cancellationToken = default)
     {
         if (!_nodes.TryGetValue(nodeId, out var node) || nodeId == Context.OwnNodeId)
-            return Error.NotFound(ZWaveErrors.PayloadInvalid, $"Node {nodeId} is not in the network.");
+            return Error.NotFound(DomoticsErrors.Invalid, $"Node {nodeId} is not in the network.");
         if (node.IsSleeping && node.Status != NodeStatus.Awake)
-            return Error.Conflict(ZWaveErrors.NodeTimeout, $"Node {nodeId} sleeps. Wake it first (press its button) and run the test while it is awake.");
+            return Error.Conflict(DomoticsErrors.Timeout, $"Node {nodeId} sleeps. Wake it first (press its button) and run the test while it is awake.");
         count = Math.Clamp(count, 1, 20);
         var times = new List<int>();
         for (var i = 0; i < count; i++)
         {
-            if (cancellationToken.IsCancellationRequested) return Error.Unavailable(ZWaveErrors.Cancelled, "The link test was cancelled.");
+            if (cancellationToken.IsCancellationRequested) return Error.Unavailable(DomoticsErrors.Cancelled, "The link test was cancelled.");
             var clock = Stopwatch.StartNew();
             var r = await SendCommandAsync(new NoOperation { NodeId = nodeId },
                 new SendCommandOptions { NoReport = true, MaxSendAttempts = 1, Priority = MessagePriority.Poll, SendEvenIfAsleep = node.IsSleeping }, cancellationToken).ConfigureAwait(false);
@@ -178,11 +178,11 @@ public sealed partial class ZWaveDriver
     public async Task<Result<int>> RefreshNeighborsAsync(bool force = false, CancellationToken cancellationToken = default)
     {
         if (!await _neighborRefresh.WaitAsync(0, cancellationToken).ConfigureAwait(false))
-            return Error.Conflict(ZWaveErrors.NetworkBusy, "The neighbour tables are being read already.");
+            return Error.Conflict(DomoticsErrors.Busy, "The neighbour tables are being read already.");
         try
         {
             if (!force && DateTimeOffset.UtcNow - _neighborsReadAt < NeighborRefreshGap)
-                return Error.Conflict(ZWaveErrors.NetworkBusy, "The neighbour tables were read less than a minute ago.");
+                return Error.Conflict(DomoticsErrors.Busy, "The neighbour tables were read less than a minute ago.");
             var read = 0;
             var moved = new List<ushort>();
             foreach (var node in _nodes.Values.OrderBy(n => n.Id).ToList())

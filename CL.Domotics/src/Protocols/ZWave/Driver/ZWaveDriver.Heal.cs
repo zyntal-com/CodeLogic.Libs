@@ -103,7 +103,7 @@ public sealed partial class ZWaveDriver
     {
         options ??= new HealOptions();
         if (Interlocked.CompareExchange(ref _healing, 1, 0) != 0)
-            return Error.Conflict(ZWaveErrors.NetworkBusy, "A heal run is in progress already.");
+            return Error.Conflict(DomoticsErrors.Busy, "A heal run is in progress already.");
         try
         {
             var analysis = AnalyzeMesh();
@@ -161,7 +161,7 @@ public sealed partial class ZWaveDriver
                 {
                     var r = await RebuildNodeRoutesAsync(node.Id, null, cancellationToken).ConfigureAwait(false);
                     if (r.IsSuccess) Finish(node.Id, HealNodeStatus.Succeeded, null);
-                    else if (r.Error!.Code == ZWaveErrors.Cancelled) Finish(node.Id, HealNodeStatus.Cancelled, "Cancelled.");
+                    else if (r.Error!.Code == DomoticsErrors.Cancelled) Finish(node.Id, HealNodeStatus.Cancelled, "Cancelled.");
                     else Finish(node.Id, HealNodeStatus.Failed, r.Error.Message);
                 }
                 finally
@@ -202,7 +202,7 @@ public sealed partial class ZWaveDriver
                             var r = await RebuildNodeRoutesResumableAsync(node.Id, null, state, cancellationToken).ConfigureAwait(false);
                             if (r.IsSuccess) { Finish(node.Id, HealNodeStatus.Succeeded, null); return; }
                             last = r.Error!.Message;
-                            if (r.Error.Code == ZWaveErrors.Cancelled) { Finish(node.Id, HealNodeStatus.Cancelled, "Cancelled."); return; }
+                            if (r.Error.Code == DomoticsErrors.Cancelled) { Finish(node.Id, HealNodeStatus.Cancelled, "Cancelled."); return; }
                         }
                         finally
                         {

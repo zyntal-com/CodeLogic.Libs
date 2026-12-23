@@ -67,7 +67,7 @@ public sealed partial class ZWaveDriver
         if (cancellationToken.IsCancellationRequested) return Cancelled();
         if (IsControllerFirmwareUpdateInProgress) return ControllerUpdateBusy();
         if (Mode == SerialMode.SerialApi && !UsesBootloaderForUpdates)
-            return Error.Validation(ZWaveErrors.NotSupported, "Only 700/800-series controllers have a bootloader that can be entered.");
+            return Error.Validation(DomoticsErrors.NotSupported, "Only 700/800-series controllers have a bootloader that can be entered.");
         var r = await RunNvmExclusiveAsync<bool>(async _ =>
         {
             var entered = await EnterBootloaderCoreAsync().ConfigureAwait(false);

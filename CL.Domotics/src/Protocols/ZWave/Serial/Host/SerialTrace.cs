@@ -41,7 +41,7 @@ public enum TraceKind
 
 /// <summary>
 /// One line of the serial trace: a frame on the wire, or a node command as the driver understood it. Used for the
-/// live serial monitor (<see cref="SerialApiHost.FrameTraced"/>, <c>ZWaveController.SerialTraced</c>) and the serial
+/// live serial monitor (<see cref="SerialApiHost.FrameTraced"/>, <c>ZWaveNetwork.SerialTraced</c>) and the serial
 /// log file.
 /// </summary>
 /// <param name="Time">When it was seen.</param>

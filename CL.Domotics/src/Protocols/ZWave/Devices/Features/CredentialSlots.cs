@@ -5,16 +5,6 @@ using CodeLogic.Core.Results;
 
 namespace CL.Domotics.Protocols.ZWave.Devices;
 
-/// <summary>One credential slot.</summary>
-/// <param name="Slot">Slot number.</param>
-/// <param name="Credential">The stored bytes, or null when the slot is empty or not read yet.</param>
-/// <param name="Text">The credential as text (raw slots: hex; text slots: the code), or null.</param>
-public sealed record CredentialSlot(int Slot, byte[]? Credential, string? Text)
-{
-    /// <summary>Whether something is stored.</summary>
-    public bool IsOccupied => Credential is not null;
-}
-
 /// <summary>
 /// A fixed set of User Code slots that hold tags or codes, optionally learned from what the device reads. For keypads and
 /// locks that use User Code CC their own way, e.g. a keypad that reports a swiped RFID tag as user ID 0 and accepts the same
@@ -23,7 +13,7 @@ public sealed record CredentialSlot(int Slot, byte[]? Credential, string? Text)
 /// <param name="id">Its ID on the device, e.g. "slots".</param>
 /// <param name="from">The first user ID used as a slot.</param>
 /// <param name="to">The last one.</param>
-public sealed class CredentialSlots(string id, int from, int to) : DeviceFeature(id)
+public sealed class CredentialSlots(string id, int from, int to) : ZWaveFeature(id), ICodeSlots
 {
     private readonly Lock _lock = new();
     private TaskCompletionSource<byte[]>? _pendingRead;
@@ -50,7 +40,7 @@ public sealed class CredentialSlots(string id, int from, int to) : DeviceFeature
     /// <summary>Whether a credential may be in one slot only.</summary>
     public bool Unique { get; init; } = true;
 
-    /// <summary>How long <see cref="LearnAsync(int, TimeSpan?, CancellationToken)"/> waits by default.</summary>
+    /// <summary>How long learning waits by default.</summary>
     public TimeSpan LearnTimeout { get; init; } = TimeSpan.FromMinutes(2);
 
     /// <summary>The last credential the device read, or null.</summary>
@@ -67,14 +57,20 @@ public sealed class CredentialSlots(string id, int from, int to) : DeviceFeature
     public event Action<byte[]>? CredentialRead;
 
     /// <summary>The slots as last known.</summary>
-    public IReadOnlyList<CredentialSlot> Slots =>
-        [.. Enumerable.Range(From, To - From + 1).Select(slot => StoredCredential(slot) is { } c ? new CredentialSlot(slot, c, Format(c)) : new CredentialSlot(slot, null, null))];
+    public IReadOnlyList<CodeSlot> Slots =>
+        [.. Enumerable.Range(From, To - From + 1).Select(slot => StoredCredential(slot) is { } c ? new CodeSlot(slot, true, Format(c)) : new CodeSlot(slot, IsRead(slot) ? false : null, null))];
 
     /// <inheritdoc/>
     public override IReadOnlyList<DeviceFunction> Functions => _functions ??= CreateFunctions();
 
     /// <inheritdoc/>
-    public override object? State => new { slots = Slots.Select(s => new { slot = s.Slot, occupied = s.IsOccupied, text = s.Text }), lastCredential = LastCredential is { } c ? Format(c) : null, raw = Raw, codeLength = CodeLength };
+    public byte Endpoint => 0;
+
+    /// <inheritdoc/>
+    public bool CanLearn => LearnUserId is not null;
+
+    /// <inheritdoc/>
+    public string? LearnHint { get; init; }
 
     private const byte AccessControl = 6;
 
@@ -113,8 +109,8 @@ public sealed class CredentialSlots(string id, int from, int to) : DeviceFeature
         }
         pending?.TrySetResult(credential);
         CredentialRead?.Invoke(credential);
-        var known = Slots.FirstOrDefault(s => s.Credential is { } c && c.AsSpan().SequenceEqual(credential));
-        RaiseEvent("credentialRead", new { credential = Format(credential), learning = pending is not null, slot = known?.Slot });
+        var known = Slots.FirstOrDefault(s => StoredCredential(s.Number) is { } c && c.AsSpan().SequenceEqual(credential));
+        RaiseEvent("credentialRead", new { credential = Format(credential), learning = pending is not null, slot = known?.Number });
         return true; // the learn slot is not a user; keep it out of the value store
     }
 
@@ -130,7 +126,7 @@ public sealed class CredentialSlots(string id, int from, int to) : DeviceFeature
             new("refresh", "Read all slots", async (_, ct) =>
             {
                 var read = await RefreshAsync(ct).ConfigureAwait(false);
-                return read.IsFailure ? read.Error! : new DeviceFunctionResult("Slots read.", State);
+                return read.IsFailure ? read.Error! : new DeviceFunctionResult("Slots read.", Slots);
             }),
         ];
         if (LearnUserId is not null) all.Insert(0, new("learn", "Learn a tag or code", LearnAsync, slot));
@@ -148,24 +144,16 @@ public sealed class CredentialSlots(string id, int from, int to) : DeviceFeature
     {
         var slot = args.Whole("slot") ?? -1;
         var text = args.Text("code") ?? "";
-        byte[] bytes;
-        try
-        {
-            bytes = Raw ? Convert.FromHexString(text.Replace(" ", "", StringComparison.Ordinal)) : UserCodes.ToBytes(text);
-        }
-        catch (FormatException)
-        {
-            return Error.Validation(ZWaveErrors.PayloadInvalid, "The code must be hex digits.");
-        }
+        if (ToBytes(text) is not { } bytes) return Error.Validation(DomoticsErrors.Invalid, "The code must be hex digits.");
         var stored = await StoreAsync(slot, bytes, ct).ConfigureAwait(false);
         if (stored.IsFailure) return stored.Error!;
         if (!args.Flag("verify")) return new DeviceFunctionResult($"Stored in slot {slot}.");
         // Read it back in the same wake-up: the device stays awake while commands are queued.
         var check = await ReadSlotAsync(slot, ct).ConfigureAwait(false);
         if (check.IsFailure) return check.Error!;
-        return check.Value!.Credential is { } held && held.AsSpan().SequenceEqual(Normalize(bytes))
-            ? new DeviceFunctionResult($"Stored in slot {slot} and read back.", new { slot, verified = true, text = check.Value.Text })
-            : Error.Conflict(ZWaveErrors.PayloadInvalid, $"Slot {slot} was written, but the device reports {(check.Value.Text ?? "it empty")}.");
+        return StoredCredential(slot) is { } held && held.AsSpan().SequenceEqual(Normalize(bytes))
+            ? new DeviceFunctionResult($"Stored in slot {slot} and read back.", new { slot, verified = true, text = check.Value!.Text })
+            : Error.Conflict(DomoticsErrors.Invalid, $"Slot {slot} was written, but the device reports {(check.Value!.Text ?? "it empty")}.");
     }
 
     private async Task<Result<DeviceFunctionResult>> ClearAsync(DeviceArguments args, CancellationToken ct)
@@ -180,8 +168,8 @@ public sealed class CredentialSlots(string id, int from, int to) : DeviceFeature
         var slot = args.Whole("slot") ?? -1;
         var one = await ReadSlotAsync(slot, ct).ConfigureAwait(false);
         return one.IsFailure ? one.Error! : new DeviceFunctionResult(
-            one.Value!.IsOccupied ? $"Slot {slot} holds {one.Value.Text}." : $"Slot {slot} is empty.",
-            new { slot, occupied = one.Value.IsOccupied, text = one.Value.Text });
+            one.Value!.IsUsed == true ? $"Slot {slot} holds {one.Value.Text}." : $"Slot {slot} is empty.",
+            new { slot, occupied = one.Value.IsUsed, text = one.Value.Text });
     }
 
     /// <summary>
@@ -194,22 +182,35 @@ public sealed class CredentialSlots(string id, int from, int to) : DeviceFeature
     /// <returns>The stored credential bytes.</returns>
     public async Task<Result<byte[]>> LearnAsync(int slot, TimeSpan? timeout = null, CancellationToken cancellationToken = default)
     {
-        if (LearnUserId is null) return Error.Validation(ZWaveErrors.PayloadInvalid, $"This device cannot learn.");
         if (CheckSlot(slot) is { } bad) return bad;
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        limit.CancelAfter(timeout ?? LearnTimeout);
+        var read = await NextAsync(limit.Token).ConfigureAwait(false);
+        if (read.IsFailure) return read.Error!.Code == DomoticsErrors.Cancelled && !cancellationToken.IsCancellationRequested ? Error.Timeout(DomoticsErrors.Timeout, "No tag or code was read in time.") : read.Error;
+        var credential = read.Value!;
+        var stored = await StoreAsync(slot, credential, cancellationToken).ConfigureAwait(false);
+        return stored.IsFailure ? stored.Error! : credential;
+    }
+
+    /// <inheritdoc/>
+    public async Task<Result<string>> ReadNextAsync(CancellationToken cancellationToken = default)
+    {
+        var read = await NextAsync(cancellationToken).ConfigureAwait(false);
+        return read.IsFailure ? read.Error! : Format(read.Value!);
+    }
+
+    private async Task<Result<byte[]>> NextAsync(CancellationToken cancellationToken)
+    {
+        if (LearnUserId is null) return Error.Validation(DomoticsErrors.NotSupported, "This device cannot learn.");
         var tcs = new TaskCompletionSource<byte[]>(TaskCreationOptions.RunContinuationsAsynchronously);
         lock (_lock) _pendingRead = tcs;
-        byte[] credential;
         try
         {
-            credential = await tcs.Task.WaitAsync(timeout ?? LearnTimeout, cancellationToken).ConfigureAwait(false);
-        }
-        catch (TimeoutException)
-        {
-            return Error.Timeout(ZWaveErrors.NodeTimeout, $"Node {Node.Id}: no tag or code was read in time.");
+            return await tcs.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
-            return Error.Unavailable(ZWaveErrors.Cancelled, "Learning was cancelled.");
+            return Error.Unavailable(DomoticsErrors.Cancelled, "Learning was cancelled.");
         }
         finally
         {
@@ -218,9 +219,23 @@ public sealed class CredentialSlots(string id, int from, int to) : DeviceFeature
                 if (_pendingRead == tcs) _pendingRead = null;
             }
         }
-        var stored = await StoreAsync(slot, credential, cancellationToken).ConfigureAwait(false);
-        return stored.IsFailure ? stored.Error! : credential;
     }
+
+    /// <inheritdoc/>
+    public Task<Result> StoreAsync(int slot, string code, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(code);
+        return ToBytes(code) is { } bytes ? StoreAsync(slot, bytes, cancellationToken) : Task.FromResult<Result>(Error.Validation(DomoticsErrors.Invalid, "The code must be hex digits."));
+    }
+
+    private byte[]? ToBytes(string text)
+    {
+        try { return Raw ? Convert.FromHexString(text.Replace(" ", "", StringComparison.Ordinal)) : UserCodes.ToBytes(text); }
+        catch (FormatException) { return null; }
+    }
+
+    // Whether the device told about the slot, also when it is empty.
+    private bool IsRead(int slot) => Node.GetValue(UserCodeCc.UserIdStatusValue(slot)) is int;
 
     /// <summary>Stores known credential bytes in a slot (e.g. tags exported from another system).</summary>
     /// <param name="slot">The slot.</param>
@@ -231,10 +246,10 @@ public sealed class CredentialSlots(string id, int from, int to) : DeviceFeature
         ArgumentNullException.ThrowIfNull(credential);
         if (CheckSlot(slot) is { } bad) return bad;
         if (credential.Length is 0 || credential.Length > CodeLength || IsEmpty(credential))
-            return Error.Validation(ZWaveErrors.PayloadInvalid, $"A credential must be 1 to {CodeLength} bytes and not all zero.");
+            return Error.Validation(DomoticsErrors.Invalid, $"A credential must be 1 to {CodeLength} bytes and not all zero.");
         var value = Normalize(credential);
-        if (Unique && Slots.FirstOrDefault(s => s.Slot != slot && s.Credential is { } c && c.AsSpan().SequenceEqual(value)) is { } other)
-            return Error.Conflict(ZWaveErrors.PayloadInvalid, $"This tag or code is already stored in slot {other.Slot}.");
+        if (Unique && Slots.FirstOrDefault(s => s.Number != slot && StoredCredential(s.Number) is { } c && c.AsSpan().SequenceEqual(value)) is { } other)
+            return Error.Conflict(DomoticsErrors.Invalid, $"This tag or code is already stored in slot {other.Number}.");
         return await WriteAsync(slot, UserIdStatus.Enabled, value, cancellationToken).ConfigureAwait(false);
     }
 
@@ -250,19 +265,19 @@ public sealed class CredentialSlots(string id, int from, int to) : DeviceFeature
     /// <summary>Reads one slot from the device (at the next wake-up of a sleeping device), e.g. to check a write.</summary>
     /// <param name="slot">The slot.</param>
     /// <param name="cancellationToken">Cancels waiting.</param>
-    public async Task<Result<CredentialSlot>> ReadSlotAsync(int slot, CancellationToken cancellationToken = default)
+    public async Task<Result<CodeSlot>> ReadSlotAsync(int slot, CancellationToken cancellationToken = default)
     {
         if (CheckSlot(slot) is { } bad) return bad;
         var r = await Driver.GetAsync(new UserCodeGet((byte)slot) { NodeId = Node.Id }, null, cancellationToken).ConfigureAwait(false);
         if (r.IsFailure) return r.Error!;
         Remember(slot, r.Value!.UserIdStatus, r.Value.RawCode ?? UserCodes.ToBytes(r.Value.UserCode));
         RaiseEvent("slotsChanged", new { slot });
-        return Slots.First(s => s.Slot == slot);
+        return Slots.First(s => s.Number == slot);
     }
 
     /// <summary>Reads all slots (at the next wake-up of a sleeping device).</summary>
     /// <param name="cancellationToken">Cancels waiting.</param>
-    public async Task<Result<IReadOnlyList<CredentialSlot>>> RefreshAsync(CancellationToken cancellationToken = default)
+    public async Task<Result<IReadOnlyList<CodeSlot>>> RefreshAsync(CancellationToken cancellationToken = default)
     {
         for (var slot = From; slot <= To; slot++)
         {
@@ -271,7 +286,7 @@ public sealed class CredentialSlots(string id, int from, int to) : DeviceFeature
             Remember(slot, r.Value!.UserIdStatus, r.Value.RawCode ?? UserCodes.ToBytes(r.Value.UserCode));
         }
         RaiseEvent("slotsChanged");
-        return Result<IReadOnlyList<CredentialSlot>>.Success(Slots);
+        return Result<IReadOnlyList<CodeSlot>>.Success(Slots);
     }
 
     private async Task<Result> WriteAsync(int slot, UserIdStatus status, byte[] code, CancellationToken ct)
@@ -319,5 +334,5 @@ public sealed class CredentialSlots(string id, int from, int to) : DeviceFeature
     private static bool IsEmpty(byte[] code) => !code.AsSpan().ContainsAnyExcept((byte)0);
 
     private Error? CheckSlot(int slot) =>
-        slot < From || slot > To ? Error.Validation(ZWaveErrors.PayloadInvalid, $"Slots are {From} to {To}.") : null;
+        slot < From || slot > To ? Error.Validation(DomoticsErrors.Invalid, $"Slots are {From} to {To}.") : null;
 }

@@ -259,7 +259,7 @@ public class NodeTests
 
         var r = await rig.Driver.InterviewNodeAsync(3).WaitAsync(TimeSpan.FromSeconds(5));
         Assert.True(r.IsFailure);
-        Assert.Equal(ZWaveErrors.NodeTimeout, r.Error!.Code);
+        Assert.Equal(DomoticsErrors.Timeout, r.Error!.Code);
         Assert.Equal(NodeStatus.Dead, rig.Driver.Nodes[3].Status);
         Assert.False(rig.Driver.Nodes[3].WaitingForWakeUp);
 
@@ -290,7 +290,7 @@ public class NodeTests
 
         await rig.DisposeAsync();
 
-        Assert.Equal(ZWaveErrors.Cancelled, (await interview.WaitAsync(TimeSpan.FromSeconds(5))).Error!.Code);
+        Assert.Equal(DomoticsErrors.Cancelled, (await interview.WaitAsync(TimeSpan.FromSeconds(5))).Error!.Code);
         Assert.Equal(InterviewStage.NodeInfo, node.InterviewStage);
         Assert.False(ready);
     }
@@ -310,7 +310,7 @@ public class NodeTests
         var node = rig.Driver.GetOrAddNode(5);
 
         var r = await rig.Driver.InterviewNodeAsync(5).WaitAsync(TimeSpan.FromSeconds(10));
-        Assert.Equal(ZWaveErrors.NodeTimeout, r.Error!.Code);
+        Assert.Equal(DomoticsErrors.Timeout, r.Error!.Code);
         Assert.Equal((NodeStatus.Dead, false), (node.Status, node.IsReady));
 
         mock.Handler = answer;
@@ -476,8 +476,8 @@ public class NodeTests
     public void Network_cache_rejects_another_network()
     {
         var json = NetworkCache.Serialize(0xC0FFEE01, [new ZWaveNode(2)]);
-        Assert.Equal(ZWaveErrors.CacheInvalid, NetworkCache.Deserialize(json, 0x12345678).Error!.Code);
-        Assert.Equal(ZWaveErrors.CacheInvalid, NetworkCache.Deserialize("{not json", 0xC0FFEE01).Error!.Code);
+        Assert.Equal(DomoticsErrors.FileInvalid, NetworkCache.Deserialize(json, 0x12345678).Error!.Code);
+        Assert.Equal(DomoticsErrors.FileInvalid, NetworkCache.Deserialize("{not json", 0xC0FFEE01).Error!.Code);
     }
 
     [Fact]
@@ -595,7 +595,7 @@ public class NodeTests
     {
         var (rig, mock, node) = await OldDeviceAsync(false, version: 3);
         await using var _ = rig;
-        Assert.Equal(ZWaveErrors.NotSupported, (await rig.Driver.ScanConfigurationParametersAsync(5)).Error!.Code);
+        Assert.Equal(DomoticsErrors.NotSupported, (await rig.Driver.ScanConfigurationParametersAsync(5)).Error!.Code);
         node.SetCc(CommandClasses.Configuration, new CcSupport(true, Version: 2));
         Assert.True((await rig.Driver.ScanConfigurationParametersAsync(5, 5, 4)).IsFailure);
         Assert.True((await rig.Driver.ScanConfigurationParametersAsync(99)).IsFailure);
@@ -606,11 +606,11 @@ public class NodeTests
         {
             if (p.Parameter == 5) cancel.Cancel();
         }), cancellationToken: cancel.Token);
-        Assert.Equal(ZWaveErrors.Cancelled, stopped.Error!.Code);
+        Assert.Equal(DomoticsErrors.Cancelled, stopped.Error!.Code);
         Assert.Equal(-300L, node.GetValue(ConfigurationCc.ParamValue(3)));
 
         mock.Acks = false;
-        Assert.Equal(ZWaveErrors.CallbackFailed, (await rig.Driver.ScanConfigurationParametersAsync(5)).Error!.Code);
+        Assert.Equal(DomoticsErrors.Unreachable, (await rig.Driver.ScanConfigurationParametersAsync(5)).Error!.Code);
     }
 
     private sealed class Direct<T>(Action<T> action) : IProgress<T>

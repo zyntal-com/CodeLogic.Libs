@@ -10,7 +10,7 @@ using CodeLogic.Core.Results;
 namespace CL.Domotics.Protocols.ZWave.Driver;
 
 /// <summary>The route the controller tries first to reach a node.</summary>
-/// <remarks>Ported from the return value of zwave-js <c>ZWaveController.getPriorityRoute</c>.</remarks>
+/// <remarks>Ported from the return value of zwave-js <c>ZWaveNetwork.getPriorityRoute</c>.</remarks>
 /// <param name="RouteKind">Which route it is: the application's priority route, or the last (or next to last) working route.</param>
 /// <param name="Repeaters">The repeaters, nearest to the controller first; empty for a direct route.</param>
 /// <param name="RouteSpeed">The data rate.</param>
@@ -28,7 +28,7 @@ public sealed record PriorityRoute(RouteKind RouteKind, IReadOnlyList<byte> Repe
 /// <c>isFailedNode</c>, <c>replaceFailedNode</c>, <c>hardReset</c>, <c>beginJoiningNetwork</c>,
 /// <c>stopJoiningNetwork</c> and <c>handleLearnModeCallback</c>. zwave-js caches assigned priority and custom routes;
 /// that cache is not ported. Operations that change the network take the same lock as inclusion and exclusion, so they
-/// fail with <see cref="ZWaveErrors.NetworkBusy"/> while another one runs; read-only queries do not.
+/// fail with <see cref="DomoticsErrors.Busy"/> while another one runs; read-only queries do not.
 /// </remarks>
 public sealed partial class ZWaveDriver
 {
@@ -99,11 +99,11 @@ public sealed partial class ZWaveDriver
     private async Task<Result> RequestNodeNeighborUpdateCoreAsync(ushort nodeId, CancellationToken ct)
     {
         if (nodeId == Context.OwnNodeId)
-            return Error.Validation(ZWaveErrors.ArgumentInvalid, "Discovering neighbors for the controller itself is not possible.");
+            return Error.Validation(DomoticsErrors.Invalid, "Discovering neighbors for the controller itself is not possible.");
         // Controllers take longer, so zwave-js assumes the worst case.
         var r = await Host.SendAsync(new RequestNodeNeighborUpdateRequest(nodeId, NeighborDiscoveryTimeout(NodeType.Controller)), ct)
             .ConfigureAwait(false);
-        if (r.IsFailure && r.Error!.Code == ZWaveErrors.CallbackFailed)
+        if (r.IsFailure && r.Error!.Code == DomoticsErrors.Unreachable)
             return Error.Conflict(ZWaveErrors.NeighborUpdateFailed, $"Node {nodeId} could not update its neighbor list.");
         if (r.IsFailure) return r.Error!;
         _log.Info($"Z-Wave: node {nodeId} updated its neighbor list");
@@ -155,9 +155,9 @@ public sealed partial class ZWaveDriver
         if (NodeIds.IsLongRange(nodeId)) return LongRange(nodeId);
         if (NodeIds.IsLongRange(destinationNodeId)) return LongRange(destinationNodeId);
         if (destinationNodeId == Context.OwnNodeId)
-            return Error.Validation(ZWaveErrors.ArgumentInvalid, "Return routes to the controller are assigned with AssignSucReturnRoutesAsync.");
+            return Error.Validation(DomoticsErrors.Invalid, "Return routes to the controller are assigned with AssignSucReturnRoutesAsync.");
         if (nodeId == destinationNodeId)
-            return Error.Validation(ZWaveErrors.ArgumentInvalid, "The source and destination node must not be identical.");
+            return Error.Validation(DomoticsErrors.Invalid, "The source and destination node must not be identical.");
         _log.Debug($"Z-Wave: assigning return routes from node {nodeId} to node {destinationNodeId}");
         return await RouteCommandAsync(new AssignReturnRouteRequest(nodeId, destinationNodeId), nodeId, "assign return routes", ct).ConfigureAwait(false);
     }
@@ -215,7 +215,7 @@ public sealed partial class ZWaveDriver
         ZWaveDataRate routeSpeed, CancellationToken cancellationToken = default)
     {
         if (destinationNodeId == Context.OwnNodeId)
-            return Task.FromResult<Result>(Error.Validation(ZWaveErrors.ArgumentInvalid,
+            return Task.FromResult<Result>(Error.Validation(DomoticsErrors.Invalid,
                 "Priority return routes to the controller are assigned with AssignPrioritySucReturnRouteAsync."));
         if (!TryBuild(() => new AssignPriorityReturnRouteRequest(nodeId, destinationNodeId, repeaters, routeSpeed), out var request, out var invalid))
             return Task.FromResult<Result>(invalid!);
@@ -240,7 +240,7 @@ public sealed partial class ZWaveDriver
     private async Task<Result> RouteCommandAsync(ReturnRouteRequestBase request, ushort nodeId, string what, CancellationToken ct)
     {
         var r = await Host.SendAsync(request, ct).ConfigureAwait(false);
-        if (r.IsFailure && r.Error!.Code is ZWaveErrors.CallbackFailed or ZWaveErrors.ResponseFailed)
+        if (r.IsFailure && r.Error!.Code is DomoticsErrors.Unreachable or DomoticsErrors.Refused)
             return Error.Conflict(ZWaveErrors.RouteFailed, $"Could not {what} for node {nodeId}: {r.Error.Message}");
         if (r.IsFailure) return r.Error!;
         var status = r.Value!.TransmitStatus;
@@ -294,7 +294,7 @@ public sealed partial class ZWaveDriver
 
     private static Result PriorityRouteAnswer(Result<SetPriorityRouteResponse> r, ushort nodeId, string what)
     {
-        if (r.IsFailure && r.Error!.Code == ZWaveErrors.ResponseFailed)
+        if (r.IsFailure && r.Error!.Code == DomoticsErrors.Refused)
             return Error.Conflict(ZWaveErrors.RouteFailed, $"The controller did not {what} the priority route to node {nodeId}.");
         return r.IsFailure ? r.Error! : Result.Success();
     }
@@ -363,7 +363,7 @@ public sealed partial class ZWaveDriver
         CancellationToken cancellationToken)
     {
         if (nodeId == Context.OwnNodeId)
-            return Error.Validation(ZWaveErrors.ArgumentInvalid, "Rebuilding routes for the controller itself is not possible.");
+            return Error.Validation(DomoticsErrors.Invalid, "Rebuilding routes for the controller itself is not possible.");
         if (NodeIds.IsLongRange(nodeId)) return LongRange(nodeId);
         if (!await _networkLock.WaitAsync(0, cancellationToken).ConfigureAwait(false)) return Busy();
         try
@@ -446,7 +446,7 @@ public sealed partial class ZWaveDriver
         WithNetworkLockAsync(async ct =>
         {
             var r = await Host.SendAsync(new SetSucNodeIdRequest(nodeId, Context.OwnNodeId, enableSuc, enableSis), ct).ConfigureAwait(false);
-            if (r.IsFailure && r.Error!.Code is ZWaveErrors.CallbackFailed or ZWaveErrors.ResponseFailed)
+            if (r.IsFailure && r.Error!.Code is DomoticsErrors.Unreachable or DomoticsErrors.Refused)
                 return Error.Conflict(ZWaveErrors.SetSucFailed, $"Node {nodeId} did not {(enableSuc ? "take" : "give up")} the SUC role.");
             if (r.IsFailure) return r.Error!;
             _log.Info($"Z-Wave: node {nodeId} {(enableSuc ? "is now" : "is no longer")} the SUC{(enableSuc && enableSis ? " and SIS" : "")}");
@@ -541,19 +541,19 @@ public sealed partial class ZWaveDriver
         CancellationToken cancellationToken = default)
     {
         options ??= new InclusionOptions { Strategy = InclusionStrategy.Insecure };
-        if (nodeId == Context.OwnNodeId) return Error.Validation(ZWaveErrors.ArgumentInvalid, "The controller cannot replace itself.");
+        if (nodeId == Context.OwnNodeId) return Error.Validation(DomoticsErrors.Invalid, "The controller cannot replace itself.");
         if (!await _networkLock.WaitAsync(0, cancellationToken).ConfigureAwait(false)) return Busy();
         try
         {
             _log.Info($"Z-Wave: replacing failed node {nodeId}");
             if (_nodes.ContainsKey(nodeId) && await PingNodeAsync(nodeId, cancellationToken).ConfigureAwait(false))
-                return Error.Conflict(ZWaveErrors.ReplaceFailedNodeFailed, $"Node {nodeId} responded, so it cannot be replaced.");
+                return Error.Conflict(DomoticsErrors.AddFailed, $"Node {nodeId} responded, so it cannot be replaced.");
 
             using var statuses = ListenFor<ReplaceFailedNodeStatusReport>();
             var start = await Host.ExecuteAsync(new ReplaceFailedNodeRequest(nodeId), cancellationToken).ConfigureAwait(false);
             if (start.IsFailure) return start.Error!;
             if (start.Value!.Response is ReplaceFailedNodeResponse { IsOk: false } refused)
-                return Error.Conflict(ZWaveErrors.ReplaceFailedNodeFailed, $"The controller did not start replacing node {nodeId}: {StartFlagsText(refused.StartFlags)}.");
+                return Error.Conflict(DomoticsErrors.AddFailed, $"The controller did not start replacing node {nodeId}: {StartFlagsText(refused.StartFlags)}.");
 
             // 1. The controller is ready for the new device; 2. it has joined.
             var ready = false;
@@ -564,15 +564,15 @@ public sealed partial class ZWaveDriver
                 {
                     if (ready) await StopInclusionAsync(waitForCallback: false).ConfigureAwait(false);
                     return cancellationToken.IsCancellationRequested
-                        ? Error.Unavailable(ZWaveErrors.Cancelled, "Replacing the failed node was cancelled.")
-                        : Error.Timeout(ZWaveErrors.ReplaceFailedNodeFailed, $"Node {nodeId} was not replaced in time.");
+                        ? Error.Unavailable(DomoticsErrors.Cancelled, "Replacing the failed node was cancelled.")
+                        : Error.Timeout(DomoticsErrors.AddFailed, $"Node {nodeId} was not replaced in time.");
                 }
                 switch (report.Status)
                 {
                     case ReplaceFailedNodeStatus.NodeOk:
-                        return Error.Conflict(ZWaveErrors.ReplaceFailedNodeFailed, $"Node {nodeId} responded, so it cannot be replaced.");
+                        return Error.Conflict(DomoticsErrors.AddFailed, $"Node {nodeId} responded, so it cannot be replaced.");
                     case ReplaceFailedNodeStatus.FailedNodeReplaceFailed:
-                        return Error.Conflict(ZWaveErrors.ReplaceFailedNodeFailed, $"Node {nodeId} was not replaced.");
+                        return Error.Conflict(DomoticsErrors.AddFailed, $"Node {nodeId} was not replaced.");
                     case ReplaceFailedNodeStatus.FailedNodeReplace:
                         ready = true;
                         _log.Info($"Z-Wave: node {nodeId} is ready to be replaced; waiting for the new device");
@@ -644,7 +644,7 @@ public sealed partial class ZWaveDriver
     /// <summary>
     /// Puts the controller into learn mode, so another network's controller can include it (as a secondary controller).
     /// The outcome arrives later through <see cref="NetworkJoined"/> or <see cref="JoiningNetworkFailed"/>; until then
-    /// other network operations fail with <see cref="ZWaveErrors.NetworkBusy"/>. <see cref="StopJoiningNetworkAsync"/>
+    /// other network operations fail with <see cref="DomoticsErrors.Busy"/>. <see cref="StopJoiningNetworkAsync"/>
     /// leaves learn mode.
     /// </summary>
     /// <remarks>
@@ -669,7 +669,7 @@ public sealed partial class ZWaveDriver
     {
         ArgumentNullException.ThrowIfNull(options);
         if (!options.RequestedClasses.Any(SecurityClasses.Order.Contains))
-            return Error.Validation(ZWaveErrors.ArgumentInvalid, "At least one security class must be requested.");
+            return Error.Validation(DomoticsErrors.Invalid, "At least one security class must be requested.");
         return await BeginLearnModeAsync(LearnModeIntent.Inclusion, options, ZWaveErrors.JoinNetworkFailed, "join another", cancellationToken).ConfigureAwait(false);
     }
 
@@ -710,7 +710,7 @@ public sealed partial class ZWaveDriver
         if (r.IsFailure)
         {
             EndLearnMode(releaseLock: true);
-            return r.Error!.Code == ZWaveErrors.ResponseFailed
+            return r.Error!.Code == DomoticsErrors.Refused
                 ? Error.Conflict(errorCode, "The controller did not enter learn mode.")
                 : r.Error!;
         }
@@ -743,7 +743,7 @@ public sealed partial class ZWaveDriver
         if (r.IsFailure)
         {
             lock (_learnModeLock) _learnModeStopping = false;
-            return r.Error!.Code == ZWaveErrors.ResponseFailed
+            return r.Error!.Code == DomoticsErrors.Refused
                 ? Error.Conflict(errorCode, "The controller did not leave learn mode.")
                 : r.Error!;
         }
@@ -862,15 +862,15 @@ public sealed partial class ZWaveDriver
         catch (ArgumentException ex)
         {
             value = null;
-            error = Error.Validation(ZWaveErrors.ArgumentInvalid, ex.Message);
+            error = Error.Validation(DomoticsErrors.Invalid, ex.Message);
             return false;
         }
     }
 
-    private static Error Busy() => Error.Conflict(ZWaveErrors.NetworkBusy, "Another network operation is running.");
+    private static Error Busy() => Error.Conflict(DomoticsErrors.Busy, "Another network operation is running.");
 
-    private static Error Cancelled() => Error.Unavailable(ZWaveErrors.Cancelled, "The operation was cancelled.");
+    private static Error Cancelled() => Error.Unavailable(DomoticsErrors.Cancelled, "The operation was cancelled.");
 
     private static Error LongRange(ushort nodeId) =>
-        Error.Validation(ZWaveErrors.ArgumentInvalid, $"Node {nodeId} uses Z-Wave Long Range, which does not route.");
+        Error.Validation(DomoticsErrors.Invalid, $"Node {nodeId} uses Z-Wave Long Range, which does not route.");
 }

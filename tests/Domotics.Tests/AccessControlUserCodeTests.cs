@@ -70,7 +70,7 @@ public class AccessControlUserCodeTests
         await using var _r = rig;
         Assert.Equal([UserCredentialUserType.General], api.GetUserCapabilitiesCached().SupportedUserTypes);
         Assert.Equal([UserCredentialType.Password], api.GetCredentialCapabilitiesCached().SupportedCredentialTypes.Keys);
-        Assert.Equal(ZWaveErrors.ArgumentInvalid, (await api.SetCredentialAsync(1, Pin, 1, "1234")).Error!.Code);
+        Assert.Equal(DomoticsErrors.Invalid, (await api.SetCredentialAsync(1, Pin, 1, "1234")).Error!.Code);
         Assert.Equal(SetCredentialResult.Ok, (await api.SetCredentialAsync(1, UserCredentialType.Password, 1, "12AB")).ValueOrThrow());
     }
 
@@ -78,10 +78,10 @@ public class AccessControlUserCodeTests
     public async Task Nodes_without_users_have_no_access_control()
     {
         await using var rig = await AccessControlRig.StartAsync();
-        Assert.Equal(ZWaveErrors.PayloadInvalid, rig.Driver.GetAccessControl(77).Error!.Code);
+        Assert.Equal(DomoticsErrors.Invalid, rig.Driver.GetAccessControl(77).Error!.Code);
         Assert.False(rig.Driver.Nodes.ContainsKey(77));
         rig.Driver.GetOrAddNode(2).SetCc(CommandClasses.DoorLock, new CcSupport(true));
-        Assert.Equal(ZWaveErrors.NotSupported, rig.Driver.GetAccessControl(2).Error!.Code);
+        Assert.Equal(DomoticsErrors.NotSupported, rig.Driver.GetAccessControl(2).Error!.Code);
         rig.Node.SetCc(CommandClasses.UserCode, new CcSupport(true), 1);
         Assert.True(rig.Driver.GetAccessControl(2).IsFailure);
         Assert.Equal(1, rig.Driver.GetAccessControl(2, 1).ValueOrThrow().Endpoint);
@@ -144,7 +144,7 @@ public class AccessControlUserCodeTests
         Assert.Null((await api.GetCredentialAsync(Pin, 8)).ValueOrThrow());
         Assert.Single((await api.GetCredentialsForUserAsync(1)).ValueOrThrow());
         Assert.Empty((await api.GetCredentialsForUserAsync(1, UserCredentialType.Password)).ValueOrThrow());
-        Assert.Equal(ZWaveErrors.ArgumentInvalid, (await api.GetCredentialAsync(Pin, 11)).Error!.Code);
+        Assert.Equal(DomoticsErrors.Invalid, (await api.GetCredentialAsync(Pin, 11)).Error!.Code);
         Assert.Empty(rig.Changes); // reading is not changing
     }
 
@@ -176,12 +176,12 @@ public class AccessControlUserCodeTests
         });
         await using var _r = rig;
         Assert.Equal([1, 3], (await api.GetUsersAsync()).ValueOrThrow().Select(u => u.UserId));
-        Assert.Equal(ZWaveErrors.NodeTimeout, (await api.GetUserAsync(2)).Error!.Code);
+        Assert.Equal(DomoticsErrors.Timeout, (await api.GetUserAsync(2)).Error!.Code);
         mock.Override = c => c is UserCodeGet ? [] : null;
-        Assert.Equal(ZWaveErrors.NodeTimeout, (await api.GetUsersAsync()).Error!.Code);
+        Assert.Equal(DomoticsErrors.Timeout, (await api.GetUsersAsync()).Error!.Code);
         rig.Mock.Acks = false;
-        Assert.Equal(ZWaveErrors.CallbackFailed, (await api.GetUserAsync(1)).Error!.Code);
-        Assert.Equal(ZWaveErrors.CallbackFailed, (await api.SetCredentialAsync(1, Pin, 1, "1234")).Error!.Code);
+        Assert.Equal(DomoticsErrors.Unreachable, (await api.GetUserAsync(1)).Error!.Code);
+        Assert.Equal(DomoticsErrors.Unreachable, (await api.SetCredentialAsync(1, Pin, 1, "1234")).Error!.Code);
     }
 
     [Fact]
@@ -245,10 +245,10 @@ public class AccessControlUserCodeTests
         var (rig, _, api) = await StartAsync();
         await using var _r = rig;
         var r = await api.SetCredentialAsync(2, Pin, 2, code);
-        Assert.Equal(ZWaveErrors.ArgumentInvalid, r.Error!.Code);
+        Assert.Equal(DomoticsErrors.Invalid, r.Error!.Code);
         Assert.DoesNotContain(code, r.Error.Message);
-        Assert.Equal(ZWaveErrors.ArgumentInvalid, (await api.SetCredentialAsync(0, Pin, 0, "1234")).Error!.Code);
-        Assert.Equal(ZWaveErrors.ArgumentInvalid, (await api.SetCredentialAsync(11, Pin, 11, "1234")).Error!.Code);
+        Assert.Equal(DomoticsErrors.Invalid, (await api.SetCredentialAsync(0, Pin, 0, "1234")).Error!.Code);
+        Assert.Equal(DomoticsErrors.Invalid, (await api.SetCredentialAsync(11, Pin, 11, "1234")).Error!.Code);
         Assert.Empty(rig.Mock.Received);
     }
 
@@ -266,7 +266,7 @@ public class AccessControlUserCodeTests
         Assert.Equal((1, UserIdStatus.Disabled, "1234"), (sent.UserId, sent.UserIdStatus, sent.UserCode));
         Assert.Equal(SetUserResult.Ok, (await api.SetUserAsync(1, new SetUserOptions { Active = false })).ValueOrThrow()); // nothing to change is fine
 
-        Assert.Equal(ZWaveErrors.ArgumentInvalid, (await api.SetUserAsync(4, new SetUserOptions())).Error!.Code); // no code known
+        Assert.Equal(DomoticsErrors.Invalid, (await api.SetUserAsync(4, new SetUserOptions())).Error!.Code); // no code known
     }
 
     [Fact]
@@ -348,8 +348,8 @@ public class AccessControlUserCodeTests
         await using var _r = rig;
         Store(rig, 2, UserIdStatus.Enabled, "1234");
         Assert.Equal(SetCredentialResult.ModifyRejectedLocationEmpty, (await api.DeleteCredentialAsync(Pin, 99, 2)).ValueOrThrow());
-        Assert.Equal(ZWaveErrors.ArgumentInvalid, (await api.DeleteCredentialsAsync(1, UserCredentialType.Password)).Error!.Code);
-        Assert.Equal(ZWaveErrors.ArgumentInvalid, (await api.DeleteUserAsync(0)).Error!.Code); // would delete everybody
+        Assert.Equal(DomoticsErrors.Invalid, (await api.DeleteCredentialsAsync(1, UserCredentialType.Password)).Error!.Code);
+        Assert.Equal(DomoticsErrors.Invalid, (await api.DeleteUserAsync(0)).Error!.Code); // would delete everybody
         Assert.Empty(rig.Mock.Received);
         Assert.Empty(rig.Changes);
     }
@@ -394,7 +394,7 @@ public class AccessControlUserCodeTests
         {
             // The asterisks must not become the code.
             rig.Mock.Received.Clear();
-            Assert.Equal(ZWaveErrors.ArgumentInvalid, (await api.SetUserAsync(4, new SetUserOptions { Active = false })).Error!.Code);
+            Assert.Equal(DomoticsErrors.Invalid, (await api.SetUserAsync(4, new SetUserOptions { Active = false })).Error!.Code);
             Assert.Empty(rig.Mock.Received);
         }
     }
@@ -520,11 +520,11 @@ public class AccessControlUserCodeTests
     {
         var (rig, _, api) = await StartAsync();
         await using var _r = rig;
-        Assert.Equal(ZWaveErrors.NotSupported, (await api.GetAdminCodeAsync()).Error!.Code);
-        Assert.Equal(ZWaveErrors.NotSupported, (await api.SetAdminCodeAsync("1234")).Error!.Code);
-        Assert.Equal(ZWaveErrors.NotSupported, (await api.AssignCredentialAsync(Pin, 1, 2)).Error!.Code);
-        Assert.Equal(ZWaveErrors.NotSupported, (await api.StartCredentialLearnAsync(1, Pin, 1)).Error!.Code);
-        Assert.Equal(ZWaveErrors.NotSupported, (await api.CancelCredentialLearnAsync()).Error!.Code);
+        Assert.Equal(DomoticsErrors.NotSupported, (await api.GetAdminCodeAsync()).Error!.Code);
+        Assert.Equal(DomoticsErrors.NotSupported, (await api.SetAdminCodeAsync("1234")).Error!.Code);
+        Assert.Equal(DomoticsErrors.NotSupported, (await api.AssignCredentialAsync(Pin, 1, 2)).Error!.Code);
+        Assert.Equal(DomoticsErrors.NotSupported, (await api.StartCredentialLearnAsync(1, Pin, 1)).Error!.Code);
+        Assert.Equal(DomoticsErrors.NotSupported, (await api.CancelCredentialLearnAsync()).Error!.Code);
         Assert.Empty(rig.Mock.Received);
     }
 

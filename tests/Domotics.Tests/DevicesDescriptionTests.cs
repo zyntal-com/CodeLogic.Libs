@@ -6,7 +6,6 @@ using CL.Domotics.Protocols.ZWave.Cc.Management;
 using CL.Domotics.Protocols.ZWave.Cc.Specialized;
 using CL.Domotics.Protocols.ZWave.Core;
 using CL.Domotics.Protocols.ZWave.Devices;
-using CL.Domotics.Protocols.ZWave.Devices.Views;
 using CL.Domotics.Protocols.ZWave.Library;
 using CL.Domotics.Protocols.ZWave.Nodes;
 using CL.Domotics.Protocols.ZWave.Serial.Host;
@@ -22,22 +21,14 @@ public class DevicesDescriptionTests
         private readonly string _root = Path.Combine(Path.GetTempPath(), $"zwave-devices-{Guid.NewGuid():N}");
         private readonly MockGeckoBootloader _stick = new();
 
-        public ZWaveController Controller { get; }
-        public string File => Path.Combine(_root, ZWaveController.DevicesFileName);
+        public ZWaveNetwork Controller { get; }
+        public string File => Path.Combine(_root, Network.DevicesFileName);
 
-        public Rig(bool file, IReadOnlyList<DeviceDefinition>? own = null)
+        public Rig(bool file, Func<IReadOnlyList<DeviceEntry>>? own = null)
         {
-            var config = new ZWaveControllerConfig
-            {
-                Name = "House", Port = "mock", InterviewOnStart = false, RefreshOnConnect = false, HealthMinutes = 0, UseCache = false,
-                RefreshStaleValues = false, AdvertiseNodeInformation = false, DevicesFile = file,
-            };
-            Controller = new ZWaveController(config, ZWaveKeyStore.LoadOrCreate(Path.Combine(_root, "keys.json")).ValueOrThrow(), _root,
-                devices: () => own ?? [], catalog: () => (ZWaveDevices.All, GenericDevice.CatalogEntry))
-            {
-                TransportFactory = () => _stick,
-                HostTimeouts = new ZWaveTimeouts { Ack = TimeSpan.FromMilliseconds(300), Response = TimeSpan.FromMilliseconds(500) },
-            };
+            Controller = NetworkFactory.Create(_root, catalog: [.. own?.Invoke() ?? [], .. CL.Domotics.Devices.Catalog.All], options: o => (o.RefreshOnConnect, o.UseCache) = (false, false), devicesFile: file);
+            Controller.TransportFactory = () => _stick;
+            Controller.HostTimeouts = new ZWaveTimeouts { Ack = TimeSpan.FromMilliseconds(300), Response = TimeSpan.FromMilliseconds(500) };
         }
 
         /// <summary>A node as after its interview.</summary>
@@ -54,7 +45,7 @@ public class DevicesDescriptionTests
             return node;
         }
 
-        public JsonElement Json() => JsonDocument.Parse(Controller.DescribeDevices().ValueOrThrow().ToJson()).RootElement;
+        public JsonElement Json() => JsonDocument.Parse(DeviceJson.ToText(Controller.DescribeDevices())).RootElement;
 
         public async ValueTask DisposeAsync()
         {
@@ -71,17 +62,17 @@ public class DevicesDescriptionTests
     public async Task Describes_what_a_device_is_can_do_and_shows_but_not_its_values()
     {
         await using var rig = new Rig(file: false);
-        Assert.Equal(ZWaveErrors.NotConnected, rig.Controller.DescribeDevices().Error!.Code);
+        Assert.Equal(DomoticsErrors.NotConnected, (await rig.Controller.SaveDevicesFileAsync()).Error!.Code);
         (await rig.Controller.StartAsync()).ThrowIfFailure();
         var node = rig.Add(9, 0x0002, 0x0005, 0x0004, CommandClasses.ThermostatSetpoint, CommandClasses.WakeUp, CommandClasses.Battery);
         node.SetValue(ThermostatSetpointCc.Setpoint(1), 23.75);
 
-        var text = rig.Controller.DescribeDevices().ValueOrThrow().ToJson();
+        var text = DeviceJson.ToText(rig.Controller.DescribeDevices());
         Assert.DoesNotContain("23.75", text);
         Assert.Contains("°C", text);
         var root = JsonDocument.Parse(text).RootElement;
-        Assert.Equal((1, "House"), (root.GetProperty("version").GetInt32(), root.GetProperty("controller").GetString()));
-        var d = root.GetProperty("devices").EnumerateArray().Single(e => e.GetProperty("node").GetInt32() == 9);
+        Assert.Equal((1, "House"), (root.GetProperty("version").GetInt32(), root.GetProperty("network").GetString()));
+        var d = root.GetProperty("devices").EnumerateArray().Single(e => e.GetProperty("address").GetString() == "9");
         Assert.Equal("danfoss/lc-13", d.GetProperty("id").GetString());
         Assert.Equal("Danfoss LC-13 Living Connect", d.GetProperty("name").GetString());
         Assert.Equal("climate", d.GetProperty("category").GetString());
@@ -89,18 +80,18 @@ public class DevicesDescriptionTests
 
         var wakeUp = Named(d.GetProperty("settings"), "WakeUpInterval");
         Assert.Equal(300, wakeUp.GetProperty("recommended").GetInt32());
-        Assert.Equal("wakeUp", wakeUp.GetProperty("value").GetProperty("commandClass").GetString());
+        Assert.False(wakeUp.TryGetProperty("value", out _));
         var argument = Named(Named(d.GetProperty("functions"), "setTemperature").GetProperty("arguments"), "temperature");
         Assert.Equal((4d, 28d, "number"), (argument.GetProperty("min").GetDouble(), argument.GetProperty("max").GetDouble(), argument.GetProperty("kind").GetString()));
 
-        var widget = d.GetProperty("views")[0].GetProperty("widgets")[0]; // "optimized settings" is left out
-        Assert.Equal("thermostat", widget.GetProperty("type").GetString());
-        Assert.Equal(28, widget.GetProperty("value").GetProperty("max").GetDouble());
+        Assert.Equal(("https://www.danfoss.com", "written", "battery"), (d.GetProperty("homepage").GetString(), d.GetProperty("status").GetString(), d.GetProperty("power").GetString()));
+        Assert.Contains("15.34.1", d.GetProperty("source").GetString());
+        Assert.Equal("Set up", Named(d.GetProperty("guides"), "setup").GetProperty("label").GetString());
+        Assert.Contains(d.GetProperty("guides").EnumerateArray(), g => g.GetProperty("name").GetString() == "setTemperature");
 
-        // An application can send the target back as it is.
-        var options = new JsonSerializerOptions(JsonSerializerDefaults.Web) { Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter(JsonNamingPolicy.CamelCase) } };
-        var action = JsonSerializer.Deserialize<WidgetAction>($$"""{ "kind": "set", "value": {{widget.GetProperty("target").GetRawText()}}, "argument": 21 }""", options)!;
-        Assert.Equal(ThermostatSetpointCc.Setpoint(1), action.Value);
+        // How it is right now is asked for separately.
+        var now = JsonDocument.Parse(DeviceJson.Snapshot(node.Device!).ToJsonString()).RootElement;
+        Assert.Equal(23.75, Named(now.GetProperty("states"), "targetTemperature").GetProperty("value").GetDouble());
     }
 
     [Fact]
@@ -114,16 +105,18 @@ public class DevicesDescriptionTests
         var slots = Assert.IsType<CL.Domotics.Devices.Wintop.MiniKeypadRfid>(node.Device).Slots;
         Assert.Equal("112233445566778899AA", slots.Slots[1].Text);
 
-        var text = rig.Controller.DescribeDevices().ValueOrThrow().ToJson();
+        var text = DeviceJson.ToText(rig.Controller.DescribeDevices());
         Assert.DoesNotContain("112233445566778899AA", text, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain(Convert.ToBase64String(slots.Slots[1].Credential!), text);
+        Assert.DoesNotContain(Convert.ToBase64String(Convert.FromHexString("112233445566778899AA")), text);
         Assert.DoesNotContain("occupied", text);
         Assert.Contains("\"learn\"", text);
     }
 
     private sealed class Broken : TestDevice
     {
-        public override IReadOnlyList<ViewDefinition> Views => throw new InvalidOperationException("oops");
+        public override DeviceGuides Guides => _linked ? throw new InvalidOperationException("oops") : base.Guides;
+        private bool _linked;
+        protected override void OnLinked() => _linked = true;
     }
 
     [Fact]
@@ -136,12 +129,12 @@ public class DevicesDescriptionTests
         rig.Add(21, 0x1234, 1, 1);
         rig.Add(22, 0x0176, 3, 3, CommandClasses.BinarySwitch);
 
-        var devices = rig.Json().GetProperty("devices").EnumerateArray().ToDictionary(e => e.GetProperty("node").GetInt32());
+        var devices = rig.Json().GetProperty("devices").EnumerateArray().ToDictionary(e => int.Parse(e.GetProperty("address").GetString()!));
         Assert.False(devices[20].TryGetProperty("id", out _));
         Assert.Equal("Node 20", devices[20].GetProperty("name").GetString());
         Assert.Equal("Delay", Named(devices[20].GetProperty("settings"), "Parameter3").GetProperty("label").GetString());
-        Assert.Equal("switch", devices[20].GetProperty("views")[0].GetProperty("widgets")[0].GetProperty("type").GetString());
-        Assert.Equal("Node 21", devices[21].GetProperty("name").GetString());
+        Assert.Equal("switch", devices[20].GetProperty("capabilities")[0].GetString());
+        Assert.Equal("21", devices[21].GetProperty("name").GetString());
         Assert.Equal("telldus/tzwp-102", devices[22].GetProperty("id").GetString());
         Assert.Equal(10, devices[22].GetProperty("settings").GetArrayLength());
     }
@@ -159,7 +152,8 @@ public class DevicesDescriptionTests
 
         await using var rig = new Rig(file: true);
         (await rig.Controller.StartAsync()).ThrowIfFailure();
-        Assert.Equal("House", JsonDocument.Parse(await File.ReadAllTextAsync(rig.File)).RootElement.GetProperty("controller").GetString());
+        await DeviceHandlerTests.WaitUntilAsync(() => File.Exists(rig.File));
+        Assert.Equal("House", JsonDocument.Parse(await File.ReadAllTextAsync(rig.File)).RootElement.GetProperty("network").GetString());
 
         rig.Controller.Driver!.MarkReady(rig.Add(5, 0x0176, 3, 3));
         rig.Controller.Driver!.MarkReady(rig.Add(6, 0x0060, 4, 8));
@@ -178,6 +172,6 @@ public class DevicesDescriptionTests
         Directory.CreateDirectory(rig.File); // a folder is in the way
         (await rig.Controller.StartAsync()).ThrowIfFailure();
         Assert.True(rig.Controller.IsConnected);
-        Assert.Equal(ZWaveErrors.DevicesFileFailed, (await rig.Controller.SaveDevicesFileAsync()).Error!.Code);
+        Assert.Equal(DomoticsErrors.NotSaved, (await rig.Controller.SaveDevicesFileAsync()).Error!.Code);
     }
 }

@@ -1,6 +1,6 @@
 using System.Net;
 using System.Text.Json;
-using CL.Domotics.Protocols.ZWave.Library;
+
 using CodeLogic.Core.Results;
 
 namespace CL.Domotics.Devices;
@@ -25,7 +25,7 @@ internal static class NewDevicesCheck
         }
         catch (Exception ex) when (ex is HttpRequestException or JsonException or KeyNotFoundException or OperationCanceledException or InvalidOperationException)
         {
-            return Error.Unavailable("zwave.new_devices_check_failed", ex.Message);
+            return Error.Unavailable(DomoticsErrors.Unreachable, ex.Message);
         }
     }
 

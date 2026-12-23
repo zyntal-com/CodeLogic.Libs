@@ -150,10 +150,10 @@ public class AccessControlUserCredentialTests
         Assert.True((await api.AddUserAsync(3, new SetUserOptions { UserType = UserCredentialUserType.Expiring, ExpiringTimeoutMinutes = 90 })).ValueOrThrow().IsOk);
         Assert.Equal(90, api.GetUserCached(3)!.ExpiringTimeoutMinutes);
 
-        Assert.Equal(ZWaveErrors.ArgumentInvalid, (await api.SetCredentialAsync(1, Pin, 21, "5678")).Error!.Code);
-        Assert.Equal(ZWaveErrors.ArgumentInvalid, (await api.SetCredentialAsync(1, Rfid, 1, "5678")).Error!.Code);
-        Assert.Equal(ZWaveErrors.ArgumentInvalid, (await api.SetUserAsync(11, new SetUserOptions())).Error!.Code);
-        Assert.Equal(ZWaveErrors.ArgumentInvalid, (await api.SetUserAsync(1, new SetUserOptions { UserName = new string('x', 256) })).Error!.Code);
+        Assert.Equal(DomoticsErrors.Invalid, (await api.SetCredentialAsync(1, Pin, 21, "5678")).Error!.Code);
+        Assert.Equal(DomoticsErrors.Invalid, (await api.SetCredentialAsync(1, Rfid, 1, "5678")).Error!.Code);
+        Assert.Equal(DomoticsErrors.Invalid, (await api.SetUserAsync(11, new SetUserOptions())).Error!.Code);
+        Assert.Equal(DomoticsErrors.Invalid, (await api.SetUserAsync(1, new SetUserOptions { UserName = new string('x', 256) })).Error!.Code);
     }
 
     [Fact]
@@ -349,7 +349,7 @@ public class AccessControlUserCredentialTests
         Assert.Equal(0, rig.Got<UserCredentialUserSet>()[^1].UserId);
         Assert.Empty(mock.Users);
         Assert.Empty(mock.Credentials);
-        Assert.Equal(ZWaveErrors.ArgumentInvalid, (await api.DeleteUserAsync(0)).Error!.Code);
+        Assert.Equal(DomoticsErrors.Invalid, (await api.DeleteUserAsync(0)).Error!.Code);
     }
 
     [Fact]
@@ -362,11 +362,11 @@ public class AccessControlUserCredentialTests
         mock.Override = c => c is UserCredentialUserSet or UserCredentialCredentialSet or UserCredentialUserGet ? [] : null;
         Assert.Equal(SetUserResult.ErrorUnknown, (await api.DeleteUserAsync(1)).ValueOrThrow());
         Assert.Equal(SetCredentialResult.ErrorUnknown, (await api.DeleteCredentialAsync(Pin, 1, 1)).ValueOrThrow());
-        Assert.Equal(ZWaveErrors.NodeTimeout, (await api.GetUserAsync(1)).Error!.Code);
+        Assert.Equal(DomoticsErrors.Timeout, (await api.GetUserAsync(1)).Error!.Code);
         Assert.Single(api.GetUsersCached());
         Assert.Single(api.GetAllCredentialsCached());
         rig.Mock.Acks = false;
-        Assert.Equal(ZWaveErrors.CallbackFailed, (await api.DeleteUserAsync(1)).Error!.Code);
+        Assert.Equal(DomoticsErrors.Unreachable, (await api.DeleteUserAsync(1)).Error!.Code);
     }
 
     [Fact]
@@ -487,9 +487,9 @@ public class AccessControlUserCredentialTests
         mock.Users.Remove(1);
         mock.Credentials.Remove((Pin, 1));
         mock.Override = c => c is UserCredentialUserGet { UserId: 3 } or UserCredentialCredentialGet { CredentialSlot: 3 } ? [] : null;
-        Assert.Equal(ZWaveErrors.NodeTimeout, (await api.GetUsersAsync()).Error!.Code);
+        Assert.Equal(DomoticsErrors.Timeout, (await api.GetUsersAsync()).Error!.Code);
         Assert.Equal([2, 3, 4], api.GetUsersCached().Select(u => u.UserId));
-        Assert.Equal(ZWaveErrors.NodeTimeout, (await api.GetAllCredentialsAsync()).Error!.Code);
+        Assert.Equal(DomoticsErrors.Timeout, (await api.GetAllCredentialsAsync()).Error!.Code);
         Assert.Equal([2, 3], api.GetAllCredentialsCached().Select(c => c.Slot));
     }
 
@@ -556,10 +556,10 @@ public class AccessControlUserCredentialTests
         await using var _r = rig;
         await AddUsersAsync(api, 1);
         rig.Changes.Clear();
-        Assert.Equal(ZWaveErrors.NotSupported, (await api.StartCredentialLearnAsync(1, Pin, 1)).Error!.Code);
-        Assert.Equal(ZWaveErrors.NotSupported, (await api.StartCredentialLearnAsync(1, Pin, 1, TimeSpan.FromSeconds(5))).Error!.Code);
-        Assert.Equal(ZWaveErrors.ArgumentInvalid, (await api.StartCredentialLearnAsync(1, Rfid, 1, TimeSpan.FromMinutes(5))).Error!.Code);
-        Assert.Equal(ZWaveErrors.ArgumentInvalid, (await api.StartCredentialLearnAsync(1, Rfid, 6)).Error!.Code);
+        Assert.Equal(DomoticsErrors.NotSupported, (await api.StartCredentialLearnAsync(1, Pin, 1)).Error!.Code);
+        Assert.Equal(DomoticsErrors.NotSupported, (await api.StartCredentialLearnAsync(1, Pin, 1, TimeSpan.FromSeconds(5))).Error!.Code);
+        Assert.Equal(DomoticsErrors.Invalid, (await api.StartCredentialLearnAsync(1, Rfid, 1, TimeSpan.FromMinutes(5))).Error!.Code);
+        Assert.Equal(DomoticsErrors.Invalid, (await api.StartCredentialLearnAsync(1, Rfid, 6)).Error!.Code);
         (await api.StartCredentialLearnAsync(1, Rfid, 2)).ThrowIfFailure();
         var start = Assert.Single(rig.Got<UserCredentialCredentialLearnStart>());
         Assert.Equal((UserCredentialOperationType.Add, 30), (start.OperationType, start.LearnTimeout));
@@ -615,10 +615,10 @@ public class AccessControlUserCredentialTests
 
         mock.AdminCodeDeactivation = false;
         (await api.GetCredentialCapabilitiesAsync()).ThrowIfFailure();
-        Assert.Equal(ZWaveErrors.NotSupported, (await api.SetAdminCodeAsync("")).Error!.Code);
+        Assert.Equal(DomoticsErrors.NotSupported, (await api.SetAdminCodeAsync("")).Error!.Code);
         mock.AdminCodeSupported = false;
         (await api.GetCredentialCapabilitiesAsync()).ThrowIfFailure();
-        Assert.Equal(ZWaveErrors.NotSupported, (await api.GetAdminCodeAsync()).Error!.Code);
+        Assert.Equal(DomoticsErrors.NotSupported, (await api.GetAdminCodeAsync()).Error!.Code);
     }
 
     [Fact]

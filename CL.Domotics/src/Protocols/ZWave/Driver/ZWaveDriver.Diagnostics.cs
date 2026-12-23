@@ -62,7 +62,7 @@ public sealed partial class ZWaveDriver
         return r.Value!.Callback switch
         {
             SendTestFrameTransmitReport report => report.TransmitStatus,
-            _ => Error.Conflict(ZWaveErrors.ResponseFailed, $"The controller did not send the test frame to node {nodeId}."),
+            _ => Error.Conflict(DomoticsErrors.Refused, $"The controller did not send the test frame to node {nodeId}."),
         };
     }
 
@@ -94,7 +94,7 @@ public sealed partial class ZWaveDriver
         }
         catch (ArgumentOutOfRangeException ex)
         {
-            return Error.Validation(ZWaveErrors.PayloadInvalid, ex.Message);
+            return Error.Validation(DomoticsErrors.Invalid, ex.Message);
         }
         if (UnsupportedSetup(request.Command, "setting the powerlevel") is { } error) return error;
         var r = await Host.SendAsync(request, cancellationToken).ConfigureAwait(false);
@@ -113,7 +113,7 @@ public sealed partial class ZWaveDriver
     /// <summary>Sets the maximum Long Range TX power in dBm, -10 … +20 (zwave-js <c>setMaxLongRangePowerlevel</c>).</summary>
     public async Task<Result> SetMaxLongRangePowerlevelAsync(double limit, CancellationToken cancellationToken = default)
     {
-        if (limit is < -10 or > 20) return Error.Validation(ZWaveErrors.PayloadInvalid, "The maximum LR TX power must be between -10.0 and +20.0 dBm.");
+        if (limit is < -10 or > 20) return Error.Validation(DomoticsErrors.Invalid, "The maximum LR TX power must be between -10.0 and +20.0 dBm.");
         if (UnsupportedSetup(SerialApiSetupCommand.SetLongRangeMaximumTxPower, "setting the max. Long Range powerlevel") is { } error) return error;
         var r = await Host.SendAsync(new SerialApiSetupSetLongRangeMaximumTxPowerRequest(limit), cancellationToken).ConfigureAwait(false);
         return r.IsFailure ? r.Error! : Result.Success();
@@ -178,14 +178,14 @@ public sealed partial class ZWaveDriver
     public async Task<Result> SetLongRangeChannelAsync(LongRangeChannel channel, CancellationToken cancellationToken = default)
     {
         if (channel is not (LongRangeChannel.A or LongRangeChannel.B or LongRangeChannel.Auto))
-            return Error.Validation(ZWaveErrors.ArgumentInvalid, "The Long Range channel must be A, B or Auto.");
+            return Error.Validation(DomoticsErrors.Invalid, "The Long Range channel must be A, B or Auto.");
         if (Unsupported(FunctionType.SetLongRangeChannel) is { } error) return error;
         if (channel == LongRangeChannel.Auto)
         {
             var current = await GetLongRangeChannelAsync(cancellationToken).ConfigureAwait(false);
             if (current.IsFailure) return current.Error!;
             if (!current.Value!.SupportsAutoChannelSelection)
-                return Error.Validation(ZWaveErrors.NotSupported, "The controller does not support automatic Long Range channel selection.");
+                return Error.Validation(DomoticsErrors.NotSupported, "The controller does not support automatic Long Range channel selection.");
         }
         var r = await Host.SendAsync(new SetLongRangeChannelRequest(channel), cancellationToken).ConfigureAwait(false);
         return r.IsFailure ? r.Error! : Result.Success();
@@ -201,7 +201,7 @@ public sealed partial class ZWaveDriver
     public async Task<Result> StartWatchdogAsync(CancellationToken cancellationToken = default)
     {
         if (!Host.Context.SdkAtLeast(new Version(7, 0)))
-            return Error.Validation(ZWaveErrors.NotSupported, "Only 700/800-series controllers have a hardware watchdog that can be started.");
+            return Error.Validation(DomoticsErrors.NotSupported, "Only 700/800-series controllers have a hardware watchdog that can be started.");
         if (Unsupported(FunctionType.StartWatchdog) is { } error) return error;
         var r = await Host.ExecuteAsync(new StartWatchdogRequest(), cancellationToken).ConfigureAwait(false);
         if (r.IsFailure) return r.Error!;
@@ -248,7 +248,7 @@ public sealed partial class ZWaveDriver
     {
         if (Unsupported(FunctionType.Shutdown) is { } error) return error;
         if (IsControllerFirmwareUpdateInProgress) return ControllerUpdateBusy();
-        if (!_firmwareSessions.IsEmpty) return Error.Conflict(ZWaveErrors.FirmwareUpdateBusy, "A firmware update of a node is in progress.");
+        if (!_firmwareSessions.IsEmpty) return Error.Conflict(DomoticsErrors.Busy, "A firmware update of a node is in progress.");
         return await WithNetworkLockAsync(async ct =>
         {
             var r = await Host.SendAsync(new ShutdownRequest(), ct).ConfigureAwait(false);
@@ -280,7 +280,7 @@ public sealed partial class ZWaveDriver
     }
 
     private Error? Unsupported(FunctionType function) =>
-        Host.Context.Supports(function) ? null : Error.Validation(ZWaveErrors.NotSupported, $"The controller does not support {function}.");
+        Host.Context.Supports(function) ? null : Error.Validation(DomoticsErrors.NotSupported, $"The controller does not support {function}.");
 
     // While the identity is unknown everything is tried; the controller's "unsupported" answer then fails the command.
     private bool SupportsSetup(SerialApiSetupCommand command) => Identity?.SupportedSetupCommands.Contains(command) == true;
@@ -290,6 +290,6 @@ public sealed partial class ZWaveDriver
         if (Unsupported(FunctionType.SerialApiSetup) is { } error) return error;
         return Identity is null || Identity.SupportedSetupCommands.Contains(command)
             ? null
-            : Error.Validation(ZWaveErrors.NotSupported, $"Your hardware does not support {what}!");
+            : Error.Validation(DomoticsErrors.NotSupported, $"Your hardware does not support {what}!");
     }
 }

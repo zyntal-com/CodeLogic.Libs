@@ -102,7 +102,7 @@ public sealed partial class AccessControlApi
                 if (report.Value!.UserId == userId) return new UserCodeEntry(userId, report.Value.UserIdStatus, report.Value.UserCode);
             }
         }
-        return Error.Timeout(ZWaveErrors.NodeTimeout, $"Node {Node.Id} did not report user {userId}.");
+        return Error.Timeout(DomoticsErrors.Timeout, $"Node {Node.Id} did not report user {userId}.");
     }
 
     /// <summary>Reads every slot, several per report when the device can.</summary>
@@ -203,7 +203,7 @@ public sealed partial class AccessControlApi
         return sent.Error!.Code switch
         {
             ZWaveErrors.SupervisionFailed => Written.Refused,
-            ZWaveErrors.NodeTimeout => Written.Silent,
+            DomoticsErrors.Timeout => Written.Silent,
             _ => sent.Error!,
         };
     }

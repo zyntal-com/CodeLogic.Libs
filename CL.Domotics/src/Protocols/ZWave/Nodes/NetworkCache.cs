@@ -62,10 +62,10 @@ public static class NetworkCache
         try
         {
             var root = JsonNode.Parse(json)?.AsObject();
-            if (root is null) return Error.Validation(ZWaveErrors.CacheInvalid, "The network cache is empty.");
-            if ((int?)root["format"] != FormatVersion) return Error.Validation(ZWaveErrors.CacheInvalid, "Unknown network cache format.");
+            if (root is null) return Error.Validation(DomoticsErrors.FileInvalid, "The network cache is empty.");
+            if ((int?)root["format"] != FormatVersion) return Error.Validation(DomoticsErrors.FileInvalid, "Unknown network cache format.");
             if (!string.Equals((string?)root["homeId"], expectedHomeId.ToString("x8", CultureInfo.InvariantCulture), StringComparison.Ordinal))
-                return Error.Validation(ZWaveErrors.CacheInvalid, "The network cache belongs to another network.");
+                return Error.Validation(DomoticsErrors.FileInvalid, "The network cache belongs to another network.");
             var nodes = new List<ZWaveNode>();
             foreach (var n in root["nodes"]?.AsArray() ?? []) if (n is JsonObject o) nodes.Add(DeserializeNode(o));
             var associations = (root["controllerAssociations"]?.AsArray() ?? []).OfType<JsonArray>()
@@ -74,7 +74,7 @@ public static class NetworkCache
         }
         catch (Exception ex) when (ex is JsonException or InvalidOperationException or FormatException or ArgumentException or OverflowException or NullReferenceException or KeyNotFoundException or InvalidCastException)
         {
-            return Error.Validation(ZWaveErrors.CacheInvalid, $"The network cache could not be read: {ex.Message}");
+            return Error.Validation(DomoticsErrors.FileInvalid, $"The network cache could not be read: {ex.Message}");
         }
     }
 
@@ -97,7 +97,7 @@ public static class NetworkCache
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            return Error.Unavailable(ZWaveErrors.CacheInvalid, $"The network cache could not be written: {ex.Message}");
+            return Error.Unavailable(DomoticsErrors.FileInvalid, $"The network cache could not be written: {ex.Message}");
         }
     }
 
@@ -118,7 +118,7 @@ public static class NetworkCache
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            return Error.Unavailable(ZWaveErrors.CacheInvalid, $"The network cache could not be read: {ex.Message}");
+            return Error.Unavailable(DomoticsErrors.FileInvalid, $"The network cache could not be read: {ex.Message}");
         }
     }
 

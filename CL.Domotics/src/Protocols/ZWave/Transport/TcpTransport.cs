@@ -32,7 +32,7 @@ public sealed class TcpTransport(string host, int port) : IZWaveTransport
         catch (Exception ex) when (ex is SocketException or IOException or OperationCanceledException)
         {
             client.Dispose();
-            return Error.Unavailable(ZWaveErrors.OpenFailed, $"Could not connect to {Name}.", ex.Message);
+            return Error.Unavailable(DomoticsErrors.OpenFailed, $"Could not connect to {Name}.", ex.Message);
         }
     }
 

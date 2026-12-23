@@ -272,7 +272,7 @@ public class InclusionTests
 
         var r = await rig.Driver.IncludeNodeAsync(NoInterview with { Timeout = TimeSpan.FromMilliseconds(300) });
 
-        Assert.Equal(ZWaveErrors.InclusionFailed, r.Error!.Code);
+        Assert.Equal(DomoticsErrors.AddFailed, r.Error!.Code);
         Assert.Contains(rig.Fake.Requests, m => m.Function == FunctionType.AddNodeToNetwork && (m.Payload.Span[0] & 0x0F) == 0x05);
         Assert.False(rig.Driver.IsNetworkBusy);
     }
@@ -286,7 +286,7 @@ public class InclusionTests
 
         var second = await rig.Driver.ExcludeNodeAsync(TimeSpan.FromMilliseconds(100));
 
-        Assert.Equal(ZWaveErrors.NetworkBusy, second.Error!.Code);
+        Assert.Equal(DomoticsErrors.Busy, second.Error!.Code);
         await first;
     }
 
@@ -321,7 +321,7 @@ public class InclusionTests
         Assert.False(rig.Driver.Nodes.ContainsKey(17));
 
         var refused = await rig.Driver.RemoveFailedNodeAsync(18);
-        Assert.Equal(ZWaveErrors.RemoveFailedNodeFailed, refused.Error!.Code);
+        Assert.Equal(DomoticsErrors.RemoveFailed, refused.Error!.Code);
         Assert.True(rig.Driver.Nodes.ContainsKey(18));
     }
 

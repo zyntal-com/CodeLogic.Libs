@@ -73,11 +73,11 @@ public sealed class ZWaveKeyStore
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException)
         {
-            return Error.Validation(ZWaveErrors.KeysInvalid, $"The key file {path} could not be read or written: {ex.Message}");
+            return Error.Validation(DomoticsErrors.FileInvalid, $"The key file {path} could not be read or written: {ex.Message}");
         }
         catch (FormatException ex)
         {
-            return Error.Validation(ZWaveErrors.KeysInvalid, $"The key file {path} has an invalid key: {ex.Message}");
+            return Error.Validation(DomoticsErrors.FileInvalid, $"The key file {path} has an invalid key: {ex.Message}");
         }
     }
 
@@ -102,7 +102,7 @@ public sealed class ZWaveKeyStore
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException or FormatException)
         {
-            return Error.Validation(ZWaveErrors.KeysInvalid, $"The key file {path} could not be read: {ex.Message}");
+            return Error.Validation(DomoticsErrors.FileInvalid, $"The key file {path} could not be read: {ex.Message}");
         }
     }
 
@@ -127,7 +127,7 @@ public sealed class ZWaveKeyStore
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            return Error.Unavailable(ZWaveErrors.KeysInvalid, $"The key file {path} could not be written: {ex.Message}");
+            return Error.Unavailable(DomoticsErrors.FileInvalid, $"The key file {path} could not be written: {ex.Message}");
         }
     }
 

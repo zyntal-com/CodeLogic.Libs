@@ -13,8 +13,6 @@
   <!-- No InternalsVisibleTo from CL.Domotics on purpose: anyone can write a library like this one. -->
   <ItemGroup>
     <ProjectReference Include="../CL.Domotics/CL.Domotics.csproj" />
-    <Using Include="CL.Domotics.Protocols.ZWave" />
-    <Using Include="CL.Domotics.Protocols.ZWave.Devices" />
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Domotics.Tests" />

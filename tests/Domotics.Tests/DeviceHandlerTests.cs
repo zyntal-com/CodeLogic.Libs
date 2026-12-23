@@ -46,7 +46,7 @@ public class DeviceHandlerTests
         }
     }
 
-    internal static async Task<Rig> StartAsync(IReadOnlyList<DeviceDefinition>? devices = null, IReadOnlyList<DeviceDefinition>? catalog = null)
+    internal static async Task<Rig> StartAsync(Func<IReadOnlyList<DeviceEntry>>? devices = null, IReadOnlyList<DeviceEntry>? catalog = null, Network? owner = null)
     {
         var fake = new FakeController();
         var network = new MockNetwork(fake);
@@ -57,8 +57,8 @@ public class DeviceHandlerTests
             ReportTimeout = TimeSpan.FromMilliseconds(300),
             NonceTimeout = TimeSpan.FromMilliseconds(300),
             SleepAfterIdle = TimeSpan.FromMilliseconds(200),
-            Devices = devices ?? [],
-            CatalogDevices = catalog ?? ZWaveDevices.All,
+            Network = owner,
+            Catalog = () => [.. devices?.Invoke() ?? [], .. catalog ?? CL.Domotics.Devices.Catalog.All],
         });
         driver.Start(MockNetwork.HomeId, MockNetwork.ControllerId);
         return new Rig { Fake = fake, Network = network, Host = host, Driver = driver };
@@ -107,7 +107,7 @@ public class DeviceHandlerTests
     private static async Task<CredentialSlots> InterviewKeypadAsync(Rig rig, MockNode mock)
     {
         await InterviewSleepingAsync(rig, mock);
-        return Assert.IsType<MiniKeypadRfid>(rig.Driver.Nodes[mock.Id].Device).Slots;
+        return Assert.IsType<CredentialSlots>(Assert.IsType<MiniKeypadRfid>(rig.Driver.Nodes[mock.Id].Device).Slots);
     }
 
     private static byte[]? LastSetFrame(MockNode mock, int slot)
@@ -137,14 +137,13 @@ public class DeviceHandlerTests
         var slots = await InterviewKeypadAsync(rig, mock);
 
         var node = rig.Driver.Nodes[7];
-        Assert.Equal("Wintop Mini Keypad RFID", node.Device!.DisplayName);
+        Assert.Equal("Wintop Mini Keypad RFID", node.Device!.Info.FullName);
         // The first interview must not wipe the codes on the device (zwave-js sends a clear-all here).
         lock (mock.Received) Assert.DoesNotContain(mock.Received, c => c is UserCodeSet);
         Assert.Equal(StoredTag, memory[2].Item2);
         Assert.Equal(10, slots.Slots.Count);
-        Assert.Equal(StoredTag, slots.Slots[1].Credential);
         Assert.Equal("112233445566778899AA", slots.Slots[1].Text);
-        Assert.All(slots.Slots.Where(s => s.Slot != 2), s => Assert.False(s.IsOccupied));
+        Assert.All(slots.Slots.Where(s => s.Number != 2), s => Assert.False(s.IsUsed));
         // Parameter metadata from the device.
         Assert.Equal("Operating Mode", node.GetMetadata(ConfigurationCc.ParamValue(5))!.Label);
     }
@@ -172,7 +171,7 @@ public class DeviceHandlerTests
         Assert.Equal(Tag, (await learn.WaitAsync(TimeSpan.FromSeconds(10))).ValueOrThrow());
 
         Assert.Equal([0x63, 0x01, 0x03, 0x01, .. Tag], LastSetFrame(mock, 3));
-        Assert.Equal(Tag, slots.Slots[2].Credential);
+        Assert.Equal(Convert.ToHexString(Tag), slots.Slots[2].Text);
         Assert.Equal(Tag, memory[3].Item2);
     }
 
@@ -236,23 +235,23 @@ public class DeviceHandlerTests
         var slots = await InterviewKeypadAsync(rig, mock);
 
         var duplicate = await slots.StoreAsync(5, StoredTag);
-        Assert.Equal(ZWaveErrors.PayloadInvalid, duplicate.Error!.Code);
+        Assert.Equal(DomoticsErrors.Invalid, duplicate.Error!.Code);
         Assert.Null(LastSetFrame(mock, 5));
-        Assert.Equal(ZWaveErrors.PayloadInvalid, (await slots.StoreAsync(11, Tag)).Error!.Code);
-        Assert.Equal(ZWaveErrors.PayloadInvalid, (await slots.StoreAsync(4, new byte[10])).Error!.Code);
+        Assert.Equal(DomoticsErrors.Invalid, (await slots.StoreAsync(11, Tag)).Error!.Code);
+        Assert.Equal(DomoticsErrors.Invalid, (await slots.StoreAsync(4, new byte[10])).Error!.Code);
 
         var clear = slots.ClearAsync(2);
         mock.WakeUp();
         (await clear.WaitAsync(TimeSpan.FromSeconds(10))).ThrowIfFailure();
         Assert.Equal([0x63, 0x01, 0x02, 0x00, .. new byte[10]], LastSetFrame(mock, 2));
-        Assert.False(slots.Slots[1].IsOccupied);
+        Assert.False(slots.Slots[1].IsUsed);
 
         // Imported from Jeedom as 20 hex digits through the generic action; allowed now that slot 2 is free.
         await WaitUntilAsync(() => !mock.Awake);
         var import = slots.Device.Functions["store"].InvokeAsync(new() { ["slot"] = 6, ["code"] = "1122 3344 5566 7788 99AA" });
         mock.WakeUp();
         Assert.True((await import.WaitAsync(TimeSpan.FromSeconds(10))).IsSuccess);
-        Assert.Equal(StoredTag, slots.Slots[5].Credential);
+        Assert.Equal(Convert.ToHexString(StoredTag), slots.Slots[5].Text);
     }
 
     [Fact]
@@ -278,7 +277,7 @@ public class DeviceHandlerTests
         Assert.True((await read.WaitAsync(TimeSpan.FromSeconds(10))).IsSuccess);
     }
 
-    private sealed class Clears : TestDevice
+    private sealed class Clears : ZWavePart
     {
         public override UserCodeAction? UserCodes => UserCodeAction.Clear;
     }
@@ -297,7 +296,7 @@ public class DeviceHandlerTests
         }
 
         // A device can ask for the zwave-js behaviour.
-        await using (var rig = await StartAsync(TestDevice.For(() => new Clears(), 0x0097)))
+        await using (var rig = await StartAsync(TestDevice.ForPart(() => new Clears(), 0x0097)))
         {
             var mock = rig.Network.Add(Keypad(8, memory));
             await InterviewSleepingAsync(rig, mock);
@@ -308,8 +307,8 @@ public class DeviceHandlerTests
     [Fact]
     public async Task Own_handlers_win_over_the_collection_and_get_the_hooks()
     {
-        var definition = new DeviceDefinition("test switch", [new(0x0060, 0x0015, 0x0001)], () => new RecordingHandler());
-        await using var rig = await StartAsync([definition]);
+        var entry = new DeviceEntry("test/switch", "test switch", () => new TestDevice(new RecordingHandler()), new ZWaveConnection([new(0x0060, 0x0015, 0x0001)]));
+        await using var rig = await StartAsync(() => [entry]);
         var mock = rig.Network.Add(new MockNode(5)
         {
             Nif = [CommandClasses.ManufacturerSpecific, CommandClasses.BinarySwitch, CommandClasses.Battery],
@@ -324,10 +323,9 @@ public class DeviceHandlerTests
 
         (await rig.Driver.InterviewNodeAsync(5)).ThrowIfFailure();
         var node = rig.Driver.Nodes[5];
-        var handler = node.GetDevice<RecordingHandler>()!;
-        Assert.NotNull(handler);
+        var handler = Assert.IsType<RecordingHandler>(node.Link!.Part);
         Assert.Same(node, handler.Node);
-        Assert.Same(definition, handler.Definition);
+        Assert.Same(entry, node.Link.Entry);
         Assert.True(handler.Attached);
         Assert.True(handler.InterviewCompleted);
         Assert.DoesNotContain(mock.Received, c => c is BatteryGet); // skipped
@@ -355,9 +353,9 @@ public class DeviceHandlerTests
             await using (var rig = await StartAsync())
             {
                 (await rig.Driver.LoadCacheAsync(path)).ThrowIfFailure();
-                var slots = rig.Driver.Nodes[7].GetDevice<MiniKeypadRfid>()?.Slots;
+                var slots = (rig.Driver.Nodes[7].Device as MiniKeypadRfid)?.Slots;
                 Assert.NotNull(slots);
-                Assert.Equal(StoredTag, slots.Slots[1].Credential);
+                Assert.Equal(Convert.ToHexString(StoredTag), slots.Slots[1].Text);
             }
         }
         finally
@@ -369,10 +367,10 @@ public class DeviceHandlerTests
     private sealed class Params : TestDevice
     {
         public override DeviceSettings Settings { get; } = new TestSettings(
-            new DeviceSetting(1, "Timeout") { Label = "Timeout", Size = 2, IsUnsigned = true, Unit = "s", Default = 60 },
-            new DeviceSetting(2, "Low", 0x0F) { Label = "Low nibble", IsUnsigned = true }, // else 0xA would be -6
-            new DeviceSetting(2, "High", 0xF0) { Label = "High nibble", IsUnsigned = true },
-            new DeviceSetting(3, "Old") { Label = "Old firmware only", FirmwareMax = new Version(1, 0) });
+            new DeviceSetting("Timeout", new ZWaveParameter(1, 2) { IsUnsigned = true }) { Label = "Timeout", Unit = "s", Default = 60 },
+            new DeviceSetting("Low", new ZWaveParameter(2, BitMask: 0x0F) { IsUnsigned = true }) { Label = "Low nibble" }, // else 0xA would be -6
+            new DeviceSetting("High", new ZWaveParameter(2, BitMask: 0xF0) { IsUnsigned = true }) { Label = "High nibble" },
+            new DeviceSetting("Old", new ZWaveParameter(3) { FirmwareMax = new Version(1, 0) }) { Label = "Old firmware only" });
     }
 
     [Fact]
@@ -403,7 +401,7 @@ public class DeviceHandlerTests
         Assert.Null(node.GetMetadata(ConfigurationCc.ParamValue(3)));
     }
 
-    private sealed class WithLifeline : TestDevice
+    private sealed class WithLifeline : ZWavePart
     {
         public WithLifeline() => Lifeline(1, maxNodes: 5);
     }
@@ -412,7 +410,7 @@ public class DeviceHandlerTests
     public async Task Lifeline_from_the_device_is_assigned_without_ZWave_Plus()
     {
         var members = new List<byte>();
-        await using var rig = await StartAsync(TestDevice.For(() => new WithLifeline()));
+        await using var rig = await StartAsync(TestDevice.ForPart(() => new WithLifeline()));
         var mock = rig.Network.Add(new MockNode(9)
         {
             Nif = [CommandClasses.ManufacturerSpecific, CommandClasses.Association],
@@ -468,7 +466,7 @@ public class DeviceHandlerTests
         mock.Context.GetSupportedVersion = (_, _, cc) => cc == CommandClasses.ThermostatSetpoint ? (byte)2 : CcRegistry.ImplementedVersion(cc);
         await InterviewSleepingAsync(rig, mock);
         var node = rig.Driver.Nodes[6];
-        Assert.Equal(21, Assert.IsType<LC13>(node.Device).TargetTemperature);
+        Assert.Equal(21, Assert.IsType<LC13>(node.Device).As<IThermostat>()!.TargetTemperature);
         // No probing of the 15 setpoint types: only type 1 was asked for.
         lock (mock.Received) Assert.All(mock.Received.OfType<ThermostatSetpointGet>(), g => Assert.Equal(1, g.SetpointType));
         Assert.Equal(21.0, Convert.ToDouble(node.GetValue(ThermostatSetpointCc.Setpoint(1))));
@@ -484,13 +482,13 @@ public class DeviceHandlerTests
         lock (mock.Received) Assert.True(mock.Received.Count(c => c is BatteryGet) > batteryGets);
     }
 
-    private sealed class RecordingHandler : DeviceHandler
+    private sealed class RecordingHandler : ZWavePart
     {
         public bool Attached { get; private set; }
         public bool InterviewCompleted { get; private set; }
         public RecordedList<CommandClass> Seen { get; } = [];
 
-        protected override void OnAttached() => Attached = true;
+        protected override void OnNode() => Attached = true;
         public override bool SkipInterview(CommandClasses cc, byte endpoint) => cc == CommandClasses.Battery;
 
         public override Task OnInterviewCompleteAsync(CancellationToken cancellationToken)

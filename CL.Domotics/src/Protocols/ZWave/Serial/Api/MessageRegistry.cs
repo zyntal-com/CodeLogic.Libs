@@ -47,7 +47,7 @@ public static class MessageRegistry
         }
         catch (PayloadTooShortException ex)
         {
-            return Error.Validation(ZWaveErrors.PayloadInvalid, $"Could not parse {message.Function}: {ex.Message}");
+            return Error.Validation(DomoticsErrors.Invalid, $"Could not parse {message.Function}: {ex.Message}");
         }
     }
 }

@@ -1,3 +1,4 @@
+using CL.Domotics;
 using CL.Domotics.Protocols.ZWave;
 using CL.Domotics.Protocols.ZWave.Cc;
 using CL.Domotics.Protocols.ZWave.Cc.Application;
@@ -12,12 +13,23 @@ namespace Domotics.TestDevice;
 /// A made-up blind with everything a manufacturer can add: extra commands in Binary Switch (tilt), another way to switch it,
 /// a mode behind Manufacturer Proprietary, and a command class of its own (lamp).
 /// </summary>
-public sealed class AcmeBlind : DeviceHandler
+public sealed class AcmeBlind : Device
+{
+    public static DeviceEntry Entry { get; } = new("acme/blind", "Acme blind", () => new AcmeBlind(), new ZWaveConnection([new(AcmeBlindZWave.Manufacturer, 1, 1)]));
+
+    public override AcmeBlindInfo Info { get; } = new();
+    public override IReadOnlyList<ProtocolPart> Protocols { get; } = [new AcmeBlindZWave()];
+}
+
+public sealed class AcmeBlindInfo : DeviceInfo
+{
+    public AcmeBlindInfo() => (Id, Vendor, Name) = ("acme/blind", new Vendor("Acme"), "blind");
+}
+
+public sealed class AcmeBlindZWave : ZWavePart
 {
     public const ushort Manufacturer = 0x7FF0;
     public const CommandClasses LampCc = (CommandClasses)0xE5;
-
-    public static DeviceDefinition Device { get; } = new("Acme blind", [new DeviceMatch(Manufacturer, 1, 1)], () => new AcmeBlind());
 
     public static ValueId Tilt { get; } = new(CommandClasses.BinarySwitch, 0, "tilt");
     public static ValueId Mode { get; } = new(CommandClasses.ManufacturerProprietary, 0, "mode");
@@ -99,26 +111,26 @@ public sealed class TiltReport(byte tilt) : CommandClass
 public sealed class ModeGet : CcGet<ModeReport>
 {
     public override CommandClasses Cc => CommandClasses.ManufacturerProprietary;
-    public override byte Command => AcmeBlind.Manufacturer >> 8;
-    protected override void WritePayload(PayloadWriter writer, CcContext context) => writer.Byte(AcmeBlind.Manufacturer & 0xFF).Byte(2);
+    public override byte Command => AcmeBlindZWave.Manufacturer >> 8;
+    protected override void WritePayload(PayloadWriter writer, CcContext context) => writer.Byte(AcmeBlindZWave.Manufacturer & 0xFF).Byte(2);
 }
 
 public sealed class ModeReport(byte mode) : CommandClass
 {
     public override CommandClasses Cc => CommandClasses.ManufacturerProprietary;
-    public override byte Command => AcmeBlind.Manufacturer >> 8;
+    public override byte Command => AcmeBlindZWave.Manufacturer >> 8;
     public override IEnumerable<ValueUpdate> GetValues() => [new(Value("mode"), (int)mode, ValueMetadata.Number("Mode", 0, 3))];
 }
 
 public sealed class LampGet : CcGet<LampReport>
 {
-    public override CommandClasses Cc => AcmeBlind.LampCc;
+    public override CommandClasses Cc => AcmeBlindZWave.LampCc;
     public override byte Command => 0x02;
 }
 
 public sealed class LampReport(bool on) : CommandClass
 {
-    public override CommandClasses Cc => AcmeBlind.LampCc;
+    public override CommandClasses Cc => AcmeBlindZWave.LampCc;
     public override byte Command => 0x03;
     protected override void WritePayload(PayloadWriter writer, CcContext context) => writer.Byte(on ? (byte)1 : (byte)0);
     public override IEnumerable<ValueUpdate> GetValues() => [new(Value("lamp"), on, ValueMetadata.Boolean("Lamp"))];

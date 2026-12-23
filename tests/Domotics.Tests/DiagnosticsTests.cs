@@ -168,7 +168,7 @@ public class DiagnosticsTests
             Assert.Equal((sbyte)-80, rssi.RssiChannel2);
             (await rig.Driver.SetRFReceiveModeAsync(true)).ThrowIfFailure();
             // The fake answers "failed" when asked to turn RF off.
-            Assert.Equal(ZWaveErrors.ResponseFailed, (await rig.Driver.SetRFReceiveModeAsync(false)).Error!.Code);
+            Assert.Equal(DomoticsErrors.Refused, (await rig.Driver.SetRFReceiveModeAsync(false)).Error!.Code);
         }
         finally
         {
@@ -222,10 +222,10 @@ public class DiagnosticsTests
         {
             Assert.Equal(new ControllerPowerlevel(1.0, -0.5), (await rig.Driver.GetPowerlevelAsync()).ValueOrThrow());
             (await rig.Driver.SetPowerlevelAsync(1.0, -0.5)).ThrowIfFailure();
-            Assert.Equal(ZWaveErrors.PayloadInvalid, (await rig.Driver.SetPowerlevelAsync(30, 0)).Error!.Code);
+            Assert.Equal(DomoticsErrors.Invalid, (await rig.Driver.SetPowerlevelAsync(30, 0)).Error!.Code);
             Assert.Equal(17.0, (await rig.Driver.GetMaxLongRangePowerlevelAsync()).ValueOrThrow());
             (await rig.Driver.SetMaxLongRangePowerlevelAsync(17)).ThrowIfFailure();
-            Assert.Equal(ZWaveErrors.PayloadInvalid, (await rig.Driver.SetMaxLongRangePowerlevelAsync(25)).Error!.Code);
+            Assert.Equal(DomoticsErrors.Invalid, (await rig.Driver.SetMaxLongRangePowerlevelAsync(25)).Error!.Code);
             Assert.Equal(RFRegion.Europe, (await rig.Driver.GetRFRegionAsync()).ValueOrThrow());
             (await rig.Driver.SetRFRegionAsync(RFRegion.Europe)).ThrowIfFailure();
             Assert.Equal(new[] { RFRegion.Europe, RFRegion.EuropeLongRange }, (await rig.Driver.GetSupportedRFRegionsAsync()).ValueOrThrow());

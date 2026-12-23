@@ -4,20 +4,18 @@ using CL.Domotics.Protocols.ZWave.Cc.Management;
 using CL.Domotics.Protocols.ZWave.Core;
 using CL.Domotics.Protocols.ZWave.Devices;
 using CL.Domotics.Devices.Telldus;
-using CL.Domotics.Protocols.ZWave.Devices.Views;
 using Domotics.Tests.Mocks;
 using static Domotics.Tests.DeviceHandlerTests;
 
 namespace Domotics.Tests;
 
 /// <summary>
-/// Recommended settings ("optimized settings"): the devices of CL.Domotics.Protocols.ZWave.Devices, the
-/// widget every such device gets, and applying only what is not in place yet.
+/// Recommended settings: the devices of CL.Domotics.Devices that have them, and applying only what is not in place yet.
 /// </summary>
 public class RecommendationTests
 {
     [Theory]
-    [InlineData("aeotec/zw100-multisensor-6", 8)]
+    [InlineData("aeotec/zw100", 8)]
     [InlineData("telldus/tzwp-102", 4)]
     [InlineData("everspring/ac301", 1)]
     [InlineData("danfoss/lc-13", 1)]
@@ -34,11 +32,12 @@ public class RecommendationTests
     [Fact]
     public void Settings_with_options_and_other_numbers_tell_the_page_both()
     {
-        var voltage = new TZWP102Settings().VoltageReportInterval.Metadata;
+        static ValueMetadata Of(DeviceSetting s) => ZWaveLink.MetadataOf(s, Assert.IsType<ZWaveParameter>(s.Address));
+        var voltage = Of(new TZWP102Settings().VoltageReportInterval);
         Assert.True(voltage.AllowManualEntry);
         Assert.Equal("Disabled", voltage.States![0]);
         Assert.Equal((0d, 2678400d), (voltage.Min, voltage.Max));
-        Assert.False(new TZWP102Settings().OvercurrentProtection.Metadata.AllowManualEntry);
+        Assert.False(Of(new TZWP102Settings().OvercurrentProtection).AllowManualEntry);
     }
 
     /// <summary>A Telldus TZWP-102 (Configuration V1) with factory settings; writes are kept.</summary>
@@ -70,21 +69,13 @@ public class RecommendationTests
         (await rig.Driver.InterviewNodeAsync(11)).ThrowIfFailure();
         var device = Assert.IsType<TZWP102>(rig.Driver.GetDevice(11).ValueOrThrow());
 
-        // Every device page with recommendations starts with the "Optimized settings" widget.
-        var widget = ViewBuilder.Build(device).Views[0].Widgets[0];
-        Assert.Equal(WidgetType.Recommendations, widget.Type);
-        Assert.Equal("Optimized settings", widget.Label);
-        Assert.Equal(["apply"], widget.Actions);
-        var settings = Assert.IsAssignableFrom<IReadOnlyList<RecommendedSetting>>(widget.State);
-        Assert.Equal([3], settings.Where(s => s.Applied).Select(s => s.Parameter!.Value));
+        Assert.Equal([3, 16, 101, 102], device.Recommended.Select(Number).Order());
+        Assert.Equal([3], device.Recommended.Where(r => r.IsAsRecommended).Select(Number));
+        Assert.Equal(new Recommendation(10, "The power follows the load within 10 W."), device.Recommended.Single(r => Number(r) == 16).Recommended);
 
-        // The parameter widgets carry the recommendation too.
-        var p16 = ViewBuilder.Build(device).Views.SelectMany(v => v.Widgets).Single(w => w.Type == WidgetType.Parameter && w.Parameter == 16);
-        Assert.Equal(new WidgetRecommendation(10, "The power follows the load within 10 W.", false), p16.Recommended);
-
-        var r = await WidgetActions.InvokeAsync(device, new WidgetAction(WidgetActionKind.Recommended));
-        Assert.True(r.IsSuccess, r.Error?.Message);
-        Assert.Equal(3, Assert.IsAssignableFrom<IReadOnlyList<RecommendedResult>>(r.Value).Count);
+        var written = await device.ApplyRecommendedAsync();
+        Assert.All(written, r => Assert.True(r.Result.IsSuccess, r.Result.Error?.Message));
+        Assert.Equal(3, written.Count);
         lock (mock.Received)
         {
             var sets = mock.Received.OfType<ConfigurationSet>().ToList();
@@ -94,9 +85,10 @@ public class RecommendationTests
             Assert.Equal(4, sets.Single(s => s.Parameter == 101).ValueSize); // the parameter's size, not the smallest
             Assert.Equal(2, sets.Single(s => s.Parameter == 16).ValueSize);
         }
-        var after = ViewBuilder.Build(device).Views[0].Widgets[0];
-        Assert.Empty(after.Actions);
-        Assert.All(Assert.IsAssignableFrom<IReadOnlyList<RecommendedSetting>>(after.State), s => Assert.True(s.Applied));
+        Assert.All(device.Recommended, r => Assert.True(r.IsAsRecommended));
+        Assert.Empty(await device.ApplyRecommendedAsync());
+
+        static int Number(DeviceSetting s) => ((ZWaveParameter)s.Address!).Number;
     }
 
     [Fact]
@@ -128,23 +120,23 @@ public class RecommendationTests
         mock.Context.GetSupportedVersion = (_, _, _) => 1;
         (await rig.Driver.InterviewNodeAsync(5)).ThrowIfFailure();
         var node = rig.Driver.Nodes[5];
-        var handler = (Device)node.Device!;
+        var device = node.Device!;
         // As on a network interviewed before device files existed: the bit fields were never read.
         foreach (var mask in new long[] { 0x01, 0x10, 0x20, 0x40, 0x80 }) node.SetValue(ConfigurationCc.ParamValue(101, mask), null);
         lock (mock.Received) mock.Received.Clear();
 
-        var results = await handler.ApplyRecommendedAsync();
-        Assert.All(results, r => Assert.True(r.Success, r.Error));
+        var results = await device.ApplyRecommendedAsync();
+        Assert.All(results, r => Assert.True(r.Result.IsSuccess, r.Result.Error?.Message));
         Assert.Equal(0xF1, p101); // battery, UV, temperature, humidity and light
         lock (mock.Received) Assert.Contains(mock.Received, c => c is ConfigurationGet { Parameter: 101 }); // read first
         lock (sets) Assert.All(sets.Where(s => s.Parameter is 101 or 111), s => Assert.Equal(4, s.ValueSize));
-        Assert.All(handler.Recommendations.Where(r => r.Parameter == 101), r => Assert.True(r.Applied));
+        Assert.All(device.Recommended.Where(r => r.Address is ZWaveParameter { Number: 101 }), r => Assert.True(r.IsAsRecommended));
     }
 
     private sealed class Sleepy : TestDevice
     {
         public override DeviceSettings Settings { get; } =
-            new TestSettings(new DeviceSetting(WakeUpCc.WakeUpInterval, "WakeUpInterval") { Label = "Wake up interval", Recommended = new(300, "r") });
+            new TestSettings(new DeviceSetting("WakeUpInterval", new ZWaveValue(WakeUpCc.WakeUpInterval)) { Label = "Wake up interval", Recommended = new(300, "r") });
     }
 
     [Fact]
@@ -162,13 +154,12 @@ public class RecommendationTests
             },
         });
         (await rig.Driver.InterviewNodeAsync(9)).ThrowIfFailure();
-        var handler = (Device)rig.Driver.Nodes[9].Device!;
-        var setting = Assert.Single(handler.Recommendations);
-        Assert.False(setting.Applied);
+        var device = rig.Driver.Nodes[9].Device!;
+        Assert.False(Assert.Single(device.Recommended).IsAsRecommended);
 
-        var results = await handler.ApplyRecommendedAsync();
-        Assert.True(Assert.Single(results).Success);
+        var results = await device.ApplyRecommendedAsync();
+        Assert.True(Assert.Single(results).Result.IsSuccess);
         lock (mock.Frames) Assert.Contains(mock.Frames, f => f.SequenceEqual(new byte[] { 0x84, 0x04, 0x00, 0x01, 0x2C, (byte)MockNetwork.ControllerId }));
-        Assert.True(Assert.Single(handler.Recommendations).Applied);
+        Assert.True(Assert.Single(device.Recommended).IsAsRecommended);
     }
 }

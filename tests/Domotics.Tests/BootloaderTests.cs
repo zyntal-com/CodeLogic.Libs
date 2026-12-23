@@ -154,7 +154,7 @@ public sealed class BootloaderTests : IAsyncDisposable
         Assert.Equal("3.00.01", _host!.Bootloader!.Version);
         Assert.Equal(3, _host.Bootloader.FindOption("EBL info")!.Number);
         Assert.Equal(ZWaveErrors.WrongMode, (await _host.SendAsync(new GetControllerVersionRequest())).Error!.Code);
-        Assert.Equal(ZWaveErrors.NotSupported, (await _host.Bootloader.SelectOptionAsync("nope")).Error!.Code);
+        Assert.Equal(DomoticsErrors.NotSupported, (await _host.Bootloader.SelectOptionAsync("nope")).Error!.Code);
 
         var r = (await driver.UpdateControllerFirmwareAsync(Firmware)).ValueOrThrow();
 
@@ -246,7 +246,7 @@ public sealed class BootloaderTests : IAsyncDisposable
         var cli = _host!.Cli!;
         Assert.Equal(["set_region", "bootloader"], cli.Commands.Keys);
         Assert.Equal("ok", (await cli.ExecuteCommandAsync("set_region EU")).ValueOrThrow());
-        Assert.Equal(ZWaveErrors.NotSupported, (await cli.ExecuteCommandAsync("nope")).Error!.Code);
+        Assert.Equal(DomoticsErrors.NotSupported, (await cli.ExecuteCommandAsync("nope")).Error!.Code);
 
         (await driver.EnterBootloaderAsync()).ThrowIfFailure();
         Assert.Equal(SerialMode.Bootloader, driver.Mode);
@@ -389,7 +389,7 @@ public sealed class BootloaderTests : IAsyncDisposable
 
         var r = await driver.UpdateControllerFirmwareAsync(Firmware, cancellationToken: cts.Token);
 
-        Assert.Equal(ZWaveErrors.Cancelled, r.Error!.Code);
+        Assert.Equal(DomoticsErrors.Cancelled, r.Error!.Code);
         var finished = Assert.Single(_finished);
         Assert.Equal(ControllerFirmwareUpdateStatus.Cancelled, finished.Status);
         Assert.Equal(SerialMode.Bootloader, finished.Mode);
@@ -406,7 +406,7 @@ public sealed class BootloaderTests : IAsyncDisposable
         var stick = new MockGeckoBootloader();
         var driver = await StartAsync(stick);
         var r = await driver.UpdateControllerFirmwareAsync(Firmware, cancellationToken: new CancellationToken(true));
-        Assert.Equal(ZWaveErrors.Cancelled, r.Error!.Code);
+        Assert.Equal(DomoticsErrors.Cancelled, r.Error!.Code);
         Assert.False(stick.InBootloader);
         Assert.Empty(_finished);
     }
@@ -430,7 +430,7 @@ public sealed class BootloaderTests : IAsyncDisposable
     public async Task Bootloader_without_upload_is_left_again()
     {
         var driver = await StartAsync(new MockGeckoBootloader { Menu = "2. run\r\n" });
-        Assert.Equal(ZWaveErrors.NotSupported, (await driver.UpdateControllerFirmwareAsync(Firmware)).Error!.Code);
+        Assert.Equal(DomoticsErrors.NotSupported, (await driver.UpdateControllerFirmwareAsync(Firmware)).Error!.Code);
         Assert.Equal(SerialMode.SerialApi, driver.Mode);
     }
 
@@ -461,9 +461,9 @@ public sealed class BootloaderTests : IAsyncDisposable
 
         var first = driver.UpdateControllerFirmwareAsync(Firmware);
         Assert.True(driver.IsControllerFirmwareUpdateInProgress);
-        Assert.Equal(ZWaveErrors.FirmwareUpdateBusy, (await driver.UpdateControllerFirmwareAsync(Firmware)).Error!.Code);
-        Assert.Equal(ZWaveErrors.FirmwareUpdateBusy, (await driver.UpdateFirmwareAsync(2, new FirmwareImage(Firmware))).Error!.Code);
-        Assert.Equal(ZWaveErrors.FirmwareUpdateBusy, (await driver.LeaveBootloaderAsync()).Error!.Code);
+        Assert.Equal(DomoticsErrors.Busy, (await driver.UpdateControllerFirmwareAsync(Firmware)).Error!.Code);
+        Assert.Equal(DomoticsErrors.Busy, (await driver.UpdateFirmwareAsync(2, new FirmwareImage(Firmware))).Error!.Code);
+        Assert.Equal(DomoticsErrors.Busy, (await driver.LeaveBootloaderAsync()).Error!.Code);
 
         Assert.True((await first).ValueOrThrow().Success);
         AssertFlashed(stick);
@@ -486,7 +486,7 @@ public sealed class BootloaderTests : IAsyncDisposable
         new Random(1).NextBytes(image);
 
         Assert.Equal(ZWaveErrors.FirmwareFileInvalid, (await _driver.UpdateControllerFirmwareAsync(Firmware)).Error!.Code);
-        Assert.Equal(ZWaveErrors.NotSupported, (await _driver.EnterBootloaderAsync()).Error!.Code);
+        Assert.Equal(DomoticsErrors.NotSupported, (await _driver.EnterBootloaderAsync()).Error!.Code);
         Assert.Empty(nvm.Log);
         nvm.OtwCrcValid = false;
         Assert.Equal(ControllerFirmwareUpdateStatus.Aborted, (await _driver.UpdateControllerFirmwareAsync(image)).ValueOrThrow().Status);
@@ -507,27 +507,20 @@ public sealed class BootloaderTests : IAsyncDisposable
     {
         private readonly string _root = Path.Combine(Path.GetTempPath(), $"zwave-boot-{Guid.NewGuid():N}");
         public MockGeckoBootloader Stick { get; }
-        public ZWaveController Controller { get; }
+        public ZWaveNetwork Controller { get; }
         public RecordedList<IEvent> Events { get; } = [];
 
         public LibraryRig(MockGeckoBootloader stick, BootloaderMode mode)
         {
             Stick = stick;
             var bus = new EventBus();
-            bus.Subscribe<ZWaveControllerReadyEvent>(Events.Add);
+            bus.Subscribe<NetworkConnectedEvent>(Events.Add);
             bus.Subscribe<ZWaveControllerModeEvent>(Events.Add);
             bus.Subscribe<ZWaveControllerFirmwareProgressEvent>(Events.Add);
             bus.Subscribe<ZWaveControllerFirmwareFinishedEvent>(Events.Add);
-            var config = new ZWaveControllerConfig
-            {
-                Name = "Test", Port = "mock", BootloaderMode = mode, InterviewOnStart = false, RefreshOnConnect = false, HealthMinutes = 0,
-                RefreshStaleValues = false, AdvertiseNodeInformation = false, ReconnectSeconds = 1,
-            };
-            Controller = new ZWaveController(config, ZWaveKeyStore.LoadOrCreate(Path.Combine(_root, "keys.json")).ValueOrThrow(), _root, events: bus)
-            {
-                TransportFactory = () => stick,
-                HostTimeouts = Fast,
-            };
+            Controller = NetworkFactory.Create(_root, "Test", bus, options: o => (o.BootloaderMode, o.RefreshOnConnect) = (mode, false), reconnectSeconds: 1);
+            Controller.TransportFactory = () => stick;
+            Controller.HostTimeouts = Fast;
         }
 
         public async ValueTask DisposeAsync()
@@ -552,7 +545,7 @@ public sealed class BootloaderTests : IAsyncDisposable
         Assert.Equal(Padded(Firmware), rig.Stick.Image);
         Assert.True(rig.Controller.IsConnected);
         Assert.NotSame(before, rig.Controller.Driver);
-        Assert.Equal(2, rig.Events.OfType<ZWaveControllerReadyEvent>().Count());
+        Assert.Equal(2, rig.Events.OfType<NetworkConnectedEvent>().Count());
         Assert.Equal(5, rig.Events.OfType<ZWaveControllerFirmwareProgressEvent>().Count());
         Assert.True(Assert.Single(rig.Events.OfType<ZWaveControllerFirmwareFinishedEvent>()).Result.Success);
         Assert.Equal([(SerialMode.Bootloader, "3.00.01"), (SerialMode.SerialApi, null)],
@@ -567,12 +560,12 @@ public sealed class BootloaderTests : IAsyncDisposable
         Assert.False(rig.Controller.IsConnected);
         Assert.Equal(SerialMode.Bootloader, rig.Controller.Mode);
         Assert.True(rig.Controller.Health().IsUnhealthy);
-        Assert.Empty(rig.Events.OfType<ZWaveControllerReadyEvent>());
-        Assert.Equal(ZWaveErrors.NotConnected, (await rig.Controller.SaveCacheAsync()).Error!.Code);
+        Assert.Empty(rig.Events.OfType<NetworkConnectedEvent>());
+        Assert.Equal(DomoticsErrors.NotConnected, (await rig.Controller.SaveCacheAsync()).Error!.Code);
 
         Assert.True((await rig.Controller.UpdateControllerFirmwareAsync(Firmware)).ValueOrThrow().Success);
         Assert.True(rig.Controller.IsConnected);
-        Assert.Single(rig.Events.OfType<ZWaveControllerReadyEvent>());
+        Assert.Single(rig.Events.OfType<NetworkConnectedEvent>());
     }
 
     [Fact]

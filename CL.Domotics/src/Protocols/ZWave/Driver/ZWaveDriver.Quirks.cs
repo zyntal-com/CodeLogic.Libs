@@ -16,26 +16,17 @@ public sealed partial class ZWaveDriver
 
     private readonly ConcurrentDictionary<(ushort Node, ValueId Id), CancellationTokenSource> _notificationTimers = new();
 
-    /// <summary>The name of the controller.</summary>
-    internal string Name => Options.Name;
-
-    /// <summary>A function that waited for a sleeping device ended.</summary>
-    internal event Action<Device, string, Result<DeviceFunctionResult>>? QueuedFunctionFinished;
-
-    internal void RaiseQueuedFunction(Device device, string function, Result<DeviceFunctionResult> result) =>
-        Raise(() => QueuedFunctionFinished?.Invoke(device, function, result), nameof(QueuedFunctionFinished));
-
     /// <summary>How a node differs from the specification.</summary>
     internal DeviceQuirks QuirksOf(ZWaveNode node)
     {
-        if (node.Device is not { } device) return DeviceQuirks.None;
+        if (node.Link is not { } link) return DeviceQuirks.None;
         try
         {
-            return device.Quirks;
+            return link.Part.Quirks;
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
-            _log.Error($"Z-Wave: device handler \"{device.Definition?.Name}\" of node {node.Id} threw", ex);
+            _log.Error($"Z-Wave: the device \"{link.Device.Info.FullName}\" of node {node.Id} threw", ex);
             return DeviceQuirks.None;
         }
     }
@@ -60,16 +51,16 @@ public sealed partial class ZWaveDriver
             found(node);
         }));
 
-    // A device handler may answer a question itself. The answer is stored like one of the device.
+    // A device class may answer a question itself. The answer is stored like one of the device.
     private CommandClass? AnswerForDevice(ZWaveNode node, CommandClass question)
     {
-        if (!question.ExpectsReport || node.Device is null) return null;
+        if (!question.ExpectsReport || node.Link is null) return null;
         CommandClass? answer = null;
-        RunDeviceHook(node, d => (answer = d.AnswerFor(question)) is not null);
+        RunDeviceHook(node, d => (answer = d.Part.AnswerFor(question)) is not null);
         if (answer is null) return null;
         if (!question.IsExpectedReport(answer))
         {
-            _log.Error($"Z-Wave: device handler \"{node.Device?.Definition.Name}\" answered {question.GetType().Name} with {answer.GetType().Name}");
+            _log.Error($"Z-Wave: the device \"{node.Device?.Info.FullName}\" answered {question.GetType().Name} with {answer.GetType().Name}");
             return null;
         }
         answer.NodeId = node.Id;

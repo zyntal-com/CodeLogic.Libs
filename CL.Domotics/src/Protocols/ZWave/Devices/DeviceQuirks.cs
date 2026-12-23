@@ -77,7 +77,7 @@ public sealed record NotificationMeaning(NotificationRef From)
 
 /// <summary>
 /// How a device differs from the Z-Wave specification, and so how to work with it. Everything is off by default. A device class
-/// returns it from <see cref="DeviceHandler.Quirks"/>; it may depend on the firmware (<see cref="DeviceHandler.Traits"/>).
+/// returns it from <see cref="ZWavePart.Quirks"/>; it may depend on the firmware (<see cref="ZWavePart.Traits"/>).
 /// </summary>
 public sealed record DeviceQuirks
 {

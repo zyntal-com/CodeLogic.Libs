@@ -28,6 +28,13 @@ public readonly record struct DeviceTraits(DeviceId? Id, Version? Firmware, Vers
         return new DeviceTraits(DeviceId.Of(node), firmware, Parse(node.GetValue(new ValueId(CommandClasses.Version, 0, "sdkVersion")) as string));
     }
 
+    /// <summary>The traits of the device that an info belongs to, for texts that not every version has; none for a product in a catalogue.</summary>
+    public static DeviceTraits Of(DeviceInfo info)
+    {
+        ArgumentNullException.ThrowIfNull(info);
+        return info.IsAttached && info.Device is { IsLinked: true, Link: ZWaveLink link } ? Of(link.Node) : default;
+    }
+
     /// <summary>Whether the product type is this one.</summary>
     public bool HasProductType(int type) => Id?.ProductType == type;
 

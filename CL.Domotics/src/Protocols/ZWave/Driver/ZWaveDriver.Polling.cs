@@ -5,13 +5,13 @@ using CL.Domotics.Protocols.ZWave.Nodes;
 
 namespace CL.Domotics.Protocols.ZWave.Driver;
 
-// Tier I: opt-in polling of values that a device does not report by itself (DeviceHandler.Polls).
+// Tier I: opt-in polling of values that a device does not report by itself (ZWavePart.Polls).
 public sealed partial class ZWaveDriver
 {
     private readonly Dictionary<(ushort Node, ValueId Value), DateTimeOffset> _lastPolled = [];
 
     /// <summary>
-    /// Reads the values that devices ask to poll (<see cref="DeviceHandler.Polls"/>) and that are due, at the lowest priority. A value is due when
+    /// Reads the values that devices ask to poll (<see cref="ZWavePart.Polls"/>) and that are due, at the lowest priority. A value is due when
     /// neither a report nor an earlier poll touched it within its interval; devices that report are never polled.
     /// Nodes that sleep or are dead are left alone.
     /// </summary>
@@ -25,7 +25,7 @@ public sealed partial class ZWaveDriver
         foreach (var node in _nodes.Values.OrderBy(n => n.Id))
         {
             if (done >= maxPolls) break;
-            if (!node.IsReady || node.IsSleeping || node.Status == NodeStatus.Dead || node.Device?.Polls is not { Count: > 0 } polls) continue;
+            if (!node.IsReady || node.IsSleeping || node.Status == NodeStatus.Dead || node.Part?.Polls is not { Count: > 0 } polls) continue;
             foreach (var poll in polls)
             {
                 if (done >= maxPolls || cancellationToken.IsCancellationRequested) return done;

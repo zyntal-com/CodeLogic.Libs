@@ -37,8 +37,8 @@ public sealed partial class ZWaveDriver
         List<ZWaveNode> nodes;
         if (nodeId is { } one)
         {
-            if (!_nodes.TryGetValue(one, out var node)) return Error.NotFound(ZWaveErrors.PayloadInvalid, $"Node {one} is not known.");
-            if (!node.IsReady) return Error.Validation(ZWaveErrors.NotSupported, $"Node {one} is not interviewed yet.");
+            if (!_nodes.TryGetValue(one, out var node)) return Error.NotFound(DomoticsErrors.Invalid, $"Node {one} is not known.");
+            if (!node.IsReady) return Error.Validation(DomoticsErrors.NotSupported, $"Node {one} is not interviewed yet.");
             nodes = [node];
         }
         else
@@ -49,7 +49,7 @@ public sealed partial class ZWaveDriver
         Error? first = null;
         foreach (var node in nodes)
         {
-            if (cancellationToken.IsCancellationRequested) return Error.Unavailable(ZWaveErrors.Cancelled, "The refresh was cancelled.");
+            if (cancellationToken.IsCancellationRequested) return Error.Unavailable(DomoticsErrors.Cancelled, "The refresh was cancelled.");
             if (node.IsSleeping && node.Status != NodeStatus.Awake)
             {
                 _refreshPending[node.Id] = 0;

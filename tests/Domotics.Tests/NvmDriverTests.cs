@@ -137,7 +137,7 @@ public class NvmDriverTests
         var backup = await r.Driver.BackupNvmRawAsync();
 
         Assert.True(backup.IsFailure);
-        Assert.Equal(ZWaveErrors.NotSupported, backup.Error!.Code);
+        Assert.Equal(DomoticsErrors.NotSupported, backup.Error!.Code);
         Assert.Equal("RF on", r.Nvm.Log[^1]);
     }
 
@@ -344,7 +344,7 @@ public class NvmDriverTests
 
         var second = await r.Driver.BackupNvmRawAsync();
 
-        Assert.Equal(ZWaveErrors.NetworkBusy, second.Error!.Code);
+        Assert.Equal(DomoticsErrors.Busy, second.Error!.Code);
         Assert.Equal(1000, (await first).ValueOrThrow().Length);
         Assert.False(r.Driver.IsNetworkBusy);
     }
@@ -390,7 +390,7 @@ public class NvmDriverTests
 
         var result = await r.Driver.FirmwareUpdateOtw500Async(new byte[10]);
 
-        Assert.Equal(ZWaveErrors.NotSupported, result.Error!.Code);
+        Assert.Equal(DomoticsErrors.NotSupported, result.Error!.Code);
         Assert.Equal(["OTW Init"], r.Nvm.Log);
     }
 
@@ -401,7 +401,7 @@ public class NvmDriverTests
 
         var result = await r.Driver.FirmwareUpdateOtw500Async(new byte[10]);
 
-        Assert.Equal(ZWaveErrors.NotSupported, result.Error!.Code);
+        Assert.Equal(DomoticsErrors.NotSupported, result.Error!.Code);
         Assert.Empty(r.Nvm.Log);
     }
 

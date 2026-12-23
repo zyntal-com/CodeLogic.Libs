@@ -98,7 +98,7 @@ public sealed partial class ZWaveDriver
         var r = await RunNvmExclusiveAsync<bool>(async ct =>
         {
             if (!await SetRadioAsync(false, ct).ConfigureAwait(false))
-                return Error.Conflict(ZWaveErrors.ResponseFailed, $"Could not turn off the Z-Wave radio to {action} the NVM.");
+                return Error.Conflict(DomoticsErrors.Refused, $"Could not turn off the Z-Wave radio to {action} the NVM.");
             await PauseWatchdogAsync(ct).ConfigureAwait(false);
 
             var read = false;
@@ -129,7 +129,7 @@ public sealed partial class ZWaveDriver
                     }
                     else if (ct.IsCancellationRequested)
                     {
-                        failure = Error.Unavailable(ZWaveErrors.Cancelled, "The NVM operation was cancelled; nothing was written.");
+                        failure = Error.Unavailable(DomoticsErrors.Cancelled, "The NVM operation was cancelled; nothing was written.");
                     }
                 }
             }

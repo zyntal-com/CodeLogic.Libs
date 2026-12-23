@@ -188,7 +188,7 @@ public sealed partial class SerialApiHost : IAsyncDisposable
         ArgumentNullException.ThrowIfNull(request);
         if (!_running) return NotConnected();
         if (!Context.Supports(request.Function))
-            return Error.Validation(ZWaveErrors.NotSupported, $"The controller does not support {request.Function}.");
+            return Error.Validation(DomoticsErrors.NotSupported, $"The controller does not support {request.Function}.");
         try
         {
             await _commandLock.WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -425,7 +425,7 @@ public sealed partial class SerialApiHost : IAsyncDisposable
         }
         catch (PayloadTooShortException ex)
         {
-            return Error.Validation(ZWaveErrors.PayloadInvalid, $"Malformed {(isResponse ? "response" : "callback")} to {request}.", ex.Message);
+            return Error.Validation(DomoticsErrors.Invalid, $"Malformed {(isResponse ? "response" : "callback")} to {request}.", ex.Message);
         }
     }
 
@@ -502,7 +502,7 @@ public sealed partial class SerialApiHost : IAsyncDisposable
         {
             _running = false;
             OnConnectionEnded();
-            var error = Error.Unavailable(ZWaveErrors.NotConnected, $"The connection to {_transport.Name} was lost.");
+            var error = Error.Unavailable(DomoticsErrors.NotConnected, $"The connection to {_transport.Name} was lost.");
             _log.Warning($"Z-Wave: connection to {_transport.Name} lost");
             AbortCurrentCommand(error);
             var handler = ConnectionLost;
@@ -605,7 +605,7 @@ public sealed partial class SerialApiHost : IAsyncDisposable
         }
         catch (Exception ex) when (ex is IOException or InvalidOperationException or ObjectDisposedException or TimeoutException)
         {
-            return Error.Unavailable(ZWaveErrors.NotConnected, $"Could not write to {_transport.Name}.", ex.Message);
+            return Error.Unavailable(DomoticsErrors.NotConnected, $"Could not write to {_transport.Name}.", ex.Message);
         }
         finally
         {
@@ -626,7 +626,7 @@ public sealed partial class SerialApiHost : IAsyncDisposable
         }
     }
 
-    private Error NotConnected() => Error.Unavailable(ZWaveErrors.NotConnected, $"The connection to {_transport.Name} is not open.");
+    private Error NotConnected() => Error.Unavailable(DomoticsErrors.NotConnected, $"The connection to {_transport.Name} is not open.");
 
-    private static Error Cancelled() => Error.Unavailable(ZWaveErrors.Cancelled, "The operation was cancelled.");
+    private static Error Cancelled() => Error.Unavailable(DomoticsErrors.Cancelled, "The operation was cancelled.");
 }

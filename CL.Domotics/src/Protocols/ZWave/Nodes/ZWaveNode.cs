@@ -31,25 +31,19 @@ public sealed class ZWaveNode(ushort id)
     public NodeProtocolInfo? Protocol { get; set; }
 
     /// <summary>
-    /// What knows this device: the handler from <c>ZWaveDriverOptions.Devices</c> or <c>CatalogDevices</c> for its manufacturer
-    /// and product IDs, attached once Manufacturer Specific is known, else the one from <c>DefaultDevice</c>, or null.
+    /// The device: from the catalogue once its manufacturer and product IDs are known, or an <see cref="UnknownDevice"/> when it is not in
+    /// there. Null until one of them is needed.
     /// </summary>
-    public Devices.DeviceHandler? Device { get; internal set; }
+    public Devices.ZWaveLink? Link { get; internal set; }
 
-    /// <summary>The device handler as <typeparamref name="T"/>, or null when the node has another or none.</summary>
-    public T? GetDevice<T>() where T : Devices.DeviceHandler => Device as T;
+    /// <summary>The device (see <see cref="Link"/>).</summary>
+    public Device? Device => Link?.Device;
+
+    /// <summary>What its product needs in Z-Wave.</summary>
+    internal Devices.ZWavePart? Part => Link?.Part;
 
     /// <summary>How a command class works on this node: its device's own definition, else the standard one, or null.</summary>
-    public CcDefinition? DefinitionOf(CommandClasses cc) => Device?.DefinitionFor(cc) ?? CcRegistry.Get(cc);
-
-    /// <summary>What the user calls the device, or null.</summary>
-    public string? CustomName { get; internal set; }
-
-    /// <summary>The number of the object of the home it was put in (<see cref="Devices.Device.Object"/>), or null.</summary>
-    public int? ObjectId { get; internal set; }
-
-    /// <summary>What the user calls its endpoints, e.g. the outlets of a power strip.</summary>
-    public IReadOnlyDictionary<byte, string> EndpointNames { get; internal set; } = new Dictionary<byte, string>();
+    public CcDefinition? DefinitionOf(CommandClasses cc) => Part?.DefinitionFor(cc) ?? CcRegistry.Get(cc);
 
     /// <summary>The device class whose settings were read already, so that a new one gets them once.</summary>
     internal string? SettingsReadFor { get; set; }

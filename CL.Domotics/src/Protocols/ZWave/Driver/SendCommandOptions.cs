@@ -66,11 +66,8 @@ public sealed record ZWaveDriverOptions
     /// <summary>Long Range network keys (S2 Authenticated and Access Control).</summary>
     public IReadOnlyDictionary<SecurityClass, byte[]> LongRangeNetworkKeys { get; init; } = new Dictionary<SecurityClass, byte[]>();
 
-    /// <summary>The name of the controller, for devices (<see cref="Devices.Device.Controller"/>) and events.</summary>
-    public string Name { get; init; } = "Default";
-
-    /// <summary>The objects of the home, for <see cref="Devices.Device.Object"/>.</summary>
-    public Home.HomeObjects Objects { get; init; } = new();
+    /// <summary>The network of the driver, for its devices; null for a driver on its own.</summary>
+    public Network? Network { get; init; }
 
     /// <summary>Report timeout after delivery (zwave-js <c>timeouts.report</c>).</summary>
     public TimeSpan ReportTimeout { get; init; } = TimeSpan.FromSeconds(1);
@@ -153,12 +150,6 @@ public sealed record ZWaveDriverOptions
     /// <summary>Default callbacks for S2 inclusion when <see cref="Controller.InclusionOptions.UserCallbacks"/> is not set.</summary>
     public Controller.InclusionUserCallbacks? InclusionUserCallbacks { get; init; }
 
-    /// <summary>The application's own device handlers. The first match wins, before <see cref="CatalogDevices"/>.</summary>
-    public IReadOnlyList<Devices.DeviceDefinition> Devices { get; init; } = [];
-
-    /// <summary>Device handlers of a collection, such as the package CodeLogic.Domotics.Devices. None by default.</summary>
-    public IReadOnlyList<Devices.DeviceDefinition> CatalogDevices { get; init; } = [];
-
-    /// <summary>The handler for devices that nothing else matches (see <see cref="ZWaveDriver.GetDevice(Nodes.ZWaveNode)"/>), or null for none.</summary>
-    public Devices.DeviceDefinition? DefaultDevice { get; init; } = CL.Domotics.Protocols.ZWave.Devices.GenericDevice.CatalogEntry;
+    /// <summary>The known products. The first match counts.</summary>
+    public Func<IReadOnlyList<DeviceEntry>> Catalog { get; init; } = () => [];
 }

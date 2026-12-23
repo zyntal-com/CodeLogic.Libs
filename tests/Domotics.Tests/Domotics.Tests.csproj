@@ -19,6 +19,7 @@
   <ItemGroup>
     <None Include="Vectors\**" CopyToOutputDirectory="PreserveNewest" />
     <Using Include="Xunit" />
+    <Using Include="CL.Domotics" />
     <Using Include="CL.Domotics.Devices" />
     <Using Include="CL.Domotics.Protocols.ZWave" />
   </ItemGroup>

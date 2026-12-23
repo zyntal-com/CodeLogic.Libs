@@ -484,9 +484,9 @@ public sealed partial class AccessControlApi
 
     // ── Checks ──────────────────────────────────────────────────────────────
 
-    private Error Invalid(string message) => Error.Validation(ZWaveErrors.ArgumentInvalid, message);
+    private Error Invalid(string message) => Error.Validation(DomoticsErrors.Invalid, message);
 
-    private Error NotSupported(string what) => Error.Validation(ZWaveErrors.NotSupported, $"Node {Node.Id} does not support {what}.");
+    private Error NotSupported(string what) => Error.Validation(DomoticsErrors.NotSupported, $"Node {Node.Id} does not support {what}.");
 
     // While the number of users is not known (the interview did not finish) every ID is tried.
     private Error? CheckUser(int userId)
@@ -536,5 +536,5 @@ public sealed partial class AccessControlApi
     private Task<Result<CommandClass?>> SendAsync(CommandClass command, CancellationToken ct) =>
         _driver.SendCommandAsync(Address(command), new SendCommandOptions { UseSupervision = true }, ct);
 
-    private static bool IsNoAnswer(Error error) => error.Code == ZWaveErrors.NodeTimeout;
+    private static bool IsNoAnswer(Error error) => error.Code == DomoticsErrors.Timeout;
 }

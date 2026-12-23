@@ -15,7 +15,7 @@ public class PollingTests
 {
     private static readonly DateTimeOffset T0 = new(2026, 12, 11, 12, 0, 0, TimeSpan.Zero);
 
-    private sealed class Poller : TestDevice
+    private sealed class Poller : ZWavePart
     {
         public Poller() => PollEvery(BinarySwitchCc.CurrentValue(), TimeSpan.FromMinutes(5));
     }
@@ -34,7 +34,7 @@ public class PollingTests
         node.SetCc(CommandClasses.BinarySwitch, new CcSupport(true, Version: 1));
         node.InterviewStage = InterviewStage.Complete;
         node.Status = sleeping ? NodeStatus.Asleep : NodeStatus.Alive;
-        node.Device = new Poller();
+        node.Link = new ZWaveLink(driver, node, null, new TestDevice(new Poller()));
         return (fake, host, driver, mock, node);
     }
 
