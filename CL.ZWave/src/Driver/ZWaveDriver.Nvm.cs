@@ -847,7 +847,7 @@ public sealed partial class ZWaveDriver
                 _log.Warning($"Z-Wave: could not switch back to 16-bit node IDs after the soft reset: {lr.Error!.Message}");
             }
         }
-        await RestartWatchdogAsync().ConfigureAwait(false);
+        await ConfigureControllerAsync(ct).ConfigureAwait(false);
         return Result.Success();
     }
 

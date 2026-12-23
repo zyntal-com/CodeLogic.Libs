@@ -139,6 +139,11 @@ public sealed record ZWaveIdentifyRequestedEvent(string Controller, ushort NodeI
 /// <param name="Result">How it ended, and which keys the controller got.</param>
 public sealed record ZWaveNetworkJoinedEvent(string Controller, CL.ZWave.Controller.JoinNetworkResult Result) : IEvent;
 
+/// <summary>Leaving a network ended (see <see cref="ZWaveController.LeaveNetworkAsync"/>).</summary>
+/// <param name="Controller">Name of the controller.</param>
+/// <param name="Left">Whether it left. It then has a network of its own again, with a new home ID and no nodes.</param>
+public sealed record ZWaveNetworkLeftEvent(string Controller, bool Left) : IEvent;
+
 /// <summary>A node was added to a controller's network.</summary>
 /// <param name="Controller">Name of the controller.</param>
 /// <param name="NodeId">The new node.</param>

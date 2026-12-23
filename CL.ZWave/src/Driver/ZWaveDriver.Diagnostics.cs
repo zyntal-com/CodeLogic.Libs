@@ -218,6 +218,20 @@ public sealed partial class ZWaveDriver
         return r.IsFailure ? r.Error! : Result.Success();
     }
 
+    /// <summary>
+    /// Settings the controller may lose when it restarts: transmit reports (route, signal strength and time of each frame, which
+    /// the mesh information is made of; zwave-js <c>configure</c>) and the watchdog.
+    /// </summary>
+    private async Task ConfigureControllerAsync(CancellationToken ct)
+    {
+        if (SupportsSetup(SerialApiSetupCommand.SetTxStatusReport))
+        {
+            var r = await Host.SendAsync(new SerialApiSetupSetTxStatusReportRequest(true), ct).ConfigureAwait(false);
+            if (r.IsFailure) _log.Warning($"Z-Wave: transmit reports could not be switched on: {r.Error!.Message}");
+        }
+        await RestartWatchdogAsync().ConfigureAwait(false);
+    }
+
     // zwave-js restartWatchdog: after something stopped it, or the controller restarted.
     private async Task RestartWatchdogAsync()
     {
@@ -261,7 +275,7 @@ public sealed partial class ZWaveDriver
         {
             if (wasLong && !await TrySetNodeIdTypeAsync(NodeIdType.Long, CancellationToken.None).ConfigureAwait(false))
                 _log.Warning("Z-Wave: could not switch back to 16-bit node IDs after the restart");
-            await RestartWatchdogAsync().ConfigureAwait(false);
+            await ConfigureControllerAsync(CancellationToken.None).ConfigureAwait(false);
         });
     }
 

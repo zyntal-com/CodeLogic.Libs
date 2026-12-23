@@ -4,7 +4,7 @@ using CodeLogic.Core.Results;
 
 namespace CL.ZWave.Library;
 
-// Joining another network, and shutting the stick down.
+// Joining and leaving another network, and shutting the stick down.
 public sealed partial class ZWaveController
 {
     /// <summary>
@@ -29,6 +29,21 @@ public sealed partial class ZWaveController
     /// <param name="cancellationToken">Cancels the command.</param>
     public Task<Result> StopJoiningNetworkAsync(CancellationToken cancellationToken = default) =>
         _driver is { } d ? d.StopJoiningNetworkAsync(cancellationToken) : Task.FromResult<Result>(NotConnected());
+
+    /// <summary>
+    /// Lets the controller of the network this one joined exclude it. Start the exclusion there too. The outcome is a
+    /// <see cref="ZWaveNetworkLeftEvent"/>; the keys in <c>keys.json</c> are used again. The file with the keys of the joined network
+    /// stays. See <see cref="ZWaveDriver.BeginLeavingNetworkAsync"/>.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels starting it. Use <see cref="StopLeavingNetworkAsync"/> afterwards.</param>
+    /// <returns>Whether the controller is waiting to be excluded.</returns>
+    public Task<Result> LeaveNetworkAsync(CancellationToken cancellationToken = default) =>
+        _driver is { } d ? d.BeginLeavingNetworkAsync(cancellationToken) : Task.FromResult<Result>(NotConnected());
+
+    /// <summary>Stops waiting to be excluded.</summary>
+    /// <param name="cancellationToken">Cancels the command.</param>
+    public Task<Result> StopLeavingNetworkAsync(CancellationToken cancellationToken = default) =>
+        _driver is { } d ? d.StopLeavingNetworkAsync(cancellationToken) : Task.FromResult<Result>(NotConnected());
 
     /// <summary>
     /// Shuts the stick down so it can be unplugged safely (see <see cref="ZWaveDriver.ShutdownAsync"/>), then stops this controller

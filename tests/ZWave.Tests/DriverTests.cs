@@ -218,6 +218,10 @@ public class DriverTests
 
         // The node reboots: new node, same keys, no SPAN.
         var rebooted = rig.Network.Add(new MockNode(2, NodeKeys, SecurityClass.S2Unauthenticated) { Handler = cc => cc is BinarySwitchGet ? [new BinarySwitchReport(false)] : [] });
+        // It starts at a random sequence number. When that is by chance its last one, the driver takes the frame for a repeated one.
+        var last = (byte)(rig.Driver.Context.SecurityManager2!.GetNextPeerSequenceNumber(2)!.Value - 1);
+        if ((byte)(rebooted.Context.SecurityManager2!.NextSequenceNumber(MockNetwork.ControllerId) + 1) == last)
+            rebooted.Context.SecurityManager2.NextSequenceNumber(MockNetwork.ControllerId);
 
         var report = (await rig.Driver.GetAsync(new BinarySwitchGet { NodeId = 2 })).ValueOrThrow();
 

@@ -40,7 +40,7 @@ internal static class JoinNetworkRig
     {
         private readonly Lock _order = new();
         private byte _learnCallback;
-        private bool _learning;
+        private bool _learning, _leaving;
 
         public Air()
         {
@@ -89,6 +89,8 @@ internal static class JoinNetworkRig
                     from.SendResponse(FunctionType.SetLearnMode, 0x01);
                     _learnCallback = p[1];
                     _learning = p[0] == 0x81;
+                    _leaving = p[0] == 0x83;
+                    if (p[0] == 0x00) from.SendRequest(FunctionType.SetLearnMode, p[1], 0x07, 0x00, 0x00);
                     break;
                 case FunctionType.AddNodeToNetwork when (p[0] & 0x0F) == 0x05:
                     if (p[1] != 0) from.SendRequest(FunctionType.AddNodeToNetwork, p[1], 0x06, 0x00, 0x00);
@@ -104,8 +106,21 @@ internal static class JoinNetworkRig
                     from.SendRequest(FunctionType.AddNodeToNetwork, [p[1], 0x04, .. info]);
                     from.SendRequest(FunctionType.AddNodeToNetwork, p[1], 0x05, Joiner, 0x00);
                     break;
+                case FunctionType.RemoveNodeFromNetwork when (p[0] & 0x0F) == 0x05:
+                    if (p[1] != 0) from.SendRequest(FunctionType.RemoveNodeFromNetwork, p[1], 0x06, 0x00, 0x00);
+                    break;
+                case FunctionType.RemoveNodeFromNetwork:
+                    from.SendRequest(FunctionType.RemoveNodeFromNetwork, p[1], 0x01, 0x00, 0x00);
+                    if (!_leaving) break;
+                    Joined = false;
+                    to.SendRequest(FunctionType.SetLearnMode, _learnCallback, 0x01, 0x00, 0x00);
+                    to.SendRequest(FunctionType.SetLearnMode, _learnCallback, 0x06, 0x00, 0x00);
+                    from.SendRequest(FunctionType.RemoveNodeFromNetwork, p[1], 0x02, 0x00, 0x00);
+                    from.SendRequest(FunctionType.RemoveNodeFromNetwork, p[1], 0x04, Joiner, 0x00);
+                    from.SendRequest(FunctionType.RemoveNodeFromNetwork, p[1], 0x06, Joiner, 0x00);
+                    break;
                 case FunctionType.GetSerialApiCapabilities:
-                    from.SendResponse(msg.Function, [1, 0, 0, 1, 0, 2, 0, 3, .. Mask(32, 0x02, 0x04, 0x05, 0x07, 0x13, 0x15, 0x20, 0x50, 0x4A)]);
+                    from.SendResponse(msg.Function, [1, 0, 0, 1, 0, 2, 0, 3, .. Mask(32, 0x02, 0x04, 0x05, 0x07, 0x13, 0x15, 0x20, 0x50, 0x4A, 0x4B)]);
                     break;
                 case FunctionType.GetControllerVersion:
                     from.SendResponse(msg.Function, [.. "Z-Wave 7.19"u8, 0, 1]);
@@ -409,6 +424,41 @@ public class JoinNetworkVariantTests
     }
 
     [Fact]
+    public async Task A_joined_controller_leaves_the_network_and_uses_its_own_keys_again()
+    {
+        await using var rig = await Rig.StartAsync();
+        (await rig.B.BeginJoiningNetworkAsync()).ThrowIfFailure();
+        _ = await rig.A.IncludeNodeAsync(Include([SecurityClass.S2Unauthenticated]));
+        _ = await rig.Finished.WaitAsync(TimeSpan.FromSeconds(10));
+        var left = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var failed = false;
+        rig.B.NetworkLeft += () => left.TrySetResult();
+        rig.B.LeavingNetworkFailed += () => failed = true;
+
+        // Waiting can be stopped; the stick then says "failed", which is not a failure.
+        Assert.Equal(ZWaveErrors.LeaveNetworkFailed, (await rig.B.StopLeavingNetworkAsync()).Error!.Code);
+        (await rig.B.BeginLeavingNetworkAsync()).ThrowIfFailure();
+        Assert.True(rig.B is { IsLeavingNetwork: true, IsJoiningNetwork: false });
+        Assert.Equal(ZWaveErrors.JoinNetworkFailed, (await rig.B.StopJoiningNetworkAsync()).Error!.Code);
+        (await rig.B.StopLeavingNetworkAsync()).ThrowIfFailure();
+        Assert.False(rig.B.IsLeavingNetwork);
+        Assert.Contains(Includer, rig.B.Nodes.Keys);
+
+        (await rig.B.BeginLeavingNetworkAsync()).ThrowIfFailure();
+        Assert.Equal(Joiner, (await rig.A.ExcludeNodeAsync(TimeSpan.FromSeconds(3))).ValueOrThrow());
+        await left.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+        Assert.False(failed);
+        Assert.Equal((HomeB, (ushort)1), (rig.B.Context.HomeId, rig.B.Context.OwnNodeId));
+        Assert.Equal(new ushort[] { 1 }, rig.B.Nodes.Keys);
+        Assert.Equal(new byte[16], rig.B.NetworkKeys[SecurityClass.S0Legacy]);
+        Assert.False(rig.B.IsNetworkBusy);
+        Assert.DoesNotContain((ushort)Joiner, rig.A.Nodes.Keys);
+        // An untouched controller with nodes of its own must not enter learn mode.
+        Assert.Equal(ZWaveErrors.LeaveNetworkFailed, (await rig.A.BeginLeavingNetworkAsync()).Error!.Code);
+    }
+
+    [Fact]
     public void A_public_key_with_a_predictable_secret_is_refused() =>
         Assert.Throws<ArgumentException>(() => X25519.SharedSecret(X25519.GenerateKeyPair().PrivateKey, new byte[32]));
 }
@@ -538,9 +588,9 @@ public class JoinNetworkCommandTests
             {
                 FunctionType.GetSerialApiCapabilities => [1, 0, 0, 1, 0, 2, 0, 3, .. Bits(32, 0x02, 0x05, 0x07, 0x0B, 0x13, 0x15, 0x20, 0xDA)],
                 FunctionType.GetControllerVersion => [.. "Z-Wave 7.21"u8, 0, 1],
-                FunctionType.SerialApiSetup when p[0] == 0x01 => [0x01, 0xA0, .. Bits(32, 0x20, 0x80)],
+                FunctionType.SerialApiSetup when p[0] == 0x01 => [0x01, 0xA2, .. Bits(32, 0x02, 0x20, 0x80)],
                 FunctionType.SerialApiSetup when p[0] == 0x20 => [0x20, region],
-                FunctionType.SerialApiSetup when p[0] == 0x80 => [0x80, 0x01],
+                FunctionType.SerialApiSetup when p[0] is 0x80 or 0x02 => [p[0], 0x01],
                 FunctionType.GetControllerCapabilities => [0x08],
                 FunctionType.GetSerialApiInitData => [10, 0x08, 29, .. Bits(29, 1), 7, 0],
                 FunctionType.GetLongRangeNodes => [0, 0, 1, 0x01],
@@ -563,6 +613,7 @@ public class JoinNetworkCommandTests
 
         Assert.Equal(1, driver.Identity!.OwnNodeId);
         Assert.Equal(wide, is16);
+        Assert.Single(fake.Requests, m => m.Function == FunctionType.SerialApiSetup && m.Payload.Span is [0x02, 0xFF]); // transmit reports on
         Assert.Equal(wide ? NodeIdType.Long : NodeIdType.Short, driver.Context.NodeIdType);
         if (!wide) return;
         Assert.Contains((ushort)256, driver.Nodes.Keys);

@@ -107,8 +107,8 @@ public sealed partial class ZWaveDriver : IAsyncDisposable
     public event Action<ushort, UnknownCommand>? CommandDropped;
 
     /// <summary>
-    /// Finds out whether a controller answers, reads its identity and starts receiving. Only a
-    /// Long Range capable controller is changed: it is told how wide node IDs are. Also succeeds,
+    /// Finds out whether a controller answers, reads its identity and starts receiving. It also
+    /// switches transmit reports on, and tells a Long Range capable controller how wide node IDs are. Also succeeds,
     /// without <see cref="Identity"/>, when the module stays in its bootloader (<see cref="ZWaveDriverOptions.BootloaderMode"/>)
     /// or runs an end device firmware: check <see cref="Mode"/>.
     /// </summary>
@@ -122,6 +122,7 @@ public sealed partial class ZWaveDriver : IAsyncDisposable
         Identity = id.Value;
         Start(id.Value!.HomeId, id.Value.OwnNodeId);
         foreach (var n in id.Value.AllNodeIds) GetOrAddNode(n);
+        await ConfigureControllerAsync(cancellationToken).ConfigureAwait(false);
         return Result.Success();
     }
 

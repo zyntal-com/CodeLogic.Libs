@@ -46,7 +46,8 @@ var garage = zwave.Controller("Garage").ValueOrThrow(); // by name
     Unauthenticated, S2 Authenticated, S2 Access Control, S0, LR S2 Authenticated and LR S2 Access Control. The private key
     behind the controller's own DSK is in the file too.
 - **Start:** starts the controllers in parallel. For each one it:
-  1. opens it and reads its identity. A stick in a Long Range region is also switched to 16-bit node IDs;
+  1. opens it and reads its identity. It also switches on transmit reports, which the
+     [mesh](#mesh) information needs, and 16-bit node IDs in a Long Range region;
   2. restores its network cache;
   3. interviews nodes that are not ready, in the background.
 
@@ -171,7 +172,7 @@ information as .NET events (`ValueChanged`, `ValueNotification`, `NodeStatusChan
 | `ZWaveControllerModeEvent` | The stick entered or left its bootloader, or did not come back after a restart. |
 | `ZWaveControllerFirmwareProgressEvent`, `ZWaveControllerFirmwareFinishedEvent` | A firmware update of the stick. |
 | `ZWaveAccessControlEvent` | A user or credential of a lock was added, changed or deleted, or learning one went on. |
-| `ZWaveNetworkJoinedEvent` | [Joining another network](#joining-another-network) ended, with the granted security classes. |
+| `ZWaveNetworkJoinedEvent`, `ZWaveNetworkLeftEvent` | [Joining another network](#joining-another-network) ended, with the granted security classes, or leaving it. |
 | `ZWaveNodeAddedEvent`, `ZWaveNodeRemovedEvent` | Inclusion, exclusion, another controller, or a device that was reset changed the network. |
 | `ZWaveFeatureEvent` | A [device-file feature](#features) reported something, e.g. `credentialRead` when a keypad read a tag. |
 
@@ -406,6 +407,8 @@ var r = await house.JoinNetworkAsync(new JoinNetworkOptions
   the DSK, also in `house.Dsk`.
 - The keys are stored in `keys-<homeid>.json`. **Back that file up:** the other controller does not send them again. `keys.json`
   stays as it is and is used again when the stick is reset.
+- `LeaveNetworkAsync` lets the other controller exclude this one again. Start the exclusion there too.
+  `ZWaveNetworkLeftEvent` tells how it ended.
 - Without a key exchange the event comes after 30 seconds, with no classes and no failure.
 
 ## Mesh
@@ -675,8 +678,6 @@ Get a node's handler with `node.Device` or `node.GetDevice<T>()`.
 - **No built-in device database:** the library ships no device files. The `CL.ZWave/devices` collection covers a few
   devices, converted from the zwave-js database. Of the zwave-js compat flags, only the ones device files can express
   are supported: lifeline groups, wake-up queries, preset query results, metadata overrides and [compat](#compat).
-- **Leaving a network:** a joined stick has no command to leave it again; the other controller can exclude or remove it, or
-  `HardResetAsync` resets the stick.
 - **Zniffer:** listening to the radio traffic of other networks.
 
 ## Credits

@@ -116,6 +116,9 @@ public static class ZWaveErrors
     /// <summary>Joining another network (learn mode) is not permitted, failed or is not running. Kind: <see cref="ConflictError"/>.</summary>
     public const string JoinNetworkFailed = "zwave.join_network_failed";
 
+    /// <summary>Leaving the network (learn mode) is not permitted, failed or is not running. Kind: <see cref="ConflictError"/>.</summary>
+    public const string LeaveNetworkFailed = "zwave.leave_network_failed";
+
     /// <summary>A firmware file is not in a supported format or is damaged (also: encrypted formats, which are not supported). Kind: <see cref="ValidationError"/>.</summary>
     public const string FirmwareFileInvalid = "zwave.firmware_file_invalid";
 

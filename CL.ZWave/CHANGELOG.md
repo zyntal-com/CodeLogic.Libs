@@ -29,6 +29,8 @@ implements are here, with the same versions and commands. Product-specific behav
 - **Joining another network:** `JoinNetworkAsync` lets another controller include this one, with S2 or S0. The received keys go
   to `keys-<homeid>.json`; `keys.json` is not changed. `Dsk` is what the other user enters, `ZWaveNetworkJoinedEvent` tells how
   it ended. `keys.json` gets a new entry `LearnModePrivateKey`, which belongs to the DSK.
+- **Leaving it again:** `LeaveNetworkAsync` lets the other controller exclude this one; `ZWaveNetworkLeftEvent` tells how it ended.
+- Transmit reports (route, signal strength and time of each frame) are switched on at every connect, for sticks that need it.
 - **Controller commands:** `GetLongRangeChannelAsync` and `SetLongRangeChannelAsync`, `StartWatchdogAsync` and
   `StopWatchdogAsync`, and `ShutdownAsync` before the stick is unplugged.
 - `ValueMetadata.MinLength` and `MaxLength` for codes and hex colors.

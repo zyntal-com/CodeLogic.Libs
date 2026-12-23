@@ -323,6 +323,8 @@ public sealed partial class ZWaveController : IAsyncDisposable
         };
         driver.JoinNetworkFinished += r => OnJoinNetworkFinished(driver, r);
         if (_events is not { } events) return;
+        driver.NetworkLeft += () => events.Publish(new ZWaveNetworkLeftEvent(Name, true));
+        driver.LeavingNetworkFailed += () => events.Publish(new ZWaveNetworkLeftEvent(Name, false));
         driver.ModeChanged += m => events.Publish(new ZWaveControllerModeEvent(Name, m, driver.Host.Bootloader?.Version));
         driver.ControllerFirmwareUpdateProgressed += p => events.Publish(new ZWaveControllerFirmwareProgressEvent(Name, p.SentFragments, p.TotalFragments, p.Progress));
         driver.ControllerFirmwareUpdateFinished += r => events.Publish(new ZWaveControllerFirmwareFinishedEvent(Name, r));

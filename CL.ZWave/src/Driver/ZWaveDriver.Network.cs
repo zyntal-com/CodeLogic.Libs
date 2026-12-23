@@ -49,12 +49,30 @@ public sealed partial class ZWaveDriver
     /// <summary>Joining another network failed (learn mode reported failure).</summary>
     public event Action? JoiningNetworkFailed;
 
+    /// <summary>
+    /// The controller left the network it had joined (learn mode completed). It is its own network again by then, with a new home
+    /// ID and the keys of <see cref="ZWaveDriverOptions.NetworkKeys"/>, and the driver has forgotten all nodes.
+    /// </summary>
+    public event Action? NetworkLeft;
+
+    /// <summary>Leaving the network failed (learn mode reported failure).</summary>
+    public event Action? LeavingNetworkFailed;
+
     /// <summary>Whether the controller is in learn mode, waiting to join another network.</summary>
     public bool IsJoiningNetwork
     {
         get
         {
-            lock (_learnModeLock) return _learnMode is not null;
+            lock (_learnModeLock) return _learnMode is LearnModeIntent.Inclusion;
+        }
+    }
+
+    /// <summary>Whether the controller is in learn mode, waiting to leave its network.</summary>
+    public bool IsLeavingNetwork
+    {
+        get
+        {
+            lock (_learnModeLock) return _learnMode is LearnModeIntent.NetworkWideExclusion;
         }
     }
 
@@ -652,23 +670,37 @@ public sealed partial class ZWaveDriver
         ArgumentNullException.ThrowIfNull(options);
         if (!options.RequestedClasses.Any(SecurityClasses.Order.Contains))
             return Error.Validation(ZWaveErrors.ArgumentInvalid, "At least one security class must be requested.");
+        return await BeginLearnModeAsync(LearnModeIntent.Inclusion, options, ZWaveErrors.JoinNetworkFailed, "join another", cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Puts the controller into learn mode, so the controller of the network it joined can exclude it. Start the exclusion there
+    /// too. The outcome arrives through <see cref="NetworkLeft"/> or <see cref="LeavingNetworkFailed"/>;
+    /// <see cref="StopLeavingNetworkAsync"/> stops waiting.
+    /// </summary>
+    /// <remarks>Ported from zwave-js <c>beginLeavingNetwork</c>. It is permitted when joining is.</remarks>
+    public Task<Result> BeginLeavingNetworkAsync(CancellationToken cancellationToken = default) =>
+        BeginLearnModeAsync(LearnModeIntent.NetworkWideExclusion, null, ZWaveErrors.LeaveNetworkFailed, "leave the", cancellationToken);
+
+    private async Task<Result> BeginLearnModeAsync(LearnModeIntent mode, JoinNetworkOptions? options, string errorCode, string what, CancellationToken cancellationToken)
+    {
         if (!await _networkLock.WaitAsync(0, cancellationToken).ConfigureAwait(false)) return Busy();
         if (Identity?.Capabilities is { } caps && (caps.IsSecondary ? caps.IsStaticUpdateController : !caps.NoNodesIncluded))
         {
             _networkLock.Release();
-            return Error.Conflict(ZWaveErrors.JoinNetworkFailed, "Learn mode is not permitted: this controller already manages a network.");
+            return Error.Conflict(errorCode, "Learn mode is not permitted: this controller already manages a network.");
         }
         lock (_learnModeLock)
         {
-            _joinOptions = options;
-            _learnMode = LearnModeIntent.Inclusion;
+            if (options is not null) _joinOptions = options;
+            _learnMode = mode;
             _learnModeStopping = false;
         }
         MessageReceived += OnLearnModeMessage;
         Result<SetLearnModeResponse> r;
         try
         {
-            r = await Host.SendAsync(new SetLearnModeRequest(LearnModeIntent.Inclusion), cancellationToken).ConfigureAwait(false);
+            r = await Host.SendAsync(new SetLearnModeRequest(mode), cancellationToken).ConfigureAwait(false);
         }
         catch
         {
@@ -679,10 +711,10 @@ public sealed partial class ZWaveDriver
         {
             EndLearnMode(releaseLock: true);
             return r.Error!.Code == ZWaveErrors.ResponseFailed
-                ? Error.Conflict(ZWaveErrors.JoinNetworkFailed, "The controller did not enter learn mode.")
+                ? Error.Conflict(errorCode, "The controller did not enter learn mode.")
                 : r.Error!;
         }
-        _log.Info("Z-Wave: learn mode started; waiting to join another network");
+        _log.Info($"Z-Wave: learn mode started; waiting to {what} network");
         return Result.Success();
     }
 
@@ -691,13 +723,20 @@ public sealed partial class ZWaveDriver
     /// Ported from zwave-js <c>stopJoiningNetwork</c>: it sends the legacy stop, because current firmwares answer the
     /// new Stop intent negatively even though it works.
     /// </remarks>
-    public async Task<Result> StopJoiningNetworkAsync(CancellationToken cancellationToken = default)
+    public Task<Result> StopJoiningNetworkAsync(CancellationToken cancellationToken = default) =>
+        StopLearnModeAsync(LearnModeIntent.Inclusion, ZWaveErrors.JoinNetworkFailed, "The controller is not joining a network.", cancellationToken);
+
+    /// <summary>Leaves learn mode started by <see cref="BeginLeavingNetworkAsync"/>; the controller stays in its network.</summary>
+    /// <remarks>Ported from zwave-js <c>stopLeavingNetwork</c>.</remarks>
+    public Task<Result> StopLeavingNetworkAsync(CancellationToken cancellationToken = default) =>
+        StopLearnModeAsync(LearnModeIntent.NetworkWideExclusion, ZWaveErrors.LeaveNetworkFailed, "The controller is not leaving its network.", cancellationToken);
+
+    private async Task<Result> StopLearnModeAsync(LearnModeIntent mode, string errorCode, string notRunning, CancellationToken cancellationToken)
     {
         lock (_learnModeLock)
         {
-            if (_learnMode is not (LearnModeIntent.Inclusion or LearnModeIntent.LegacyInclusionExclusion))
-                return Error.Conflict(ZWaveErrors.JoinNetworkFailed, "The controller is not joining a network.");
-            // The legacy stop makes the firmware report "failed"; that is not a failed join.
+            if (_learnMode != mode) return Error.Conflict(errorCode, notRunning);
+            // The legacy stop makes the firmware report "failed"; that is not a failure.
             _learnModeStopping = true;
         }
         var r = await Host.SendAsync(new SetLearnModeRequest(LearnModeIntent.LegacyStop), cancellationToken).ConfigureAwait(false);
@@ -705,7 +744,7 @@ public sealed partial class ZWaveDriver
         {
             lock (_learnModeLock) _learnModeStopping = false;
             return r.Error!.Code == ZWaveErrors.ResponseFailed
-                ? Error.Conflict(ZWaveErrors.JoinNetworkFailed, "The controller did not leave learn mode.")
+                ? Error.Conflict(errorCode, "The controller did not leave learn mode.")
                 : r.Error!;
         }
         EndLearnMode(releaseLock: true);
@@ -729,6 +768,12 @@ public sealed partial class ZWaveDriver
                 return;
             case LearnModeStatus.Failed:
                 if (!EndLearnMode(releaseLock: true)) return;
+                if (intent == LearnModeIntent.NetworkWideExclusion)
+                {
+                    _log.Warning("Z-Wave: leaving the network failed");
+                    LeavingNetworkFailed?.Invoke();
+                    return;
+                }
                 _log.Warning("Z-Wave: joining the network failed");
                 JoinNetworkFinished?.Invoke(new JoinNetworkResult(false, 0, 0, [], null));
                 JoiningNetworkFailed?.Invoke();
@@ -737,10 +782,36 @@ public sealed partial class ZWaveDriver
             case LearnModeStatus.ProtocolDone when intent >= LearnModeIntent.Inclusion:
                 // Keep the network lock until the new identity is read and the keys are exchanged.
                 if (!EndLearnMode(releaseLock: false)) return;
+                if (intent == LearnModeIntent.NetworkWideExclusion)
+                {
+                    _ = Task.Run(AfterLeavingNetworkAsync, CancellationToken.None);
+                    return;
+                }
                 _log.Info($"Z-Wave: joined another network as node {callback.AssignedNodeId}");
                 StartAfterJoining(callback.AssignedNodeId);
                 return;
         }
+    }
+
+    private async Task AfterLeavingNetworkAsync()
+    {
+        try
+        {
+            ForgetAllNodes();
+            UseNetworkKeys(Options.NetworkKeys, Options.LongRangeNetworkKeys); // the keys of that network end with it
+            _ = await RefreshIdentityAsync(_cts?.Token ?? CancellationToken.None).ConfigureAwait(false); // a failure is logged there
+            _log.Info("Z-Wave: left the network");
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            _log.Error("Z-Wave: reading the controller after it left the network failed", ex);
+        }
+        finally
+        {
+            _networkLock.Release();
+        }
+        NetworkLeft?.Invoke();
     }
 
     // Leaves learn mode once; returns false when it was already left.
