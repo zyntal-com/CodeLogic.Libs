@@ -119,6 +119,7 @@ public sealed partial class ZigbeeDriver
 
         Step(0.4, "Which product it is");
         if (await ReadProductAsync(node, ct).ConfigureAwait(false) is { } unknown && !IsKnownQuirk(node)) return unknown;
+        if (node.ReadAgain) node.ConfiguredFor = null;
         Raise("finding the product", () => ProductKnown?.Invoke(node));
 
         foreach (var e in node.Endpoints.Where(e => e.Inputs.Contains(IasZone)).ToList())
@@ -140,6 +141,7 @@ public sealed partial class ZigbeeDriver
             if (done.IsFailure) _log.Warning($"Zigbee: {node} was not set up completely: {done.Error!.Message}");
         }
         node.IsReady = true;
+        node.ReadAgain = false;
         Tell(node, new(ReadingState.Read, 1));
         _log.Info($"Zigbee: {node} was read: {node.Product.Manufacturer} {node.Product.Model}");
         Raise("telling that a device is ready", () => NodeReady?.Invoke(node));
@@ -152,7 +154,7 @@ public sealed partial class ZigbeeDriver
         {
             foreach (var id in BasicAttributes)
             {
-                if (IsKnown(node.Product, id)) continue;
+                if (!node.ReadAgain && IsKnown(node.Product, id)) continue;
                 var read = await ReadAsync(node, e.Id, Basic, [id], ZigbeeSendOptions.Now, ct).ConfigureAwait(false);
                 // Without the names nobody knows what it is, and it may have come back with another address meanwhile.
                 if (read.IsFailure && IsNotThere(read.Error!) && id is 0x0004 or 0x0005 && !IsKnown(node.Product, id))

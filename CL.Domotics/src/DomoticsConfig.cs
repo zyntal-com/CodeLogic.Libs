@@ -14,7 +14,7 @@ namespace CL.Domotics;
 ///   "enabled": true,
 ///   "networks": [
 ///     { "name": "House",  "protocol": "zwave", "port": "COM3" },
-///     { "name": "Garage", "protocol": "zwave", "tcpHost": "192.168.1.20", "tcpPort": 6638 }
+///     { "name": "Garage", "protocol": "zigbee", "tcpHost": "192.168.1.20", "tcpPort": 6638 }
 ///   ]
 /// }
 /// </code>
@@ -79,7 +79,7 @@ public sealed partial class NetworkConfig
     public string Name { get; set; } = "";
 
     /// <summary>What it speaks, one of <see cref="ProtocolNames"/>.</summary>
-    [ConfigField(Label = "Protocol", Description = "What the network speaks: zwave.", Order = 1)]
+    [ConfigField(Label = "Protocol", Description = "What the network speaks: zwave or zigbee.", Order = 1)]
     public string Protocol { get; set; } = ProtocolNames.ZWave;
 
     /// <summary>Whether it is used.</summary>

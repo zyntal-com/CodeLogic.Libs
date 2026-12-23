@@ -43,7 +43,7 @@ public sealed partial class DomoticsLibrary : ILibrary, IAsyncDisposable
         Version = CL.Internal.InternalLibraryVersion.Current,
         Description = "One way to work with every device in the house: settings, functions, states and guided setup",
         Author = "Zyntal.com",
-        Tags = ["domotics", "smart-home", "home-automation", "iot", "zwave"],
+        Tags = ["domotics", "smart-home", "home-automation", "iot", "zwave", "zigbee"],
     };
 
     // ── Before the start ────────────────────────────────────────────────────

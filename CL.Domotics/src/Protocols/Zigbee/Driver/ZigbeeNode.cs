@@ -148,6 +148,15 @@ public sealed class ZigbeeNode(IeeeAddress address, ushort networkAddress)
     // The button that is held down, for devices that do not say which one was let go.
     internal int? HeldButton { get; set; }
 
+    // Everything is asked again, also what is known already.
+    internal bool ReadAgain { get; set; }
+
+    // Before that it is not asked whether it is there.
+    internal DateTimeOffset NextCheck { get; set; }
+
+    // The last command, to know one that comes twice.
+    internal (byte Sequence, byte Endpoint, ushort Cluster, byte Command, DateTimeOffset At)? LastCommand { get; set; }
+
     // Cancelled when it left the network.
     internal CancellationTokenSource Gone { get; } = new();
 

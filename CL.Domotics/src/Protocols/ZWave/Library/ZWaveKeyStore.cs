@@ -64,11 +64,9 @@ public sealed class ZWaveKeyStore
             var learnMode = Read(root, nameof(LearnModePrivateKey), ref changed, 32);
             if (changed)
             {
-                var dir = Path.GetDirectoryName(Path.GetFullPath(path));
-                if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
-                Write(path, root.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+                SecretFile.Write(path, root.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
             }
-            RestrictPermissions(path); // also a file someone put there with looser permissions
+            SecretFile.Restrict(path); // also a file someone put there with looser permissions
             return new ZWaveKeyStore(classic, longRange) { LearnModePrivateKey = learnMode };
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException)
@@ -120,9 +118,8 @@ public sealed class ZWaveKeyStore
             JsonObject root = [];
             foreach (var (c, key) in networkKeys) root[c.ToString()] = Convert.ToHexString(key);
             foreach (var (c, key) in longRangeKeys) root[$"LongRange{c}"] = Convert.ToHexString(key);
-            if (Path.GetDirectoryName(Path.GetFullPath(path)) is { Length: > 0 } dir) Directory.CreateDirectory(dir);
-            Write(path, root.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
-            RestrictPermissions(path);
+            SecretFile.Write(path, root.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+            SecretFile.Restrict(path);
             return Result.Success();
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -145,8 +142,7 @@ public sealed class ZWaveKeyStore
             if (File.Exists(path)) return Error.Conflict(DomoticsErrors.Refused, $"There are keys in {path} already. They are not overwritten.");
             JsonObject root = [];
             foreach (var (name, key) in keys) root[name] = Convert.ToHexString(key);
-            if (Path.GetDirectoryName(Path.GetFullPath(path)) is { Length: > 0 } dir) Directory.CreateDirectory(dir);
-            Write(path, root.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+            SecretFile.Write(path, root.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
             return Result.Success();
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -156,15 +152,7 @@ public sealed class ZWaveKeyStore
     }
 
     // Takes back an Import when its network was never made.
-    internal static void Forget(string path)
-    {
-        try
-        {
-            File.Delete(path);
-            if (Path.GetDirectoryName(path) is { } dir && Directory.Exists(dir) && !Directory.EnumerateFileSystemEntries(dir).Any()) Directory.Delete(dir);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
-    }
+    internal static void Forget(string path) => SecretFile.Forget(path);
 
     private static byte[]? ReadExisting(JsonObject root, string name, int length)
     {
@@ -180,26 +168,5 @@ public sealed class ZWaveKeyStore
         root[name] = Convert.ToHexString(generated);
         changed = true;
         return generated;
-    }
-
-    // On Unix the file is created readable by its owner only, so the keys are never readable by others.
-    private static void Write(string path, string json)
-    {
-        var options = new FileStreamOptions { Mode = FileMode.Create, Access = FileAccess.Write };
-        if (!OperatingSystem.IsWindows()) options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
-        using var stream = new FileStream(path, options);
-        using var writer = new StreamWriter(stream);
-        writer.Write(json);
-    }
-
-    private static void RestrictPermissions(string path)
-    {
-        if (!File.Exists(path)) return;
-        if (OperatingSystem.IsWindows()) return;
-        try
-        {
-            File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or PlatformNotSupportedException) { }
     }
 }
