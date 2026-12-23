@@ -402,14 +402,15 @@ public class DeviceSettings : IEnumerable<DeviceSetting>
 
     // Reads the parameters that have no value yet. Those without an answer are asked for once more at the end: one can get lost on
     // the radio. Not when the device answered none of them.
-    internal async Task ReadUnknownAsync(CancellationToken ct)
+    internal async Task ReadUnknownAsync(MessagePriority priority, CancellationToken ct)
     {
-        var (read, failed) = await ReadMissingAsync(ct).ConfigureAwait(false);
-        if (failed > 0 && read > 0) await ReadMissingAsync(ct).ConfigureAwait(false);
+        var (read, failed) = await ReadMissingAsync(priority, ct).ConfigureAwait(false);
+        if (failed > 0 && read > 0) await ReadMissingAsync(priority, ct).ConfigureAwait(false);
     }
 
-    private async Task<(int Read, int Failed)> ReadMissingAsync(CancellationToken ct)
+    private async Task<(int Read, int Failed)> ReadMissingAsync(MessagePriority priority, CancellationToken ct)
     {
+        var options = new Driver.SendCommandOptions { Priority = priority };
         var (read, failed) = (0, 0);
         if (_device is not { } device) return (read, failed);
         var node = device.Node;
@@ -418,7 +419,7 @@ public class DeviceSettings : IEnumerable<DeviceSetting>
             var whole = ConfigurationCc.ParamValue(group.Key.Number, null, group.Key.Endpoint);
             var parts = group.Where(s => s.BitMask is not null).ToList();
             if (parts.Count > 0 ? parts.All(p => p.Value is not null) : node.GetValue(whole) is not null) continue;
-            var r = await device.DriverOfNode.PollValueAsync(node.Id, whole, ct).ConfigureAwait(false);
+            var r = await device.DriverOfNode.PollValueAsync(node.Id, whole, options, ct).ConfigureAwait(false);
             if (r.IsFailure)
             {
                 device.Log.Debug($"Z-Wave: node {node.Id}: reading parameter {group.Key.Number} failed: {r.Error!.Message}");

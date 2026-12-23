@@ -445,7 +445,7 @@ public sealed partial class ZWaveController
         await Task.WhenAll(driver.Nodes.Values.Where(n => n.IsReady && n.Id != driver.Context.OwnNodeId).Select(driver.GetDevice).OfType<Device>().Where(d => d.HasUnreadSettings).Select(async d =>
         {
             _log.Info($"Z-Wave {Name}: reading the settings of node {d.Id}, which is known as {d.Info.FullName} now");
-            await d.ReadSettingsAsync(ct).ConfigureAwait(false);
+            await d.ReadSettingsAsync(MessagePriority.Poll, ct).ConfigureAwait(false); // commands of the application go first
             DevicesChanged();
             if (Config.UseCache) await SaveCacheAsync(ct).ConfigureAwait(false);
         })).ConfigureAwait(false);

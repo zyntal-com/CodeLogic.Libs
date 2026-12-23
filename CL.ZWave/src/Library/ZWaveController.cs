@@ -197,7 +197,7 @@ public sealed partial class ZWaveController : IAsyncDisposable
         return group.IsFailure ? group.Error! : await d.SetGroupValueAsync(group.Value!, valueId, value, options, cancellationToken).ConfigureAwait(false);
     }
 
-    /// <summary>Refreshes a value from the node (see <see cref="ZWaveDriver.PollValueAsync"/>).</summary>
+    /// <summary>Refreshes a value from the node (see <see cref="ZWaveDriver.PollValueAsync(ushort, ValueId, CancellationToken)"/>).</summary>
     public Task<Result<object?>> PollValueAsync(ushort nodeId, ValueId valueId, CancellationToken cancellationToken = default) =>
         _driver is { } d ? d.PollValueAsync(nodeId, valueId, cancellationToken) : Task.FromResult<Result<object?>>(NotConnected());
 

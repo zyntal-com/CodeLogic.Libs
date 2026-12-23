@@ -395,7 +395,7 @@ public abstract class Device : DeviceHandler
         ApplyDescriptions();
         if (ReadsSettings && Node.Supports(CommandClasses.Configuration, 0))
         {
-            await ReadSettingsAsync(cancellationToken).ConfigureAwait(false);
+            await ReadSettingsAsync(MessagePriority.Normal, cancellationToken).ConfigureAwait(false);
         }
         foreach (var feature in _features)
         {
@@ -443,9 +443,9 @@ public abstract class Device : DeviceHandler
     /// </summary>
     internal bool HasUnreadSettings => ReadsSettings && Settings.Defined.Count > 0 && Node.Supports(CommandClasses.Configuration, 0) && Node.SettingsReadFor != SettingsKey;
 
-    internal async Task ReadSettingsAsync(CancellationToken cancellationToken)
+    internal async Task ReadSettingsAsync(MessagePriority priority, CancellationToken cancellationToken)
     {
-        await Settings.ReadUnknownAsync(cancellationToken).ConfigureAwait(false);
+        await Settings.ReadUnknownAsync(priority, cancellationToken).ConfigureAwait(false);
         ApplyDescriptions(); // the reports store their own metadata
         Node.SettingsReadFor = SettingsKey;
     }

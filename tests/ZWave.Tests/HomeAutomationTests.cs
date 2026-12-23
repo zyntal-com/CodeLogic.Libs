@@ -413,6 +413,37 @@ public class HomeAutomationTests
         finally { Directory.Delete(root, true); }
     }
 
+    [Fact]
+    public async Task Reading_new_settings_lets_commands_go_first()
+    {
+        await using var rig = await DeviceHandlerTests.StartAsync();
+        var order = new RecordedList<string>();
+        MockNode Plug(ushort id) => Lamp(id, product: (0x0176, 0x0003, 0x0003), handler: cc =>
+        {
+            if (cc is BinarySwitchSet) order.Add("command");
+            if (cc is not ConfigurationGet g) return null;
+            order.Add("setting");
+            Thread.Sleep(20);
+            return [new ConfigurationReport(g.Parameter, 1, 1)];
+        });
+        var devices = new List<Device>();
+        foreach (ushort id in new ushort[] { 5, 6, 7, 8 })
+        {
+            var mock = rig.Network.Add(Plug(id));
+            (await rig.Driver.InterviewNodeAsync(id)).ThrowIfFailure();
+            mock.Context.GetSupportedVersion = (_, _, _) => 1;
+            rig.Driver.Nodes[id].SetCc(CommandClasses.Configuration, new CcSupport(true, Version: 1)); // as if the class were new
+            devices.Add(rig.Driver.GetDevice(id).ValueOrThrow());
+        }
+        var reading = Task.WhenAll(devices.Select(d => d.ReadSettingsAsync(MessagePriority.Poll, default)));
+        await WaitUntilAsync(() => order.Count >= 4);
+        var before = order.Count;
+        (await devices[0].RunAsync("turnOn")).ThrowIfFailure();
+        await WaitUntilAsync(() => order.Contains("command"));
+        Assert.InRange(order.ToList().IndexOf("command") - before, 0, 2); // the one that is on its way, and not all four in line
+        await reading;
+    }
+
     [Theory]
     [InlineData("5.0.150", "5.0.151", "5.0.151")]
     [InlineData("5.0.150", "5.0.150", null)]

@@ -471,7 +471,11 @@ public sealed partial class ZWaveDriver
     }
 
     /// <summary>Asks the node for the current state of a value (zwave-js <c>Node.pollValue</c>) and returns it.</summary>
-    public async Task<Result<object?>> PollValueAsync(ushort nodeId, ValueId id, CancellationToken cancellationToken = default)
+    public Task<Result<object?>> PollValueAsync(ushort nodeId, ValueId id, CancellationToken cancellationToken = default) =>
+        PollValueAsync(nodeId, id, null, cancellationToken);
+
+    /// <summary>The same, with a priority: work in the background lets commands of the application go first.</summary>
+    internal async Task<Result<object?>> PollValueAsync(ushort nodeId, ValueId id, SendCommandOptions? options, CancellationToken cancellationToken)
     {
         var node = GetOrAddNode(nodeId);
         var get = node.DefinitionOf(id.CommandClass)?.PollValue?.Invoke(id);
@@ -482,7 +486,7 @@ public sealed partial class ZWaveDriver
             get = new Cc.Application.MultilevelSensorGet(type, (byte)scale.Key);
         get.NodeId = nodeId;
         get.EndpointIndex = id.Endpoint;
-        var r = await SendCommandAsync(get, null, cancellationToken).ConfigureAwait(false);
+        var r = await SendCommandAsync(get, options, cancellationToken).ConfigureAwait(false);
         if (r.IsFailure) return r.Error!;
         return node.GetValue(id);
     }
