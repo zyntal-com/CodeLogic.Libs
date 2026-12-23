@@ -139,6 +139,13 @@ public sealed class ZWaveControllerConfig
     [ConfigField(Label = "Network cache", Description = "Store interview results between restarts.", Group = "Behaviour", Order = 21)]
     public bool UseCache { get; set; } = true;
 
+    /// <summary>
+    /// Write what every device is, its settings, functions and views to <c>devices.json</c> in the controller's data directory, for
+    /// applications that read JSON. Without live values, and without codes, tags or keys.
+    /// </summary>
+    [ConfigField(Label = "Devices file", Description = "Write devices.json with what every device is, its settings, functions and views, for other applications. It is written at every connect and when a device changes. It holds no live values and no codes.", Group = "Behaviour", Order = 36)]
+    public bool DevicesFile { get; set; }
+
     /// <summary>How long to wait for a node's report, in milliseconds (zwave-js <c>timeouts.report</c>).</summary>
     [ConfigField(Label = "Report timeout (ms)", Group = "Timeouts", Order = 30)]
     public int ReportTimeoutMs { get; set; } = 1000;

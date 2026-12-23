@@ -212,6 +212,15 @@ app.MapGet("/api/battery", () => zwave.Controllers.Values.Where(c => c.Driver is
     });
 }).OrderBy(n => n.battery ?? 101).ThenBy(n => n.id));
 
+// Everything about the devices in one answer, without live values: the same as devices.json.
+app.MapGet("/api/devices/{controller}", (string controller) =>
+{
+    var c = zwave.Controller(controller);
+    if (c.IsFailure) return Results.NotFound();
+    var d = c.Value!.DescribeDevices();
+    return d.IsFailure ? Results.NotFound() : Results.Text(d.Value!.ToJson(), "application/json");
+});
+
 app.MapGet("/api/nodes/{controller}/{id:int}/views", (string controller, int id) =>
 {
     var c = zwave.Controller(controller);

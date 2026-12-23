@@ -14,7 +14,7 @@ you should expect return `Result` / `Result<T>` with one of the `ZWaveErrors` co
 | **Package** | [`CodeLogic.ZWave`](https://www.nuget.org/packages/CodeLogic.ZWave) |
 | **Library class** | `CL.ZWave.Library.ZWaveLibrary` |
 | **Config file** | `config.zwave.json` |
-| **Data files** | Per controller, in `<data>/<name>/`: `keys.json` (network keys), `zwave-<homeid>.json` (network cache) and `keys-<homeid>.json` (keys of a [joined network](#joining-another-network)) |
+| **Data files** | Per controller, in `<data>/<name>/`: `keys.json` (network keys), `devices.json` (the [devices](#devices-as-json), when it is on), `zwave-<homeid>.json` (network cache) and `keys-<homeid>.json` (keys of a [joined network](#joining-another-network)) |
 | **Dependencies** | System.IO.Ports |
 
 ## Install & load
@@ -100,6 +100,7 @@ Each entry in `controllers`:
 | `bootloaderMode` | `recover` | A 700/800-series stick found in its bootloader: `recover` starts its firmware, `allow` also connects when there is none so that one can be [flashed](#firmware-of-the-stick), `stay` leaves it there. |
 | `advertiseNodeInformation` | `true` | Tell the stick at every connect what to show other nodes about the controller. It writes that to the stick, which uses it after its next restart. |
 | `useCache` | `true` | Keep interview results between restarts. |
+| `devicesFile` | `false` | Write [`devices.json`](#devices-as-json) for other applications. |
 | `reportTimeoutMs` | 1000 | How long to wait for a node's report. |
 | `sendAttempts` | 3 | Attempts when a node does not acknowledge. |
 | `reconnectSeconds` | 10 | Retry interval while the controller is missing. |
@@ -136,6 +137,7 @@ Validation rejects duplicate names (ignoring case), two enabled controllers on t
 | `SetGroupValueAsync(nodes, valueId, value)` | Writes a value on several nodes, or on all (see [Groups of nodes](#groups-of-nodes)). |
 | `PollValueAsync(node, valueId)` | Reads a value from the node. |
 | `GetDevice(node)` | The node as a [`Device`](#devices). |
+| `DescribeDevices()`, `SaveDevicesFileAsync()` | All devices as plain data, or [as a file](#devices-as-json). |
 | `GetViews(node)` | What an application shows for the node: the views of its device, or generic ones (see [Views](#views)). |
 | `InvokeAsync(node, action)` | Runs a widget action: a value write or read, or a function of the device. |
 | `SaveCacheAsync()` | Saves the network cache now. |
@@ -598,6 +600,39 @@ not have are left out. A device without views gets generic ones, made from its v
 - **Widget types:** `switch`, `slider`, `sensor`, `binarySensor`, `meter`, `thermostat`, `battery`, `select`, `parameter`,
   `parameters`, `button`, `event`, `info`, `section`, `credentialSlots` and `recommendations`.
 - **Writes, reads and functions** go through `controller.InvokeAsync(node, WidgetAction)`.
+
+### Devices as JSON
+
+With `devicesFile` on, each controller writes `<data>/<name>/devices.json`: what every device in the network is, its settings,
+functions and views. An application in any language can build its pages from it. `DescribeDevices()` gives the same without a file.
+
+```json
+{
+  "generated": "2026-12-23T21:40:00+00:00",
+  "controller": "House",
+  "devices": [
+    {
+      "node": 9,
+      "id": "danfoss/lc-13",
+      "name": "Danfoss LC-13 Living Connect",
+      "category": "climate",
+      "ready": true,
+      "sleeps": true,
+      "settings": [ { "name": "WakeUpInterval", "label": "Wake up interval", "value": { "commandClass": "wakeUp", "endpoint": 0, "property": "wakeUpInterval" }, "unit": "seconds", "recommended": 300 } ],
+      "functions": [ { "name": "setTemperature", "label": "Set the temperature", "arguments": [ { "name": "temperature", "kind": "number", "min": 4, "max": 28, "unit": "°C" } ] } ],
+      "views": [ { "id": "main", "title": "Radiator", "widgets": [ { "type": "thermostat", "label": "Heating" } ] } ]
+    }
+  ],
+  "version": 1
+}
+```
+
+- **Output only.** It is made from the device classes, also your own, and from what unknown devices told about themselves. Changes
+  in the file are overwritten.
+- **Written** at every connect, and when a device is added, removed or has finished its interview. Readers never see half a file.
+- **No live values:** use the [events](#events) for those. A `value` or `target` can be sent back as it is in a `WidgetAction`.
+- **No secrets:** codes, tags and network keys are never in it.
+- **`version`** goes up when the format changes in a way that readers must know about. New fields can come at any time.
 
 ### Writing a device
 

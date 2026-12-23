@@ -298,6 +298,7 @@ public sealed partial class ZWaveController : IAsyncDisposable
                 var cache = await driver.LoadCacheAsync(CachePath(driver), ct).ConfigureAwait(false);
                 if (cache.IsFailure) _log.Warning($"Z-Wave {Name}: network cache ignored: {cache.Error!.Message}");
             }
+            if (Config.DevicesFile) await WriteDevicesFileAsync().ConfigureAwait(false);
             var count = driver.Identity!.AllNodeIds.Count();
             _log.Info($"Z-Wave {Name}: controller ready, home {driver.Context.HomeId:X8}, node {driver.Context.OwnNodeId}, {count} node(s)");
             _events?.Publish(new ZWaveControllerReadyEvent(Name, driver.Context.HomeId, driver.Context.OwnNodeId, count));
@@ -330,6 +331,9 @@ public sealed partial class ZWaveController : IAsyncDisposable
             if (Config.UseCache) _ = SaveCacheAsync();
         };
         driver.JoinNetworkFinished += r => OnJoinNetworkFinished(driver, r);
+        driver.NodeAdded += _ => DevicesChanged();
+        driver.NodeRemoved += _ => DevicesChanged();
+        driver.NodeReady += _ => DevicesChanged();
         if (_events is not { } events) return;
         driver.NetworkLeft += () => events.Publish(new ZWaveNetworkLeftEvent(Name, true));
         driver.LeavingNetworkFailed += () => events.Publish(new ZWaveNetworkLeftEvent(Name, false));

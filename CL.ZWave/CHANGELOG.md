@@ -43,6 +43,9 @@ implements are here, with the same versions and commands, and 8 more. Product-sp
 - **Devices as classes:** `GetDevice` gives a `Device` for every node, with `Info`, `Settings` (by name, checked before they are
   sent) and `Functions` that an application can list and run. `GenericDevice` is for devices that no class knows. Derive from
   `Device` for your own.
+- **Devices as JSON:** `DescribeDevices` gives every device of the network as plain data: what it is, its settings, functions and
+  views. With `devicesFile` each controller keeps it in `devices.json`, for applications in other languages. Off by default. No live
+  values, no codes.
 - `RawCommand` sends any command as bytes and can wait for an answer.
 - `FirmwareFile.Register` adds firmware file formats.
 - `ValueMetadata.MinLength` and `MaxLength` for codes and hex colors.
