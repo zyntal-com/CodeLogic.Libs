@@ -7,10 +7,10 @@
     <AllowUnsafeBlocks>false</AllowUnsafeBlocks>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <PackageId>CodeLogic.Domotics</PackageId>
-    <PackageTags>zwave;z-wave;s2;serial-api;iot;home-automation</PackageTags>
+    <PackageTags>zwave;z-wave;zigbee;s2;ember;z-stack;iot;home-automation</PackageTags>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <Authors>Zyntal.com</Authors>
-    <Description>Z-Wave controller for CodeLogic 5 applications: Serial API host, Security S2 and S0, node interview, values, events, inclusion and SmartStart (ported from zwave-js)</Description>
+    <Description>Z-Wave and Zigbee for CodeLogic 5 applications, with one way to use devices of both: USB sticks and TCP bridges, adding devices step by step, states, buttons, settings and events (ported from zwave-js and zigbee-herdsman)</Description>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="System.IO.Ports" Version="11.0.1" />
@@ -20,6 +20,7 @@
   </ItemGroup>
   <ItemGroup>
     <None Include="README.md" Pack="true" PackagePath="/" />
+    <None Include="THIRD-PARTY-NOTICES.md" Pack="true" PackagePath="/" />
   </ItemGroup>
   <!-- The demo app lives next to the library but is not part of it. -->
   <ItemGroup>

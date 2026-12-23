@@ -28,7 +28,7 @@ internal static class HomeApi
                 ["guides"] = new JsonArray([.. n.Guides.Select(g => (JsonNode)new JsonObject { ["name"] = g.Name, ["label"] = g.Label.Text })]),
             })]),
             // What a person can choose from, also when there is no network with it yet.
-            ["protocols"] = new JsonArray(Protocol(ProtocolNames.ZWave, "Z-Wave", true), Protocol(ProtocolNames.Zigbee, "Zigbee", home.Networks.Values.Any(n => n.Protocol == ProtocolNames.Zigbee))),
+            ["protocols"] = new JsonArray(Protocol(ProtocolNames.ZWave, "Z-Wave", true), Protocol(ProtocolNames.Zigbee, "Zigbee", true)),
             ["objects"] = new JsonArray([.. home.Objects.Select(o => (JsonNode)new JsonObject { ["id"] = o.Id, ["name"] = o.Name, ["parent"] = o.ParentId, ["icon"] = o.Icon, ["path"] = home.Objects.PathOf(o) })]),
             ["summary"] = new JsonArray([.. home.Summary().Select(s => (JsonNode)new JsonObject { ["state"] = s.State, ["label"] = s.Label, ["count"] = s.Count, ["active"] = s.Active, ["value"] = s.Value, ["unit"] = s.Unit })]),
             ["devices"] = new JsonArray([.. home.Devices.Select(d => (JsonNode)Tile(d))]),

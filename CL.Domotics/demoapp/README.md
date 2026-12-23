@@ -29,7 +29,7 @@ Settings, Protocols, *Add a controller*. It finds the stick by its USB IDs, asks
 
 ## Without a stick
 
-The simulated house has two networks: one plays Z-Wave and one plays Zigbee. Zigbee itself is not in the library yet; this shows that nothing in the app depends on Z-Wave. Where a guide waits for you to press something, a button for it is on the page.
+The simulated house has two networks: one plays Z-Wave and one plays Zigbee. Nothing in the app depends on one of them. Where a guide waits for you to press something, a button for it is on the page.
 
 ## How it is made
 

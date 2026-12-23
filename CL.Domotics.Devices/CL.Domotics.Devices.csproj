@@ -6,9 +6,9 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <PackageId>CodeLogic.Domotics.Devices</PackageId>
-    <PackageTags>zwave;z-wave;devices;iot;home-automation;codelogic</PackageTags>
+    <PackageTags>zwave;z-wave;zigbee;tuya;devices;iot;home-automation;codelogic</PackageTags>
     <PackageReadmeFile>README.md</PackageReadmeFile>
-    <Description>Z-Wave devices of all manufacturers for CodeLogic.Domotics: a class per device with its settings, functions and fixes</Description>
+    <Description>Z-Wave and Zigbee devices of all manufacturers for CodeLogic.Domotics: a class per device with its settings, functions and fixes</Description>
   </PropertyGroup>
   <!-- No InternalsVisibleTo from CL.Domotics on purpose: anyone can write a library like this one. -->
   <ItemGroup>

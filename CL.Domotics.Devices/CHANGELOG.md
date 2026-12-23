@@ -2,7 +2,11 @@
 
 ## 5.0 (unreleased)
 
-- First version: `UseDevices()` and a class for each of 2,375 products of 402 brands.
+- First version: `UseDevices()` and a class for each of 8,316 products of 963 brands, for Z-Wave (2,375) and Zigbee (5,941).
+- **5,659 Zigbee classes from zigbee-herdsman-converters** 26.146.0, and 282 more from SmartThings, ZHA and deCONZ. `Info.Source` says which,
+  and `Info.Notes` what is missing.
+- What Tuya, Xiaomi and Aqara, IKEA, Philips Hue and Legrand do in their own way with Zigbee.
+- ConBee and ZiGate are no longer in the list of sticks: CL.Domotics cannot talk to them.
 - **2,369 classes made from the zwave-js device database** (15.34.1): 18,209 settings with the firmware they are for, manuals,
   instructions for including, excluding and resetting, names of buttons and endpoints, association groups, and the fixes of 315 devices.
   `tools/Generate.cs` makes them again from a newer version.

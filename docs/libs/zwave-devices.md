@@ -1,87 +1,84 @@
 # CL.Domotics.Devices
 
-> Classes for 2,375 real Z-Wave devices of 402 brands: their settings, instructions and fixes.
+> Classes for 8,316 real devices of 963 brands: 5,941 for Zigbee and 2,375 for Z-Wave, with their settings, instructions and fixes.
 
-[`CL.Domotics`](zwave.md) speaks Z-Wave and has everything that is generic. `CL.Domotics.Devices` only has what is special about a
-device or a manufacturer. All manufacturers are in this one package.
+[`CL.Domotics`](zigbee.md) speaks the protocols and has everything that is generic. `CL.Domotics.Devices` only has what is special about a device or
+a manufacturer. All manufacturers and protocols are in this one package.
 
 ```csharp
-await Libraries.LoadAsync<ZWaveLibrary>();
-await CodeLogic.ConfigureAsync();
-var zwave = Libraries.Get<ZWaveLibrary>()!;
-zwave.UseDevices();                          // before Start; or only some: UseDevices(ZoozDevices.All)
-await CodeLogic.StartAsync();
+using CL.Domotics;
+using CL.Domotics.Devices;   // package CodeLogic.Domotics.Devices
+using static CodeLogic.CodeLogic;
 
-var controller = zwave.Controller().ValueOrThrow();
-var device = controller.GetDevice(9).ValueOrThrow();
+await Libraries.LoadAsync<DomoticsLibrary>();
+await ConfigureAsync();                      // the first run writes config.domotics.json
+var home = Libraries.Get<DomoticsLibrary>()!;
+home.UseDevices();                           // know 8,316 products; before the start
+await StartAsync();
 
-if (device.As<IThermostat>() is { } t)       // any device that can do it
-    await t.SetTemperatureAsync(21);
-if (device is ZEN72 dimmer)                  // one product
-    await dimmer.Settings.AutoTurnOffTimer.SetAsync(30);
+foreach (var device in home.Devices) Console.WriteLine($"{device.Path}: {device.Info.FullName}");
+GetEventBus().Subscribe<StateChangedEvent>(e => Console.WriteLine($"{e.Device.Name}: {e.State.Label} is {e.State.Value} {e.State.Unit}"));
+await home.RunAsync("Kitchen/Lamp", "turnOn");
 ```
 
-[What devices can do](zwave.md#what-devices-can-do) is the same for all of them, also for those that are not in this package.
+```csharp
+if (device.As<IThermostat>() is { } t) await t.SetTemperatureAsync(21);      // any device that can do it
+if (device is ZEN72 dimmer) await dimmer.Settings.AutoTurnOffTimer.SetAsync(30);   // one product
+var found = Catalog.Search("aqara button", ProtocolNames.Zigbee);            // what is there
+```
 
 ## What a class has
 
-- **Settings:** a property per setting, with range, options, unit and factory setting, for the firmware that the device has.
-- **Info:** name, manual, and how to include, exclude, reset and wake it, as far as they are known. Names of buttons and endpoints.
-- **Fixes:** what the device does differently from the specification. CL.Domotics takes care of it.
+- **Info:** name, manual, instructions, and in `Source` where the information is from, with its license. `Notes` says what is missing.
+- **Settings:** a property per setting, with range, options and unit.
+- **What it does differently:** places of values, buttons, and fixes. CL.Domotics takes care of it.
 
-Six devices are written by hand and have views, recommended settings and methods of their own:
+What manufacturers do in all their devices is in `Shared` folders: the data points of Tuya, the packed reports of Xiaomi and Aqara, the buttons
+of IKEA, Philips Hue and Legrand.
 
-| Manufacturer | Class | Device | What it has of its own |
-|---|---|---|---|
-| Aeotec | `MultiSensor6` | MultiSensor 6 (ZW100) | motion, temperature, humidity, light, UV |
-| Danfoss | `LC13` | LC-13 Living Connect | `SetTemperatureAsync`; reads battery and setpoint at every wake-up |
-| Everspring | `AC301` | AC301 radiator valve (Popp, Stella Z) | `SetTemperatureAsync`, `SetEnergySavingTemperatureAsync`; the number encoding it needs |
-| Everspring | `AN179` | AN179 / HAN02 in-wall switch | `TurnOnAsync`, `TurnOffAsync` |
-| Telldus | `TZWP102` | TZWP-102 plug | on/off, power, energy, `ResetEnergyAsync` |
-| Wintop | `MiniKeypadRfid` | Mini Keypad RFID (Zipato, Vision, Schlage) | `Slots`: learn, store and clear tags and codes |
+Six Z-Wave devices are written by hand and have views and methods of their own: Aeotec MultiSensor 6, Danfoss LC-13, Everspring AC301 and
+AN179, Telldus TZWP-102 and Wintop Mini Keypad RFID.
 
-Fibaro's Roller Shutter 2 and 3 have the function `setTilt` for venetian blinds. `UseDevices()` also makes CL.Domotics read the firmware
-from Aeotec's Windows updaters (`.exe`, `.ex_`).
+## Where they are from
+
+| Source | Products | License |
+|---|---|---|
+| [zigbee-herdsman-converters](https://github.com/Koenkk/zigbee-herdsman-converters) 26.146.0 | 5,659 (860 are other names of the same) | MIT |
+| [zwave-js](https://github.com/zwave-js/zwave-js) 15.34.1 | 2,375, with those written by hand | MIT |
+| [SmartThings Edge Drivers](https://github.com/SmartThingsCommunity/SmartThingsEdgeDrivers) | 226 | Apache-2.0 |
+| [ZHA Device Handlers](https://github.com/zigpy/zha-device-handlers) 2.5.1 | 30 | Apache-2.0 |
+| [deCONZ](https://github.com/dresden-elektronik/deconz-rest-plugin) | 26 | BSD-3-Clause |
+
+Of the first, 3,419 of the 4,799 products are complete, and 91.4 % of all their features are here. The products of the last three are only
+recognised and named; they do what the Zigbee standard has. The licenses are in `THIRD-PARTY-NOTICES.md`.
 
 ## Structure
 
 ```
 CL.Domotics.Devices/
-  src/ZWaveDevices.cs             UseDevices()
-  src/Manufacturers/
-    AllDevices.g.cs               the list of all brands
+  src/
+    Catalog.cs, Catalog.g.cs      UseDevices(), and the list of all brands
     Zooz/
       ZoozDevices.g.cs            the list of this brand
       ZEN72/
-        ZEN72.g.cs                made from the zwave-js database
+        ZEN72.g.cs                Z-Wave, made from zwave-js
         ZEN72.cs                  what we add to it, if anything
-    Danfoss/
-      LC13/
-        LC13.cs, LC13Settings.cs  written by hand
-    Fibaro/
-      Shared/                     what several Fibaro devices use
-  tools/Generate.cs               writes the .g.cs files
+    Aqara/
+      WSEUK03/
+        WSEUK03.zigbee.g.cs       Zigbee, made from zigbee-herdsman-converters
+    Tuya/
+      Shared/                     what all devices of Tuya do
+  tools/Generate.cs               writes the Z-Wave classes
+  tools/zigbee/                   writes the Zigbee classes (.zigbee.g.cs and .more.g.cs)
 ```
 
 ## Changing a device
 
-- **Add to a product:** write `ZEN72.cs` next to `ZEN72.g.cs`. The next update keeps it:
-
-```csharp
-public partial class ZEN72
-{
-    partial void Customize() => AddFunction(new DeviceFunction("blink", "Blink", BlinkAsync, "It blinks."));
-}
-```
-
-- **Write one by hand:** a folder with your class and its `CatalogEntry` (see [Writing a device](zwave.md#writing-a-device)). The products in it are
-  left out of the generated ones.
-- **Update from zwave-js:** `dotnet run CL.Domotics.Devices/tools/Generate.cs -- <folder of zwave-js>`. It writes the lists too. It stops when
-  the database has something new that it does not know.
+- **Add to a product:** write `ZEN72.cs` next to `ZEN72.g.cs`, as a `partial class` with `Customize()`. The next update keeps it.
+- **Write one by hand:** a folder with your class and its `DeviceEntry`, see [Zigbee](zigbee.md#a-product-of-your-own) and
+  [Z-Wave](zwave.md#writing-a-device).
+- **Update Z-Wave:** `dotnet run CL.Domotics.Devices/tools/Generate.cs -- <folder of zwave-js>`.
+- **Update Zigbee:** `npm install zigbee-herdsman-converters` in an empty folder, then in `tools/zigbee`: `probe.cjs` (runs every converter and
+  notes what it does), `devices.cjs`, `quirks.py` and `more.cjs`. Each says at its top how to call it.
 
 If something is useful for devices of other manufacturers too, it belongs in `CL.Domotics`.
-
-## Credits
-
-The generated classes are made from the device database of [zwave-js](https://github.com/zwave-js/zwave-js) 15.34.1 (MIT, Copyright ©
-2018-2024 AlCalzone). Each file names its source. The license is in `THIRD-PARTY-NOTICES.md`.

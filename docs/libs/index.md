@@ -28,12 +28,12 @@ your application or from other libraries after `StartAsync()`.
   <a class="lib-card" href="zwave.md">
     <div class="lib-name">CL.Domotics</div>
     <div class="lib-pkg">CodeLogic.Domotics</div>
-    <p class="lib-desc">Z-Wave controller with Security S2/S0, node interview, values, events and SmartStart.</p>
+    <p class="lib-desc">Z-Wave and Zigbee with one way to use devices of both: USB sticks and TCP bridges, adding devices step by step, states, buttons, settings and events.</p>
   </a>
   <a class="lib-card" href="zwave-devices.md">
     <div class="lib-name">CL.Domotics.Devices</div>
     <div class="lib-pkg">CodeLogic.Domotics.Devices</div>
-    <p class="lib-desc">Classes for 2,375 real Z-Wave devices: settings, instructions and fixes.</p>
+    <p class="lib-desc">Classes for 8,316 real Zigbee and Z-Wave devices: settings, instructions and fixes.</p>
   </a>
   <a class="lib-card" href="socialconnect.md">
     <div class="lib-name">CL.SocialConnect</div>

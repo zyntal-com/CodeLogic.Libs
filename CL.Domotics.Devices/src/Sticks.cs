@@ -18,7 +18,7 @@ public static class Sticks
         new(SiliconLabs, Cp210x, "SONOFF Z-Wave stick", ProtocolNames.ZWave) { Words = ["sonoff", "zwave"] },
         new(SiliconLabs, HubZ, "HUSBZB-1, Z-Wave part", ProtocolNames.ZWave) { Words = ["z-wave"] },
 
-        // Zigbee
+        // Zigbee. ConBee and ZiGate are not here: they speak languages of their own, which CL.Domotics does not know.
         new(SiliconLabs, HubZ, "HUSBZB-1, Zigbee part", ProtocolNames.Zigbee) { Words = ["zigbee"] },
         new(Espressif, 0x4001, "Home Assistant Connect ZBT-2", ProtocolNames.Zigbee) { Words = ["zbt-2"] },
         new(Espressif, 0x831A, "Home Assistant Connect ZBT-2", ProtocolNames.Zigbee) { Words = ["zbt-2"] },
@@ -34,10 +34,6 @@ public static class Sticks
         new(SiliconLabs, Cp210x, "TubesZB coordinator", ProtocolNames.Zigbee) { Words = ["tubeszb"] },
         new(Qinheng, Ch340, "TubesZB coordinator", ProtocolNames.Zigbee) { Words = ["tubeszb"] },
         new(Qinheng, Ch340, "ZigStar stick", ProtocolNames.Zigbee) { Words = ["zigstar"] },
-        new(0x1CF1, 0x0030, "ConBee II or III", ProtocolNames.Zigbee) { Words = ["conbee"] },
-        new(Ftdi, Ft230x, "ConBee", ProtocolNames.Zigbee) { Words = ["conbee"] },
-        new(Ftdi, Ft230x, "ZiGate", ProtocolNames.Zigbee) { Words = ["zigate"] },
-        new(SiliconLabs, Cp210x, "ZiGate", ProtocolNames.Zigbee) { Words = ["zigate"] },
         new(SiliconLabs, 0x8B34, "Bitron BV 2010/10", ProtocolNames.Zigbee) { Words = ["bv 2010/10"] },
         new(SiliconLabs, Cp210x, "Texas Instruments CC2652 stick", ProtocolNames.Zigbee) { Words = ["2652"] },
     ];

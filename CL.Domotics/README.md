@@ -1,82 +1,69 @@
 # CL.Domotics
 
-Z-Wave for CodeLogic 5 applications. It runs one or more Z-Wave controllers: USB sticks (500, 700 and 800 series)
-over the Serial API, or serial-over-TCP bridges. Each controller is configured as an entry in the `controllers` array
-of `config.zwave.json`. It covers:
+Z-Wave and Zigbee for CodeLogic 5 applications. Your code works with devices, not with protocols: a lamp is turned on in the same way
+whatever it speaks. It runs one or more networks, each with a USB stick or a serial-over-TCP bridge.
 
-- **Security S2 and S0:** both directions, including inclusion with the S2 PIN and SmartStart.
-- **Nodes:** a generic node interview, a value store, and events.
-- **Network management:** inclusion, exclusion and failed nodes.
+| | Z-Wave | Zigbee |
+|---|---|---|
+| **Sticks** | 500, 700 and 800 series | Silicon Labs (EmberZNet 7.4 or later) and Texas Instruments (Z-Stack 3.x.0, 3.0.x and 1.2) |
+| **Security** | S2 and S0, SmartStart | network key, install codes |
+| **Taking over a network** | keys of the PC Controller, zwave-js-ui, Home Assistant | the network on the stick, or a backup of Zigbee2MQTT or Home Assistant |
+| **Ported from** | [zwave-js](https://github.com/zwave-js/zwave-js) | [zigbee-herdsman](https://github.com/Koenkk/zigbee-herdsman) |
 
-The protocol logic is a port of [zwave-js](https://github.com/zwave-js/zwave-js). Like zwave-js, it covers devices
-generically from the Z-Wave specification. What is special about a device is in a class of its own, in the package
-[CodeLogic.Domotics.Devices](../CL.Domotics.Devices/) or in your application (see below). No third-party Z-Wave code is used:
-
-- the serial port is `System.IO.Ports`;
-- AES and AES-CCM come from .NET;
-- AES-CMAC, CTR_DRBG and X25519 are implemented in the library.
+Zigbee is new and was only tested against simulated sticks so far, not with real ones.
 
 ## Quick start
 
 ```csharp
-using CL.Domotics.Protocols.ZWave.Library;
+using CL.Domotics;
+using CL.Domotics.Devices;   // package CodeLogic.Domotics.Devices
+using static CodeLogic.CodeLogic;
 
-await Libraries.LoadAsync<ZWaveLibrary>();
-await CodeLogic.ConfigureAsync();        // first run writes config.zwave.json: set the controller's "port" (e.g. "COM3")
-Libraries.Get<ZWaveLibrary>()!.UseDevices();   // know 2,375 products: package CodeLogic.Domotics.Devices
-await CodeLogic.StartAsync();
+await Libraries.LoadAsync<DomoticsLibrary>();
+await ConfigureAsync();                      // the first run writes config.domotics.json
+var home = Libraries.Get<DomoticsLibrary>()!;
+home.UseDevices();                           // know 8,316 products; before the start
+await StartAsync();
 
-var zwave = Libraries.Get<ZWaveLibrary>();
-foreach (var device in zwave.GetDevices()) logger.Info($"{device.Id}: {device.Path}");
-events.Subscribe<ZWaveStateChangedEvent>(e => logger.Info($"{e.Device.Name}: {e.State.Label} is {e.State.Value} {e.State.Unit}"));
-await zwave.RunAsync("Kitchen/Lamp", "turnOn");
-
-// Or closer to Z-Wave: switch node 5 on, on the default controller (Supervision is used when the node supports it).
-await zwave.SetValueAsync(5, BinarySwitchCc.TargetValue(), true);
-// Another stick by name.
-await zwave.Controller("Garage").ValueOrThrow().SetValueAsync(3, BinarySwitchCc.TargetValue(), false);
+foreach (var device in home.Devices) Console.WriteLine($"{device.Path}: {device.Info.FullName}");
+GetEventBus().Subscribe<StateChangedEvent>(e => Console.WriteLine($"{e.Device.Name}: {e.State.Label} is {e.State.Value} {e.State.Unit}"));
+await home.RunAsync("Kitchen/Lamp", "turnOn");
 ```
 
 ```json
-{ "controllers": [ { "name": "House", "port": "COM3" }, { "name": "Garage", "tcpHost": "192.168.1.20" } ] }
-```
-
-On first start, each controller gets `<name>/keys.json` in the library's data directory, with random network keys
-for every security class. Back these files up: devices included with these keys cannot be controlled without them.
-
-## Including a device
-
-```csharp
-var driver = zwave.Controller().ValueOrThrow().Driver!;
-var result = await driver.IncludeNodeAsync(new InclusionOptions
 {
-    UserCallbacks = new InclusionUserCallbacks
-    {
-        GrantSecurityClassesAsync = (requested, ct) => Task.FromResult<InclusionGrant?>(requested),
-        ValidateDskAndEnterPinAsync = (dsk, ct) => AskUserForPinAsync(dsk, ct),   // the 5 digits on the device label
-    },
-});
-if (result.IsSuccess) logger.Info($"added node {result.Value!.Node.Id} with {result.Value.Node.HighestSecurityClass}");
+  "networks": [
+    { "name": "House", "protocol": "zwave", "port": "COM3" },
+    { "name": "Garden", "protocol": "zigbee", "tcpHost": "192.168.1.20", "tcpPort": 6638 }
+  ]
+}
 ```
+
+Or let a person do it: `home.Guides.Start("addNetwork")` finds the stick, says what is on it, and takes over or makes a network.
+[The demo app](demoapp/) shows it as a web page.
+
+**Back up the folder of each network** in the data directory of the library: it has the network keys. Without them the devices must be added again.
 
 ## Devices
 
-Every node is a `Device`, with the same three things: what it is, what can be set and what it can do.
+Every device has the same three things: what it is (`Info`), what can be set (`Settings`) and what it can do (`Functions`).
 
 ```csharp
-var device = zwave.Controller().ValueOrThrow().GetDevice(12).ValueOrThrow();
-logger.Info(device.Info.FullName);
-await device.Settings["reportInterval"].SetAsync(30);
-foreach (var f in device.Functions) logger.Info(f.Label);
+var device = home.Find("Kitchen/Radiator").ValueOrThrow();
+if (device.As<IThermostat>() is { } t) await t.SetTemperatureAsync(21);
+foreach (var s in device.Settings) Console.WriteLine($"{s.Label}: {s.Text}");
 ```
 
-CL.Domotics has everything that is generic, and nothing that belongs to one manufacturer. A device that no class knows is a
-`GenericDevice`. Classes for real devices are in the package [CodeLogic.Domotics.Devices](../CL.Domotics.Devices/), or in your own
-application: derive from `Device`.
+CL.Domotics has what is generic and nothing that belongs to one manufacturer. It runs devices that follow the standard also when no class knows
+them. What is special is in [CodeLogic.Domotics.Devices](../CL.Domotics.Devices/), or in your application.
+
+## Documentation
+
+- [Zigbee](../docs/libs/zigbee.md)
+- [Z-Wave](../docs/libs/zwave.md)
 
 ## Credits
 
-The protocol logic is ported from [zwave-js](https://github.com/zwave-js/zwave-js) (MIT,
-Copyright © 2018-2024 AlCalzone). Types ported from it name their source file in their XML docs.
-
-Full documentation: [docs/libs/zwave.md](../docs/libs/zwave.md).
+The Z-Wave part is ported from [zwave-js](https://github.com/zwave-js/zwave-js) (MIT, Copyright © 2018-2024 AlCalzone), the Zigbee part from
+[zigbee-herdsman](https://github.com/Koenkk/zigbee-herdsman) (MIT, Copyright © 2019 Jack Wu, Simen Li, Hedy Wang and Koen Kanters). The
+licenses are in `THIRD-PARTY-NOTICES.md`.
