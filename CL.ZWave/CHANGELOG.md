@@ -6,7 +6,7 @@ All notable changes to **CodeLogic.ZWave** are documented here. Versions follow
 ## 5.0 command class parity (unreleased)
 
 Every command class was compared with zwave-js, both what it sends and what it does. All 69 classes that zwave-js
-implements are here, with the same versions and commands. Product-specific behaviour is not part of this.
+implements are here, with the same versions and commands, and 8 more. Product-specific behaviour is not part of this.
 
 ### Security
 
@@ -33,6 +33,10 @@ implements are here, with the same versions and commands. Product-specific behav
 - Transmit reports (route, signal strength and time of each frame) are switched on at every connect, for sticks that need it.
 - **Controller commands:** `GetLongRangeChannelAsync` and `SetLongRangeChannelAsync`, `StartWatchdogAsync` and
   `StopWatchdogAsync`, and `ShutdownAsync` before the stick is unplugged.
+- **Command classes that zwave-js does not have**, built from the public Z-Wave specification: HRV Status and HRV Control
+  (heat recovery ventilation), Schedule (versions 1 to 4), Simple AV Control, and for old devices All Switch, Pulse Meter,
+  Move To Position Window Covering and Sensor Configuration. Not tried on real devices. Nodes that were interviewed before
+  need a new interview to get their values.
 - `ValueMetadata.MinLength` and `MaxLength` for codes and hex colors.
 - `ScanConfigurationParametersAsync` finds the parameters of devices with Configuration version 1 or 2.
 - The controller's own associations are kept in the network cache.

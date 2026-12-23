@@ -64,7 +64,7 @@ internal sealed class Sg2InterviewContext(CommandClasses cc, byte version, Func<
             ThermostatSetpointReport r => r.GetValues(GetValue),
             HumidityControlModeReport r => r.GetValues(GetValue),
             HumidityControlSetpointReport r => r.GetValues(GetValue),
-            _ => report.GetValues(),
+            _ => report.GetValues(GetValue),
         };
         foreach (var u in updates.ToList())
         {

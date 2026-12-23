@@ -32,12 +32,12 @@ public sealed class NodeInterview(ZWaveDriver driver)
         CommandClasses.MultiCommand, CommandClasses.CRC16Encapsulation, CommandClasses.TransportService,
     ];
 
-    /// <summary>Command classes that switch or set something (zwave-js <c>actuatorCCs</c>).</summary>
+    /// <summary>Command classes that switch or set something (zwave-js <c>actuatorCCs</c>, and one it does not have).</summary>
     internal static readonly HashSet<CommandClasses> ActuatorCcs =
     [
         CommandClasses.BarrierOperator, CommandClasses.BinarySwitch, CommandClasses.ColorSwitch, CommandClasses.DoorLock,
         CommandClasses.MultilevelSwitch, CommandClasses.SimpleAVControl, CommandClasses.SoundSwitch, CommandClasses.ThermostatSetpoint,
-        CommandClasses.ThermostatMode, CommandClasses.WindowCovering,
+        CommandClasses.ThermostatMode, CommandClasses.WindowCovering, CommandClasses.MoveToPositionWindowCovering,
     ];
 
     /// <summary>Command classes that measure or detect something (zwave-js <c>sensorCCs</c>).</summary>

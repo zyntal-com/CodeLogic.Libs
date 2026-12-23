@@ -308,6 +308,41 @@ else if (added.Value! is not { User: SetUserResult.Ok, Credential: SetCredential
 - `lookupUserIdInNotificationEvents` adds the stored status and code of the user to a notification such as "unlocked with
   the keypad". It is off, because the events then carry codes.
 
+## Ventilation, schedules, AV keys and older classes
+
+These command classes are not in zwave-js. They follow the public Z-Wave specification and have only been tested with
+simulated devices.
+
+| Command class | Values that can be set | Good to know |
+|---|---|---|
+| `HrvControlCc` | `mode`, `bypass`, `ventilationRate` | The device ignores bypass and rate unless the mode is Manual. |
+| `HrvStatusCc` | none | Temperatures, humidity and filter life, as far as the device has them. |
+| `ScheduleCc` | `enabled` per schedule | See below. |
+| `SimpleAVControlCc` | `key` | `supportedKeys` lists the keys. 1 to 40 have names (`SimpleAVKey`), the others are numbers. |
+| `AllSwitchCc` | `mode` | Send `AllSwitchOn` and `AllSwitchOff` to a node or a group. |
+| `PulseMeterCc` | none | `pulseCount`. |
+| `MoveToPositionWindowCoveringCc` | `targetValue` | 0 closed to 99 open. |
+| `SensorConfigurationCc` | `triggerValue`, `useCurrentValue`, `restoreDefault` | Only the sensor type that the device reports. |
+
+The interview reads the state of the schedules, not what is in them. Schedules are created, read and removed with commands:
+
+```csharp
+// Mondays to Fridays at 6:30 for two hours
+var start = new ScheduleStart
+{
+    Weekdays = ScheduleWeekdays.Monday | ScheduleWeekdays.Tuesday | ScheduleWeekdays.Wednesday
+        | ScheduleWeekdays.Thursday | ScheduleWeekdays.Friday,
+    Hour = 6, Minute = 30,
+};
+await driver.SendCommandAsync(new ScheduleSet(1, start, ScheduleDuration.Hours(2), [new BinarySwitchSet(true)]) { NodeId = 12 });
+```
+
+- The device does this by itself, and goes back to its earlier state afterwards. It needs the right time (Clock or Time CC).
+- `startOptions` tells which start times the device can handle. Intervals and "time from now" need version 3.
+- `ScheduleGet` reads one schedule, `ScheduleRemove` deletes one, or all with ID 0.
+- `ScheduleDuration.UntilNextSchedule` uses the number 1. The specification leaves that number out, so check it on your
+  device.
+
 ## Parameters of old devices
 
 Devices with Configuration version 3 or later list their parameters in the interview. For older ones, use a device file,

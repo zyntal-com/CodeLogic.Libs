@@ -85,6 +85,23 @@ internal static class Sg2
     /// <summary>A stored list of numbers (supported modes, types or scales), or null.</summary>
     public static IReadOnlyList<int>? Numbers(object? stored) => stored as IReadOnlyList<int>;
 
+    /// <summary>The numbers of the bits that are set, from bit 0 of the first byte.</summary>
+    public static IReadOnlyList<int> FromBitMask(ReadOnlySpan<byte> mask)
+    {
+        var ret = new List<int>();
+        for (var i = 0; i < mask.Length * 8; i++)
+            if ((mask[i / 8] & (1 << (i % 8))) != 0) ret.Add(i);
+        return ret;
+    }
+
+    /// <summary>The shortest bit mask with these bits set.</summary>
+    public static byte[] ToBitMask(IReadOnlyList<int> bits)
+    {
+        var mask = new byte[bits.Count == 0 ? 0 : bits.Max() / 8 + 1];
+        foreach (var bit in bits) mask[bit / 8] |= (byte)(1 << (bit % 8));
+        return mask;
+    }
+
     /// <summary>A copy of a list of ints as a read-only list.</summary>
     public static IReadOnlyList<int> List(IEnumerable<int> values) => [.. values];
 }
