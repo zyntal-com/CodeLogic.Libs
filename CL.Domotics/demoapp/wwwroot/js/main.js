@@ -6,6 +6,7 @@ import { devicesPage } from './devices.js';
 import { rulePage, rulesPage } from './rules.js';
 import { networkPage } from './network.js';
 import { activityPage } from './activity.js';
+import { settingsMenu, settingsPage } from './settings.js';
 
 // ── The top ─────────────────────────────────────────────────────────────
 const actions = document.getElementById('top-actions');
@@ -16,6 +17,9 @@ function drawTheme() {
   theme.replaceChildren(...menu(icon(themes[window.getTheme()][1]), Object.entries(themes).map(([k, [label, i]]) => ({ label: `${label}${window.getTheme() === k ? ' ✓' : ''}`, icon: i, onclick: () => { window.setTheme(k); drawTheme(); } })), { class: 'btn-text btn-icon top-icon', 'aria-label': 'Light or dark' }));
 }
 drawTheme();
+addEventListener('themechange', drawTheme);
+const drawSettings = () => document.getElementById('settings-menu').replaceChildren(...settingsMenu().map(i => i.header ? el('h6.menu-header', i.header) : el('a.menu-item.d-flex.align-items-center.gap-3', { href: i.href }, icon(i.icon), i.label)));
+on('house', drawSettings);
 const time = el('span.now.d-none.lg:d-inline', { 'aria-hidden': 'true' }), tick = () => { time.textContent = new Date().toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }); };
 tick();
 setInterval(tick, 5000);
@@ -39,11 +43,11 @@ async function go() {
   page.replaceChildren();
   const [name, a, b] = parts, tab = { '': 'home', device: 'devices', rule: 'rules' }[name] ?? name;
   for (const l of document.querySelectorAll('#main-nav .nav-link')) { const mineToo = l.dataset.page === tab; l.classList.toggle('active', mineToo); if (mineToo) l.setAttribute('aria-current', 'page'); else l.removeAttribute('aria-current'); }
-  const titles = { '': 'Home', device: device(`${a}/${b}`)?.name, devices: 'Devices', rules: 'Rules', rule: 'Rule', network: 'Network', activity: 'Activity' };
+  const titles = { '': 'Home', device: device(`${a}/${b}`)?.name, devices: 'Devices', rules: 'Rules', rule: 'Rule', network: 'Mesh', activity: 'Activity', settings: 'Settings' };
   document.title = `${titles[name] ?? 'Page'} · Domotics`;
   const inside = el('div');
   page.append(inside);
-  const stop = name === '' ? homePage(inside) : name === 'devices' ? devicesPage(inside) : name === 'device' ? devicePage(inside, `${a}/${b}`, new URLSearchParams(query)) : name === 'rules' ? rulesPage(inside) : name === 'rule' ? await rulePage(inside, a, new URLSearchParams(query)) : name === 'network' ? networkPage(inside, a) : name === 'activity' ? activityPage(inside)
+  const stop = name === '' ? homePage(inside) : name === 'devices' ? devicesPage(inside) : name === 'device' ? devicePage(inside, `${a}/${b}`, new URLSearchParams(query)) : name === 'rules' ? rulesPage(inside) : name === 'rule' ? await rulePage(inside, a, new URLSearchParams(query)) : name === 'network' ? networkPage(inside, a) : name === 'activity' ? activityPage(inside) : name === 'settings' ? settingsPage(inside, a, b, new URLSearchParams(query))
     : (add(inside, empty('This page is not there', null, el('a.btn-outline.theme-secondary', { href: '#/' }, 'Home'))), null);
   if (mine === turn) leave = stop; else stop?.();
   window.scrollTo(0, 0);

@@ -25,6 +25,7 @@ on('guide', g => {
 });
 
 const Words = { next: 'Next', answer: 'Continue', skip: 'Skip', retry: 'Try again', cancel: 'Stop' };
+// Choices of the guide that are a list, e.g. ports, are cards up to eight.
 const Marks = { show: 'chat-left-text', ask: 'pencil-square', end: 'check-circle' };
 // It listens: the same sign as for a radio.
 function waves() {
@@ -74,7 +75,9 @@ export function showGuide(run) {
     const ended = s.kind === 'end', bad = s.problem || s.outcome === 'failed';
     const mark = el('div.guide-mark', { class: bad ? 'is-bad' : '' }, s.kind === 'work' ? el('span.spinner-border', { role: 'status' }, el('span.visually-hidden', 'Working')) : s.kind === 'wait' && !bad ? waves() : icon(bad ? 'exclamation-triangle' : s.outcome === 'cancelled' ? 'x-lg' : Marks[s.kind]));
     const values = {};
-    const form = el('form.vstack.gap-5', { id: newId(), novalidate: true, onsubmit: e => { e.preventDefault(); reply(s.actions.includes('answer') ? 'answer' : 'next'); } }, (s.fields ?? []).map(f => field(f, values, s.fields.length === 1)));
+    // One question with a few answers: pressing one is enough.
+    const direct = s.fields?.length === 1 && s.fields[0].name === 'choice' && s.fields[0].options?.length <= 12;
+    const form = direct ? el('div.vstack.gap-4', { role: 'group', 'aria-label': s.text }, s.fields[0].options.map(o => el('button.choice', { type: 'button', onclick: () => { values.choice = o.value; reply('answer'); } }, o.label, icon('chevron-right')))) : el('form.vstack.gap-5', { id: newId(), novalidate: true, onsubmit: e => { e.preventDefault(); reply(s.actions.includes('answer') ? 'answer' : 'next'); } }, (s.fields ?? []).map(f => field(f, values, s.fields.length === 1)));
     const wrong = el('p.fg-danger.mb-0', { hidden: true, role: 'alert' });
     const left = el('p.fs-sm.fg-3.mb-0');
     body.replaceChildren(mark, el('p.guide-text.mb-0.lines', s.text));
@@ -90,14 +93,14 @@ export function showGuide(run) {
     if (s.kind === 'wait') simulator(g, () => last === s && body.isConnected).then(x => { if (x && last === s) body.append(x); });
     footer.replaceChildren();
     if (ended) {
-      add(footer, g.device && host?.subject !== g.device && el('a.btn-outline.theme-secondary', { href: `#/device/${pathOf(g.device)}`, onclick: () => d.close() }, 'Open the device'), g.guide === 'add' && s.outcome === 'done' && el('button.btn-outline.theme-secondary', { type: 'button', onclick: () => { d.close(); emit('add'); } }, 'Add another one'),
+      add(footer, g.network && el('a.btn-outline.theme-secondary', { href: `#/settings/protocols/${g.protocol}`, onclick: () => d.close() }, 'See the controller'), g.device && host?.subject !== g.device && el('a.btn-outline.theme-secondary', { href: `#/device/${pathOf(g.device)}`, onclick: () => d.close() }, 'Open the device'), g.guide === 'add' && s.outcome === 'done' && el('button.btn-outline.theme-secondary', { type: 'button', onclick: () => { d.close(); emit('add'); } }, 'Add another one'),
         el('button.btn-solid.theme-primary', { type: 'button', onclick: () => d.close() }, 'Done'));
       return;
     }
-    const main = ['answer', 'next', 'retry'].find(a => s.actions.includes(a));
+    const main = ['answer', 'next', 'retry'].find(a => s.actions.includes(a) && !(direct && a === 'answer'));
     for (const a of ['cancel', 'skip', main]) if (a && s.actions.includes(a))
       footer.append(el('button', { type: 'button', class: `${a === main ? 'btn-solid theme-primary' : 'btn-text theme-secondary'} ${a === 'cancel' ? 'me-auto' : ''}`, onclick: () => reply(a) }, Words[a]));
-    if (matchMedia('(hover: hover)').matches) (form.querySelector('input:not([type=radio]), select') ?? footer.querySelector('.btn-solid'))?.focus();
+    if (matchMedia('(hover: hover)').matches) (form.querySelector('input:not([type=radio]), select, .choice') ?? footer.querySelector('.btn-solid'))?.focus();
 
     async function reply(action) {
       try { await post(`guides/${g.id}/reply`, { step: s.number, action, values: action === 'answer' ? values : undefined }); }
@@ -116,12 +119,23 @@ export function field(f, values, alone = false) {
   values[f.name] = f.default;
   const help = f.description && el('small.form-text', f.description);
   if (f.kind === 'flag') return el('div.form-field', toggle(f.label, f.default, v => { values[f.name] = v; }, { id }), el('label', { for: id }, f.label), help);
-  if (f.options?.length && f.options.length <= 5 && !f.optional) {
+  if (f.options?.length && f.options.length <= (f.name === 'choice' ? 12 : 5) && !f.optional) {
     const own = alone && f.name === 'choice';
     return el('fieldset.form-group.vstack.gap-3', el('legend.form-label', { class: own ? 'visually-hidden' : '' }, f.label), f.options.map(o => {
       const i = newId();
       return el('div.form-field.form-field-card', el('input.radio', { type: 'radio', name: id, id: i, checked: o.value === f.default, onchange: () => { values[f.name] = o.value; } }), el('label', { for: i }, o.label));
     }), help);
+  }
+  if (f.long) {
+    // Read here in the browser; a secret is not shown.
+    const text = el('textarea.form-control.font-monospace', { id, rows: 5, spellcheck: false, autocomplete: 'off', class: f.secret ? 'is-secret' : '', placeholder: 'Paste it here', oninput: e => { values[f.name] = e.target.value; } });
+    const file = newId();
+    return el('div.vstack.gap-5', el('div.form-field', el('label.form-label', { for: file }, 'Choose a file'), el('input.form-control', { type: 'file', id: file, onchange: async e => {
+      const chosen = e.target.files[0];
+      if (!chosen) return;
+      if (chosen.size > 1e6) { toast('This file is too big to be the right one.', 'danger'); return; }
+      text.value = values[f.name] = await chosen.text();
+    } })), el('div.form-field', el('label.form-label', { for: id }, 'or paste the text'), text, help));
   }
   const input = f.options?.length
     ? el('select.form-control', { id, onchange: e => { values[f.name] = e.target.value === '' ? undefined : Number(e.target.value); } }, (f.optional || f.default === undefined) && el('option', { value: '' }, f.optional ? '–' : 'Choose…'), f.options.map(o => el('option', { value: o.value, selected: o.value === f.default }, o.label)))
@@ -143,14 +157,14 @@ async function simulator(g, waits) {
   if (!events.length) return null;
   const product = g.product ?? picked.get(network);
   const send = e => act(() => post(address ? `simulate/${pathOf(g.subject)}/events/${encodeURIComponent(e.id)}` : `simulate/${encodeURIComponent(network)}/${encodeURIComponent(e.id)}${e.id === 'join' && product ? `?product=${encodeURIComponent(product)}` : ''}`));
-  const wanted = g.guide === 'remove' ? events.filter(e => e.id !== 'join') : address ? events : events.filter(e => e.id === 'join');
+  const wanted = g.guide === 'remove' ? events.filter(e => e.id !== 'join') : address || network === 'home' ? events : events.filter(e => e.id === 'join');
   return el('div.card.card-subtle', el('div.card-body.gap-4', el('p.fs-sm.fg-2.mb-0', 'This house is simulated. Do it here:'), el('div.d-flex.flex-wrap.gap-3', wanted.map(e => el('button.btn-outline.theme-secondary.btn-sm', { type: 'button', onclick: () => send(e) }, e.label)))));
 }
 const picked = new Map();
 
 // ── Adding a device: which network, and which product when people know it ──
 export async function addDevice() {
-  if (!house.networks.length) { toast('There is no network. Start with --port, or without a port for a simulated house.', 'danger'); return; }
+  if (!house.networks.length) { start(null, null, 'addNetwork'); return; }
   let network = house.networks.find(n => n.connected) ?? house.networks[0], product = null, ask = 0;
   const results = el('div.list-group'), chosen = el('div'), count = el('small.form-text'), search = newId();
   const box = searchBox({ id: search, placeholder: 'Manufacturer, model or kind', oninput: () => find() }), input = box.querySelector('input');

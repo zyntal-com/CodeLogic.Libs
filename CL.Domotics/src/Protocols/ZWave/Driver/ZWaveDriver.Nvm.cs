@@ -812,7 +812,7 @@ public sealed partial class ZWaveDriver
     /// <c>ensureSerialAPI</c>): <c>SerialApiStarted</c>, else polling <c>GetControllerVersion</c>. The node ID type
     /// falls back to 8 bit; 16-bit node IDs are switched on again when they were on.
     /// </summary>
-    private async Task<Result> SoftResetControllerAsync(CancellationToken ct)
+    internal async Task<Result> SoftResetControllerAsync(CancellationToken ct)
     {
         var wasLong = Host.Context.NodeIdType == NodeIdType.Long;
         using var started = Host.Subscribe(m => m.Type == MessageType.Request && m.Function == FunctionType.SerialApiStarted);

@@ -9,21 +9,20 @@ using Domotics.Demo.Rules;
 using Domotics.Demo.Simulation;
 using static CodeLogic.CodeLogic;
 
-// The CL.Domotics demo: a house in the browser. Without a port it simulates one.
+// The CL.Domotics demo: a house in the browser.
 //
-//   dotnet run --project CL.Domotics/demoapp                    a simulated house with a Z-Wave and a Zigbee network
-//   dotnet run --project CL.Domotics/demoapp -- --port COM3     your stick
+//   dotnet run --project CL.Domotics/demoapp                    your house; the page helps you to add your stick
+//   dotnet run --project CL.Domotics/demoapp -- --simulate      a simulated house with a Z-Wave and a Zigbee network
 //
 // Then open http://localhost:5080. More options: --urls http://localhost:5080, --data <folder>.
 
 string? Option(string name) => Array.IndexOf(args, name) is >= 0 and var i && i + 1 < args.Length ? args[i + 1] : null;
 if (args.Contains("--help"))
 {
-    Console.WriteLine("Options: --port COM3 (a Z-Wave stick; without it a house is simulated), --urls http://localhost:5080, --data <folder>");
+    Console.WriteLine("Options: --simulate (a house without a stick), --urls http://localhost:5080, --data <folder>");
     return 0;
 }
-var port = Option("--port");
-var simulated = port is null;
+var simulated = args.Contains("--simulate");
 var url = Option("--urls") ?? "http://localhost:5080";
 // The simulated house and the real one never share a folder: names and rules of one mean nothing in the other.
 var root = Path.GetFullPath(Option("--data") ?? Path.Combine(AppContext.BaseDirectory, simulated ? "simulated" : "data"));
@@ -33,9 +32,9 @@ Directory.CreateDirectory(library);
 var configFile = Path.Combine(library, "config.domotics.json");
 if (simulated || !File.Exists(configFile))
 {
-    object networks = simulated
-        ? new object[] { new { name = "House", protocol = SimulatedProtocol.ProtocolName, port = "sim-zwave" }, new { name = "Outside", protocol = SimulatedProtocol.ProtocolName, port = "sim-zigbee" } }
-        : new object[] { new { name = "House", protocol = ProtocolNames.ZWave, port } };
+    object[] networks = simulated
+        ? [ new { name = "House", protocol = SimulatedProtocol.ProtocolName, port = "sim-zwave" }, new { name = "Outside", protocol = SimulatedProtocol.ProtocolName, port = "sim-zigbee" }]
+        : []; // the guide adds the first one
     File.WriteAllText(configFile, JsonSerializer.Serialize(new { enabled = true, networks }, new JsonSerializerOptions { WriteIndented = true }));
 }
 
@@ -51,6 +50,8 @@ if (simulated)
 {
     home.Protocols.Add(new SimulatedProtocol());
     home.Catalog.AddRange(Sample.All);
+    home.Sticks.AddRange(SimulatedPorts.Sticks);
+    home.Ports = SimulatedPorts.List;
 }
 home.UseDevices();
 await ConfigureAsync();
@@ -99,7 +100,7 @@ app.MapGet("/api/events", feed.StreamAsync);
 
 using var stop = CancellationTokenSource.CreateLinkedTokenSource(app.Lifetime.ApplicationStopping);
 var clock = Task.Run(() => engine.RunClockAsync(stop.Token));
-Console.WriteLine($"\n  {(simulated ? "A simulated house" : $"Your house on {port}")}: open {url}\n  Data: {root}\n");
+Console.WriteLine($"\n  {(simulated ? "A simulated house" : "Your house")}: open {url}\n  Data: {root}\n");
 await app.RunAsync();
 await stop.CancelAsync();
 await clock;

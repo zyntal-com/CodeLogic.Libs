@@ -131,6 +131,41 @@ public sealed class ZWaveKeyStore
         }
     }
 
+    /// <summary>
+    /// Writes keys that someone brings along, before the network is made for the first time. Those that are missing are generated then. A key file that is there
+    /// already is never overwritten.
+    /// </summary>
+    /// <param name="path">The file.</param>
+    /// <param name="keys">Keys by their name in the file.</param>
+    public static Result Import(string path, IReadOnlyDictionary<string, byte[]> keys)
+    {
+        ArgumentNullException.ThrowIfNull(keys);
+        try
+        {
+            if (File.Exists(path)) return Error.Conflict(DomoticsErrors.Refused, $"There are keys in {path} already. They are not overwritten.");
+            JsonObject root = [];
+            foreach (var (name, key) in keys) root[name] = Convert.ToHexString(key);
+            if (Path.GetDirectoryName(Path.GetFullPath(path)) is { Length: > 0 } dir) Directory.CreateDirectory(dir);
+            Write(path, root.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+            return Result.Success();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return Error.Unavailable(DomoticsErrors.FileInvalid, $"The key file {path} could not be written: {ex.Message}");
+        }
+    }
+
+    // Takes back an Import when its network was never made.
+    internal static void Forget(string path)
+    {
+        try
+        {
+            File.Delete(path);
+            if (Path.GetDirectoryName(path) is { } dir && Directory.Exists(dir) && !Directory.EnumerateFileSystemEntries(dir).Any()) Directory.Delete(dir);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+    }
+
     private static byte[]? ReadExisting(JsonObject root, string name, int length)
     {
         if (root[name] is not JsonValue v || !v.TryGetValue<string>(out var hex) || string.IsNullOrWhiteSpace(hex)) return null;

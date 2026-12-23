@@ -3,8 +3,8 @@
 A small home of its own on top of `CodeLogic.Domotics` and `CodeLogic.Domotics.Devices`: every device of every protocol in one place, guides, rules and the map of the network.
 
 ```
-dotnet run -c Release                      # a simulated house, no stick needed
-dotnet run -c Release -- --port COM3       # your own Z-Wave stick
+dotnet run -c Release                      # your own house: the page helps you to add your stick
+dotnet run -c Release -- --simulate        # a simulated house, no stick needed
 ```
 
 Then open <http://localhost:5080>. `--urls http://localhost:5081` takes another port and `--data <folder>` another place for settings, names and rules.
@@ -19,8 +19,13 @@ Then open <http://localhost:5080>. `--urls http://localhost:5081` takes another 
 | Devices | All devices of all protocols, with badges for type and status. Filter with the chips, sort with the columns. |
 | A device | A guide: what to do next, then "What do you want to do?". Guides run in the page. Settings and details are folded away. |
 | Rules | When, if, then, else. Conditions can be grouped, steps can ask again. "Is it so now?" and "Try it" work before saving. |
-| Network | Who passes on messages for whom, weak spots, tests and repair. |
+| Mesh | Who passes on messages for whom, weak spots, tests and repair. |
 | Activity | What happens, the log, and what the radio sends and hears. |
+| Settings | Protocols: for Z-Wave and Zigbee each a page with its controller, mesh, devices and options. Also rooms and appearance. |
+
+## Adding a controller
+
+Settings, Protocols, *Add a controller*. It finds the stick by its USB IDs, asks it what it is without changing anything, and takes over a network that is on it already. The keys of that network can be a file or a text from the PC Controller, zwave-js-ui or Home Assistant. The guide is part of the library (`library.Guides.Start("addNetwork")`), so every application has it.
 
 ## Without a stick
 

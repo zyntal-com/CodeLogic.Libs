@@ -1,5 +1,6 @@
 // The overview: what needs attention, and every device in its room.
 import { act, add, ago, api, ask, askText, dialog, device, el, emit, empty, house, icon, iconOf, menu, on, pathOf, post, range, rocker, room, show, state } from './core.js';
+import { start } from './guide.js';
 import { drawHouse } from './house.js';
 import { mainState, statusBadge, statusOf } from './kinds.js';
 
@@ -49,19 +50,30 @@ export function homePage(page) {
     return [lights ? `${lights} ${lights === 1 ? 'thing is' : 'things are'} on${power >= 1 ? `, using ${Math.round(power)} watts` : ''}.` : 'Everything is off.', open.length ? `${list(open.map(d => d.name))} ${open.length === 1 ? 'is' : 'are'} open.` : house.devices.some(d => state(d, 'locked') || state(d, 'door')) ? 'Doors and gates are shut.' : '', there.length ? `Someone is in the ${list([...new Set(there)]).toLowerCase()}.` : ''].filter(Boolean);
   }
   function front() {
+    if (!house.networks.length) return;
     say.replaceChildren(...sentence().map(t => el('span.d-block', t)));
     drawing.replaceChildren(...[drawHouse(go)].filter(Boolean));
     const bad = house.devices.filter(d => ['lost', 'battery'].includes(statusOf(d).name)), lost = house.networks.filter(x => !x.connected);
     attention.replaceChildren(...(bad.length + lost.length ? [el('ul.list-unstyled.vstack.gap-3.mb-0', lost.map(x => el('li', el('strong', `${x.name} is not connected.`), ` ${x.health}`)),
       bad.map(d => el('li.d-flex.flex-wrap.align-items-center.gap-3', statusBadge(d), el('span', d.name, !d.online && el('span.fg-2', `, last heard ${ago(d.lastSeen)}`)), el('a', { href: `#/device/${pathOf(d.key)}?guide=check` }, 'Find out why'))))] : []));
   }
+  // Nothing is connected yet: the first thing to do is the controller.
+  function welcome() {
+    list.replaceChildren(el('section.card', { style: 'max-width: 46rem' }, el('div.card-body.gap-6', el('p.guide-text.mb-0', 'Plug in your stick, and we set it up together.'),
+      el('p.fg-2.mb-0', 'I find it by myself, tell you what it is, and take over a network that is on it already. It takes about a minute.'), el('div', el('button.btn-solid.theme-primary.btn-lg', { type: 'button', onclick: () => start(null, null, 'addNetwork') }, icon('usb-symbol'), ' Add a controller')),
+      el('p.fs-sm.fg-3.mb-0', 'No stick at hand? Start the program with ', el('code', '--simulate'), ' to look around in a made-up house.'))));
+    say.textContent = 'Welcome home.';
+    attention.replaceChildren();
+    drawing.replaceChildren();
+  }
   function draw() {
+    if (!house.networks.length) return welcome();
     const groups = [...house.objects.map(o => ({ id: o.id, name: o.name, path: o.path.split('/').slice(0, -1).join(', '), devices: house.devices.filter(d => d.object === o.id) })), { id: 0, name: 'Not in a room', devices: house.devices.filter(d => !d.object) }].filter(g => g.devices.length);
     list.replaceChildren(...groups.map(g => el('section.room-box', { id: `room-${g.id}`, style: `--n: ${Math.min(g.devices.length, 5)}` }, el('div.room-head', el('h2.h4.mb-0', g.name), g.path && el('span.fg-3', g.path)), el('div.plates', g.devices.map(plate)))));
     if (!groups.length) list.append(empty('No devices yet', 'Add the first one: it takes a minute.', el('button.btn-solid.theme-primary', { type: 'button', onclick: () => emit('add') }, 'Add a device')));
     front();
   }
-  add(page, el('div.vstack.gap-9', el('header.front', el('div.vstack.gap-6', el('h1.visually-hidden', 'Home'), say, attention, el('div', el('button.btn-outline.theme-secondary', { type: 'button', onclick: rooms }, 'Edit rooms'))), drawing), list));
+  add(page, el('div.vstack.gap-9', el('header.front', el('div.vstack.gap-6', el('h1.visually-hidden', 'Home'), say, attention, house.networks.length > 0 && el('div', el('button.btn-outline.theme-secondary', { type: 'button', onclick: rooms }, 'Edit rooms'))), drawing), list));
   draw();
   let soon = null;
   const off = [on('house', () => { if (!list.querySelector('[data-busy]')) draw(); }), on('tile', key => {
@@ -77,7 +89,8 @@ export function homePage(page) {
 }
 
 // ── Rooms ───────────────────────────────────────────────────────────────
-function rooms() {
+function rooms() { const r = roomsEditor(); dialog('Rooms', r.element, null, { onclose: r.stop }); }
+export function roomsEditor() {
   const body = el('div.vstack.gap-4');
   const draw = () => body.replaceChildren(
     ...house.objects.map(o => el('div.d-flex.align-items-center.gap-3', { style: `padding-inline-start: ${(o.path.split('/').length - 1) * 1.5}rem` }, icon(o.icon || 'square', 'fg-3'), el('span.flex-fill', o.name),
@@ -94,6 +107,5 @@ function rooms() {
     if (name) act(() => post('objects', { name, parent: parent?.id }));
   }
   draw();
-  const off = on('house', draw);
-  dialog('Rooms', body, null, { onclose: off });
+  return { element: body, stop: on('house', draw) };
 }

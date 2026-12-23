@@ -41,7 +41,12 @@ public sealed class SerialPortTransport(string portName, int baudRate = 115200) 
             _stream = port.BaseStream;
             return Task.FromResult(Result.Success());
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException)
+        catch (UnauthorizedAccessException ex)
+        {
+            return Task.FromResult<Result>(Error.Unavailable(DomoticsErrors.OpenFailed, OperatingSystem.IsWindows()
+                ? $"Another program is using {portName}. Close it, and try again." : $"{portName} may not be opened. Add the user to the group \"dialout\", and sign in again.", ex.Message));
+        }
+        catch (Exception ex) when (ex is IOException or ArgumentException or InvalidOperationException)
         {
             return Task.FromResult<Result>(Error.Unavailable(DomoticsErrors.OpenFailed, $"Could not open serial port {portName}.", ex.Message));
         }

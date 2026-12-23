@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Collections.Concurrent;
 using CL.Domotics;
 using Domotics.Demo.Simulation;
@@ -58,7 +59,16 @@ internal static class NetworkApi
 
         app.MapGet("/api/recent/{kind}", (string kind) => feed.Recent(kind));
 
+        // ── Settings ───────────────────────────────────────────────────────
+        app.MapGet("/api/ports", () => home.FindPorts().Select(p => new { port = p.Port.Port, device = p.Port.Device, name = p.Stick?.Name, text = p.ToString(), usb = p.Port.IsUsb, protocols = p.Stick?.Protocols.Select(ProtocolNames.Label) }));
+        app.MapGet("/api/networks/{name}/options", (string name) => home.Options(name) is var o && o.IsFailure ? Answers.Of(o.Error!)
+            : Results.Json(o.Value!.Select(x => new { name = x.Field.Name, kind = x.Field.Kind, label = x.Field.Label, description = x.Field.Description, group = x.Group, value = x.Value, options = x.Field.Options.Select(c => new { value = c.Key, label = c.Value }) })));
+        app.MapPost("/api/networks/{name}/options", async (string name, JsonElement values) => Answers.Of(await home.SetOptionsAsync(name, DeviceArguments.FromJson(values))));
+        app.MapDelete("/api/networks/{name}", async (string name) => Answers.Of(await home.RemoveNetworkAsync(name)));
+
         // ── Only in the simulated house: what a person would do ─────────────
+        app.MapGet("/api/simulate/home", () => SimulatedPorts.Events);
+        app.MapPost("/api/simulate/home/{id}", (string id) => Results.Json(new { ok = SimulatedPorts.Plug(id) }));
         app.MapGet("/api/simulate/{name}", (string name) => On(name, n => Results.Json(n is SimulatedNetwork s ? s.Presses : [])));
         app.MapPost("/api/simulate/{name}/{id}", (string name, string id, string? product) => On(name, n =>
         {

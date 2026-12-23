@@ -64,6 +64,8 @@ public sealed partial class DomoticsConfig : ConfigModelBase
         return errors.Count == 0 ? ConfigValidationResult.Valid() : ConfigValidationResult.Invalid(errors);
     }
 
+    internal static bool IsName(string name) => NamePattern().IsMatch(name);
+
     [GeneratedRegex("^[A-Za-z0-9_-]{1,40}$")]
     private static partial Regex NamePattern();
 }

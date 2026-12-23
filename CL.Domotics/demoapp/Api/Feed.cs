@@ -39,6 +39,8 @@ internal sealed class Feed
         events.Subscribe<DeviceReadyEvent>(_ => Send("home", new { }));
         events.Subscribe<DeviceRenamedEvent>(_ => Send("home", new { }));
         events.Subscribe<ObjectsChangedEvent>(_ => Send("home", new { }));
+        events.Subscribe<NetworkAddedEvent>(e => { Attach([e.Network]); Send("home", new { }); });
+        events.Subscribe<NetworkRemovedEvent>(e => { Send("home", new { }); Tell("network", $"The network {e.Name} was removed"); });
         events.Subscribe<NetworkConnectedEvent>(e => { Send("home", new { }); Tell("network", $"The network {e.Network.Name} is connected"); });
         events.Subscribe<NetworkLostEvent>(e => { Send("home", new { }); Tell("warning", $"The network {e.Network.Name} is lost: {e.Reason}"); });
         events.Subscribe<GuideStepEvent>(e => Send("guide", GuideApi.Describe(e.Run, e.Step)));

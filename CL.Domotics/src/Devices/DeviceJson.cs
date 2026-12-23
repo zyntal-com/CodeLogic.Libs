@@ -130,6 +130,7 @@ public static class DeviceJson
         var o = new JsonObject { ["name"] = a.Name, ["kind"] = Camel(a.Kind), ["label"] = a.Label };
         if (a.IsOptional) o["optional"] = true;
         if (a.IsSecret) o["secret"] = true;
+        if (a.IsLong) o["long"] = true;
         Put(o, "description", a.Description);
         if (a.Min is { } min) o["min"] = min;
         if (a.Max is { } max) o["max"] = max;

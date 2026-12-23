@@ -14,7 +14,8 @@ namespace CL.Domotics;
 /// </summary>
 public sealed partial class DomoticsLibrary : ILibrary, IAsyncDisposable
 {
-    private readonly Dictionary<string, Network> _networks = new(StringComparer.OrdinalIgnoreCase);
+    // Never changed, only replaced: others read it at any time.
+    private volatile Dictionary<string, Network> _networks = new(StringComparer.OrdinalIgnoreCase);
     private LibraryContext? _context;
     private DomoticsConfig? _config;
 
@@ -131,7 +132,7 @@ public sealed partial class DomoticsLibrary : ILibrary, IAsyncDisposable
         var config = _config = context.Configuration.Get<DomoticsConfig>();
         // The library can be started again: the networks of the last time go first.
         foreach (var old in _networks.Values) await old.DisposeAsync().ConfigureAwait(false);
-        _networks.Clear();
+        _networks = new(StringComparer.OrdinalIgnoreCase);
         if (!config.Enabled)
         {
             context.Logger.Warning($"{Manifest.Name} is disabled in the configuration.");
@@ -157,12 +158,9 @@ public sealed partial class DomoticsLibrary : ILibrary, IAsyncDisposable
                 continue;
             }
             var protocol = ProtocolOf(n)!;
-            var made = protocol.Create(n, new NetworkSetup(n.Name, Path.Combine(context.DataDirectory, n.Name))
-            {
-                Log = context.Logger, Events = context.Events, Objects = Objects, GuideRuns = GuideRuns, DevicesFile = n.DevicesFile, Catalog = () => [.. OwnDevices, .. Catalog],
-            }, context.LogsDirectory);
+            var made = Make(protocol, n, context);
             if (made.IsFailure) throw new InvalidOperationException($"{Manifest.Name}: the network '{n.Name}': {made.Error!.Message}");
-            _networks[n.Name] = made.Value!;
+            _networks = new(_networks, StringComparer.OrdinalIgnoreCase) { [n.Name] = made.Value! };
             context.Logger.Info($"{Manifest.Name}: the network '{n.Name}' ({protocol.Label}) on {n.Connection}");
         }
     }

@@ -43,6 +43,9 @@ public sealed record FunctionArgument(string Name, ArgumentKind Kind, string Lab
     /// <summary>Whether an application hides what is typed, e.g. a code.</summary>
     public bool IsSecret { get; init; }
 
+    /// <summary>Whether it is a text of many lines, e.g. the contents of a file. An application can offer to choose a file for it.</summary>
+    public bool IsLong { get; init; }
+
     /// <summary>Lowest number.</summary>
     public double? Min { get; init; }
 

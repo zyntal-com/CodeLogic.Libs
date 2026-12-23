@@ -4,9 +4,9 @@ import { start } from './guide.js';
 
 const svg = (tag, props, ...children) => { const e = document.createElementNS('http://www.w3.org/2000/svg', tag); for (const [k, v] of Object.entries(props ?? {})) if (typeof v === 'function') e.addEventListener(k.slice(2), v); else if (v !== null && v !== undefined && v !== false) e.setAttribute(k, v); e.append(...children.filter(Boolean)); return e; };
 
-export function networkPage(page, name) {
+export function networkPage(page, name, embedded = false) {
   const network = house.networks.find(n => n.name === name) ?? house.networks[0];
-  if (!network) { add(page, empty('No network', 'Start with --port to use your stick.')); return () => {}; }
+  if (!network) { add(page, empty('No network yet', 'Add a controller first.', el('a.btn-solid.theme-primary', { href: '#/settings/protocols' }, 'Protocols'))); return () => {}; }
   const tested = new Map();
   let map = null, chosen = null, stopped = false, all = false;
   const picture = el('div'), side = el('div.vstack.gap-7'), table = el('div'), score = el('span'), repair = el('div'), batteries = el('div');
@@ -94,8 +94,8 @@ export function networkPage(page, name) {
 
   const key = (extra, text) => el('span.d-inline-flex.align-items-center.gap-3', el('span.key', { class: extra }), text), every = el('input.check', { type: 'checkbox', id: 'every', onchange: e => { all = e.target.checked; draw(); } });
   add(page, el('div.vstack.gap-7',
-    el('header.d-flex.flex-wrap.align-items-center.justify-content-between.gap-5', el('div', el('h1.mb-1', 'Network'), el('div.d-flex.flex-wrap.align-items-center.gap-3', score, el('span.fg-2', network.health))), repair),
-    house.networks.length > 1 && el('nav.nav.nav-pills', { 'aria-label': 'Networks' }, house.networks.map(n => el('a.nav-link', { href: `#/network/${encodeURIComponent(n.name)}`, class: n === network ? 'active' : '', 'aria-current': n === network ? 'page' : null }, `${n.name} · ${protocolLabel(n.protocol)}`))),
+    el('header.d-flex.flex-wrap.align-items-center.justify-content-between.gap-5', el('div', !embedded && el('h1.mb-1', 'Mesh'), el('div.d-flex.flex-wrap.align-items-center.gap-3', score, el('span.fg-2', network.health))), repair),
+    !embedded && house.networks.length > 1 && el('nav.nav.nav-pills', { 'aria-label': 'Networks' }, house.networks.map(n => el('a.nav-link', { href: `#/network/${encodeURIComponent(n.name)}`, class: n === network ? 'active' : '', 'aria-current': n === network ? 'page' : null }, `${n.name} · ${protocolLabel(n.protocol)}`))),
     el('div.row.g-7', el('div.lg:col-8', el('section.card', el('div.card-body', picture, el('div.d-flex.flex-wrap.align-items-center.gap-5.fs-sm.fg-2', key('', 'The way messages go'), key('key-weak', 'Weak'), key('key-failed', 'No answer'), key('key-none', 'Hear each other'), el('div.form-field', every, el('label', { for: 'every' }, 'Show all')))))), el('div.lg:col-4', side)),
     table, el('div.row', el('div.lg:col-6', batteries))));
   idle();

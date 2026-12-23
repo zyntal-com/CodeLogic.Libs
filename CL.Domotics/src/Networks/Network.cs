@@ -76,6 +76,9 @@ public abstract class Network : IAsyncDisposable
     /// <summary>What people are guided through: adding, replacing and removing a device.</summary>
     public NetworkGuides Guides { get; }
 
+    /// <summary>What its controller is, or null while it is not connected.</summary>
+    public virtual FoundController? Controller => null;
+
     /// <summary>Its own folder.</summary>
     protected string DataDirectory => _setup.DataDirectory;
 

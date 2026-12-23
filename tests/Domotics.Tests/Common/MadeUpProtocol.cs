@@ -14,7 +14,7 @@ internal sealed record MadeUpAddress(string Attribute, bool HasNumbers = true) :
     public override (long Min, long Max)? Range => HasNumbers ? (0, 255) : null;
 }
 
-internal sealed class MadeUpNetwork(NetworkSetup setup) : Network(setup)
+internal class MadeUpNetwork(NetworkSetup setup) : Network(setup)
 {
     public List<MadeUpLink> All { get; } = [];
     public Queue<MadeUpLink> Joining { get; } = new();

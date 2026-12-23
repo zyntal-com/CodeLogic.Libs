@@ -19,13 +19,63 @@ internal sealed class SimulatedProtocol : IProtocol
     public IEnumerable<ConfigFieldError> Check(NetworkConfig config, string path) => [];
 
     public Result<Network> Create(NetworkConfig config, NetworkSetup setup, string logsDirectory) =>
-        new SimulatedNetwork(setup, config.Port.EndsWith("zigbee", StringComparison.OrdinalIgnoreCase) ? ProtocolNames.Zigbee : ProtocolNames.ZWave);
+        new SimulatedNetwork(setup, Plays(config.Port), config.Port.StartsWith("SIM", StringComparison.Ordinal));
+
+    private static string Plays(string port) => port.EndsWith("zigbee", StringComparison.OrdinalIgnoreCase) ? ProtocolNames.Zigbee : ProtocolNames.ZWave;
+
+    // ── The guide that adds a controller ────────────────────────────────────
+
+    public bool CanRead => true;
+
+    public async Task<Result<FoundController>> ReadControllerAsync(NetworkConfig config, IReadOnlyList<DeviceEntry> catalog, string dataDirectory, CancellationToken cancellationToken)
+    {
+        await Task.Delay(1500, cancellationToken);
+        if (!config.Port.StartsWith("SIM", StringComparison.Ordinal)) return Error.Unavailable(DomoticsErrors.Unreachable, "Nobody answers there.");
+        var plays = Plays(config.Port);
+        return new FoundController(plays, $"Generic {ProtocolNames.Label(plays)} USB stick") { Facts = ["Firmware 1.0", "Region: Europe", "It is simulated"] };
+    }
+}
+
+/// <summary>The USB ports of the simulated house.</summary>
+internal static class SimulatedPorts
+{
+    private static readonly List<SerialPortInfo> Plugged = [];
+
+    /// <summary>What is plugged in, for <see cref="DomoticsLibrary.Ports"/>.</summary>
+    public static IReadOnlyList<SerialPortInfo> List() { lock (Plugged) return [.. Plugged]; }
+
+    public static IReadOnlyList<SimulatedEvent> Events { get; } = [new("plug-zwave", "Plug in a Z-Wave stick"), new("plug-zigbee", "Plug in a Zigbee stick"), new("plug-unknown", "Plug in something else")];
+
+    /// <summary>The sticks as the library knows them: recognised by their USB IDs, like real ones.</summary>
+    public static StickEntry[] Sticks { get; } =
+    [
+        new(0x0658, 0x0200, "Generic Z-Wave USB stick", SimulatedProtocol.ProtocolName),
+        new(0x1CF1, 0x0030, "Generic Zigbee USB stick", SimulatedProtocol.ProtocolName),
+    ];
+
+    public static bool Plug(string id)
+    {
+        lock (Plugged)
+        {
+            var n = Plugged.Count + 1;
+            SerialPortInfo? port = id switch
+            {
+                "plug-zwave" => new($"SIM{n}-zwave") { VendorId = 0x0658, ProductId = 0x0200 },
+                "plug-zigbee" => new($"SIM{n}-zigbee") { VendorId = 0x1CF1, ProductId = 0x0030 },
+                "plug-unknown" => new($"PRINTER{n}") { VendorId = 0x1A86, ProductId = 0x7523, Product = "USB Serial" },
+                _ => null,
+            };
+            if (port is null) return false;
+            Plugged.Add(port);
+            return true;
+        }
+    }
 }
 
 /// <summary>Something that a person would do to a device, e.g. press its button.</summary>
 internal sealed record SimulatedEvent(string Id, string Label);
 
-internal sealed class SimulatedNetwork(NetworkSetup setup, string plays) : Network(setup)
+internal sealed class SimulatedNetwork(NetworkSetup setup, string plays, bool isNew = false) : Network(setup)
 {
     private readonly ConcurrentDictionary<string, SimulatedLink> _links = new();
     private readonly CancellationTokenSource _stop = new();
@@ -35,13 +85,14 @@ internal sealed class SimulatedNetwork(NetworkSetup setup, string plays) : Netwo
 
     public override string Protocol => plays;
     public override bool IsConnected => _connected;
+    public override FoundController? Controller => _connected ? new FoundController(plays, $"Generic {ProtocolNames.Label(plays)} USB stick") { Facts = ["Firmware 1.0", "Region: Europe", "It is simulated"], Devices = _links.Count } : null;
     protected override string? NetworkId => $"sim-{plays}";
     protected override IEnumerable<DeviceLink> Links => _links.Values.OrderBy(l => int.Parse(l.Address));
 
     public override Task<Result> StartAsync(CancellationToken cancellationToken = default)
     {
         if (_connected) return Task.FromResult(Result.Success());
-        foreach (var (address, make) in plays == ProtocolNames.ZWave ? SimulatedHome.ZWave : SimulatedHome.Zigbee) Add(address, make());
+        foreach (var (address, make) in isNew ? [] : plays == ProtocolNames.ZWave ? SimulatedHome.ZWave : SimulatedHome.Zigbee) Add(address, make());
         LoadNames();
         _connected = true;
         foreach (var l in _links.Values) OnReady(l);

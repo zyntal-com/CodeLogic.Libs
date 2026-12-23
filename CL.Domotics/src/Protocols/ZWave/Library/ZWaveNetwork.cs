@@ -71,6 +71,9 @@ public sealed partial class ZWaveNetwork : Network
     protected override IEnumerable<DeviceLink> Links => _driver is not { Identity: not null } d ? []
         : d.Nodes.Values.Where(n => n.Id != d.Context.OwnNodeId).OrderBy(n => n.Id).Select(d.GetLink);
 
+    /// <inheritdoc/>
+    public override FoundController? Controller => _driver?.Identity is { } identity ? ZWaveSupport.Describe(identity, Catalog, "") : null;
+
     /// <summary>What can be set for it.</summary>
     public ZWaveOptions Config { get; }
 

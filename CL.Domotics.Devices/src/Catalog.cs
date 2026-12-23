@@ -28,6 +28,7 @@ public static partial class Catalog
     {
         ArgumentNullException.ThrowIfNull(library);
         library.Catalog.AddRange((devices ?? All).Except(library.Catalog));
+        library.Sticks.AddRange(Sticks.All.Except(library.Sticks));
         Aeotec.AeotecFirmwareFormat.Register();
         if (!library.NewDevicesChecks.Contains(NewDevicesCheck.RunAsync)) library.NewDevicesChecks.Add(NewDevicesCheck.RunAsync);
         return library;

@@ -11,6 +11,9 @@ public static class ProtocolNames
     public const string ZWave = "zwave";
     /// <summary>Zigbee.</summary>
     public const string Zigbee = "zigbee";
+
+    /// <summary>The name for people: "Z-Wave" for "zwave".</summary>
+    public static string Label(string protocol) => protocol switch { ZWave => "Z-Wave", Zigbee => "Zigbee", _ => protocol };
 }
 
 /// <summary>A product in a catalogue: how it is recognised, and how its class is created.</summary>

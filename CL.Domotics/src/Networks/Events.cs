@@ -6,6 +6,14 @@ namespace CL.Domotics;
 
 // What happens in every network, whatever protocol it has. All of them are published on the event bus.
 
+/// <summary>A network was added while the library runs (<see cref="DomoticsLibrary.AddNetworkAsync"/>). It is connected next.</summary>
+/// <param name="Network">The network.</param>
+public sealed record NetworkAddedEvent(Network Network) : IEvent;
+
+/// <summary>A network was removed while the library runs (<see cref="DomoticsLibrary.RemoveNetworkAsync"/>).</summary>
+/// <param name="Name">What it was called.</param>
+public sealed record NetworkRemovedEvent(string Name) : IEvent;
+
 /// <summary>A network is connected.</summary>
 /// <param name="Network">The network.</param>
 public sealed record NetworkConnectedEvent(Network Network) : IEvent;

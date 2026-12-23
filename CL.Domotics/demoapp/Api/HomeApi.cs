@@ -22,7 +22,8 @@ internal static class HomeApi
             ["simulated"] = simulated,
             ["networks"] = new JsonArray([.. home.Networks.Values.Select(n => (JsonNode)new JsonObject
             {
-                ["name"] = n.Name, ["protocol"] = n.Protocol, ["connected"] = n.IsConnected, ["health"] = n.Health().Message, ["hasMap"] = n.HasMap, ["devices"] = n.Devices.Count,
+                ["name"] = n.Name, ["protocol"] = n.Protocol, ["connected"] = n.IsConnected, ["health"] = n.Health().Message, ["hasMap"] = n.HasMap, ["devices"] = n.Devices.Count, ["port"] = home.ConnectionOf(n.Name),
+                ["controller"] = n.Controller is { } c ? new JsonObject { ["name"] = c.Name, ["facts"] = new JsonArray([.. c.Facts.Select(f => (JsonNode)f)]) } : null,
                 ["guides"] = new JsonArray([.. n.Guides.Select(g => (JsonNode)new JsonObject { ["name"] = g.Name, ["label"] = g.Label.Text })]),
             })]),
             // What a person can choose from, also when there is no network with it yet.
