@@ -102,6 +102,30 @@ public class DeviceTests
         Assert.Equal(75L, Convert.ToInt64((await plug.Settings.PowerChangeThreshold.ReadAsync()).ValueOrThrow()));
     }
 
+    [Theory]
+    [InlineData(1, true)]  // one answer lost: asked again
+    [InlineData(99, false)] // no answer at all: not asked twice
+    public async Task A_setting_whose_answer_got_lost_is_read_again(int losing, bool known)
+    {
+        await using var rig = await StartAsync();
+        var asked = new Dictionary<int, int>();
+        var mock = Plug(11, new() { [1] = 1 });
+        var answer = mock.Handler;
+        mock.Handler = cc =>
+        {
+            if (cc is not ConfigurationGet g) return answer(cc);
+            asked[g.Parameter] = asked.GetValueOrDefault(g.Parameter) + 1;
+            return losing == 99 || (g.Parameter == losing && asked[g.Parameter] == 1) ? [] : answer(cc);
+        };
+        mock.Context.GetSupportedVersion = (_, _, _) => 1;
+        rig.Network.Add(mock);
+        (await rig.Driver.InterviewNodeAsync(11)).ThrowIfFailure();
+        var plug = Assert.IsType<TZWP102>(rig.Driver.GetDevice(11).ValueOrThrow());
+        Assert.Equal(known, plug.Settings.OvercurrentProtection.Value is not null);
+        Assert.Equal(known ? 2 : 1, asked[1]);
+        Assert.Equal(1, asked[16]);
+    }
+
     [Fact]
     public async Task Functions_can_be_listed_and_run_and_have_a_method()
     {

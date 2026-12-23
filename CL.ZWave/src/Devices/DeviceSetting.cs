@@ -400,10 +400,18 @@ public class DeviceSettings : IEnumerable<DeviceSetting>
         }
     }
 
-    // Reads the parameters that have no value yet.
+    // Reads the parameters that have no value yet. Those without an answer are asked for once more at the end: one can get lost on
+    // the radio. Not when the device answered none of them.
     internal async Task ReadUnknownAsync(CancellationToken ct)
     {
-        if (_device is not { } device) return;
+        var (read, failed) = await ReadMissingAsync(ct).ConfigureAwait(false);
+        if (failed > 0 && read > 0) await ReadMissingAsync(ct).ConfigureAwait(false);
+    }
+
+    private async Task<(int Read, int Failed)> ReadMissingAsync(CancellationToken ct)
+    {
+        var (read, failed) = (0, 0);
+        if (_device is not { } device) return (read, failed);
         var node = device.Node;
         foreach (var group in Known().Where(s => s is { Parameter: not null, IsWriteOnly: false }).GroupBy(s => (s.ValueId.Endpoint, Number: s.Parameter!.Value)).ToList())
         {
@@ -414,8 +422,10 @@ public class DeviceSettings : IEnumerable<DeviceSetting>
             if (r.IsFailure)
             {
                 device.Log.Debug($"Z-Wave: node {node.Id}: reading parameter {group.Key.Number} failed: {r.Error!.Message}");
+                failed++;
                 continue;
             }
+            read++;
             if (r.Value is null) continue;
             var raw = Convert.ToInt64(r.Value, CultureInfo.InvariantCulture);
             var setting = group.FirstOrDefault(s => s.BitMask is null) ?? group.First();
@@ -424,6 +434,7 @@ public class DeviceSettings : IEnumerable<DeviceSetting>
             foreach (var p in parts)
                 device.DriverOfNode.StoreValue(node, new ValueUpdate(p.ValueId, (value & p.BitMask!.Value) >> BitOperations.TrailingZeroCount(p.BitMask.Value)));
         }
+        return (read, failed);
     }
 
     // Whether some firmware has both.

@@ -50,6 +50,7 @@ implements are here, with the same versions and commands, and 8 more. Product-sp
   whether they are hidden or can destroy something. `DeviceInfo` has the manual, instructions, and names of buttons and endpoints.
 - **`DeviceQuirks`:** 24 options for devices that break the rules, such as missing or faulty command classes, old alarm numbers and swapped
   endpoints. `Answer` answers a question for a device that answers it wrongly.
+- Parameters whose answer got lost in the interview are read once more.
 - The network cache keeps the firmware versions. For a cache of an earlier version each device is asked once.
 - **Devices as JSON:** `DescribeDevices` gives every device of the network as plain data: what it is, its settings, functions and
   views. With `devicesFile` each controller keeps it in `devices.json`, for applications in other languages. Off by default. No live
