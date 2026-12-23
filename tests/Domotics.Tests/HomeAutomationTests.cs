@@ -728,7 +728,8 @@ public class HomeAutomationTests
     [Fact]
     public async Task A_keypad_is_no_switch_but_keeps_a_status_and_its_keys_are_buttons()
     {
-        var mock = AnyKeypad(6, armed: () => true);
+        var armed = true;
+        var mock = AnyKeypad(6, armed: () => armed);
         await using var house = await House.StartAsync(mock, Lamp(5, on: true));
         var keypad = await ReadAsync(house, mock);
         Assert.IsType<UnknownDevice>(keypad);
@@ -746,6 +747,12 @@ public class HomeAutomationTests
         mock.Send(new CL.Domotics.Protocols.ZWave.Cc.Application.NotificationReport(0, 0, 6, 6, 0xFF, [0x63, 0x03, 1, 0x01]));
         await UntilAsync(() => house.Events.OfType<ButtonEvent>().Count() == 2, "both keys were told");
         Assert.Equal([("Away", 2), ("Home", 1)], house.Events.OfType<ButtonEvent>().Select(e => (e.Button.Label, e.Slot!.Value)));
+
+        // It does not tell its new status by itself, so it is asked for it while it is awake.
+        armed = false;
+        mock.Send(new CL.Domotics.Protocols.ZWave.Cc.Application.NotificationReport(0, 0, 6, 6, 0xFF, [1]));
+        mock.WakeUp();
+        await UntilAsync(() => keypad.State(StateNames.Status)!.Flag == false, "the status is read again");
     }
 
     [Fact]

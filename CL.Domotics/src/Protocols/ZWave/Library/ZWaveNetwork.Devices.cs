@@ -127,8 +127,9 @@ public sealed partial class ZWaveNetwork
         driver.NodeNotification += e =>
         {
             // The keypad of a door lock works the lock; one without a lock leaves it to the application.
-            if (e is { Name: NodeNotifications.KeypadUsed, Command: Cc.Application.NotificationReport n } && ZWaveCapabilities.IsKeypad(e.Node))
-                OnButton(driver.GetLink(e.Node), n.NotificationEvent == ZWaveCapabilities.KeypadLock ? ZWaveCapabilities.AwayKey : ZWaveCapabilities.HomeKey, ButtonAction.Pressed, 1, CredentialSlots.UserIdOf(n.RawEventParameters));
+            if (e is not { Name: NodeNotifications.KeypadUsed, Command: Cc.Application.NotificationReport n } || !ZWaveCapabilities.IsKeypad(e.Node)) return;
+            _ = ReadStatusAsync(driver, e.Node);
+            OnButton(driver.GetLink(e.Node), n.NotificationEvent == ZWaveCapabilities.KeypadLock ? ZWaveCapabilities.AwayKey : ZWaveCapabilities.HomeKey, ButtonAction.Pressed, 1, CredentialSlots.UserIdOf(n.RawEventParameters));
         };
         driver.NodeReady += n =>
         {
@@ -145,6 +146,22 @@ public sealed partial class ZWaveNetwork
         driver.NodeAdded += r => OnAdded(driver.GetLink(r.Node));
         driver.NodeLeft += n => OnRemoved(driver.GetLink(n));
         driver.DeviceEvent += e => OnNotice(driver.GetLink(e.Node), e.Name, e.Data);
+    }
+
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<ushort, byte> _statusReads = new();
+
+    // A key changes the status that a keypad keeps, but not every keypad tells the new one. It is awake now, so it is asked.
+    private async Task ReadStatusAsync(ZWaveDriver driver, ZWaveNode node)
+    {
+        if (driver.GetLink(node).Capabilities.OfType<IStatus>().FirstOrDefault() is not { } status || !_statusReads.TryAdd(node.Id, 0)) return;
+        try
+        {
+            var r = await driver.PollValueAsync(node.Id, BinarySwitchCc.CurrentValue(status.Endpoint), driver.Stopping).ConfigureAwait(false);
+            if (r.IsFailure) Log.Debug($"Z-Wave {Name}: the status of node {node.Id} was not read after a key was used: {r.Error!.Message}");
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex) when (ex is not OutOfMemoryException) { Log.Error($"Z-Wave {Name}: reading the status of node {node.Id} failed", ex); }
+        finally { _statusReads.TryRemove(node.Id, out _); }
     }
 
     private readonly System.Collections.Concurrent.ConcurrentDictionary<ushort, byte> _offline = new();
