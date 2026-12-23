@@ -31,6 +31,11 @@ internal static class GenericFunctions
             yield return Make(device, lights, "setColor", "Set the colour", "The colour is set.", (l, a, ct) => l.SetColorAsync(a.Text("color")!, ct),
                 new FunctionArgument("color", ArgumentKind.Text, "Colour (rrggbb)"));
         }
+        if (device.All<IWhiteLight>() is { Count: > 0 } whites)
+        {
+            yield return Make(device, whites, "setColorTemperature", "Set the colour temperature", "The colour temperature is set.", (l, a, ct) => l.SetColorTemperatureAsync((int)a.Number("kelvin")!.Value, ct),
+                new FunctionArgument("kelvin", ArgumentKind.Number, "Colour temperature") { Min = whites[0].Warmest, Max = whites[0].Coldest, Unit = "K", Description = "Lower is warmer." });
+        }
         if (device.All<ICover>() is { Count: > 0 } covers)
         {
             yield return Make(device, covers, "open", "Open", "It opens.", (c, _, ct) => c.OpenAsync(ct));

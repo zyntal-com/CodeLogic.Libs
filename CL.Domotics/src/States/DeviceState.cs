@@ -60,6 +60,8 @@ public static class StateNames
     public const string Level = "level";
     /// <summary>Colour, rrggbb.</summary>
     public const string Color = "color";
+    /// <summary>Colour temperature in kelvin.</summary>
+    public const string ColorTemperature = "colorTemperature";
     /// <summary>How far a cover is open, 0 to 100.</summary>
     public const string Position = "position";
     /// <summary>Measured temperature.</summary>
@@ -135,6 +137,7 @@ internal static class DeviceStates
         }
         if (c is IDimmer dimmer) yield return Make(StateNames.Level, "Brightness", dimmer.Level, StateKind.Number, "%");
         if (c is IColorLight light) yield return Make(StateNames.Color, "Colour", light.Color, StateKind.Text);
+        if (c is IWhiteLight white) yield return Make(StateNames.ColorTemperature, "Colour temperature", white.ColorTemperature, StateKind.Number, "K");
         if (c is ICover cover) yield return Make(StateNames.Position, "Position", cover.Position, StateKind.Number, "%");
         if (c is ILock door) yield return Make(StateNames.Locked, "Locked", door.IsLocked, StateKind.Flag);
         if (c is ISiren siren) yield return Make(StateNames.Playing, "Playing", siren.IsPlaying, StateKind.Flag);
@@ -145,7 +148,7 @@ internal static class DeviceStates
             if (t.Modes.Count > 0) yield return Make(StateNames.Mode, "Mode", t.Mode, StateKind.Number, null, t.Mode is { } m ? t.Modes.GetValueOrDefault(m) : null) with { Options = t.Modes };
         }
         foreach (var r in (c as IMeter)?.Readings ?? (c as ISensor)?.Readings ?? [])
-            yield return new DeviceState(r.State, r.Value) { Label = r.Name, Kind = StateKind.Number, Unit = r.Unit, Endpoint = c.Endpoint, UpdatedAt = r.UpdatedAt };
+            yield return new DeviceState(r.State, r.Value) { Label = r.Name, Kind = StateKind.Number, Unit = r.Unit, Endpoint = c.Endpoint, UpdatedAt = r.UpdatedAt, Options = r.Options, Text = r.Value is { } v && r.Options.Count > 0 ? r.Options.GetValueOrDefault((long)v) : null };
         foreach (var d in (c as IDetector)?.Detections ?? [])
             yield return new DeviceState(d.State, d.IsActive) { Label = d.Name, Kind = StateKind.Flag, Text = d.Text, Endpoint = c.Endpoint, UpdatedAt = d.UpdatedAt };
         if (c is IBattery battery)

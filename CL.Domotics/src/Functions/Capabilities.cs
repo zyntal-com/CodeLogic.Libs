@@ -80,6 +80,24 @@ public interface IColorLight : IDeviceCapability
     Task<Result> SetColorAsync(string color, CancellationToken cancellationToken = default);
 }
 
+/// <summary>A light whose white can be warmer or colder.</summary>
+public interface IWhiteLight : IDeviceCapability
+{
+    /// <summary>The colour temperature in kelvin, e.g. 2700 for warm white, or null when it is not known or the light shows a colour.</summary>
+    int? ColorTemperature { get; }
+
+    /// <summary>The warmest white it can do, in kelvin, or null when it is not known.</summary>
+    int? Warmest { get; }
+
+    /// <summary>The coldest white it can do, in kelvin, or null when it is not known.</summary>
+    int? Coldest { get; }
+
+    /// <summary>Sets the colour temperature.</summary>
+    /// <param name="kelvin">In kelvin: lower is warmer.</param>
+    /// <param name="cancellationToken">Cancels waiting.</param>
+    Task<Result> SetColorTemperatureAsync(int kelvin, CancellationToken cancellationToken = default);
+}
+
 /// <summary>A blind, a curtain or a garage door.</summary>
 public interface ICover : IDeviceCapability
 {
@@ -160,7 +178,11 @@ public interface ILock : IDeviceCapability
 /// <param name="Value">The number, or null when it is not known yet.</param>
 /// <param name="Unit">Unit.</param>
 /// <param name="UpdatedAt">When it was last reported, or null when that is not known.</param>
-public sealed record Reading(string State, string Name, double? Value, string? Unit, DateTimeOffset? UpdatedAt = null);
+public sealed record Reading(string State, string Name, double? Value, string? Unit, DateTimeOffset? UpdatedAt = null)
+{
+    /// <summary>The names of its values, when there are only some, e.g. what a machine is doing; else empty.</summary>
+    public IReadOnlyDictionary<long, string> Options { get; init; } = new Dictionary<long, string>();
+}
 
 /// <summary>Measures things such as temperature, humidity or light.</summary>
 public interface ISensor : IDeviceCapability

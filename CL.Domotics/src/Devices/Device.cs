@@ -147,6 +147,7 @@ public abstract class Device
         if (c is ISwitch) yield return nameof(ISwitch);
         if (c is IStatus) yield return nameof(IStatus);
         if (c is IColorLight) yield return nameof(IColorLight);
+        if (c is IWhiteLight) yield return nameof(IWhiteLight);
         if (c is ICover) yield return nameof(ICover);
         if (c is IThermostat) yield return nameof(IThermostat);
         if (c is ILock) yield return nameof(ILock);
