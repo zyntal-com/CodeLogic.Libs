@@ -1,0 +1,42 @@
+namespace CL.Domotics.Protocols.Zigbee.Adapters.ZStack;
+
+/// <summary>What the stick answers, as far as something depends on it. The names are in the messages of errors.</summary>
+/// <remarks>From zigbee-herdsman <c>adapter/z-stack/constants/common.ts</c>.</remarks>
+internal enum ZnpStatus : byte
+{
+    Success = 0x00,
+    Failure = 0x01,
+    InvalidParameter = 0x02,
+    ItemCreated = 0x09,
+    MemoryOperationFailed = 0x0A,
+    MemoryBadLength = 0x0C,
+    OutOfMemory = 0x10,
+    BufferFull = 0x11,
+    UnsupportedMode = 0x12,
+    MacOutOfMemory = 0x13,
+    MacNoResources = 0x1A,
+    NotAuthorized = 0x7E,
+    SecurityNoKey = 0xA1,
+    SecurityOldFrameCounter = 0xA2,
+    SecurityMaxFrameCounter = 0xA3,
+    SecurityFailed = 0xA4,
+    ApsFailed = 0xB1,
+    ApsTableFull = 0xB2,
+    ApsIllegalRequest = 0xB3,
+    ApsNotSupported = 0xB6,
+    ApsNoAcknowledge = 0xB7,
+    ApsNotAuthenticated = 0xBB,
+    NetworkInvalidParameter = 0xC1,
+    NetworkInvalidRequest = 0xC2,
+    NetworkNotPermitted = 0xC3,
+    NetworkStartFailed = 0xC4,
+    NetworkTableFull = 0xC7,
+    NetworkUnknownDevice = 0xC8,
+    NetworkNoAcknowledge = 0xCC,
+    NetworkNoRoute = 0xCD,
+    MacChannelBusy = 0xE1,
+    MacFrameTooLong = 0xE5,
+    MacNoAcknowledge = 0xE9,
+    MacTransactionExpired = 0xF0,
+    MacTransactionOverflow = 0xF1,
+}
