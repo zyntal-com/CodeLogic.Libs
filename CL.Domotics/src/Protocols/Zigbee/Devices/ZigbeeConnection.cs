@@ -6,7 +6,7 @@ namespace CL.Domotics.Protocols.Zigbee.Devices;
 
 /// <summary>What a device must say about itself to be a product. What is null does not matter.</summary>
 /// <param name="Model">The name of the model, or null for any.</param>
-/// <param name="Manufacturer">The name of the manufacturer. Tuya's devices all have the same few models, and only this tells them apart.</param>
+/// <param name="Manufacturer">The name of the manufacturer. Some makers give all of their devices the same few models, and only this tells them apart.</param>
 public sealed record ZigbeeMatch(string? Model, string? Manufacturer = null)
 {
     /// <summary>The number of the manufacturer.</summary>
@@ -50,6 +50,14 @@ public sealed record ZigbeeMatch(string? Model, string? Manufacturer = null)
 
     /// <summary>A product that is known by the name of its model alone.</summary>
     public static ZigbeeMatch Named(string model) => new(model) { IsModelOnly = true };
+
+    /// <summary>Products that are known by the names of their models alone.</summary>
+    public static IEnumerable<ZigbeeMatch> AnyOf(params IEnumerable<string> models) => models.Select(Named);
+
+    /// <summary>A product with one model and several names of manufacturers.</summary>
+    /// <param name="model">The name of the model.</param>
+    /// <param name="manufacturers">The names of the manufacturers.</param>
+    public static IEnumerable<ZigbeeMatch> Of(string model, params IEnumerable<string> manufacturers) => manufacturers.Select(m => new ZigbeeMatch(model, m));
 
     /// <summary>Whether a device is this one.</summary>
     public bool Matches(ZigbeeNode node)

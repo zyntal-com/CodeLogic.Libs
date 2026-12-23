@@ -123,6 +123,12 @@ public abstract class ZigbeeAdapter(IByteTransport transport, ILogger log) : IAs
     /// <summary>Whether it is open and was not lost.</summary>
     public abstract bool IsRunning { get; }
 
+    /// <summary>
+    /// The number of the manufacturer that the coordinator says it is from while a device joins, or null for its own. The driver sets it: some devices only stay with a
+    /// coordinator of their own maker. Not every stick can change it.
+    /// </summary>
+    public Func<IeeeAddress, ushort?>? ManufacturerCodeFor { get; set; }
+
     /// <summary>A message came in.</summary>
     public event Action<ApsMessage>? MessageReceived;
 

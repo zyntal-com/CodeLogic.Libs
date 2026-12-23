@@ -34,7 +34,7 @@ public sealed class ZigbeeWriter
         return this;
     }
 
-    /// <summary>A number with its highest byte first, as Tuya wants them.</summary>
+    /// <summary>A number with its highest byte first, as some manufacturers want them.</summary>
     /// <param name="value">The number.</param>
     /// <param name="size">How many bytes.</param>
     public ZigbeeWriter UIntBigEndian(ulong value, int size)

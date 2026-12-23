@@ -5,28 +5,20 @@ using CL.Domotics.Protocols.Zigbee.Zdo;
 
 namespace CL.Domotics.Protocols.Zigbee.Driver;
 
-/// <summary>What a value of a device is: an attribute of a cluster, or a data point of Tuya (<see cref="Tuya"/>).</summary>
+/// <summary>What a value of a device is: an attribute of a cluster, or something that a manufacturer has in a place of its own.</summary>
 /// <param name="Endpoint">The endpoint.</param>
 /// <param name="Cluster">The cluster.</param>
 /// <param name="Id">The number of the attribute.</param>
 /// <param name="Manufacturer">The number of the manufacturer whose own attribute it is; 0 for one of the standard.</param>
 public readonly record struct ValueKey(byte Endpoint, ushort Cluster, ushort Id, ushort Manufacturer = 0)
 {
-    /// <summary>The cluster in which Tuya sends its data points.</summary>
-    public const ushort TuyaCluster = 0xEF00;
-
     /// <summary>
     /// The key of an attribute. In a cluster of the manufacturer itself the number of the manufacturer says nothing new, and not every device sends it: it is left out there.
     /// </summary>
     public static ValueKey Of(byte endpoint, ushort cluster, ushort id, ushort? manufacturer) => new(endpoint, cluster, id, cluster < 0xFC00 ? manufacturer ?? 0 : (ushort)0);
 
-    /// <summary>A data point of a Tuya device.</summary>
-    /// <param name="datapoint">Its number.</param>
-    /// <param name="endpoint">The endpoint.</param>
-    public static ValueKey Tuya(byte datapoint, byte endpoint = 1) => new(endpoint, TuyaCluster, datapoint);
-
     /// <inheritdoc/>
-    public override string ToString() => $"{Endpoint}/{ZclClusters.Get(Cluster).Name}/{(Cluster == TuyaCluster ? $"{Id}" : ZclClusters.Get(Cluster).Attribute(Id, Manufacturer == 0 ? null : Manufacturer)?.Name ?? $"0x{Id:X4}")}";
+    public override string ToString() => $"{Endpoint}/{ZclClusters.Get(Cluster).Name}/{ZclClusters.Get(Cluster).Attribute(Id, Manufacturer == 0 ? null : Manufacturer)?.Name ?? $"0x{Id:X4}"}";
 }
 
 /// <summary>A value as it was last reported, read or set.</summary>
@@ -142,8 +134,8 @@ public sealed class ZigbeeNode(IeeeAddress address, ushort networkAddress)
 
     internal void WakeUp() => Interlocked.Exchange(ref _heard, new(TaskCreationOptions.RunContinuationsAsynchronously)).TrySetResult();
 
-    // Whether its clock counts from 1970 and not from 2000. Only some devices of Tuya do.
-    internal bool TuyaTimeFrom1970 { get; set; }
+    /// <summary>What the class of its product needs in Zigbee, or null while the product is not known.</summary>
+    public Devices.ZigbeePart? Part { get; internal set; }
 
     // The button that is held down, for devices that do not say which one was let go.
     internal int? HeldButton { get; set; }

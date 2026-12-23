@@ -2837,67 +2837,6 @@ public static partial class ZclClusters
         ],
     };
 
-    public static ZclCluster ManuSpecificTuya { get; } = new(0xEF00, "manuSpecificTuya")
-    {
-        Commands =
-        [
-            new(0x00, "dataRequest", new P("seq", T.UInt16), new P("dpValues", T.TuyaDatapoints)),
-            new(0x03, "dataQuery"),
-            new(0x04, "sendData", new P("seq", T.UInt16), new P("dpValues", T.TuyaDatapoints)),
-            new(0x10, "mcuVersionRequest", new P("seq", T.UInt16)),
-            new(0x12, "mcuOtaNotify", new P("seq", T.UInt16), new P("key_hi", T.UInt32), new P("key_lo", T.UInt32), new P("version", T.UInt8), new P("imageSize", T.UInt32), new P("crc", T.UInt32)),
-            new(0x14, "mcuOtaBlockDataResponse", new P("seq", T.UInt16), new P("status", T.UInt8), new P("key_hi", T.UInt32), new P("key_lo", T.UInt32), new P("version", T.UInt8), new P("offset", T.UInt32), new P("imageData", T.UInt8List)),
-            new(0x24, "mcuSyncTime", new P("payloadSize", T.UInt16), new P("payload", T.UInt8List)),
-            new(0x25, "mcuGatewayConnectionStatus", new P("payloadSize", T.UInt16), new P("payload", T.UInt8)),
-            new(0x61, "tuyaWeatherSync", new P("payload", T.Rest)),
-        ],
-        Responses =
-        [
-            new(0x01, "dataResponse", new P("seq", T.UInt16), new P("dpValues", T.TuyaDatapoints)),
-            new(0x02, "dataReport", new P("seq", T.UInt16), new P("dpValues", T.TuyaDatapoints)),
-            new(0x05, "activeStatusReportAlt", new P("seq", T.UInt16), new P("dpValues", T.TuyaDatapoints)),
-            new(0x06, "activeStatusReport", new P("seq", T.UInt16), new P("dpValues", T.TuyaDatapoints)),
-            new(0x0A, "dataReportAlt", new P("seq", T.UInt16), new P("dpValues", T.TuyaDatapoints)),
-            new(0x11, "mcuVersionResponse", new P("seq", T.UInt16), new P("version", T.UInt8)),
-            new(0x13, "mcuOtaBlockDataRequest", new P("seq", T.UInt16), new P("key_hi", T.UInt32), new P("key_lo", T.UInt32), new P("version", T.UInt8), new P("offset", T.UInt32), new P("size", T.UInt8)),
-            new(0x15, "mcuOtaResult", new P("seq", T.UInt16), new P("status", T.UInt8), new P("key_hi", T.UInt32), new P("key_lo", T.UInt32), new P("version", T.UInt8)),
-            new(0x24, "mcuSyncTime", new P("payloadSize", T.UInt16)),
-            new(0x25, "mcuGatewayConnectionStatus", new P("payloadSize", T.UInt16)),
-            new(0x60, "tuyaWeatherRequest", new P("payload", T.Rest)),
-        ],
-    };
-
-    public static ZclCluster ManuSpecificAmazonWWAH { get; } = new(0xFC57, "manuSpecificAmazonWWAH")
-    {
-        Manufacturer = 0x1217,
-        Attributes =
-        [
-            new(0x0002, "disableOTADowngrades", T.Boolean),
-            new(0x0003, "mgmtLeaveWithoutRejoinEnabled", T.Boolean),
-            new(0x0004, "nwkRetryCount", T.UInt8),
-            new(0x0005, "macRetryCount", T.UInt8),
-            new(0x0006, "routerCheckInEnabled", T.Boolean),
-            new(0x0007, "touchlinkInterpanEnabled", T.Boolean),
-            new(0x0008, "wwahParentClassificationEnabled", T.Boolean),
-            new(0x0009, "wwahAppEventRetryEnabled", T.Boolean),
-            new(0x000A, "wwahAppEventRetryQueueSize", T.UInt8),
-            new(0x000B, "wwahRejoinEnabled", T.Boolean),
-            new(0x000C, "macPollFailureWaitTime", T.UInt8),
-            new(0x000D, "configurationModeEnabled", T.Boolean),
-            new(0x000E, "currentDebugReportID", T.UInt8),
-            new(0x000F, "tcSecurityOnNwkKeyRotationEnabled", T.Boolean),
-            new(0x0010, "wwahBadParentRecoveryEnabled", T.Boolean),
-            new(0x0011, "pendingNetworkUpdateChannel", T.UInt8),
-            new(0x0012, "pendingNetworkUpdatePANID", T.UInt16),
-            new(0x0013, "otaMaxOfflineDuration", T.UInt16),
-            new(0xFFFD, "clusterRevision", T.UInt16),
-        ],
-        Commands =
-        [
-            new(0x0A, "clearBindingTable"),
-        ],
-    };
-
     private static readonly ZclCluster[] Known =
     [
         GenBasic,
@@ -3027,7 +2966,5 @@ public static partial class ZclClusters
         HaElectricalMeasurement,
         HaDiagnostic,
         Touchlink,
-        ManuSpecificTuya,
-        ManuSpecificAmazonWWAH,
     ];
 }

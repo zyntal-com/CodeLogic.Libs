@@ -5,15 +5,28 @@ using CodeLogic.Core.Results;
 
 namespace CL.Domotics.Protocols.Zigbee.Devices;
 
-/// <summary>Where a value of a Zigbee device is: an attribute of a cluster, or a data point of Tuya. Settings, states and functions are all made of them.</summary>
+/// <summary>
+/// Where a value of a Zigbee device is: an attribute of a cluster (<see cref="ZigbeeAttribute"/>), or a place that a manufacturer has invented, for which there is a class
+/// of its own. Settings, states and functions are all made of them.
+/// </summary>
 public abstract record ZigbeeAddress() : SettingAddress(ProtocolNames.Zigbee)
 {
     /// <summary>What it is among the values of a device, or null when this device does not have it.</summary>
-    internal abstract ValueKey? KeyOf(ZigbeeNode node);
+    /// <param name="node">The device.</param>
+    public abstract ValueKey? KeyOf(ZigbeeNode node);
 
-    internal abstract Task<Result> WriteAsync(ZigbeeDriver driver, ZigbeeNode node, object value, CancellationToken ct);
+    /// <summary>Sends a value to the device, and notes it when it took it.</summary>
+    /// <param name="driver">The driver.</param>
+    /// <param name="node">The device.</param>
+    /// <param name="value">The value.</param>
+    /// <param name="cancellationToken">Stops waiting.</param>
+    public abstract Task<Result> WriteAsync(ZigbeeDriver driver, ZigbeeNode node, object value, CancellationToken cancellationToken);
 
-    internal abstract Task<Result> RefreshAsync(ZigbeeDriver driver, ZigbeeNode node, CancellationToken ct);
+    /// <summary>Asks the device for the value. It is noted when it comes.</summary>
+    /// <param name="driver">The driver.</param>
+    /// <param name="node">The device.</param>
+    /// <param name="cancellationToken">Stops waiting.</param>
+    public abstract Task<Result> RefreshAsync(ZigbeeDriver driver, ZigbeeNode node, CancellationToken cancellationToken);
 
     /// <summary>The value as it was last reported or set, or null.</summary>
     internal object? ValueOf(ZigbeeNode node) => KeyOf(node) is { } key ? node.Value(key)?.Value : null;
@@ -50,44 +63,25 @@ public sealed record ZigbeeAttribute(ushort Cluster, ushort Id, ZclType Type, by
         // Not every device names the clusters of its manufacturer.
         ?? (Cluster >= 0xFC00 ? node.Endpoints.FirstOrDefault()?.Id : null);
 
-    internal override ValueKey? KeyOf(ZigbeeNode node) => EndpointOf(node) is { } e ? ValueKey.Of(e, Cluster, Id, Manufacturer) : null;
+    /// <inheritdoc/>
+    public override ValueKey? KeyOf(ZigbeeNode node) => EndpointOf(node) is { } e ? ValueKey.Of(e, Cluster, Id, Manufacturer) : null;
 
     private static Error NotThere() => Error.Validation(DomoticsErrors.NotSupported, "This version of the device does not have it.");
 
-    internal override async Task<Result> WriteAsync(ZigbeeDriver driver, ZigbeeNode node, object value, CancellationToken ct)
+    /// <inheritdoc/>
+    public override async Task<Result> WriteAsync(ZigbeeDriver driver, ZigbeeNode node, object value, CancellationToken cancellationToken)
     {
         if (EndpointOf(node) is not { } endpoint) return NotThere();
         // Yes and no are true and false among the values, and numbers everywhere else.
         var good = Type == ZclType.Boolean && ToNumber(value) is { } n ? n != 0 : value;
-        return await driver.WriteAsync(node, endpoint, Cluster, [new(Id, Type, good)], new ZigbeeSendOptions { Manufacturer = Manufacturer }, ct).ConfigureAwait(false);
+        return await driver.WriteAsync(node, endpoint, Cluster, [new(Id, Type, good)], new ZigbeeSendOptions { Manufacturer = Manufacturer }, cancellationToken).ConfigureAwait(false);
     }
 
-    internal override async Task<Result> RefreshAsync(ZigbeeDriver driver, ZigbeeNode node, CancellationToken ct)
+    /// <inheritdoc/>
+    public override async Task<Result> RefreshAsync(ZigbeeDriver driver, ZigbeeNode node, CancellationToken cancellationToken)
     {
         if (EndpointOf(node) is not { } endpoint) return NotThere();
-        var read = await driver.ReadAsync(node, endpoint, Cluster, [Id], new ZigbeeSendOptions { Manufacturer = Manufacturer }, ct).ConfigureAwait(false);
+        var read = await driver.ReadAsync(node, endpoint, Cluster, [Id], new ZigbeeSendOptions { Manufacturer = Manufacturer }, cancellationToken).ConfigureAwait(false);
         return read.IsFailure ? read.Error! : read.Value!.Any(a => a.Id == Id && a.Status == ZclStatus.Success) ? Result.Success() : NotThere();
     }
-}
-
-/// <summary>A data point of a Tuya device.</summary>
-/// <param name="Datapoint">Its number.</param>
-/// <param name="Type">Its type.</param>
-public sealed record TuyaDatapoint(byte Datapoint, TuyaType Type) : ZigbeeAddress
-{
-    /// <inheritdoc/>
-    public override object Key => Datapoint;
-
-    /// <inheritdoc/>
-    public override (long Min, long Max)? Range => Type switch
-    {
-        TuyaType.Bool => (0, 1), TuyaType.Enum => (0, 255), TuyaType.Number => (int.MinValue, int.MaxValue), TuyaType.Bitmap => (0, uint.MaxValue), _ => null,
-    };
-
-    internal override ValueKey? KeyOf(ZigbeeNode node) => ValueKey.Tuya(Datapoint, node.EndpointWith(ValueKey.TuyaCluster)?.Id ?? 1);
-
-    internal override Task<Result> WriteAsync(ZigbeeDriver driver, ZigbeeNode node, object value, CancellationToken ct) => driver.SetDatapointAsync(node, Datapoint, Type, value, ct);
-
-    // Single ones cannot be asked for: the device tells all of them.
-    internal override Task<Result> RefreshAsync(ZigbeeDriver driver, ZigbeeNode node, CancellationToken ct) => driver.QueryDatapointsAsync(node, ct);
 }

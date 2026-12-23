@@ -14,9 +14,9 @@ public static partial class InstallCode
     {
         ArgumentNullException.ThrowIfNull(text);
         text = text.Trim();
-        // Ubisys, Danfoss, Inovelli, Ledvance; Aqara; Innr, Müller-Licht, frient; Philips Hue, which has the code first.
+        // With names before the two or a line between them, and one form that has the code first.
         var (address, code) = Usual().Match(text) is { Success: true } u ? (u.Groups[1].Value, u.Groups[2].Value)
-            : Hue().Match(text) is { Success: true } h ? (h.Groups[2].Value, h.Groups[1].Value)
+            : CodeFirst().Match(text) is { Success: true } h ? (h.Groups[2].Value, h.Groups[1].Value)
             // The long form of Zigbee itself: the address and the code are at the end.
             : text.Length is 95 or 91 && text.Length - (text.Length == 95 ? 36 : 32) is var at ? (text.Substring(at - 19, 16), text[at..]) : ("", "");
         if (!IeeeAddress.TryParse(address, out var device)) return Error.Validation(ZigbeeErrors.InstallCodeInvalid, "This is no install code that is known here. It needs the address of the device and the code, with | between them.");
@@ -25,5 +25,5 @@ public static partial class InstallCode
     }
 
     [GeneratedRegex(@"(?:Z:|\$A:|^\|?)([A-Fa-f0-9]{16})(?:\$I:|\|)([A-Fa-f0-9]+)")] private static partial Regex Usual();
-    [GeneratedRegex("^HUE:Z:([A-Fa-f0-9]+) M:([A-Fa-f0-9]{16})")] private static partial Regex Hue();
+    [GeneratedRegex("(?:^|:)Z:([A-Fa-f0-9]+) M:([A-Fa-f0-9]{16})")] private static partial Regex CodeFirst();
 }

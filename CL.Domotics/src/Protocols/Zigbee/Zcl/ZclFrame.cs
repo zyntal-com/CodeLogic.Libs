@@ -133,7 +133,8 @@ public static class ZclPayloads
     /// <param name="cluster">The cluster, to know which numbers mean "no value".</param>
     /// <param name="manufacturer">The number of the manufacturer in the frame.</param>
     /// <param name="problem">What was wrong with it, or null.</param>
-    public static IReadOnlyList<AttributeRecord> ReadAttributes(ReadOnlyMemory<byte> payload, ZclGeneral command, ZclCluster cluster, ushort? manufacturer, out string? problem)
+    /// <param name="own">Reads values that have another form than their type says, or null.</param>
+    public static IReadOnlyList<AttributeRecord> ReadAttributes(ReadOnlyMemory<byte> payload, ZclGeneral command, ZclCluster cluster, ushort? manufacturer, out string? problem, Func<ushort, ZclType, ZigbeeReader, (bool Done, object? Value)>? own = null)
     {
         ArgumentNullException.ThrowIfNull(cluster);
         var reader = new ZigbeeReader(payload);
@@ -150,9 +151,7 @@ public static class ZclPayloads
                     continue;
                 }
                 var type = (ZclType)reader.ReadByte();
-                // Xiaomi sends a structure in this one, and calls it a text.
-                var read = id == 0xFF01 && type == ZclType.String ? ZclType.XiaomiStruct : type;
-                all.Add(new(id, type, ZclCodec.Read(reader, read, cluster.Attribute(id, manufacturer)?.HasNoInvalid == true)));
+                all.Add(new(id, type, own?.Invoke(id, type, reader) is (true, var value) ? value : ZclCodec.Read(reader, type, cluster.Attribute(id, manufacturer)?.HasNoInvalid == true)));
             }
         }
         catch (ZigbeeFormatException ex) { problem = ex.Message; }

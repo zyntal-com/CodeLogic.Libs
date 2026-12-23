@@ -16,7 +16,7 @@ namespace CL.Domotics.Protocols.Zigbee.Adapters.Ember;
 /// <remarks>Ported from zigbee-herdsman <c>adapter/ember/adapter/emberAdapter.ts</c>.</remarks>
 public sealed partial class EmberAdapter : ZigbeeAdapter
 {
-    private const ushort SiliconLabs = 0x1049, Lumi = 0x115F;
+    private const ushort SiliconLabs = 0x1049;
 
     private readonly AshLink _line;
     private readonly EzspClient _ezsp;

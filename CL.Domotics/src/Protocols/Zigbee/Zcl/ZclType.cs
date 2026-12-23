@@ -22,7 +22,7 @@ public enum ZclType : ushort
 
     UInt8List = 1001, UInt16List = 1002, UInt24List = 1003, UInt32List = 1004,
     ZoneInfoList = 1005, ExtensionFields = 1006, ThermostatTransitions = 1007, Rest = 1008, GreenPowerFrame = 1009, StructuredSelector = 1010,
-    TuyaDatapoints = 1011, MiboxerZones = 1012, UInt24BigEndian = 1013, XiaomiStruct = 1014,
+    UInt24BigEndian = 1013,
 #pragma warning restore CS1591
 }
 

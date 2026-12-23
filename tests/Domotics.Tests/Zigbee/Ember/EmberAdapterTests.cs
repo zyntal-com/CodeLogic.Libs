@@ -426,6 +426,7 @@ public class EmberAdapterTests
         await using var adapter = await RunningAsync(ncp);
         var joined = Listen<ushort>(a => adapter.DeviceJoined += (_, n) => a(n));
         var before = ncp.Commands.Count(c => c.Id == EzspId.SetManufacturerCode);
+        adapter.ManufacturerCodeFor = d => d.Value >> 40 == 0x54EF44 ? (ushort)0x115F : null;
         ncp.Join(1, 0x54EF441000000001, 1, 0);
         Take(joined);
         Assert.Equal([0x5F, 0x11], Last(ncp, EzspId.SetManufacturerCode)); // it is set when the device is told about

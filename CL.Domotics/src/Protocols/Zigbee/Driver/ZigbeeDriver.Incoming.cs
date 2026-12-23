@@ -43,8 +43,8 @@ public sealed partial class ZigbeeDriver
         // Both have a way of their own to say who sent it, and are not supported yet.
         if (message.ClusterId is GreenPower or Touchlink || message.Source == ZigbeeIds.Coordinator) return;
         var node = Node(message.Source);
-        // Some routers of Xiaomi pass on messages with their own address; the group is the one of the device that sent it.
-        if (node is { Product.Manufacturer: "LUMI", Kind: NodeKind.Router } && message.GroupId is { } real and not 0) node = Node(real);
+        // Some routers pass on messages with their own address.
+        if (node is not null && ManufacturersOf(node).Select(m => m.SenderOf(node, message)).FirstOrDefault(s => s is not null) is { } real) node = Node(real);
         if (node is null)
         {
             if (_unknown.TryAdd(message.Source, 0)) _ = IdentifyAsync(message.Source);
@@ -81,10 +81,12 @@ public sealed partial class ZigbeeDriver
         switch (command)
         {
             case ZclGeneral.ReportAttributes or ZclGeneral.ReadAttributesResponse:
-                var all = ZclPayloads.ReadAttributes(frame.Payload, command, node.Cluster(message.ClusterId), frame.Header.Manufacturer, out var problem);
+                var all = ZclPayloads.ReadAttributes(frame.Payload, command, node.Cluster(message.ClusterId), frame.Header.Manufacturer, out var problem, OwnForms(node, message.ClusterId));
                 if (problem is not null) _log.Debug($"Zigbee: {node}: the end of a report of {node.Cluster(message.ClusterId).Name} cannot be read: {problem}");
                 var good = all.Where(a => a.Status == ZclStatus.Success).ToList();
                 if (message.ClusterId == Basic) node.Product = With(node.Product, good);
+                foreach (var m in ManufacturersOf(node))
+                    foreach (var a in good) if (m.Unpack(message.SourceEndpoint, message.ClusterId, a).ToList() is { Count: > 0 } more) Store(node, more, true);
                 Store(node, good.Select(a => (ValueKey.Of(message.SourceEndpoint, message.ClusterId, a.Id, frame.Header.Manufacturer), a.Value)), true);
                 if (command == ZclGeneral.ReportAttributes) AnswerDefault(node, message, frame, ZclStatus.Success);
                 break;
@@ -98,15 +100,19 @@ public sealed partial class ZigbeeDriver
         }
     }
 
+    // Manufacturers whose values have other forms than their types say. Only asked when there are any for this device.
+    private Func<ushort, ZclType, ZigbeeReader, (bool, object?)>? OwnForms(ZigbeeNode node, ushort cluster) => ManufacturersOf(node).ToList() is not { Count: > 0 } all ? null : (id, type, reader) =>
+    {
+        foreach (var m in all) if (m.ReadAttribute(cluster, id, type, reader, out var value)) return (true, value);
+        return (false, null);
+    };
+
     private void OnCommand(ZigbeeNode node, ApsMessage message, ZclFrame frame)
     {
         var command = Decode(node, message.SourceEndpoint, message.ClusterId, frame) with { GroupId = message.GroupId };
         var answers = command.Command?.Response is not null;
         switch (message.ClusterId)
         {
-            case ValueKey.TuyaCluster:
-                OnTuya(node, command);
-                break;
             case IasZone when command.Command?.Name == "enrollReq":
                 answers = true;
                 _ = EnrollAsync(node, message.SourceEndpoint, frame.Header.Sequence);
@@ -120,6 +126,7 @@ public sealed partial class ZigbeeDriver
                 _ = CheckInAsync(node, message.SourceEndpoint, frame.Header.Sequence);
                 break;
         }
+        foreach (var m in ManufacturersOf(node)) Raise("handling a command of a manufacturer", () => m.OnCommand(this, command));
         Raise("handling a command", () => CommandReceived?.Invoke(command));
         if (!answers) AnswerDefault(node, message, frame, ZclStatus.Success);
     }
@@ -134,7 +141,18 @@ public sealed partial class ZigbeeDriver
         _ = AnswerAsync(node, message.SourceEndpoint, message.ClusterId, true, (byte)ZclGeneral.DefaultResponse, ZclPayloads.DefaultResponse(frame.Header.Command, status), frame.Header);
     }
 
-    // Out of turn: the device waits for it, maybe while it is asked something itself.
+    /// <summary>Answers a command of a device. It is sent at once: the device waits for it, maybe while it is asked something itself.</summary>
+    /// <param name="to">The command.</param>
+    /// <param name="command">The number of the command to answer with.</param>
+    /// <param name="payload">What it has with it.</param>
+    /// <param name="sameSequence">Whether it has the sequence number of the command, as an answer usually has; else a new one.</param>
+    public Task AnswerAsync(ZigbeeCommand to, byte command, byte[] payload, bool sameSequence = true)
+    {
+        ArgumentNullException.ThrowIfNull(to);
+        return AnswerAsync(to.Node, to.Endpoint, to.Cluster, false, command, payload, sameSequence ? to.Header : to.Header with { Sequence = NextSequence() });
+    }
+
+    // Out of turn: the device waits for it.
     private async Task AnswerAsync(ZigbeeNode node, byte endpoint, ushort cluster, bool isGeneral, byte command, byte[] payload, ZclHeader to)
     {
         try
@@ -155,7 +173,7 @@ public sealed partial class ZigbeeDriver
         while (reader.Remaining >= 2)
         {
             var id = reader.ReadUInt16();
-            all.Add((message.ClusterId switch { Time => TimeAttribute(id), Basic => BasicAttribute(id), _ => null }) ?? new(id, ZclType.None, null, ZclStatus.UnsupportedAttribute));
+            all.Add(ManufacturersOf(node).Select(m => m.AnswerRead(node, message.ClusterId, id)).FirstOrDefault(a => a is not null) ?? (message.ClusterId switch { Time => TimeAttribute(id), Basic => BasicAttribute(id), _ => null }) ?? new(id, ZclType.None, null, ZclStatus.UnsupportedAttribute));
         }
         await AnswerAsync(node, message.SourceEndpoint, message.ClusterId, true, (byte)ZclGeneral.ReadAttributesResponse, ZclPayloads.ReadResponse(all), frame.Header).ConfigureAwait(false);
     }
@@ -242,87 +260,5 @@ public sealed partial class ZigbeeDriver
             await CommandAsync(node, endpoint, PollControl, ZclClusters.GenPollCtrl.Command("fastPollStop"), null, ZigbeeSendOptions.Now, _stop.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException) { }
-    }
-
-    // ── Tuya ────────────────────────────────────────────────────────────────
-
-    // Its devices have one cluster for everything, with numbered data points in it.
-    private void OnTuya(ZigbeeNode node, ZigbeeCommand command)
-    {
-        switch (command.Command?.Name)
-        {
-            case "dataResponse" or "dataReport" or "dataReportAlt" or "activeStatusReport" or "activeStatusReportAlt" when command.Values.GetValueOrDefault("dpValues") is IReadOnlyList<TuyaDatapointValue> points:
-                Store(node, points.Select(p => (ValueKey.Tuya(p.Id, command.Endpoint), ValueOf(p))), true);
-                break;
-            case "mcuSyncTime":
-                var utc = Seconds(Now) + (node.TuyaTimeFrom1970 ? (long)(ZigbeeEpoch - DateTimeOffset.UnixEpoch).TotalSeconds : 0);
-                var local = utc + (long)_options.Time.LocalTimeZone.GetUtcOffset(Now).TotalSeconds;
-                // The first two bytes come back as they were: a number of the request in new devices, a length in old ones.
-                var payload = new ZigbeeWriter().UInt16(8).UIntBigEndian((ulong)utc, 4).UIntBigEndian((ulong)local, 4).ToArray();
-                _ = AnswerAsync(node, command.Endpoint, ValueKey.TuyaCluster, false, 0x24, payload, command.Header with { Sequence = NextSequence() });
-                break;
-            case "mcuGatewayConnectionStatus":
-                // Yes, there is a gateway with a connection. The device repeats the question until it hears that.
-                _ = AnswerAsync(node, command.Endpoint, ValueKey.TuyaCluster, false, 0x25, new ZigbeeWriter().UInt16((ushort)(command.Number("payloadSize") ?? 1)).Byte(1).ToArray(), command.Header with { Sequence = NextSequence() });
-                break;
-        }
-    }
-
-    private static object? ValueOf(TuyaDatapointValue p)
-    {
-        var number = 0L;
-        if (p.Data.Length <= 4) foreach (var b in p.Data) number = number << 8 | b;
-        return p.Type switch
-        {
-            TuyaType.Bool => p.Data.Length > 0 && p.Data[0] != 0,
-            TuyaType.Number => p.Data.Length == 4 ? (long)(int)number : number,
-            TuyaType.Enum or TuyaType.Bitmap => number,
-            TuyaType.Text => System.Text.Encoding.UTF8.GetString(p.Data).TrimEnd('\0'),
-            _ => p.Data,
-        };
-    }
-
-    private int _tuyaSequence;
-
-    /// <summary>Sets a data point of a Tuya device.</summary>
-    /// <param name="node">The device.</param>
-    /// <param name="datapoint">Its number.</param>
-    /// <param name="type">Its type.</param>
-    /// <param name="value">The value.</param>
-    /// <param name="cancellationToken">Stops waiting.</param>
-    public async Task<Result> SetDatapointAsync(ZigbeeNode node, byte datapoint, TuyaType type, object value, CancellationToken cancellationToken = default)
-    {
-        ArgumentNullException.ThrowIfNull(node);
-        ArgumentNullException.ThrowIfNull(value);
-        byte[] data;
-        try
-        {
-            data = type switch
-            {
-                TuyaType.Bool => [Convert.ToBoolean(value, CultureInfo.InvariantCulture) ? (byte)1 : (byte)0],
-                TuyaType.Number => new ZigbeeWriter().UIntBigEndian((ulong)Convert.ToInt64(value, CultureInfo.InvariantCulture), 4).ToArray(),
-                TuyaType.Enum => [Convert.ToByte(value, CultureInfo.InvariantCulture)],
-                TuyaType.Bitmap => Convert.ToInt64(value, CultureInfo.InvariantCulture) is var bits && bits > 0xFFFF ? new ZigbeeWriter().UIntBigEndian((ulong)bits, 4).ToArray() : bits > 0xFF ? new ZigbeeWriter().UIntBigEndian((ulong)bits, 2).ToArray() : [(byte)bits],
-                TuyaType.Text => System.Text.Encoding.UTF8.GetBytes((string)value),
-                _ => (byte[])value,
-            };
-        }
-        catch (Exception ex) when (ex is InvalidCastException or FormatException or OverflowException) { return Error.Validation(DomoticsErrors.Invalid, $"\"{value}\" does not fit data point {datapoint}."); }
-        var endpoint = node.EndpointWith(ValueKey.TuyaCluster)?.Id ?? 1;
-        // What was sent for this data point before does not matter any more.
-        var payload = new Dictionary<string, object?> { ["seq"] = Interlocked.Increment(ref _tuyaSequence) & 0xFFFF, ["dpValues"] = new[] { new TuyaDatapointValue(datapoint, type, data) } };
-        var command = ZclClusters.ManuSpecificTuya.Command("dataRequest");
-        var sent = await RequestAsync(node, endpoint, ValueKey.TuyaCluster, false, command.Id, ZclCodec.WriteCommand(command, payload), null, new ZigbeeSendOptions { NoAnswer = true }, $"dp:{datapoint}", cancellationToken).ConfigureAwait(false);
-        if (sent.IsFailure) return sent.Error!;
-        Store(node, [(ValueKey.Tuya(datapoint, endpoint), type switch { TuyaType.Bool => data[0] != 0, TuyaType.Number or TuyaType.Enum or TuyaType.Bitmap => Convert.ToInt64(value, CultureInfo.InvariantCulture), _ => value })], false);
-        return Result.Success();
-    }
-
-    /// <summary>Asks a Tuya device to tell all of its data points.</summary>
-    public async Task<Result> QueryDatapointsAsync(ZigbeeNode node, CancellationToken cancellationToken = default)
-    {
-        ArgumentNullException.ThrowIfNull(node);
-        var r = await CommandAsync(node, node.EndpointWith(ValueKey.TuyaCluster)?.Id ?? 1, ValueKey.TuyaCluster, ZclClusters.ManuSpecificTuya.Command("dataQuery"), null, new ZigbeeSendOptions { NoAnswer = true }, cancellationToken).ConfigureAwait(false);
-        return r.IsFailure ? r.Error! : Result.Success();
     }
 }

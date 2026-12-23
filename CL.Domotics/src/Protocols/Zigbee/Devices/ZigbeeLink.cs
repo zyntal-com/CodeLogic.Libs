@@ -18,8 +18,7 @@ public sealed class ZigbeeLink : DeviceLink
         Attach(device);
         ((DeviceSection)Part).Attach(device); // the standard one is not known to the device
         Part.Attach(this);
-        node.OwnClusters = Part.Clusters.GroupBy(c => c.Id).ToDictionary(g => g.Key, g => g.Aggregate(ZclClusters.Get(g.Key), (all, more) => all.With(more)));
-        node.TuyaTimeFrom1970 = Part.Quirks.TimeFrom1970;
+        node.OwnClusters = driver.ManufacturersOf(node).SelectMany(m => m.Clusters).Concat(Part.Clusters).GroupBy(c => c.Id).ToDictionary(g => g.Key, g => g.Aggregate(ZclClusters.Get(g.Key), (all, more) => all.With(more)));
     }
 
     /// <summary>The driver.</summary>
@@ -85,6 +84,12 @@ public sealed class ZigbeeLink : DeviceLink
                     var r = await Driver.CommandAsync(Node, e.Id, ZigbeeStandard.Identify, ZclClusters.GenIdentify.Command("identify"), new Dictionary<string, object?> { ["identifytime"] = 5 }, null, ct).ConfigureAwait(false);
                     return r.IsFailure ? r.Error! : Result.Success();
                 }, "It blinks or makes a sound for a few seconds.");
+            if (Node.EndpointWith(ZigbeeStandard.Identify) is { } lamp && Capabilities.OfType<IDimmer>().Any() && !Node.IsSleeping)
+                yield return new DeviceFunction("effect", "Play an effect", async (a, ct) =>
+                {
+                    var r = await Driver.CommandAsync(Node, lamp.Id, ZigbeeStandard.Identify, ZclClusters.GenIdentify.Command("triggerEffect"), new Dictionary<string, object?> { ["effectid"] = a.Whole("effect"), ["effectvariant"] = 0 }, null, ct).ConfigureAwait(false);
+                    return r.IsFailure ? r.Error! : new DeviceFunctionResult("It plays the effect.");
+                }, new FunctionArgument("effect", ArgumentKind.Number, "Effect") { Options = new Dictionary<long, string> { [0] = "Blink once", [1] = "Breathe", [2] = "Okay", [11] = "Change of channel", [254] = "Finish the effect", [255] = "Stop the effect" } });
         }
     }
 
@@ -155,12 +160,7 @@ public sealed class ZigbeeLink : DeviceLink
             return notThere is null;
         }
 
-        if (Node.EndpointWith(ValueKey.TuyaCluster) is not null || Node.Product.Manufacturer?.StartsWith("_T", StringComparison.Ordinal) == true)
-        {
-            // Without this question, exactly like Tuya's own gateway asks it, some devices only do half of what they can.
-            var asked = await Driver.ReadAsync(Node, Node.Endpoints[0].Id, 0x0000, [0x0004, 0x0000, 0x0001, 0x0005, 0x0007, 0xFFFE], ZigbeeSendOptions.Now, ct).ConfigureAwait(false);
-            if (!Go(asked.Error)) return notThere!;
-        }
+        foreach (var m in Driver.ManufacturersOf(Node).ToList()) if (!Go((await m.ConfigureAsync(Driver, Node, ct).ConfigureAwait(false)).Error)) return notThere!;
 
         var quirks = Part.Quirks;
         foreach (var e in Node.Endpoints.Where(e => !quirks.IgnoredEndpoints.Contains(e.Id)).ToList())
@@ -181,12 +181,15 @@ public sealed class ZigbeeLink : DeviceLink
         foreach (var group in Part.Reports.Select(r => (Report: r, Key: r.Source.KeyOf(Node))).Where(r => r.Key is not null).GroupBy(r => (r.Key!.Value.Endpoint, r.Report.Source.Cluster, r.Report.Source.Manufacturer)).ToList())
             if (!await ReportAsync(group.Key.Endpoint, group.Key.Cluster, [.. group.Select(r => new ReportingRecord(r.Report.Source.Id, r.Report.Source.Type, r.Report.MinSeconds, r.Report.MaxSeconds, r.Report.Change))], group.Key.Manufacturer).ConfigureAwait(false)) return notThere!;
 
+        foreach (var s in Part.Parts<ZigbeeSetup>().Where(s => s.Source.KeyOf(Node) is not null).ToList())
+            if (!Go((await Driver.WriteAsync(Node, s.Source.KeyOf(Node)!.Value.Endpoint, s.Source.Cluster, [new(s.Source.Id, s.Source.Type, s.Value)], new ZigbeeSendOptions { OnlyNow = true, Manufacturer = s.Source.Manufacturer }, ct).ConfigureAwait(false)).Error)) return notThere!;
+
         // What only this product has: its settings, and what it measures.
         var addresses = Device.Settings.Known.Where(s => !s.IsWriteOnly).Select(s => s.Address).Concat(Part.Parts<ZigbeeReading>().Select(r => r.Source)).Concat(Part.Parts<ZigbeeDetection>().Select(d => d.Source)).OfType<ZigbeeAttribute>()
             .Where(a => a.KeyOf(Node) is not null).GroupBy(a => (a.KeyOf(Node)!.Value.Endpoint, a.Cluster, a.Manufacturer)).ToList();
         foreach (var group in addresses)
             if (!Go((await Driver.ReadAsync(Node, group.Key.Endpoint, group.Key.Cluster, [.. group.Select(a => a.Id).Distinct()], new ZigbeeSendOptions { OnlyNow = true, Manufacturer = group.Key.Manufacturer }, ct).ConfigureAwait(false)).Error)) return notThere!;
-        if (Node.EndpointWith(ValueKey.TuyaCluster) is not null && !Go((await Driver.QueryDatapointsAsync(Node, ct).ConfigureAwait(false)).Error)) return notThere!;
+        foreach (var m in Driver.ManufacturersOf(Node).ToList()) if (!Go((await m.RefreshAsync(Driver, Node, ct).ConfigureAwait(false)).Error)) return notThere!;
 
         try { await Part.ConfigureAsync(ct).ConfigureAwait(false); }
         catch (Exception ex) when (ex is not OperationCanceledException and not OutOfMemoryException) { return Error.Internal(DomoticsErrors.DeviceFailed, $"{Device.Info.FullName}: {ex.Message}"); }
@@ -201,7 +204,6 @@ public sealed class ZigbeeLink : DeviceLink
     /// <summary>Reads again how it is: what changes, but not its settings.</summary>
     internal async Task<Result> RefreshStatesAsync(CancellationToken ct)
     {
-        Error? problem = null;
         foreach (var e in Node.Endpoints.Where(e => !Part.Quirks.IgnoredEndpoints.Contains(e.Id)).ToList())
             foreach (var cluster in e.Inputs.Where(c => !Part.Quirks.IgnoredClusters.Contains(c)))
             {
@@ -215,7 +217,7 @@ public sealed class ZigbeeLink : DeviceLink
             var read = await Driver.ReadAsync(Node, group.Key.Endpoint, group.Key.Cluster, [.. group.Select(a => a.Id).Distinct()], new ZigbeeSendOptions { Manufacturer = group.Key.Manufacturer }, ct).ConfigureAwait(false);
             if (read.IsFailure && read.Error!.Code != DomoticsErrors.NotSupported) return read.Error!;
         }
-        if (Node.EndpointWith(ValueKey.TuyaCluster) is not null) problem = (await Driver.QueryDatapointsAsync(Node, ct).ConfigureAwait(false)).Error;
-        return problem is null ? Result.Success() : problem;
+        foreach (var m in Driver.ManufacturersOf(Node).ToList()) if (await m.RefreshAsync(Driver, Node, ct).ConfigureAwait(false) is { IsFailure: true } r) return r;
+        return Result.Success();
     }
 }

@@ -1,6 +1,7 @@
 using System.Globalization;
 using CL.Domotics.Guides;
 using CL.Domotics.Protocols.Zigbee.Adapters;
+using CL.Domotics.Protocols.Zigbee.Devices;
 using CL.Domotics.Protocols.Zigbee.Library;
 using CL.Domotics.Transport;
 using CodeLogic.Core.Configuration;
@@ -14,6 +15,9 @@ public sealed class ZigbeeSupport : IProtocol
 {
     /// <summary>What a stick is called that no catalogue knows.</summary>
     public const string GenericName = "Generic Zigbee USB stick";
+
+    /// <summary>What manufacturers do in ways of their own. The package CodeLogic.Domotics.Devices adds its own with <c>UseDevices()</c>. Add others before the start.</summary>
+    public List<ZigbeeManufacturer> Manufacturers { get; } = [];
 
     // Others in tests.
     internal Func<NetworkConfig, IByteTransport>? Transport { get; set; }
@@ -39,7 +43,7 @@ public sealed class ZigbeeSupport : IProtocol
     {
         ArgumentNullException.ThrowIfNull(config);
         ArgumentNullException.ThrowIfNull(setup);
-        return new ZigbeeNetwork(config, setup) { TransportFactory = Transport };
+        return new ZigbeeNetwork(config, setup) { TransportFactory = Transport, Manufacturers = [.. Manufacturers] };
     }
 
     /// <inheritdoc/>

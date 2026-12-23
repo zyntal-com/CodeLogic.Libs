@@ -13,29 +13,6 @@ public sealed record ZclElement(ZclType Type, object? Value);
 /// <param name="Values">The values.</param>
 public sealed record ZclList(ZclType Type, IReadOnlyList<object?> Values);
 
-/// <summary>One of the data points in which a Tuya device says and takes everything.</summary>
-/// <param name="Id">Its number.</param>
-/// <param name="Type">Its type.</param>
-/// <param name="Data">Its bytes, the highest first.</param>
-public sealed record TuyaDatapointValue(byte Id, TuyaType Type, byte[] Data);
-
-/// <summary>The types of <see cref="TuyaDatapointValue"/>.</summary>
-public enum TuyaType : byte
-{
-    /// <summary>Bytes.</summary>
-    Raw = 0,
-    /// <summary>Yes or no.</summary>
-    Bool = 1,
-    /// <summary>A number of four bytes, with a sign.</summary>
-    Number = 2,
-    /// <summary>Text.</summary>
-    Text = 3,
-    /// <summary>One of several, as a number of one byte.</summary>
-    Enum = 4,
-    /// <summary>Bits.</summary>
-    Bitmap = 5,
-}
-
 /// <summary>
 /// Reads and writes the values of the Zigbee Cluster Library. In .NET they are: <see langword="bool"/>, <see langword="long"/> for all whole numbers
 /// (<see langword="ulong"/> for unsigned ones of eight bytes), <see langword="double"/>, <see langword="string"/>, <see langword="byte"/>[], <see cref="IeeeAddress"/>,
@@ -98,8 +75,6 @@ public static class ZclCodec
             case ZclType.IeeeAddress: return reader.ReadIeee();
             case ZclType.SecurityKey: return reader.ReadBytes(16);
             case ZclType.Rest: return reader.ReadRest();
-            case ZclType.TuyaDatapoints: return ReadDatapoints(reader);
-            case ZclType.XiaomiStruct: return ReadXiaomi(reader);
             case ZclType.UInt24BigEndian: return (long)reader.ReadUIntBigEndian(3);
             default: throw new ZigbeeFormatException($"A value of the type {type} cannot be read.");
         }
@@ -165,9 +140,6 @@ public static class ZclCodec
                     writer.Bytes(key);
                     return;
                 case ZclType.Rest: writer.Bytes(Bytes(value!)); return;
-                case ZclType.TuyaDatapoints:
-                    foreach (var d in (IEnumerable<TuyaDatapointValue>)value!) writer.Byte(d.Id).Byte((byte)d.Type).UIntBigEndian((ulong)d.Data.Length, 2).Bytes(d.Data);
-                    return;
                 case ZclType.UInt24BigEndian: writer.UIntBigEndian(Whole(type, 3, value!), 3); return;
                 case ZclType.UInt8List or ZclType.UInt16List or ZclType.UInt24List or ZclType.UInt32List:
                     foreach (var n in (System.Collections.IEnumerable)value!) writer.UInt(Whole(type, type - ZclType.UInt8List + 1, n!), type - ZclType.UInt8List + 1);
@@ -201,34 +173,6 @@ public static class ZclCodec
             if (n < min || n > max) throw new OverflowException();
         }
         return (ulong)n;
-    }
-
-    private static List<TuyaDatapointValue> ReadDatapoints(ZigbeeReader reader)
-    {
-        List<TuyaDatapointValue> all = [];
-        // Some devices send one that is cut off at the end: the others count.
-        while (reader.Remaining >= 4)
-        {
-            var (id, type, length) = (reader.ReadByte(), (TuyaType)reader.ReadByte(), (int)reader.ReadUIntBigEndian(2));
-            if (length > reader.Remaining) break;
-            all.Add(new(id, type, reader.ReadBytes(length)));
-        }
-        return all;
-    }
-
-    // Numbers with their types, in a text: how Xiaomi devices tell about battery, temperature and more.
-    private static Dictionary<int, object?> ReadXiaomi(ZigbeeReader reader)
-    {
-        Dictionary<int, object?> all = [];
-        var length = reader.ReadByte();
-        if (length == 0xFF) return all;
-        for (var i = 0; i < length && reader.Remaining > 1; i++)
-        {
-            var index = reader.ReadByte();
-            all[index] = Read(reader, (ZclType)reader.ReadByte(), keepInvalid: true);
-        }
-        if (reader.Remaining == 1) reader.Skip(1);
-        return all;
     }
 
     // ── Commands ────────────────────────────────────────────────────────────

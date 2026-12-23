@@ -7,7 +7,7 @@ namespace CL.Domotics.Protocols.Zigbee.Devices;
 /// <remarks>The times and steps are those of zigbee-herdsman-converters, <c>lib/reporting.ts</c>.</remarks>
 internal static class ZigbeeStandard
 {
-    public const ushort Power = 0x0001, Identify = 0x0003, Scenes = 0x0005, OnOff = 0x0006, Level = 0x0008, Multistate = 0x0012, DoorLock = 0x0101, Covering = 0x0102, Thermostat = 0x0201, ThermostatUi = 0x0204,
+    public const ushort Power = 0x0001, Identify = 0x0003, Scenes = 0x0005, OnOff = 0x0006, Level = 0x0008, DoorLock = 0x0101, Covering = 0x0102, Thermostat = 0x0201, ThermostatUi = 0x0204,
         Color = 0x0300, Illuminance = 0x0400, Temperature = 0x0402, Pressure = 0x0403, Flow = 0x0404, Humidity = 0x0405, Occupancy = 0x0406, LeafWetness = 0x0407, SoilMoisture = 0x0408,
         CarbonMonoxide = 0x040C, CarbonDioxide = 0x040D, Pm25 = 0x042A, Formaldehyde = 0x042B, Zone = 0x0500, Warning = 0x0502, Metering = 0x0702, Electrical = 0x0B04;
 
@@ -24,8 +24,7 @@ internal static class ZigbeeStandard
     {
         [Power] = new([Report(0x0021, ZclType.UInt8, Hour, Longest, 2)], 0x0020),
         [OnOff] = new([Report(0x0000, ZclType.Boolean, 0, Hour)], 0x4003),
-        [Level] = new([Report(0x0000, ZclType.UInt8, 1, Hour, 1)], 0x4000),
-        [Multistate] = new([]),
+        [Level] = new([Report(0x0000, ZclType.UInt8, 1, Hour, 1)], 0x4000, 0x0010, 0x0011),
         [DoorLock] = new([Report(0x0000, ZclType.Enum8, 0, Hour)]),
         [Covering] = new([Report(0x0008, ZclType.UInt8, 1, Longest, 1)]),
         [Thermostat] = new([Report(0x0000, ZclType.Int16, 0, Hour, 10), Report(0x0012, ZclType.Int16, 0, Hour, 10), Report(0x001C, ZclType.Enum8, 10, Hour)],
@@ -70,6 +69,14 @@ internal static class ZigbeeStandard
             if (Has(Level, 0x4000)) yield return new DeviceSetting(Name("LevelAfterPowerFailure"), new ZigbeeAttribute(Level, 0x4000, ZclType.UInt8, e.Id))
             {
                 Label = Label("Brightness after a power failure"), Min = 1, Max = 254, Options = new Dictionary<long, string> { [0] = "The lowest", [255] = "As before" },
+            };
+            if (Has(Level, 0x0010)) yield return new DeviceSetting(Name("SwitchDuration"), new ZigbeeAttribute(Level, 0x0010, ZclType.UInt16, e.Id))
+            {
+                Label = Label("Time to go on and off"), Purpose = SettingPurpose.DimmingDuration, Min = 0, Max = 6000, Unit = "0.1 s",
+            };
+            if (Has(Level, 0x0011)) yield return new DeviceSetting(Name("LevelWhenTurnedOn"), new ZigbeeAttribute(Level, 0x0011, ZclType.UInt8, e.Id))
+            {
+                Label = Label("Brightness when turned on"), Min = 1, Max = 254, Options = new Dictionary<long, string> { [255] = "As before" },
             };
             if (Has(Color, 0x4010)) yield return new DeviceSetting(Name("ColorTemperatureAfterPowerFailure"), new ZigbeeAttribute(Color, 0x4010, ZclType.UInt16, e.Id))
             {

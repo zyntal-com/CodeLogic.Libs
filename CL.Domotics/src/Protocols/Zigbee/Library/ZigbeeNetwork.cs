@@ -47,6 +47,9 @@ public sealed partial class ZigbeeNetwork : Network
     /// <summary>What can be set for it.</summary>
     public ZigbeeOptions Config { get; }
 
+    /// <summary>What manufacturers do in ways of their own.</summary>
+    internal IReadOnlyList<ZigbeeManufacturer> Manufacturers { get; init; } = [];
+
     // Others in tests.
     internal Func<NetworkConfig, IByteTransport>? TransportFactory { get; set; }
     internal Func<Task<Result<(ZigbeeAdapter Adapter, AdapterInfo Info)>>>? AdapterFactory { get; set; }
@@ -135,7 +138,7 @@ public sealed partial class ZigbeeNetwork : Network
             if (opened.IsFailure) return Fail(opened.Error!);
             var (adapter, info) = opened.Value;
             // From here on the driver hears everything: a stick can tell about devices while it starts.
-            driver = new ZigbeeDriver(adapter, info, Log, DriverOptions with { ResponseTimeout = AdapterFactory is null ? TimeSpan.FromMilliseconds(Config.ResponseTimeoutMs) : DriverOptions.ResponseTimeout });
+            driver = new ZigbeeDriver(adapter, info, Log, DriverOptions with { Manufacturers = Manufacturers, ResponseTimeout = AdapterFactory is null ? TimeSpan.FromMilliseconds(Config.ResponseTimeoutMs) : DriverOptions.ResponseTimeout });
             _products = new ZigbeeProducts(Catalog);
             _links.Clear();
             Wire(driver);
@@ -441,15 +444,14 @@ public sealed partial class ZigbeeNetwork : Network
             if (!IsOurs() || IsRepeated(c)) return;
             var link = LinkOf(c.Node);
             if (link.Part.OnCommand(c)) return;
-            if (ZigbeeButtons.Read(c) is { } b) OnButton(link, b.Number, b.Action, b.Presses);
+            if ((driver.ManufacturersOf(c.Node).Select(m => m.ButtonOf(c)).FirstOrDefault(b => b is not null) ?? ZigbeeButtons.Read(c)) is var (button, action, presses)) OnButton(link, button, action, presses);
         };
         driver.Announced += n =>
         {
             if (!IsOurs() || !n.IsReady) return;
             // It lost its power, so it may be on or off now, whatever it was before.
             var link = LinkOf(n);
-            if (link.Part.Quirks.QueryWhenAnnounced) _ = driver.QueryDatapointsAsync(n, driver.Stopping);
-            else if (!n.IsSleeping) _ = link.RefreshStatesAsync(driver.Stopping);
+            if (!n.IsSleeping || driver.ManufacturersOf(n).Any(m => m.RefreshesWhenAnnounced(n))) _ = link.RefreshStatesAsync(driver.Stopping);
         };
         driver.Lost += reason =>
         {
@@ -476,7 +478,6 @@ public sealed partial class ZigbeeNetwork : Network
             var fits = s.Source is ZigbeeAttribute a ? a.Cluster == key.Cluster && a.Id == key.Id && (a.Endpoint == 0 || a.Endpoint == key.Endpoint) : s.Source.KeyOf(link.Node) == key;
             if (fits && s.Actions.TryGetValue((long)n, out var done)) return (s.Button != 0 ? s.Button : key.Endpoint, done.Action, done.Presses);
         }
-        var isOwn = link.Part.Parts<ZigbeeButtonSource>().Any();
-        return !isOwn && key is { Cluster: ZigbeeStandard.Multistate, Id: 0x0055 } && ZigbeeButtons.Usual.TryGetValue((long)n, out var usual) ? (key.Endpoint, usual.Action, usual.Presses) : null;
+        return null;
     }
 }

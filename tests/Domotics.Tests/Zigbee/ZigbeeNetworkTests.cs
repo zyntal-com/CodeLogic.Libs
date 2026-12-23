@@ -1,3 +1,4 @@
+using CL.Domotics.Devices.Tuya;
 using CL.Domotics.Protocols.Zigbee;
 using CL.Domotics.Protocols.Zigbee.Core;
 using CL.Domotics.Protocols.Zigbee.Library;
@@ -330,12 +331,12 @@ public class ZigbeeNetworkTests
         var device = await rig.AddAsync(plug);
         var node = rig.Network.Driver!.Nodes.Single();
         plug.Received.Clear();
-        (await rig.Network.Driver.SetDatapointAsync(node, 16, TuyaType.Number, 215)).ThrowIfFailure();
+        (await new TuyaDatapoint(16, TuyaType.Number).WriteAsync(rig.Network.Driver, node, 215, default)).ThrowIfFailure();
         var frame = Assert.Single(plug.Received, r => r.Cluster == 0xEF00).Frame;
         Assert.Equal((0, "10020004000000D7"), (frame.Header.Command, Convert.ToHexString(frame.Payload[2..])));
         plug.Send(1, 0xEF00, new ZclFrame(new(false, 2, 5) { FromServer = true }, Convert.FromHexString("0001" + "01010001" + "01" + "1802000400000 0FF".Replace(" ", ""))));
-        await ZigbeeRig.Until(() => node.Value(CL.Domotics.Protocols.Zigbee.Driver.ValueKey.Tuya(1))?.Value is true);
-        Assert.Equal(255L, node.Value(CL.Domotics.Protocols.Zigbee.Driver.ValueKey.Tuya(24))!.Value);
+        await ZigbeeRig.Until(() => node.Value(new CL.Domotics.Protocols.Zigbee.Driver.ValueKey(1, 0xEF00, 1))?.Value is true);
+        Assert.Equal(255L, node.Value(new CL.Domotics.Protocols.Zigbee.Driver.ValueKey(1, 0xEF00, 24))!.Value);
         // It wants to know the time.
         plug.Send(1, 0xEF00, new ZclFrame(new(false, 0x24, 6) { FromServer = true }, [0x01, 0x00]));
         await ZigbeeRig.Until(() => { lock (plug.Received) return plug.Received.Any(r => r.Cluster == 0xEF00 && r.Frame.Header is { IsGeneral: false, Command: 0x24 } && r.Frame.Payload.Length == 10); });

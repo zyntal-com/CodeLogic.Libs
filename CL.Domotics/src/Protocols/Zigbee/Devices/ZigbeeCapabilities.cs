@@ -58,7 +58,7 @@ internal static class ZigbeeCapabilities
         foreach (var g in detections.GroupBy(d => d.Endpoint).OrderBy(g => g.Key)) all.Add(new Detector(g.Key, [.. g.Select(d => d.Detection)]));
 
         // Buttons and the battery
-        var buttons = link.Device.Info.Buttons.Count > 0 ? link.Device.Info.Buttons : ZigbeeButtons.Of(node);
+        var buttons = link.Device.Info.Buttons.Count > 0 ? link.Device.Info.Buttons : link.Driver.ManufacturersOf(node).Aggregate(ZigbeeButtons.Of(node), (all, m) => m.ButtonsOf(node, all));
         if (buttons.Count > 0) all.Add(new Buttons(buttons));
         if (part.Parts<ZigbeeBattery>().FirstOrDefault() is { } battery) all.Add(new OwnBattery(node, battery));
         else if (With(S.Power).FirstOrDefault() is > 0 and var with && link.Power != PowerSource.Mains) all.Add(new Battery(node, with, quirks));
@@ -435,7 +435,7 @@ internal static class ZigbeeCapabilities
     {
         public byte Endpoint => 0;
         public DateTimeOffset? UpdatedAt => At(node, (at.Level?.Source ?? at.Low?.Source)?.KeyOf(node));
-        public int? Level => at.Level is { } l && l.Convert(l.Source.NumberOf(node)) is { } n ? (int)Math.Clamp(Math.Round(n), 0, 100) : null;
+        public int? Level => at.Level is { } l && l.Convert(l.Source.NumberOf(node)) is { } n ? at.Curve is { } curve ? n > 0 ? curve.LevelAt((int)n) : null : (int)Math.Clamp(Math.Round(n), 0, 100) : null;
         public bool? IsLow => at.Low is { } low ? DetectionOf(node, low).IsActive : null;
     }
 }

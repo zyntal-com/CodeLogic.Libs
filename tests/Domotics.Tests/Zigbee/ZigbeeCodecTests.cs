@@ -60,10 +60,10 @@ public class ZigbeeCodecTests
     [Fact]
     public void AXiaomiStructureIsRead()
     {
-        // 0xFF01: battery 3.005 V in 1, temperature in 3, and more.
-        var payload = Hex("01 FF 42 0F 01 21 BD 0B 03 28 1C 04 21 A8 13 05 21 08 00 06".Replace(" 06", ""));
-        var all = Assert.IsAssignableFrom<IReadOnlyDictionary<int, object?>>(ZclPayloads.ReadAttributes(payload, ZclGeneral.ReportAttributes, ZclClusters.GenBasic, 0x115F, out _)[0].Value);
-        Assert.Equal((3005L, 28L), (all[1], all[3]));
+        // 0xFF01: battery 3.005 V in 1, temperature in 3, and more; it says that it is a text, and is cut off at the end.
+        var xiaomi = new CL.Domotics.Devices.Xiaomi.XiaomiManufacturer();
+        var a = Assert.Single(ZclPayloads.ReadAttributes(Hex("01 FF 42 0F 01 21 BD 0B 03 28 1C 04 21 A8 13 05 21 08 00"), ZclGeneral.ReportAttributes, ZclClusters.GenBasic, 0x115F, out _, (id, type, r) => (xiaomi.ReadAttribute(0, id, type, r, out var v), v)));
+        Assert.Equal([(0xE001, 3005L), (0xE003, 28L), (0xE004, 5032L), (0xE005, 8L)], xiaomi.Unpack(1, 0, a).Select(v => ((int)v.Key.Id, (long)v.Value!)));
     }
 
     [Theory]

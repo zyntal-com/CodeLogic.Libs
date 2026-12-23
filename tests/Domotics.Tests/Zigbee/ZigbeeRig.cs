@@ -20,6 +20,7 @@ internal sealed class ZigbeeRig : IAsyncDisposable
     public List<StateChangedEvent> States { get; } = [];
     public ZigbeeNetwork Network { get; private set; } = null!;
     public IReadOnlyList<DeviceEntry> Catalog { get; init; } = [];
+    public IReadOnlyList<CL.Domotics.Protocols.Zigbee.Devices.ZigbeeManufacturer> Manufacturers { get; init; } = CL.Domotics.Devices.ZigbeeManufacturers.All;
     public Action<ZigbeeOptions>? Options { get; init; }
     public TimeSpan ResponseTimeout { get; init; } = TimeSpan.FromMilliseconds(400);
 
@@ -31,6 +32,7 @@ internal sealed class ZigbeeRig : IAsyncDisposable
         Options?.Invoke(config.Zigbee);
         Network = new ZigbeeNetwork(config, new NetworkSetup("Garden", Folder) { Log = Log, Events = Events, Catalog = () => Catalog })
         {
+            Manufacturers = Manufacturers,
             AdapterFactory = () => Task.FromResult<Result<(ZigbeeAdapter, AdapterInfo)>>((Radio, Radio.Info)), DriverOptions = new ZigbeeDriverOptions { ResponseTimeout = ResponseTimeout, PauseFactor = 0.001 },
         };
         Events.Subscribe<ButtonEvent>(e => { lock (Buttons) Buttons.Add(e); });

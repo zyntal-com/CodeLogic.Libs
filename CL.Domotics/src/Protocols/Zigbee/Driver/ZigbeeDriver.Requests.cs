@@ -32,7 +32,7 @@ public sealed partial class ZigbeeDriver
             var answer = await GeneralAsync(node, endpoint, cluster, ZclGeneral.ReadAttributes, ZclPayloads.Read(part), ZclGeneral.ReadAttributesResponse, options, cancellationToken).ConfigureAwait(false);
             if (answer.IsFailure) return answer.Error!;
             // It was stored where it came in, like a report.
-            all.AddRange(ZclPayloads.ReadAttributes(answer.Value!.Payload, ZclGeneral.ReadAttributesResponse, node.Cluster(cluster), answer.Value.Header.Manufacturer, out _));
+            all.AddRange(ZclPayloads.ReadAttributes(answer.Value!.Payload, ZclGeneral.ReadAttributesResponse, node.Cluster(cluster), answer.Value.Header.Manufacturer, out _, OwnForms(node, cluster)));
         }
         return all;
     }
@@ -115,7 +115,7 @@ public sealed partial class ZigbeeDriver
         try { payload = ZclCodec.WriteCommand(command, values ?? new Dictionary<string, object?>()); }
         catch (ArgumentException ex) { return Error.Validation(DomoticsErrors.Invalid, ex.Message); }
         // Several commands of a kind that wait for a sleeping device: only the last one counts, except where each has a target of its own.
-        var key = cluster is ValueKey.TuyaCluster or (ushort)0x0004 or (ushort)0x0005 or (ushort)0x0101 || cluster >= 0xFC00 ? $"cmd:{endpoint}:{cluster}:{command.Id}:{Convert.ToHexString(payload)}" : $"cmd:{endpoint}:{cluster}";
+        var key = options?.Replaces is { } own ? $"own:{endpoint}:{cluster}:{own}" : cluster is 0x0004 or 0x0005 or 0x0101 or >= 0xE000 ? $"cmd:{endpoint}:{cluster}:{command.Id}:{Convert.ToHexString(payload)}" : $"cmd:{endpoint}:{cluster}";
         var answer = await RequestAsync(node, endpoint, cluster, false, command.Id, payload, command.Response, options, key, cancellationToken).ConfigureAwait(false);
         if (answer.IsFailure) return answer.Error!;
         return Result<ZigbeeCommand?>.Success(answer.Value is { Header.IsGeneral: false } frame ? Decode(node, endpoint, cluster, frame) : null);

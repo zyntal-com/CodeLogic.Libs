@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using CL.Domotics.Protocols.Zigbee.Adapters;
 using CL.Domotics.Protocols.Zigbee.Core;
+using CL.Domotics.Protocols.Zigbee.Devices;
 using CL.Domotics.Protocols.Zigbee.Zcl;
 using CL.Domotics.Protocols.Zigbee.Zdo;
 using CodeLogic.Core.Logging;
@@ -16,6 +17,9 @@ public sealed record ZigbeeDriverOptions
 
     /// <summary>How long something for a sleeping device waits until that is heard. Most of them are heard at least once in an hour.</summary>
     public TimeSpan SleepTimeout { get; init; } = TimeSpan.FromHours(24);
+
+    /// <summary>What manufacturers do in ways of their own.</summary>
+    public IReadOnlyList<ZigbeeManufacturer> Manufacturers { get; init; } = [];
 
     /// <summary>The clock; another one in tests.</summary>
     public TimeProvider Time { get; init; } = TimeProvider.System;
@@ -53,6 +57,12 @@ public sealed record ZigbeeSendOptions
 
     /// <summary>The profile, or null for the usual one.</summary>
     public ushort? ProfileId { get; init; }
+
+    /// <summary>
+    /// What it is about. Of several commands about the same thing that wait for a sleeping device, only the last one is sent. Null for the usual rule: one command of
+    /// a cluster takes the place of another one.
+    /// </summary>
+    public string? Replaces { get; init; }
 }
 
 /// <summary>A command that a device sent.</summary>
@@ -108,6 +118,7 @@ public sealed partial class ZigbeeDriver : IAsyncDisposable
         ArgumentNullException.ThrowIfNull(info);
         (_adapter, Info, _log, _options) = (adapter, info, log, options ?? new());
         _radio = new SemaphoreSlim(Math.Max(1, adapter.MaxConcurrent));
+        adapter.ManufacturerCodeFor = device => _options.Manufacturers.Select(m => m.CoordinatorCodeFor(device)).FirstOrDefault(c => c is not null);
         adapter.MessageReceived += OnMessage;
         adapter.ZdoReceived += OnZdo;
         adapter.DeviceJoined += OnJoined;
@@ -132,7 +143,16 @@ public sealed partial class ZigbeeDriver : IAsyncDisposable
 
     internal ILogger Log => _log;
     internal ZigbeeDriverOptions Options => _options;
-    internal DateTimeOffset Now => _options.Time.GetUtcNow();
+
+    /// <summary>What time it is.</summary>
+    public DateTimeOffset Now => _options.Time.GetUtcNow();
+
+    /// <summary>What time it is here, as a person sees it on the wall.</summary>
+    public DateTimeOffset LocalNow => TimeZoneInfo.ConvertTime(Now, _options.Time.LocalTimeZone);
+
+    /// <summary>The manufacturers that say that a device is one of their own.</summary>
+    /// <param name="node">The device.</param>
+    internal IEnumerable<ZigbeeManufacturer> ManufacturersOf(ZigbeeNode node) => _options.Manufacturers.Where(m => m.Includes(node));
 
     /// <summary>A device by its address.</summary>
     public ZigbeeNode? Node(IeeeAddress address) => _nodes.GetValueOrDefault(address);
@@ -255,10 +275,17 @@ public sealed partial class ZigbeeDriver : IAsyncDisposable
         Raise("telling whether a device answers", () => OnlineChanged?.Invoke(node, isOnline));
     }
 
-    /// <summary>Stores a value, and tells it.</summary>
+    /// <summary>Notes values that a device told in a way of its own, or that follow from what it was told, and tells everybody about them.</summary>
     /// <param name="node">The device.</param>
     /// <param name="values">The values.</param>
     /// <param name="byDevice">Whether the device told them.</param>
+    public void Note(ZigbeeNode node, IEnumerable<(ValueKey Key, object? Value)> values, bool byDevice)
+    {
+        ArgumentNullException.ThrowIfNull(node);
+        ArgumentNullException.ThrowIfNull(values);
+        Store(node, values, byDevice);
+    }
+
     internal void Store(ZigbeeNode node, IEnumerable<(ValueKey Key, object? Value)> values, bool byDevice)
     {
         var at = Now;

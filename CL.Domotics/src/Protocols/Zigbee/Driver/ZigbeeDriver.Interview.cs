@@ -1,5 +1,5 @@
-using System.Text.RegularExpressions;
 using CL.Domotics.Protocols.Zigbee.Core;
+using CL.Domotics.Protocols.Zigbee.Devices;
 using CL.Domotics.Protocols.Zigbee.Zcl;
 using CL.Domotics.Protocols.Zigbee.Zdo;
 using CodeLogic.Core.Results;
@@ -10,8 +10,6 @@ namespace CL.Domotics.Protocols.Zigbee.Driver;
 // Ported from zigbee-herdsman "interviewInternal" and "interviewQuirks" in controller/model/device.ts.
 public sealed partial class ZigbeeDriver
 {
-    private const ushort TuyaMaker = 4619, TuyaMakerOther = 4098;
-
     // The two that say which product it is go first: some devices sleep again soon.
     private static readonly ushort[] BasicAttributes = [0x0005, 0x0004, 0x0007, 0x0000, 0x0001, 0x0002, 0x0003, 0x0006, 0x4000];
 
@@ -76,7 +74,7 @@ public sealed partial class ZigbeeDriver
         if (answer.IsFailure)
         {
             // Some never say it, and are known well enough all the same.
-            if (!IsKnownQuirk(node)) return $"It does not say what kind of device it is: {answer.Error!.Message}";
+            if (!IsAccepted(node)) return $"It does not say what kind of device it is: {answer.Error!.Message}";
         }
         else
         {
@@ -84,16 +82,14 @@ public sealed partial class ZigbeeDriver
             (node.Kind, node.ManufacturerCode, node.ListensAlways) = (descriptor.Kind, descriptor.Manufacturer, descriptor.ListensAlways);
         }
 
-        // Tuya: end devices leave again when they are asked too early, and others sleep so soon that the name must come first.
-        if (node.ManufacturerCode == TuyaMaker && node.Kind == NodeKind.EndDevice && !node.IsReady) await PauseAsync(10, ct).ConfigureAwait(false);
-        else if (node.ManufacturerCode is 0 or TuyaMakerOther && node.Product.Model is null) await ReadAsync(node, 1, Basic, [0x0005, 0x0004], ZigbeeSendOptions.Now, ct).ConfigureAwait(false);
+        foreach (var m in ManufacturersOf(node).ToList()) await m.BeforeReadingAsync(this, node, ct).ConfigureAwait(false);
 
         Step(0.15, "Its endpoints");
         answer = await ZdoAsync(node, ZdoClusters.ActiveEndpoints, ZdoMessages.About(node.NetworkAddress), ct).ConfigureAwait(false);
         if (answer.IsFailure) answer = await ZdoAsync(node, ZdoClusters.ActiveEndpoints, ZdoMessages.About(node.NetworkAddress), ct).ConfigureAwait(false);
         if (answer.IsFailure)
         {
-            if (!IsKnownQuirk(node)) return $"It does not tell its endpoints: {answer.Error!.Message}";
+            if (!IsAccepted(node)) return $"It does not tell its endpoints: {answer.Error!.Message}";
             if (node.Endpoints.Count == 0) node.Endpoints = [new ZigbeeEndpoint(1)];
         }
         else
@@ -107,7 +103,7 @@ public sealed partial class ZigbeeDriver
                 var simple = await ZdoAsync(node, ZdoClusters.SimpleDescriptor, ZdoMessages.SimpleDescriptor(node.NetworkAddress, id), ct).ConfigureAwait(false);
                 if (simple.IsFailure)
                 {
-                    if (IsNotThere(simple.Error!) && !IsKnownQuirk(node)) return $"It does not tell what endpoint {id} can do: {simple.Error!.Message}";
+                    if (IsNotThere(simple.Error!) && !IsAccepted(node)) return $"It does not tell what endpoint {id} can do: {simple.Error!.Message}";
                     endpoints.Add(node.Endpoint(id) ?? new ZigbeeEndpoint(id));
                     continue;
                 }
@@ -118,14 +114,14 @@ public sealed partial class ZigbeeDriver
         }
 
         Step(0.4, "Which product it is");
-        if (await ReadProductAsync(node, ct).ConfigureAwait(false) is { } unknown && !IsKnownQuirk(node)) return unknown;
+        if (await ReadProductAsync(node, ct).ConfigureAwait(false) is { } unknown && !IsAccepted(node)) return unknown;
         if (node.ReadAgain) node.ConfiguredFor = null;
         Raise("finding the product", () => ProductKnown?.Invoke(node));
 
         foreach (var e in node.Endpoints.Where(e => e.Inputs.Contains(IasZone)).ToList())
         {
             Step(0.55, "Connecting its sensor");
-            if (await EnrollZoneAsync(node, e.Id, ct).ConfigureAwait(false) is { } why && !IsKnownQuirk(node)) return why;
+            if (await EnrollZoneAsync(node, e.Id, ct).ConfigureAwait(false) is { } why && !IsAccepted(node)) return why;
         }
         if (node.EndpointWith(PollControl) is { } poll)
         {
@@ -200,25 +196,17 @@ public sealed partial class ZigbeeDriver
         return "Its sensor was told where to report, but does not confirm it.";
     }
 
-    // Devices that never finish the usual way, and work all the same once their name is known.
-    private static bool IsKnownQuirk(ZigbeeNode node)
+    // Devices that never finish the usual way, and work all the same once it is known what they are.
+    private bool IsAccepted(ZigbeeNode node)
     {
-        var (maker, model) = (node.Product.Manufacturer ?? "", node.Product.Model ?? "");
-        if (maker == "HOBEIAN" || (TuyaModel().IsMatch(model) && (TuyaName().IsMatch(maker)))) return Assume(null, 3);
-        if (model.StartsWith("lumi.", StringComparison.Ordinal)) return Assume("LUMI", 3);
-        if (model == "TERNCY-PP01") return Assume("TERNCY", 3);
-        if (model == "Smart Siren") return Assume("AduroSmart Eria", null);
-        return QuirkyModel().IsMatch(model) && Assume(null, 3);
-
-        bool Assume(string? name, byte? power)
-        {
-            if (node.Kind == NodeKind.Unknown) node.Kind = NodeKind.EndDevice;
-            node.Product = node.Product with { Manufacturer = node.Product.Manufacturer ?? name, PowerSource = node.Product.PowerSource ?? power };
-            return true;
-        }
+        if (ManufacturersOf(node).Select(m => m.Accept(node)).FirstOrDefault(p => p is not null) is not { } product) return false;
+        node.Product = product;
+        if (node.Kind == NodeKind.Unknown) node.Kind = NodeKind.EndDevice;
+        return true;
     }
 
-    [GeneratedRegex(@"^TS\d*$")] private static partial Regex TuyaModel();
-    [GeneratedRegex("^_TZ.*_.*$|^_TYZB01_.*$")] private static partial Regex TuyaName();
-    [GeneratedRegex("^3R.*?Z|^MULTI-MECI--EA01$|^MOT003$|^C-ZB-SEDC$|^C-ZB-SEMO$|^CS-T9C-A0-BG$|^SNZB-01$|^3011$|^ZHOT[12]01")] private static partial Regex QuirkyModel();
+    /// <summary>Waits, for <see cref="ZigbeeManufacturer.BeforeReadingAsync"/>: some devices leave again when they are asked too early.</summary>
+    /// <param name="time">How long.</param>
+    /// <param name="cancellationToken">Stops waiting.</param>
+    public Task WaitAsync(TimeSpan time, CancellationToken cancellationToken) => PauseAsync(time.TotalSeconds, cancellationToken);
 }

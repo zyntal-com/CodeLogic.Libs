@@ -29,11 +29,14 @@ function pascal(name) {
     return /^[0-9]/.test(s) || s === "" ? `_${s}` : s;
 }
 
+// "As before" is 255 or 65535 in these, though the table does not say so.
+const keepsAll = new Set(["startUpCurrentLevel", "startUpColorTemperature", "onLevel", "startUpOnOff"]);
+
 function attribute(a) {
     const bad = invalid[a.type];
     const real = bad !== undefined && (a.max === bad || a.min === bad || a.default === bad || (a.special && String(bad) in a.special));
     // "max: 0xff" only says what fits in one byte; the value still means "not known".
-    const keeps = real && !(a.max === bad && a.default !== bad && !(a.special && String(bad) in a.special) && a.type >= 32 && a.type <= 39);
+    const keeps = keepsAll.has(a.name) || real && !(a.max === bad && a.default !== bad && !(a.special && String(bad) in a.special) && a.type >= 32 && a.type <= 39);
     return `new(${hex(a.ID, 4)}, ${text(a.name)}, ${type(a.type)}${a.manufacturerCode !== undefined ? `, ${hex(a.manufacturerCode, 4)}` : ""})${keeps ? " { HasNoInvalid = true }" : ""}`;
 }
 

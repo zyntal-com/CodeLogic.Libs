@@ -277,8 +277,8 @@ public sealed partial class EmberAdapter
         else if (decision == denied) Log.Warning($"Zigbee: {address} wanted to join, but was not let in");
         else Tell(async () =>
         {
-            // Devices of Aqara (Lumi) leave again when the coordinator is not one of their own.
-            var wanted = address.Value >> 40 is 0x54EF44 or 0x04CF8C ? Lumi : SiliconLabs;
+            // Some devices leave again when the coordinator is not one of their own maker.
+            var wanted = ManufacturerCodeFor?.Invoke(address) ?? SiliconLabs;
             if (_manufacturer != wanted && await SetManufacturerAsync(wanted, _stop.Token).ConfigureAwait(false) is { IsFailure: true } failed) Log.Debug($"Zigbee: {failed.Error!.Message}");
             OnJoined(address, node);
         });

@@ -15,6 +15,9 @@ public sealed record ZigbeeReading(string State, string Label, ZigbeeAddress Sou
     /// <summary>What the number is divided by.</summary>
     public double Divisor { get; init; } = 1;
 
+    /// <summary>What is added after that.</summary>
+    public double Offset { get; init; }
+
     /// <summary>How many bits the number has when it has a sign that its type does not know of; 0 for none.</summary>
     public int SignedBits { get; init; }
 
@@ -28,7 +31,7 @@ public sealed record ZigbeeReading(string State, string Label, ZigbeeAddress Sou
     {
         if (raw is not { } n) return null;
         if (SignedBits > 0 && n >= 1L << SignedBits - 1) n -= 1L << SignedBits;
-        return Divisor == 1 ? n : Math.Round(n / Divisor, 6);
+        return Divisor == 1 ? n + Offset : Math.Round(n / Divisor + Offset, 6);
     }
 }
 
@@ -118,10 +121,19 @@ public sealed record ZigbeeLock(ZigbeeAddress Source, long Locked = 1, long Unlo
 /// <summary>A battery of a product, in places of its own.</summary>
 /// <param name="Level">Where the level is, or null.</param>
 /// <param name="Low">Where it says that it is empty, or null.</param>
-public sealed record ZigbeeBattery(ZigbeeReading? Level, ZigbeeDetection? Low = null);
+public sealed record ZigbeeBattery(ZigbeeReading? Level, ZigbeeDetection? Low = null)
+{
+    /// <summary>How the level follows from the number, when that is a voltage in millivolts.</summary>
+    public BatteryCurve? Curve { get; init; }
+}
+
+/// <summary>Something that is written once, when the device was added, so that it works the way this library expects it.</summary>
+/// <param name="Source">Where.</param>
+/// <param name="Value">What.</param>
+public sealed record ZigbeeSetup(ZigbeeAttribute Source, object Value);
 
 /// <summary>An attribute that says which button was used, and how.</summary>
-/// <param name="Source">The attribute, on any endpoint: the endpoint is the number of the button. Or a data point.</param>
+/// <param name="Source">The attribute, on any endpoint: the endpoint is the number of the button. Or another place.</param>
 /// <param name="Actions">What the numbers mean.</param>
 /// <param name="Button">The number of the button, or 0 for the endpoint.</param>
 public sealed record ZigbeeButtonSource(ZigbeeAddress Source, IReadOnlyDictionary<long, (ButtonAction Action, int Presses)> Actions, int Button = 0);
@@ -156,12 +168,6 @@ public sealed record ZigbeeQuirks
     /// <summary>The names of the modes of its thermostat, when it has others than it says.</summary>
     public IReadOnlyDictionary<long, string>? ThermostatModes { get; init; }
 
-    /// <summary>Whether its clock counts from 1970. Only some devices of Tuya do.</summary>
-    public bool TimeFrom1970 { get; init; }
-
-    /// <summary>Whether a Tuya device has to be asked for its values after it was switched on.</summary>
-    public bool QueryWhenAnnounced { get; init; }
-
     /// <summary>Whether it does not answer to commands, so that nobody waits for that.</summary>
     public bool NoAnswers { get; init; }
 }
@@ -173,6 +179,9 @@ public sealed record BatteryCurve(int Empty, int Full)
 {
     /// <summary>A button cell of 3 V, whose voltage stays high for a long time and then falls fast.</summary>
     public static BatteryCurve ButtonCell { get; } = new(2100, 3000) { Points = [(2100, 0), (2440, 6), (2740, 18), (2900, 42), (3000, 100)] };
+
+    /// <summary>A lithium cell of 3 V in devices that go on working with little voltage.</summary>
+    public static BatteryCurve LowVoltageCell { get; } = new(1575, 2740) { Points = [(1575, 0), (1700, 17), (1850, 35), (2000, 50), (2200, 67), (2450, 84), (2740, 100)] };
 
     /// <summary>Points between which the level goes in a straight line, or empty for one line from empty to full.</summary>
     public IReadOnlyList<(int Millivolts, int Percent)> Points { get; init; } = [];
@@ -225,7 +234,11 @@ public class ZigbeePart : ProtocolPart
     /// <summary>The driver.</summary>
     protected ZigbeeDriver Driver => Link.Driver;
 
-    internal void Attach(ZigbeeLink link) => _link = link;
+    internal void Attach(ZigbeeLink link)
+    {
+        _link = link;
+        link.Node.Part = this;
+    }
 
     internal IReadOnlyList<ZclCluster> Clusters => _clusters;
     internal IReadOnlyList<ZigbeeReport> Reports => _reports;
@@ -263,6 +276,9 @@ public class ZigbeePart : ProtocolPart
 
     /// <summary>Lets the device report an attribute by itself.</summary>
     protected void Add(ZigbeeReport report) => _reports.Add(report);
+
+    /// <summary>Writes something once, when the device was added.</summary>
+    protected void Add(ZigbeeSetup setup) => _parts.Add(setup);
 
     /// <summary>Called when it was set up after it joined, for what else has to be done, e.g. a value that switches it to the usual way of working.</summary>
     /// <param name="cancellationToken">Stops it.</param>

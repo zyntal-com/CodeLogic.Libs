@@ -61,7 +61,7 @@ public sealed class ZigbeeReader(ReadOnlyMemory<byte> data)
         return (long)(ReadUInt(size) << shift) >> shift;
     }
 
-    /// <summary>A number of 2 to 8 bytes with its highest byte first, as Tuya sends them.</summary>
+    /// <summary>A number of 2 to 8 bytes with its highest byte first, as some manufacturers send them.</summary>
     /// <param name="size">How many bytes.</param>
     public ulong ReadUIntBigEndian(int size)
     {
