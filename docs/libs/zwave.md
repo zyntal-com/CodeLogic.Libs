@@ -708,6 +708,52 @@ zwave.Devices.Add(new DeviceDefinition("My switch", [new DeviceMatch(0x0123, 0x0
 
 Get a node's handler with `node.Device` or `node.GetDevice<T>()`.
 
+### Libraries for one manufacturer
+
+CL.ZWave has nothing in it that belongs to one manufacturer. What a manufacturer adds goes into a library of its own, with
+device handlers. `GetDefinition` says how a command class works on that device; null means the standard way:
+
+| The device has | The handler returns |
+|---|---|
+| more commands in a standard class | `BinarySwitchCc.Definition.WithCommands(...)` |
+| another way to set, read or interview it | `BinarySwitchCc.Definition with { SetValue = ... }` |
+| data behind Manufacturer Proprietary | `ManufacturerProprietaryCc.Definition.WithCommands(...)`, with the parser under 0 |
+| a command class of its own | a new `CcDefinition` |
+
+```csharp
+public sealed class AcmeBlind : DeviceHandler
+{
+    private static readonly CcDefinition Switch = BinarySwitchCc.Definition.WithCommands(new Dictionary<byte, CcParser>
+    {
+        [0x12] = (frame, _) => new TiltReport(frame.Reader().ReadByte()),   // your own CommandClass, with GetValues()
+    }) with
+    {
+        SetValue = (id, value, options) => id.Property == "tilt"
+            ? new RawCommand(CommandClasses.BinarySwitch, 0x10, new[] { (byte)Cch.ToInt(value) })
+            : BinarySwitchCc.Definition.SetValue!(id, value, options),
+    };
+
+    public override CcDefinition? GetDefinition(CommandClasses cc) => cc == CommandClasses.BinarySwitch ? Switch : null;
+}
+```
+
+- **Values** from these commands work like all others: `SetValueAsync`, polling, groups, events and the network cache.
+- **Only that device** is changed. Until its manufacturer and product are known, the standard version is used.
+- **Locked:** security, Supervision, Multi Channel and the other wrapper classes. Commands to a secure node stay encrypted.
+- **Errors** in the library are logged and do not stop the driver.
+- **Together with a device file:** a node has one handler, and code comes before files. To add code to a device file, write a
+  [feature](#features); it has `GetDefinition` too.
+- **Without a library:** `RawCommand` sends any command to any device, and can wait for an answer:
+
+```csharp
+var answer = await driver.SendCommandAsync(new RawCommand(CommandClasses.BinarySwitch, 0x11, reportCommand: 0x12) { NodeId = 5 });
+```
+
+`tests/ZWave.TestDevice` is a complete example for a device that does not exist.
+
+**Firmware files** in a manufacturer's own format are added with `FirmwareFile.Register`. `CL.ZWave.Aeotec` does this for Aeotec's
+updaters; it is not published as a package yet.
+
 ## What is not included
 
 - **No built-in device database:** the library ships no device files. The `CL.ZWave/devices` collection covers a few

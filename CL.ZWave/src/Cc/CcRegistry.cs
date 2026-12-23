@@ -41,6 +41,16 @@ public sealed record CcDefinition(CommandClasses CommandClass, byte ImplementedV
 
     /// <summary>Maps a Basic CC value onto this CC (zwave-js <c>setMappedBasicValue</c>), for actuator CCs.</summary>
     public Func<byte, int, IEnumerable<ValueUpdate>>? MapBasicValue { get; init; }
+
+    /// <summary>A copy with more commands, or other parsers for the ones it has. For devices that add commands to a class.</summary>
+    /// <param name="commands">Parsers per command byte.</param>
+    public CcDefinition WithCommands(IReadOnlyDictionary<byte, CcParser> commands)
+    {
+        ArgumentNullException.ThrowIfNull(commands);
+        var all = new Dictionary<byte, CcParser>(Commands);
+        foreach (var (command, parser) in commands) all[command] = parser;
+        return this with { Commands = all };
+    }
 }
 
 /// <summary>Builds the command for setting a value.</summary>
@@ -86,6 +96,26 @@ public static partial class CcRegistry
 
     /// <summary>The definition of a CC, or null.</summary>
     public static CcDefinition? Get(CommandClasses cc) => Table.Value.GetValueOrDefault(cc);
+
+    // Security, wrappers and the protocol itself: a device cannot change these.
+    private static readonly HashSet<CommandClasses> Locked =
+    [
+        CommandClasses.Security, CommandClasses.Security2, CommandClasses.TransportService, CommandClasses.Supervision,
+        CommandClasses.MultiChannel, CommandClasses.MultiCommand, CommandClasses.CRC16Encapsulation, CommandClasses.NoOperation,
+        CommandClasses.ZWaveProtocol, CommandClasses.ZWaveLongRange,
+    ];
+
+    /// <summary>
+    /// Whether devices can have their own definition of the CC. Not for security, encapsulation and protocol classes.
+    /// </summary>
+    public static bool CanBeOverridden(CommandClasses cc) => !Locked.Contains(cc);
+
+    /// <summary>The definition of a CC for one node: its device's own (<see cref="CcContext.GetDefinition"/>), else the standard one, or null.</summary>
+    /// <param name="cc">The CC.</param>
+    /// <param name="nodeId">The node.</param>
+    /// <param name="context">Knows the devices.</param>
+    public static CcDefinition? Get(CommandClasses cc, ushort nodeId, CcContext context) =>
+        (CanBeOverridden(cc) ? context.GetDefinition(nodeId, cc) : null) ?? Get(cc);
 
     /// <summary>Whether the CC is implemented.</summary>
     public static bool IsImplemented(CommandClasses cc) => Table.Value.ContainsKey(cc);
@@ -142,7 +172,7 @@ public static partial class CcRegistry
     public static CommandClass Parse(CcFrame frame, CcContext context)
     {
         CommandClass cc;
-        var def = Get(frame.CommandClass);
+        var def = Get(frame.CommandClass, frame.NodeId, context);
         if (def is null || !def.Commands.TryGetValue(frame.Command, out var parser))
         {
             cc = new UnknownCommand(frame);

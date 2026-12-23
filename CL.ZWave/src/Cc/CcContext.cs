@@ -37,6 +37,12 @@ public sealed class CcContext
     /// <summary>Marks a class as granted or not for a node. Set by the driver.</summary>
     public Action<ushort, SecurityClass, bool> SetSecurityClass { get; set; } = (_, _, _) => { };
 
+    /// <summary>
+    /// A node's own definition of a CC, from its device handler; null for the standard one. Set by the driver. Use
+    /// <see cref="CcRegistry.Get(CommandClasses, ushort, CcContext)"/> to look one up.
+    /// </summary>
+    public Func<ushort, CommandClasses, CcDefinition?> GetDefinition { get; set; } = (_, _) => null;
+
     /// <summary>The S2 manager for a node: the Long Range one when the node or the controller itself has an ID above 255.</summary>
     public SecurityManager2? SecurityManager2For(ushort nodeId) =>
         NodeIds.IsLongRange(nodeId) || NodeIds.IsLongRange(OwnNodeId) ? SecurityManagerLongRange : SecurityManager2;

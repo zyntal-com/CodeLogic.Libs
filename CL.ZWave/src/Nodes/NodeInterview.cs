@@ -236,7 +236,7 @@ public sealed class NodeInterview(ZWaveDriver driver)
     private static void AssumeVersions(ZWaveNode node, byte endpoint)
     {
         foreach (var cc in node.CommandClasses.Where(c => c.Key.Endpoint == endpoint && c.Value.Version == 0).Select(c => c.Key.Cc).ToList())
-            node.UpdateCc(cc, s => s with { Version = CcRegistry.ImplementedVersion(cc) }, endpoint);
+            node.UpdateCc(cc, s => s with { Version = node.DefinitionOf(cc)?.ImplementedVersion ?? 0 }, endpoint);
     }
 
     /// <summary>
@@ -267,14 +267,14 @@ public sealed class NodeInterview(ZWaveDriver driver)
     public static IReadOnlyList<CommandClasses> Order(ZWaveNode node, byte endpoint)
     {
         var candidates = node.SupportedCcs(endpoint)
-            .Where(c => !NotGeneric.Contains(c) && CcRegistry.Get(c)?.Interviewer is not null)
+            .Where(c => !NotGeneric.Contains(c) && node.DefinitionOf(c)?.Interviewer is not null)
             .ToHashSet();
         var ordered = new List<CommandClasses>();
         var visiting = new HashSet<CommandClasses>();
         void Visit(CommandClasses cc)
         {
             if (ordered.Contains(cc) || !visiting.Add(cc)) return; // already placed, or a cycle: break it
-            foreach (var dep in CcRegistry.Get(cc)!.Interviewer!.DependsOn.Where(candidates.Contains)) Visit(dep);
+            foreach (var dep in node.DefinitionOf(cc)!.Interviewer!.DependsOn.Where(candidates.Contains)) Visit(dep);
             ordered.Add(cc);
         }
         foreach (var cc in candidates.OrderBy(c => (ushort)c)) Visit(cc);
@@ -283,7 +283,7 @@ public sealed class NodeInterview(ZWaveDriver driver)
 
     private async Task InterviewCcAsync(ZWaveNode node, byte endpoint, CommandClasses cc, CancellationToken ct)
     {
-        var interviewer = CcRegistry.Get(cc)?.Interviewer;
+        var interviewer = node.DefinitionOf(cc)?.Interviewer;
         if (interviewer is null) return;
         if (driver.RunDeviceHook(node, d => d.SkipInterview(cc, endpoint)))
         {
@@ -411,7 +411,7 @@ internal sealed class NodeInterviewContext(ZWaveDriver driver, ZWaveNode node, b
 
     public byte VersionOf(CommandClasses other)
     {
-        var implemented = CcRegistry.ImplementedVersion(other);
+        var implemented = node.DefinitionOf(other)?.ImplementedVersion ?? 0;
         var v = node.GetVersion(other, endpoint);
         if (v == 0) v = 1;
         return implemented == 0 ? v : Math.Min(v, implemented);

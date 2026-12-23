@@ -11,8 +11,6 @@ namespace CL.ZWave.Core;
 /// <remarks>zwave-js <c>FirmwareFileFormat</c> (core/src/util/_Types.ts).</remarks>
 public enum FirmwareFileFormat
 {
-    /// <summary>A Windows executable (.exe or .ex_) with Aeotec's updater, the image appended at the end.</summary>
-    Aeotec,
     /// <summary>.otz: by convention Intel HEX, sometimes raw binary.</summary>
     Otz,
     /// <summary>.ota: by convention Intel HEX, sometimes raw binary.</summary>
@@ -34,6 +32,28 @@ public enum FirmwareFileFormat
 /// <param name="FirmwareId">The firmware ID to send; null uses the node's current ID of that target.</param>
 public sealed record FirmwareImage(ReadOnlyMemory<byte> Data, byte? FirmwareTarget = null, ushort? FirmwareId = null);
 
+/// <summary>
+/// A firmware file format of a manufacturer. Add it with <see cref="FirmwareFile.Register"/>.
+/// </summary>
+public interface IFirmwareFileFormat
+{
+    /// <summary>A unique name.</summary>
+    string Name { get; }
+
+    /// <summary>File extensions with a dot, such as ".exe". They are only used to find the firmware in a ZIP archive.</summary>
+    IReadOnlyList<string> Extensions { get; }
+
+    /// <summary>Whether a file has this format.</summary>
+    /// <param name="fileName">The file name.</param>
+    /// <param name="rawData">The contents.</param>
+    bool Matches(string fileName, ReadOnlyMemory<byte> rawData);
+
+    /// <summary>Reads the image. Return a failure with <see cref="ZWaveErrors.FirmwareFileInvalid"/> for a damaged file.</summary>
+    /// <param name="fileName">The file name.</param>
+    /// <param name="rawData">The contents.</param>
+    Result<FirmwareImage> Extract(string fileName, ReadOnlyMemory<byte> rawData);
+}
+
 /// <summary>Reads firmware update files: format detection, ZIP archives and image extraction.</summary>
 /// <remarks>
 /// Ported from zwave-js <c>core/src/util/firmware.ts</c> (<c>guessFirmwareFileFormat</c>, <c>tryUnzipFirmwareFile</c>,
@@ -46,18 +66,24 @@ public static partial class FirmwareFile
     public const int MaxFirmwareSize = 10 * 1024 * 1024;
 
     private const uint GeckoMagic = 0xEB17A603;
-    private static ReadOnlySpan<byte> AeotecMarker => "Zensys.ZWave"u8;
     private static ReadOnlySpan<byte> HecMarker => "HSENC2"u8;
-    private static ReadOnlySpan<byte> AeotecCrcMarker => "ImageCalcCrc16"u8;
 
-    [GeneratedRegex(@"\.(hex|exe|ex_|ota|otz|hec|gbl|bin)$", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"\.(hex|ota|otz|hec|gbl|bin)$", RegexOptions.CultureInvariant)]
     private static partial Regex FirmwareExtension();
 
-    [GeneratedRegex(@"^[a-zA-Z0-9_ -]+$", RegexOptions.CultureInvariant)]
-    private static partial Regex AeotecName();
+    private static readonly Lock Gate = new();
+    private static IReadOnlyList<IFirmwareFileFormat> _custom = [];
 
-    [GeneratedRegex(@"__TargetMcu(\d)__", RegexOptions.CultureInvariant)]
-    private static partial Regex AeotecMcuTarget();
+    /// <summary>
+    /// Adds a file format, or replaces the one with the same name. <see cref="Load"/> asks these before the built-in formats, also
+    /// for files inside a ZIP archive.
+    /// </summary>
+    /// <param name="format">The format.</param>
+    public static void Register(IFirmwareFileFormat format)
+    {
+        ArgumentNullException.ThrowIfNull(format);
+        lock (Gate) _custom = [.. _custom.Where(f => f.Name != format.Name), format];
+    }
 
     /// <summary>Guesses the format from the file name and contents (zwave-js <c>guessFirmwareFileFormat</c>).</summary>
     public static Result<FirmwareFileFormat> GuessFormat(string fileName, ReadOnlySpan<byte> rawData)
@@ -65,8 +91,6 @@ public static partial class FirmwareFile
         ArgumentNullException.ThrowIfNull(fileName);
         var name = fileName.ToLowerInvariant();
         if (name.EndsWith(".bin", StringComparison.Ordinal)) return FirmwareFileFormat.Bin;
-        if ((name.EndsWith(".exe", StringComparison.Ordinal) || name.EndsWith(".ex_", StringComparison.Ordinal)) && rawData.IndexOf(AeotecMarker) >= 0)
-            return FirmwareFileFormat.Aeotec;
         if (name.EndsWith(".hex", StringComparison.Ordinal)) return FirmwareFileFormat.Hex;
         if (name.EndsWith(".ota", StringComparison.Ordinal)) return FirmwareFileFormat.Ota;
         if (name.EndsWith(".otz", StringComparison.Ordinal)) return FirmwareFileFormat.Otz;
@@ -83,11 +107,22 @@ public static partial class FirmwareFile
     public static (string FileName, FirmwareFileFormat Format, byte[] RawData)? TryUnzip(byte[] zipData)
     {
         ArgumentNullException.ThrowIfNull(zipData);
+        if (Unzip(zipData) is not { } file) return null;
+        var format = GuessFormat(file.FileName, file.RawData);
+        return format.IsSuccess ? (file.FileName, format.Value, file.RawData) : null;
+    }
+
+    private static bool IsFirmware(string name) =>
+        FirmwareExtension().IsMatch(name) || _custom.Any(f => f.Extensions.Any(e => name.EndsWith(e, StringComparison.OrdinalIgnoreCase)));
+
+    // The single firmware file of a ZIP archive, whether its format is recognized or not.
+    private static (string FileName, byte[] RawData)? Unzip(byte[] zipData)
+    {
         try
         {
             using var archive = new ZipArchive(new MemoryStream(zipData, writable: false), ZipArchiveMode.Read);
             // Only the first match is inflated; the result is only usable when exactly one file matches.
-            var matches = archive.Entries.Where(e => FirmwareExtension().IsMatch(e.Name) && e.Length <= MaxFirmwareSize).Take(2).ToList();
+            var matches = archive.Entries.Where(e => IsFirmware(e.Name) && e.Length <= MaxFirmwareSize).Take(2).ToList();
             if (matches.Count != 1) return null;
             var entry = matches[0];
             using var stream = entry.Open();
@@ -99,9 +134,7 @@ public static partial class FirmwareFile
                 buffer.Write(chunk, 0, read);
                 if (buffer.Length > MaxFirmwareSize) return null;
             }
-            var data = buffer.ToArray();
-            var format = GuessFormat(entry.FullName, data);
-            return format.IsSuccess ? (entry.FullName, format.Value, data) : null;
+            return (entry.FullName, buffer.ToArray());
         }
         catch (Exception ex) when (ex is InvalidDataException or IOException or NotSupportedException)
         {
@@ -112,15 +145,37 @@ public static partial class FirmwareFile
 
     /// <summary>
     /// Reads a firmware file: unpacks a ZIP archive with one firmware file, otherwise guesses the format from
-    /// <paramref name="fileName"/>, then extracts the image.
+    /// <paramref name="fileName"/>, then extracts the image. Formats added with <see cref="Register"/> come first.
     /// </summary>
     public static Result<FirmwareImage> Load(string fileName, byte[] rawData)
     {
         ArgumentNullException.ThrowIfNull(rawData);
-        if (TryUnzip(rawData) is { } unzipped) return Extract(unzipped.RawData, unzipped.Format);
+        if (Unzip(rawData) is { } file)
+        {
+            if (LoadCustom(file.FileName, file.RawData) is { } inner) return inner;
+            var innerFormat = GuessFormat(file.FileName, file.RawData);
+            if (innerFormat.IsSuccess) return Extract(file.RawData, innerFormat.Value);
+        }
+        if (LoadCustom(fileName, rawData) is { } custom) return custom;
         var format = GuessFormat(fileName, rawData);
         if (format.IsFailure) return format.Error!;
         return Extract(rawData, format.Value);
+    }
+
+    private static Result<FirmwareImage>? LoadCustom(string fileName, byte[] rawData)
+    {
+        foreach (var format in _custom)
+        {
+            try
+            {
+                if (format.Matches(fileName, rawData)) return format.Extract(fileName, rawData);
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                return Invalid($"The firmware file could not be read as {format.Name}: {ex.Message}");
+            }
+        }
+        return null;
     }
 
     /// <summary>Extracts the image from a file of a known format (zwave-js <c>extractFirmware</c>).</summary>
@@ -128,8 +183,6 @@ public static partial class FirmwareFile
     {
         switch (format)
         {
-            case FirmwareFileFormat.Aeotec:
-                return ExtractAeotec(rawData);
             case FirmwareFileFormat.Otz or FirmwareFileFormat.Ota:
                 // By convention Intel HEX, but some manufacturers use these for binary data: try HEX, else raw.
                 if (!rawData.ContainsAnyInRange((byte)128, (byte)255))
@@ -155,53 +208,6 @@ public static partial class FirmwareFile
     }
 
     private static Error Invalid(string message) => Error.Validation(ZWaveErrors.FirmwareFileInvalid, message);
-
-    private static Result<FirmwareImage> ExtractAeotec(ReadOnlySpan<byte> buffer)
-    {
-        if (buffer.Length < 2 || BinaryPrimitives.ReadUInt16BigEndian(buffer) != 0x4D5A)
-            return Invalid("This does not appear to be a valid Aeotec updater (not an executable)!");
-        if (buffer.Length < 256 + 10) return Invalid("This does not appear to be a valid Aeotec updater (invalid firmware length)!");
-
-        // The image and its name are at the end of the executable.
-        long start = BinaryPrimitives.ReadUInt32BigEndian(buffer[^8..]);
-        long length = BinaryPrimitives.ReadUInt32BigEndian(buffer[^4..]);
-        var controlBytes = 8;
-        // Some executables also carry a CRC-16 ("ImageCalcCrc16").
-        if (buffer.IndexOf(AeotecCrcMarker) >= 0) controlBytes += 2;
-        if (start + length == buffer.Length - 256 - controlBytes)
-        {
-            // aligned
-        }
-        else if (start + length == buffer.Length - 256 - 8)
-        {
-            controlBytes = 8;
-        }
-        else
-        {
-            return Invalid("This does not appear to be a valid Aeotec updater (invalid firmware length)!");
-        }
-
-        var data = buffer.Slice((int)start, (int)length);
-        var nameBytes = buffer.Slice(buffer.Length - 256 - controlBytes, 256);
-        if (controlBytes == 10)
-        {
-            var checksum = BinaryPrimitives.ReadUInt16BigEndian(buffer[^10..]);
-            var actual = Crc16.Compute(nameBytes, Crc16.Compute(data, 0xFE95));
-            if (checksum != actual) return Invalid("This does not appear to be a valid Aeotec updater (invalid checksum)!");
-        }
-
-        // Some updaters store the target in the first byte of the name (a non-printable character).
-        byte? target = nameBytes[0] < 0x20 ? nameBytes[0] : null;
-        var nameOffset = target is null ? 0 : 1;
-        var nameEnd = nameBytes[nameOffset..].IndexOf((byte)0);
-        var name = Encoding.UTF8.GetString(nameEnd < 0 ? nameBytes[nameOffset..] : nameBytes.Slice(nameOffset, nameEnd));
-        if (!AeotecName().IsMatch(name)) return Invalid("This does not appear to be a valid Aeotec updater (invalid firmware name)!");
-
-        // The name says which chip is targeted.
-        if (name.Contains("__TargetZWave__", StringComparison.Ordinal)) target = 0;
-        else if (AeotecMcuTarget().Match(name) is { Success: true } m) target = byte.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture);
-        return new FirmwareImage(data.ToArray(), target);
-    }
 
     private readonly record struct HexResult(FirmwareImage? Image, bool Malformed, string? Message);
 

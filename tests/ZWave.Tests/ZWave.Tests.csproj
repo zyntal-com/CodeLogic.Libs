@@ -13,6 +13,8 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\CL.ZWave\CL.ZWave.csproj" />
+    <ProjectReference Include="..\..\CL.ZWave.Aeotec\CL.ZWave.Aeotec.csproj" />
+    <ProjectReference Include="..\ZWave.TestDevice\ZWave.TestDevice.csproj" />
   </ItemGroup>
   <ItemGroup>
     <None Include="Vectors\**" CopyToOutputDirectory="PreserveNewest" />

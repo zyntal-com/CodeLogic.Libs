@@ -71,6 +71,7 @@ public sealed partial class ZWaveDriver : IAsyncDisposable
             GetHighestSecurityClass = node => _nodes.TryGetValue(node, out var n) ? n.HighestSecurityClass : null,
             HasSecurityClass = (node, c) => _nodes.TryGetValue(node, out var n) ? n.HasSecurityClass(c) : null,
             SetSecurityClass = (node, c, granted) => GetOrAddNode(node).SetSecurityClass(c, granted),
+            GetDefinition = (node, cc) => _nodes.TryGetValue(node, out var n) ? n.Device?.DefinitionFor(cc) : null,
         };
         UseNetworkKeys(Options.NetworkKeys, Options.LongRangeNetworkKeys);
         CommandReceived += OnFirmwareUpdateCommand;
@@ -393,6 +394,7 @@ public sealed partial class ZWaveDriver : IAsyncDisposable
 
     private SecurityClass ChooseSecurityClass(ZWaveNode node, CommandClass command)
     {
+        // The standard definition on purpose: a device cannot turn encryption off.
         if (CcRegistry.Get(command.Cc)?.NeverSecure == true) return SecurityClass.None;
         var highest = node.HighestSecurityClass;
         if (highest is null or SecurityClass.None) return SecurityClass.None;

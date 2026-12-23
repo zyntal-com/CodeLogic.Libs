@@ -628,6 +628,7 @@ public sealed class NotificationReport : CommandClass
                     OwnNodeId = context.OwnNodeId,
                     NodeIdType = context.NodeIdType,
                     GetSupportedVersion = context.GetSupportedVersion,
+                    GetDefinition = context.GetDefinition,
                 });
                 return cc is UnknownCommand ? raw : cc;
             case NotificationParameterKind.Value:

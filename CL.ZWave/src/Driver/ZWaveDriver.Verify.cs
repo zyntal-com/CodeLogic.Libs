@@ -20,6 +20,10 @@ public sealed partial class ZWaveDriver
         CommandClasses.ThermostatMode, CommandClasses.ThermostatSetpoint, CommandClasses.UserCode, CommandClasses.WakeUp, CommandClasses.WindowCovering,
     ];
 
+    // Classes that only a device lib knows are read back too.
+    private static bool IsVerified(CommandClasses cc) =>
+        Verified.Contains(cc) || cc == CommandClasses.ManufacturerProprietary || !CcRegistry.IsImplemented(cc);
+
     // These change at once; the others may take a while.
     private static readonly HashSet<CommandClasses> FastToChange =
         [CommandClasses.BinarySwitch, CommandClasses.ColorSwitch, CommandClasses.SoundSwitch, CommandClasses.WakeUp, CommandClasses.Protection];
@@ -38,7 +42,7 @@ public sealed partial class ZWaveDriver
     /// <param name="transition">How long the change takes.</param>
     private void ScheduleVerification(ZWaveNode node, ValueId id, object? expected, TimeSpan transition)
     {
-        if (!Verified.Contains(id.CommandClass) || _cts is not { } cts || CcRegistry.Get(id.CommandClass)?.PollValue?.Invoke(id) is null) return;
+        if (!IsVerified(id.CommandClass) || _cts is not { } cts || node.DefinitionOf(id.CommandClass)?.PollValue?.Invoke(id) is null) return;
         var delay = transition + (transition > TimeSpan.Zero || FastToChange.Contains(id.CommandClass) ? Options.VerifyDelayFast : Options.VerifyDelay);
         var entry = new Verification(expected, CancellationTokenSource.CreateLinkedTokenSource(cts.Token));
         var key = (node.Id, id);

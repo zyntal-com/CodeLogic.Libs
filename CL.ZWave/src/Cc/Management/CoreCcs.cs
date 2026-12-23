@@ -316,7 +316,7 @@ public static class VersionCc
         {
             var what = ctx.EndpointIndex == 0 ? "node" : "endpoint";
             // Only query CCs we implement.
-            if (CcRegistry.ImplementedVersion(cc) == 0)
+            if ((CcRegistry.Get(cc, ctx.NodeId, ctx.CcContext)?.ImplementedVersion ?? 0) == 0)
             {
                 ctx.Log($"  skipping query for {cc} ({Hex(cc)}) because max implemented version is 0");
                 return null;

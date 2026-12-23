@@ -40,6 +40,9 @@ public sealed class ZWaveNode(ushort id)
     /// <summary>The device handler as <typeparamref name="T"/>, or null when the node has another or none.</summary>
     public T? GetDevice<T>() where T : Devices.DeviceHandler => Device as T;
 
+    /// <summary>How a command class works on this node: its device's own definition, else the standard one, or null.</summary>
+    public CcDefinition? DefinitionOf(CommandClasses cc) => Device?.DefinitionFor(cc) ?? CcRegistry.Get(cc);
+
     /// <summary>The device file applied to this node, or null.</summary>
     public Devices.Files.DeviceFile? DeviceFile => (Device as Devices.DeviceFileHandler)?.File;
 

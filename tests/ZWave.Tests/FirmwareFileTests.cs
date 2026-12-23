@@ -70,7 +70,8 @@ public class FirmwareFileTests
         Assert.Equal(FirmwareFileFormat.Gecko, FirmwareFile.GuessFormat("a.gbl", GeckoFile()).ValueOrThrow());
         Assert.True(FirmwareFile.GuessFormat("a.gbl", new byte[64]).IsFailure);
         Assert.Equal(FirmwareFileFormat.Hec, FirmwareFile.GuessFormat("a.hec", Ascii("HSENC2abc")).ValueOrThrow());
-        Assert.Equal(FirmwareFileFormat.Aeotec, FirmwareFile.GuessFormat("u.exe", Ascii("MZ...Zensys.ZWave...")).ValueOrThrow());
+        Assert.True(Aeotec.Matches("U.EXE", Ascii("MZ...Zensys.ZWave...")));
+        Assert.False(Aeotec.Matches("u.exe", Ascii("MZ")));
         Assert.True(FirmwareFile.GuessFormat("u.exe", Ascii("MZ")).IsFailure);
         Assert.True(FirmwareFile.GuessFormat("readme.txt", [1]).IsFailure);
     }
@@ -114,6 +115,8 @@ public class FirmwareFileTests
         Assert.Equal(new byte[] { 9 }, FirmwareFile.Load("fw.bin", [9]).ValueOrThrow().Data.ToArray());
     }
 
+    private static readonly CL.ZWave.Aeotec.AeotecFirmwareFormat Aeotec = new();
+
     private static byte[] AeotecExe(byte[] firmware, string name, byte? targetByte = null, bool withCrc = false)
     {
         var prefix = Ascii("MZ" + new string('x', 30) + "Zensys.ZWave" + (withCrc ? "ImageCalcCrc16" : ""));
@@ -139,16 +142,16 @@ public class FirmwareFileTests
     public void Aeotec_updater_is_extracted_with_its_target()
     {
         var fw = new byte[] { 1, 2, 3, 4, 5, 6 };
-        var image = FirmwareFile.Extract(AeotecExe(fw, "ZW100_EU__TargetZWave__V1_10"), FirmwareFileFormat.Aeotec).ValueOrThrow();
+        var image = Aeotec.Extract("u.exe", AeotecExe(fw, "ZW100_EU__TargetZWave__V1_10")).ValueOrThrow();
         Assert.Equal(fw, image.Data.ToArray());
         Assert.Equal((byte)0, image.FirmwareTarget);
 
-        var mcu = FirmwareFile.Extract(AeotecExe(fw, "ZW100__TargetMcu2__", withCrc: true), FirmwareFileFormat.Aeotec).ValueOrThrow();
+        var mcu = Aeotec.Extract("u.exe", AeotecExe(fw, "ZW100__TargetMcu2__", withCrc: true)).ValueOrThrow();
         Assert.Equal((byte)2, mcu.FirmwareTarget);
 
-        var byByte = FirmwareFile.Extract(AeotecExe(fw, "Plain name", targetByte: 1), FirmwareFileFormat.Aeotec).ValueOrThrow();
+        var byByte = Aeotec.Extract("u.exe", AeotecExe(fw, "Plain name", targetByte: 1)).ValueOrThrow();
         Assert.Equal((byte)1, byByte.FirmwareTarget);
-        Assert.Null(FirmwareFile.Extract(AeotecExe(fw, "Plain name"), FirmwareFileFormat.Aeotec).ValueOrThrow().FirmwareTarget);
+        Assert.Null(Aeotec.Extract("u.exe", AeotecExe(fw, "Plain name")).ValueOrThrow().FirmwareTarget);
     }
 
     [Fact]
@@ -157,8 +160,23 @@ public class FirmwareFileTests
         var fw = new byte[] { 1, 2, 3, 4, 5, 6 };
         var exe = AeotecExe(fw, "ZW100__TargetMcu2__", withCrc: true);
         exe[^10] ^= 0xFF;
-        Assert.True(FirmwareFile.Extract(exe, FirmwareFileFormat.Aeotec).IsFailure);
-        Assert.True(FirmwareFile.Extract(AeotecExe(fw, "bad/name"), FirmwareFileFormat.Aeotec).IsFailure);
-        Assert.True(FirmwareFile.Extract(Ascii("not an exe"), FirmwareFileFormat.Aeotec).IsFailure);
+        Assert.True(Aeotec.Extract("u.exe", exe).IsFailure);
+        Assert.True(Aeotec.Extract("u.exe", AeotecExe(fw, "bad/name")).IsFailure);
+        Assert.True(Aeotec.Extract("u.exe", Ascii("not an exe")).IsFailure);
+    }
+
+    [Fact]
+    public void Formats_of_device_libs_are_read_also_from_a_zip()
+    {
+        CL.ZWave.Aeotec.AeotecFirmwareFormat.Register();
+        var exe = AeotecExe([1, 2, 3], "ZW100__TargetMcu2__");
+        Assert.Equal((byte)2, FirmwareFile.Load("update.exe", exe).ValueOrThrow().FirmwareTarget);
+        Assert.Equal((byte)2, FirmwareFile.Load("update.zip", Zip(("readme.txt", [1]), ("update.ex_", exe))).ValueOrThrow().FirmwareTarget);
+
+        FirmwareFile.Register(new ZWave.TestDevice.AcmeFirmware());
+        FirmwareFile.Register(new ZWave.TestDevice.AcmeFirmware()); // twice does no harm
+        Assert.Equal(new byte[] { 9 }, FirmwareFile.Load("a.zip", Zip(("fw.acme", Ascii("ACME\t")))).ValueOrThrow().Data.ToArray());
+        Assert.Contains("no image", FirmwareFile.Load("fw.acme", Ascii("ACME")).Error!.Message);
+        Assert.Equal(new byte[] { 9 }, FirmwareFile.Load("fw.bin", [9]).ValueOrThrow().Data.ToArray());
     }
 }

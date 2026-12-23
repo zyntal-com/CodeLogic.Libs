@@ -120,6 +120,10 @@ public sealed class DeviceFileHandler : DeviceHandler
     }
 
     /// <inheritdoc/>
+    public override CcDefinition? GetDefinition(CommandClasses cc) =>
+        _features.Values.Select(f => f.GetDefinition(cc)).FirstOrDefault(d => d is not null);
+
+    /// <inheritdoc/>
     public override bool OnCommandReceived(CommandClass command)
     {
         var handled = false;

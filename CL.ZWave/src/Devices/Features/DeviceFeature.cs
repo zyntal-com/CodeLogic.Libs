@@ -1,6 +1,7 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 using CL.ZWave.Cc;
+using CL.ZWave.Core;
 using CL.ZWave.Devices.Files;
 using CL.ZWave.Driver;
 using CL.ZWave.Nodes;
@@ -88,6 +89,13 @@ public abstract class DeviceFeature
 
     /// <summary>Called once the feature belongs to its node.</summary>
     protected virtual void OnAttached() { }
+
+    /// <summary>
+    /// How a command class works on this device, when it is not the standard way (see <see cref="DeviceHandler.GetDefinition"/>).
+    /// The first feature of a file that returns one decides.
+    /// </summary>
+    /// <param name="cc">The command class.</param>
+    public virtual CcDefinition? GetDefinition(CommandClasses cc) => null;
 
     /// <summary>Called for each received command; return true to keep it out of the generic value handling.</summary>
     public virtual bool OnCommandReceived(CommandClass command) => false;

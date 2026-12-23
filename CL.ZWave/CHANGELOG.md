@@ -37,6 +37,12 @@ implements are here, with the same versions and commands, and 8 more. Product-sp
   (heat recovery ventilation), Schedule (versions 1 to 4), Simple AV Control, and for old devices All Switch, Pulse Meter,
   Move To Position Window Covering and Sensor Configuration. Not tried on real devices. Nodes that were interviewed before
   need a new interview to get their values.
+- **Device libs:** `DeviceHandler.GetDefinition` gives a device its own version of a command class: extra commands, another way to
+  set, read or interview it, or a class of the manufacturer. Its values work like all others, also with `SetValueAsync` and in
+  groups. Other devices keep the standard version. Security and wrapper classes are locked, and encryption cannot be turned off.
+  Features of device files have the same method.
+- `RawCommand` sends any command as bytes and can wait for an answer.
+- `FirmwareFile.Register` adds firmware file formats.
 - `ValueMetadata.MinLength` and `MaxLength` for codes and hex colors.
 - `ScanConfigurationParametersAsync` finds the parameters of devices with Configuration version 1 or 2.
 - The controller's own associations are kept in the network cache.
@@ -53,6 +59,8 @@ implements are here, with the same versions and commands, and 8 more. Product-sp
 
 ### Changed
 
+- **Breaking:** the reader for Aeotec's firmware updaters (`.exe`, `.ex_`) is no longer in CL.ZWave, and
+  `FirmwareFileFormat.Aeotec` is gone. It is in the separate `CL.ZWave.Aeotec`: call `AeotecFirmwareFormat.Register()`.
 - `ZWaveDriver.NetworkJoined` comes after the key exchange, or after 30 s when the other controller starts none.
 - A supervised command gets `Fail` or `NoSupport` when that is the truth. It was always answered with success.
 - A node without Version CC is assumed to have the newest version of each class, as in zwave-js.

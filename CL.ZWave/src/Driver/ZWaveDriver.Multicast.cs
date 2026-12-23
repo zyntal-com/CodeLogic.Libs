@@ -71,15 +71,16 @@ public sealed partial class ZWaveDriver
     public async Task<Result<GroupSendResult>> SetGroupValueAsync(VirtualNode group, ValueId id, object? value, ValueSetOptions? options = null,
         CancellationToken cancellationToken = default)
     {
-        var definition = CcRegistry.Get(id.CommandClass);
-        if (definition?.SetValue is null) return Error.Validation(ZWaveErrors.PayloadInvalid, $"{id.CommandClass} has no writeable values.");
+        if (group.Nodes.All(n => n.DefinitionOf(id.CommandClass)?.SetValue is null)) return Error.Validation(ZWaveErrors.PayloadInvalid, $"{id.CommandClass} has no writeable values.");
         var targets = group.Nodes.Select(n => new GroupTarget(n)).ToList();
-        CommandClass? Build(ZWaveNode node) => definition.SetValue(id, value, (options ?? ValueSetOptions.None) with { StoredValues = node.Values });
+        // Devices can have their own definition of the class.
+        CommandClass? Build(ZWaveNode node) => node.DefinitionOf(id.CommandClass)?.SetValue?.Invoke(id, value, (options ?? ValueSetOptions.None) with { StoredValues = node.Values });
 
         var sent = await SendToTargetsAsync(group, targets, id.CommandClass, id.Endpoint, Build,
             new SendCommandOptions { UseSupervision = true }, cancellationToken).ConfigureAwait(false);
         foreach (var t in targets.Where(t => t.Command is not null))
         {
+            var definition = t.Node.DefinitionOf(id.CommandClass)!;
             switch (t.Status)
             {
                 case GroupSendStatus.Confirmed or GroupSendStatus.Sent:
@@ -220,6 +221,7 @@ public sealed partial class ZWaveDriver
             SecurityManagerS0 = Context.SecurityManagerS0,
             GetHighestSecurityClass = Context.GetHighestSecurityClass,
             HasSecurityClass = Context.HasSecurityClass,
+            GetDefinition = Context.GetDefinition,
             GetSupportedVersion = (_, endpoint, cc) => targets.Select(t => t.Node.GetVersion(cc, endpoint)).Where(v => v > 0).DefaultIfEmpty((byte)0).Min(),
         };
         var parts = new List<(List<GroupTarget>, CommandClass?, CcContext?)>();

@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using CL.ZWave.Cc;
 using CL.ZWave.Cc.Management;
 using CL.ZWave.Core;
@@ -74,6 +75,8 @@ public abstract class DeviceHandler : IDeviceInterviewOverrides
     /// <inheritdoc/>
     public virtual bool IsPreset(ValueId id) => false;
 
+    private readonly ConcurrentDictionary<CommandClasses, CcDefinition?> _definitions = new();
+    private volatile bool _attached;
     private ZWaveDriver? _driver;
     private ZWaveNode? _node;
 
@@ -92,10 +95,93 @@ public abstract class DeviceHandler : IDeviceInterviewOverrides
         _node = node;
         Definition = definition;
         OnAttached();
+        _attached = true;
+    }
+
+    /// <summary>The device's own definition of a CC, or null. Asked once per class; a faulty one is logged and not used.</summary>
+    internal CcDefinition? DefinitionFor(CommandClasses cc) =>
+        _attached && CcRegistry.CanBeOverridden(cc) ? _definitions.GetOrAdd(cc, LoadDefinition) : null;
+
+    private CcDefinition? LoadDefinition(CommandClasses cc)
+    {
+        try
+        {
+            var own = GetDefinition(cc);
+            if (own is null || ReferenceEquals(own, CcRegistry.Get(cc))) return null;
+            if (own.CommandClass == cc) return Guard(own);
+            Log($"returned the definition of {own.CommandClass} for {cc}", null);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            Log($"could not define {cc}", ex);
+        }
+        return null;
+    }
+
+    private void Log(string what, Exception? ex) =>
+        Driver.Logger.Error($"Z-Wave: device handler \"{Definition.Name}\" of node {Node.Id} {what}", ex);
+
+    // Code of a device must not break the driver: errors are logged, and end as "invalid value" or as "nothing".
+    private CcDefinition Guard(CcDefinition own)
+    {
+        return own with
+        {
+            Commands = own.Commands.ToDictionary(c => c.Key, c => (CcParser)((frame, context) =>
+            {
+                try { return c.Value(frame, context); }
+                catch (Exception ex) when (ex is not OutOfMemoryException and not PayloadTooShortException and not ArgumentException)
+                {
+                    Log($"could not read command 0x{c.Key:X2} of {own.CommandClass}", ex);
+                    throw new ArgumentException(ex.Message, ex);
+                }
+            })),
+            SetValue = own.SetValue is not { } set ? null : (id, value, options) =>
+            {
+                try { return set(id, value, options); }
+                catch (Exception ex) when (ex is not OutOfMemoryException and not ArgumentException and not InvalidCastException
+                    and not FormatException and not OverflowException)
+                {
+                    Log($"could not set {id}", ex);
+                    throw new ArgumentException(ex.Message, ex);
+                }
+            },
+            PollValue = own.PollValue is not { } poll ? null : id => Try(() => poll(id), "PollValue"),
+            StoreOnly = own.StoreOnly is not { } storeOnly ? null : (id, stored) => Try(() => storeOnly(id, stored), "StoreOnly"),
+            CurrentValueFor = own.CurrentValueFor is not { } current ? null : id => Try(() => current(id), "CurrentValueFor"),
+            MapBasicValue = own.MapBasicValue is not { } map ? null : (endpoint, value) => Try(() => map(endpoint, value).ToList(), "MapBasicValue") ?? [],
+        };
+
+        T? Try<T>(Func<T?> run, string what)
+        {
+            try { return run(); }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                Log($"threw in {what} of {own.CommandClass}", ex);
+                return default;
+            }
+        }
     }
 
     /// <summary>Called once the handler belongs to its node.</summary>
     protected virtual void OnAttached() { }
+
+    /// <summary>
+    /// How a command class works on this device, when it is not the standard way; null for the standard definition.
+    /// <list type="bullet">
+    /// <item>More commands in a standard class: <c>BinarySwitchCc.Definition.WithCommands(...)</c>.</item>
+    /// <item>Another way to set, read or interview it: <c>BinarySwitchCc.Definition with { SetValue = ... }</c>.</item>
+    /// <item>A class of the manufacturer: a new <see cref="CcDefinition"/>.</item>
+    /// </list>
+    /// It is used for everything the driver does with the class on this node: reading received commands, setting and
+    /// polling values, groups, the interview and refreshes.
+    /// </summary>
+    /// <remarks>
+    /// Called once per class, after <see cref="OnAttached"/>. Not for security, encapsulation and protocol classes
+    /// (<see cref="CcRegistry.CanBeOverridden"/>), and <see cref="CcDefinition.NeverSecure"/> has no effect: commands to a secure
+    /// node stay encrypted. Until the node's manufacturer and product are known the standard definition is used.
+    /// </remarks>
+    /// <param name="cc">The command class.</param>
+    public virtual CcDefinition? GetDefinition(CommandClasses cc) => null;
 
     /// <summary>Return true to leave a CC out of the interview (e.g. one the device answers wrongly).</summary>
     /// <param name="cc">The CC.</param>

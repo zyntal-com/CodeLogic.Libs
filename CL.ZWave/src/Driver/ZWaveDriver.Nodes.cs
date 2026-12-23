@@ -311,7 +311,7 @@ public sealed partial class ZWaveDriver
         {
             case BasicReport { CurrentValue: { } level }
                 when BasicMappingTarget(ep == 0 ? node.DeviceClass : node.GetValue(MultiChannelCc.EndpointDeviceClass(ep)) as DeviceClass?) is { } target
-                    && node.Supports(target, ep) && CcRegistry.Get(target)?.MapBasicValue is { } map:
+                    && node.Supports(target, ep) && node.DefinitionOf(target)?.MapBasicValue is { } map:
                 return target == CommandClasses.BinarySensor
                     ? [Cc.Application.BinarySensorCc.MapBasic(ep, level, id => node.GetMetadata(id) is not null)]
                     : [.. map(ep, level)];
@@ -373,7 +373,7 @@ public sealed partial class ZWaveDriver
     public async Task<Result> SetValueAsync(ushort nodeId, ValueId id, object? value, ValueSetOptions? options = null, CancellationToken cancellationToken = default)
     {
         var node = GetOrAddNode(nodeId);
-        var definition = CcRegistry.Get(id.CommandClass);
+        var definition = node.DefinitionOf(id.CommandClass);
         if (definition?.StoreOnly?.Invoke(id, node.GetValue) == true)
         {
             StoreValue(node, new ValueUpdate(id, value), ValueSource.Set);
@@ -409,7 +409,7 @@ public sealed partial class ZWaveDriver
     public async Task<Result<object?>> PollValueAsync(ushort nodeId, ValueId id, CancellationToken cancellationToken = default)
     {
         var node = GetOrAddNode(nodeId);
-        var get = CcRegistry.Get(id.CommandClass)?.PollValue?.Invoke(id);
+        var get = node.DefinitionOf(id.CommandClass)?.PollValue?.Invoke(id);
         if (get is null) return Error.Validation(ZWaveErrors.PayloadInvalid, $"{id} cannot be polled.");
         // Ask for the unit the value is shown in, not for the default one.
         if (get is Cc.Application.MultilevelSensorGet { SensorType: { } type } && node.GetMetadata(id)?.Unit is { } unit

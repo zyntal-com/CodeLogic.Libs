@@ -165,6 +165,7 @@ public sealed partial class ZWaveDriver
                 return command.Cc is CommandClasses.Security or CommandClasses.Security2 or CommandClasses.FirmwareUpdateMetaData
                     or CommandClasses.TransportService or CommandClasses.Supervision
                     || command.GetType().Name.EndsWith("Report", StringComparison.Ordinal)
+                    || command.GetType().Assembly != typeof(ZWaveDriver).Assembly // a device lib knew it
                     ? SupervisionStatus.Success
                     : SupervisionStatus.NoSupport;
         }
