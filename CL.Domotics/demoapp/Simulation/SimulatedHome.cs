@@ -26,6 +26,7 @@ internal static class SimulatedHome
         ("8", () => Known("zooz/zen72", l => [new SimulatedDimmer(l), new SimulatedButtons(2, [new(1, "Upper paddle"), new(2, "Lower paddle")])])),
         ("9", () => Known("everspring/an179", l => [new SimulatedSwitch(l)]) with { IsBroken = true }),
         ("10", () => new(new UnknownDevice(), l => [new SimulatedSwitch(l)]) { Weak = true, Unknown = new() { Name = "Node 10", Description = "Unknown device 0x7777:0x0001:0x0001" } }),
+        ("11", () => new(new UnknownDevice(), _ => []) { Unknown = new() { Name = "Node 11" }, Really = () => Known("fibaro/fgwp-101", l => Metered(l, new(l), 30)) }),
     ];
 
     public static (string Address, Func<SimulatedDevice> Make)[] Zigbee =>

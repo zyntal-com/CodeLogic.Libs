@@ -12,6 +12,8 @@ internal sealed record SimulatedDevice(Device Device, Func<SimulatedLink, IEnume
     public bool IsBroken { get; init; }
     public bool Weak { get; init; }
     public DeviceInfo? Unknown { get; init; }
+    /// <summary>What it turns out to be when it is read; until then nobody knows it.</summary>
+    public Func<SimulatedDevice>? Really { get; init; }
 }
 
 /// <summary>A setting of a made-up Zigbee device: an attribute.</summary>
@@ -46,7 +48,11 @@ internal sealed class SimulatedLink : DeviceLink
     public override Network Network => _network;
     public override string Address { get; }
     public override Version? Firmware => new(2, 5);
-    public override bool IsReady => true;
+    public Func<SimulatedDevice>? Really => _made.Really;
+    public DeviceReading? Now { get; set; }
+    public override DeviceReading Reading => Now ?? base.Reading;
+    public override PowerSource? Power => _made.Really is not null ? null : _made.Sleeps || _can.OfType<IBattery>().Any() ? PowerSource.Battery : PowerSource.Mains;
+    public override bool IsReady => _made.Really is null;
     public override bool IsOnline => _online;
     public override bool IsSleeping => _made.Sleeps;
     public override bool IsAwake => !_made.Sleeps || _awake;

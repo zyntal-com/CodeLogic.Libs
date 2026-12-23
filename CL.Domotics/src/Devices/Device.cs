@@ -69,6 +69,12 @@ public abstract class Device
     /// <summary>Whether it was read completely and can be used.</summary>
     public bool IsReady => Link.IsReady;
 
+    /// <summary>How far reading it is: which product it is, what it can do, how it is set. <see cref="Network.ReadDevices"/> starts it again.</summary>
+    public DeviceReading Reading => Link.Reading;
+
+    /// <summary>What feeds it: what it does in the network counts, else what is known about the product. Null when neither tells.</summary>
+    public PowerSource? Power => _link?.Power ?? Info.Power;
+
     /// <summary>Whether it can be used: false when it does not answer any more.</summary>
     public bool IsOnline => Link.IsOnline;
 

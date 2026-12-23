@@ -124,7 +124,7 @@ public sealed class ThreeProductsTests : IDisposable
         (await rig.Driver.InterviewNodeAsync(9)).ThrowIfFailure();
         var device = Assert.IsType<UnknownDevice>(rig.Driver.GetDevice(9).ValueOrThrow());
         Assert.Equal("Unknown device 0x7777:0x0001:0x0001", device.Info.Description);
-        Assert.Equal(["setup", "check", "turnOn", "turnOff"], device.Guides.Select(g => g.Name));
+        Assert.Equal(["setup", "read", "check", "turnOn", "turnOff"], device.Guides.Select(g => g.Name));
 
         var run = device.Guides.Start("setup").ValueOrThrow();
         await Until(run, s => s.Text.Key == "setup.name");

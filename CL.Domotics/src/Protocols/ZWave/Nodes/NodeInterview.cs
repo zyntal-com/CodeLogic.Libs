@@ -92,6 +92,7 @@ public sealed class NodeInterview(ZWaveDriver driver)
     {
         Log.Info($"Z-Wave: interviewing node {node.Id} (stage {node.InterviewStage})");
         node.KeepAwake = true;
+        var steps = new Steps(driver, node);
         try
         {
             if (node.InterviewStage < InterviewStage.ProtocolInfo)
@@ -101,16 +102,18 @@ public sealed class NodeInterview(ZWaveDriver driver)
             }
             if (node.InterviewStage < InterviewStage.NodeInfo)
             {
+                steps.At(0.02, "What kind of device it is", node.IsSleeping && node.Status != NodeStatus.Awake);
                 var r = await QueryNodeInfoAsync(node, cancellationToken).ConfigureAwait(false);
                 if (r.IsFailure) return r;
             }
             if (node.InterviewStage < InterviewStage.CommandClasses)
             {
-                var r = await InterviewCcsAsync(node, cancellationToken).ConfigureAwait(false);
+                var r = await InterviewCcsAsync(node, steps, cancellationToken).ConfigureAwait(false);
                 if (r.IsFailure) return r;
             }
             if (node.Link is { } device)
             {
+                steps.At(0.97, "Last things");
                 try
                 {
                     await device.OnInterviewCompleteAsync(cancellationToken).ConfigureAwait(false);
@@ -122,6 +125,7 @@ public sealed class NodeInterview(ZWaveDriver driver)
             }
             node.InterviewStage = InterviewStage.Complete;
             Log.Info($"Z-Wave: node {node.Id} interview complete");
+            driver.ReportReading(node, new(ReadingState.Read, 1));
             driver.MarkReady(node);
             return Result.Success();
         }
@@ -180,13 +184,16 @@ public sealed class NodeInterview(ZWaveDriver driver)
         foreach (var cc in payload.CommandClasses.Controlled.Where(c => c != CommandClasses.Basic)) node.UpdateCc(cc, s => s with { IsControlled = true });
     }
 
-    private async Task<Result> InterviewCcsAsync(ZWaveNode node, CancellationToken ct)
+    private async Task<Result> InterviewCcsAsync(ZWaveNode node, Steps steps, CancellationToken ct)
     {
+        steps.At(0.05, "Security");
         await DetectSecurityAsync(node, 0, ct).ConfigureAwait(false);
         DropRedundant(node, 0);
 
+        steps.Plan(node.SupportedCcs(0).Count);
         foreach (var cc in RootFirst.Where(c => node.Supports(c)))
         {
+            steps.Next(cc);
             await InterviewCcAsync(node, 0, cc, ct).ConfigureAwait(false);
             // Which device it is may depend on the firmware, which only Version tells.
             if (cc == CommandClasses.ManufacturerSpecific) driver.AttachDevice(node, firmwareMayFollow: node.Supports(CommandClasses.Version));
@@ -198,10 +205,16 @@ public sealed class NodeInterview(ZWaveDriver driver)
         if (node.Part?.Quirks.Adds(CommandClasses.WakeUp, 0) == true) await InterviewCcAsync(node, 0, CommandClasses.WakeUp, ct).ConfigureAwait(false);
         if (!node.Supports(CommandClasses.Version)) AssumeVersions(node, 0);
 
-        foreach (var cc in Order(node, 0).Where(c => !RootFirst.Contains(c)))
+        var rest = Order(node, 0).Where(c => !RootFirst.Contains(c)).ToList();
+        steps.Plan(rest.Count);
+        foreach (var cc in rest)
+        {
+            steps.Next(cc);
             await InterviewCcAsync(node, 0, cc, ct).ConfigureAwait(false);
+        }
 
         ApplyEndpoints(node);
+        steps.Plan(node.EndpointIndexes.Sum(ep => node.SupportedCcs(ep).Count));
         foreach (var ep in node.EndpointIndexes)
         {
             await DetectSecurityAsync(node, ep, ct).ConfigureAwait(false);
@@ -211,7 +224,10 @@ public sealed class NodeInterview(ZWaveDriver driver)
             else AssumeVersions(node, ep);
             ApplyClassQuirks(node, ep);
             foreach (var cc in Order(node, ep).Where(c => c != CommandClasses.Version))
+            {
+                steps.Next(cc, ep);
                 await InterviewCcAsync(node, ep, cc, ct).ConfigureAwait(false);
+            }
         }
 
         // Basic last. Nodes do not list it, so it is tried wherever it may exist; no answer means it does not.
@@ -232,6 +248,44 @@ public sealed class NodeInterview(ZWaveDriver driver)
         ApplyClassQuirks(node);
         node.InterviewStage = InterviewStage.CommandClasses;
         return Result.Success();
+    }
+
+    // Tells how far it is. How much there is to ask comes out bit by bit, so each part gets a share of what is left, and it never goes back.
+    private sealed class Steps(ZWaveDriver driver, ZWaveNode node)
+    {
+        private double _now, _step;
+
+        public void At(double progress, string step, bool waits = false)
+        {
+            _now = Math.Max(_now, progress);
+            driver.ReportReading(node, waits ? new(ReadingState.WaitingToWake) : new(ReadingState.Reading, _now, step));
+        }
+
+        /// <summary>So many questions are next. They take most of what is left; there may be outputs after them.</summary>
+        public void Plan(int questions) => _step = questions == 0 ? 0 : (0.95 - _now) * 0.75 / questions;
+
+        public void Next(CommandClasses cc, byte endpoint = 0)
+        {
+            var step = cc switch
+            {
+                CommandClasses.ManufacturerSpecific => "Which product it is",
+                CommandClasses.Version => "Firmware",
+                CommandClasses.WakeUp => "When it wakes up",
+                CommandClasses.Configuration => "Settings",
+                CommandClasses.Association or CommandClasses.MultiChannelAssociation or CommandClasses.AssociationGroupInformation => "Who it reports to",
+                CommandClasses.MultiChannel => "Outputs",
+                CommandClasses.Battery => "Battery",
+                CommandClasses.Meter => "Meter",
+                CommandClasses.Notification or CommandClasses.AlarmSensor or CommandClasses.BinarySensor => "What it detects",
+                CommandClasses.MultilevelSensor => "What it measures",
+                CommandClasses.CentralScene => "Buttons",
+                CommandClasses.UserCode or CommandClasses.UserCredential or CommandClasses.EntryControl => "Codes",
+                CommandClasses.ThermostatMode or CommandClasses.ThermostatSetpoint => "Temperatures",
+                _ => "What it can do",
+            };
+            driver.ReportReading(node, new(ReadingState.Reading, _now, endpoint == 0 ? step : $"{step}, output {endpoint}"));
+            _now = Math.Min(0.95, _now + _step);
+        }
     }
 
     /// <summary>

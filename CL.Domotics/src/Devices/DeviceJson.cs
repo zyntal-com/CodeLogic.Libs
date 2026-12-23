@@ -72,6 +72,12 @@ public static class DeviceJson
         ArgumentNullException.ThrowIfNull(device);
         var o = Head(device);
         o["online"] = device.IsOnline;
+        if (device.Power is { } power) o["power"] = Camel(power);
+        var reading = device.Reading;
+        var r = new JsonObject { ["state"] = Camel(reading.State), ["progress"] = Math.Round(reading.Progress, 2) };
+        Put(r, "step", reading.Step);
+        Put(r, "problem", reading.Problem);
+        o["reading"] = r;
         if (device.LastSeen is { } seen) o["lastSeen"] = seen.ToString("O", CultureInfo.InvariantCulture);
         o["states"] = new JsonArray([.. device.States.Select(s => State(s, true))]);
         return o;

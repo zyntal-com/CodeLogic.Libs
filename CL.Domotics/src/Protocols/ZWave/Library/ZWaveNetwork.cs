@@ -278,6 +278,10 @@ public sealed partial class ZWaveNetwork : Network
         };
         driver.JoinNetworkFinished += r => OnJoinNetworkFinished(driver, r);
         WireDevices(driver);
+        driver.ReadingChanged += n =>
+        {
+            if (ReferenceEquals(driver, _driver) || _driver is null) OnReading(driver.GetLink(n));
+        };
         if (Events is not { } events) return;
         driver.NetworkLeft += () => events.Publish(new ZWaveNetworkLeftEvent(Name, true));
         driver.LeavingNetworkFailed += () => events.Publish(new ZWaveNetworkLeftEvent(Name, false));
@@ -371,6 +375,31 @@ public sealed partial class ZWaveNetwork : Network
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
             Log.Error($"Z-Wave {Name}: interview failed", ex);
+        }
+    }
+
+    /// <inheritdoc/>
+    public override Result ReadDevices(IReadOnlyList<Device>? devices = null)
+    {
+        if (_driver is not { Identity: not null } driver || _connection is not { } connection) return NotConnected();
+        var nodes = devices is null ? driver.Nodes.Values.Where(n => n.Id != driver.Context.OwnNodeId).OrderBy(n => n.Id).ToList() : [];
+        foreach (var d in devices ?? [])
+        {
+            // The device may have got the class of its product since the caller found it: the address counts.
+            if (!ReferenceEquals(d?.Network, this) || !ushort.TryParse(d.Address, out var id) || !driver.Nodes.TryGetValue(id, out var node)) return Error.NotFound(DomoticsErrors.DeviceNotFound, "The device is not in this network.");
+            nodes.Add(node);
+        }
+        CancellationToken ct;
+        try { ct = connection.Token; }
+        catch (ObjectDisposedException) { return NotConnected(); }
+        _ = ReadAsync(); // up to the first question right here, so that the devices are in line when this returns
+        return Result.Success();
+
+        async Task ReadAsync()
+        {
+            try { await driver.InterviewAsync(nodes, true, false, ct).ConfigureAwait(false); }
+            catch (OperationCanceledException) { }
+            catch (Exception ex) when (ex is not OutOfMemoryException) { Log.Error($"Z-Wave {Name}: reading devices again failed", ex); }
         }
     }
 

@@ -16,7 +16,7 @@ Then open <http://localhost:5080>. `--urls http://localhost:5081` takes another 
 | Page | What it does |
 |---|---|
 | Home | The house as it is now: rooms with their light on, who is there, what is open. Below it every room with its devices. |
-| Devices | All devices of all protocols, with badges for type and status. Filter with the chips, sort with the columns. |
+| Devices | All devices of all protocols, with badges for type, status and power. Filter with the chips, sort with the columns. *Read again* asks all of them, those on the mains or those on a battery what they are, with live progress. |
 | A device | A guide: what to do next, then "What do you want to do?". Guides run in the page. Settings and details are folded away. |
 | Rules | When, if, then, else. Conditions can be grouped, steps can ask again. "Is it so now?" and "Try it" work before saving. |
 | Mesh | Who passes on messages for whom, weak spots, tests and repair. |

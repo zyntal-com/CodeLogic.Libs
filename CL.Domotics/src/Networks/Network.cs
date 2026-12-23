@@ -254,6 +254,31 @@ public abstract class Network : IAsyncDisposable
     /// <param name="cancellationToken">Cancels waiting.</param>
     public abstract Task<Result> RefreshDeviceAsync(Device device, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Reads devices from the beginning: which product each is, what it can do, and how it is set. It returns at once; <see cref="Device.Reading"/> and
+    /// <see cref="DeviceReadingEvent"/> tell how far it is. Those that can be reached come one after the other. One that sleeps goes on as before until it
+    /// wakes up, and is read then. Names and rooms stay.
+    /// </summary>
+    /// <param name="devices">The devices, or null for all. Those that are being read already just go on.</param>
+    public virtual Result ReadDevices(IReadOnlyList<Device>? devices = null) => Error.Validation(DomoticsErrors.NotSupported, $"The network {Name} cannot read its devices again.");
+
+    /// <summary>Reads one device from the beginning, like <see cref="ReadDevices"/>, and waits until that is done. One that sleeps must wake up for it.</summary>
+    /// <param name="device">The device.</param>
+    /// <param name="cancellationToken">Stops waiting; the device is read all the same.</param>
+    /// <returns>The device as it is known now: it may be another object, of the class of its product.</returns>
+    public async Task<Result<Device>> ReadDeviceAsync(Device device, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(device);
+        var address = device.Address;
+        if (!device.Reading.IsRunning && ReadDevices([device]) is { IsFailure: true } refused) return refused.Error!;
+        while (true)
+        {
+            await Task.Delay(100, cancellationToken).ConfigureAwait(false);
+            if (Links.FirstOrDefault(l => l.Address == address)?.Device is not { } now) return Error.NotFound(DomoticsErrors.DeviceNotFound, "The device is not in this network any more.");
+            if (now.Reading is { IsRunning: false } r) return r.State == ReadingState.Read ? now : Error.Unavailable(DomoticsErrors.Unreachable, r.Problem ?? $"{now.Name} could not be read.");
+        }
+    }
+
     // ── For protocols: what happened ────────────────────────────────────────
 
     /// <summary>The devices are known: reads their names. Call it before <see cref="IsConnected"/> becomes true.</summary>
@@ -299,6 +324,13 @@ public abstract class Network : IAsyncDisposable
         OnDevicesChanged();
         Events?.Publish(new DeviceReadyEvent(link.Device));
     });
+
+    /// <summary>Reading a device got further (<see cref="DeviceLink.Reading"/>).</summary>
+    protected void OnReading(DeviceLink link)
+    {
+        ArgumentNullException.ThrowIfNull(link);
+        Events?.Publish(new DeviceReadingEvent(link.Device, link.Reading));
+    }
 
     /// <summary>A device answers again, or not any more.</summary>
     protected void OnOnline(DeviceLink link, bool isOnline) => Events?.Publish(new DeviceOnlineEvent(link.Device, isOnline));

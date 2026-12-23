@@ -218,7 +218,7 @@ public sealed class GuideTests : IDisposable
     {
         var lamp = new MadeUpLamp();
         Network().Add("1", lamp);
-        Assert.Equal(["dance", "setup", "check", "blink"], lamp.Guides.Select(g => g.Name));
+        Assert.Equal(["dance", "setup", "read", "check", "blink"], lamp.Guides.Select(g => g.Name));
         var run = lamp.Guides.Start("BLINK").Value!;
         await Until(run, s => s.Kind == GuideStepKind.Ask);
         run.Answer(new() { ["times"] = 3 });

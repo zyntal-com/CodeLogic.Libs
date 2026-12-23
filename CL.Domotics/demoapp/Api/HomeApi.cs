@@ -10,6 +10,7 @@ internal sealed record RunBody(string Function, JsonElement? Arguments);
 internal sealed record SettingBody(string Name, JsonElement Value);
 internal sealed record NameBody(string? Name, byte Endpoint = 0);
 internal sealed record PlaceBody(int? Object);
+internal sealed record ReadBody(string[] Devices);
 internal sealed record ObjectBody(string? Name, int? Parent, string? Icon);
 
 /// <summary>Devices and rooms.</summary>
@@ -89,6 +90,14 @@ internal static class HomeApi
             return Task.FromResult(Results.Json(new { ok = true, queued = true, message = $"{d.Name} is asked when it wakes up." }));
         }));
         app.MapPost("/api/devices/{network}/{address}/forget", (string network, string address) => WithAsync(home, network, address, d => Answers.OfAsync(d.Network.RemoveDeadDeviceAsync(d))));
+
+        // Reads devices from the beginning: which product each is, what it can do, how it is set.
+        app.MapPost("/api/read", (ReadBody body) =>
+        {
+            var wanted = home.Devices.Where(d => body.Devices.Contains(d.Key)).GroupBy(d => d.Network).ToList();
+            foreach (var g in wanted) if (g.Key.ReadDevices([.. g]) is { IsFailure: true } bad) return Answers.Of(bad.Error!);
+            return Results.Json(new { ok = true, count = wanted.Sum(g => g.Count()) });
+        });
 
         // ── Rooms ───────────────────────────────────────────────────────────
         app.MapPost("/api/objects", async (ObjectBody body) =>

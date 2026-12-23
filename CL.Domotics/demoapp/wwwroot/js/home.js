@@ -3,6 +3,7 @@ import { act, add, ago, api, ask, askText, dialog, device, el, emit, empty, hous
 import { start } from './guide.js';
 import { drawHouse } from './house.js';
 import { mainState, statusBadge, statusOf } from './kinds.js';
+import { isRunning, neverRead, readAgain } from './sync.js';
 
 const run = (d, name, args, button) => act(() => post(`devices/${pathOf(d.key)}/run`, { function: name, arguments: args }), button);
 
@@ -32,9 +33,9 @@ function plate(d) {
   const more = [d.states.some(s => s.name === 'motion') && state(d, 'temperature') && (state(d, 'motion').value ? 'Someone is there' : null), power > 0 && show({ kind: 'number', value: power, unit: 'W' }), state(d, 'humidity') && `${show(state(d, 'humidity'))} humidity`].filter(Boolean);
   const big = mainState(d);
   return el('article.plate', { 'data-key': d.key, class: `${lit ? 'is-lit' : ''} ${lit && level !== null && level < 100 ? 'is-dimmed' : ''} ${d.online ? '' : 'is-gone'}`, style: lit && level !== null ? `--fill: ${level / 100}` : '' },
-    el('div.d-flex.align-items-start.justify-content-between.gap-4', el('div.min-w-0', el('h3.plate-name.text-break', el('a', { href: `#/device/${pathOf(d.key)}` }, d.name)), big !== '–' ? el('p.plate-big.mt-3.mb-0', big) : d.online && el('p.fg-2.mb-0.mt-1', d.capabilities.includes('codeSlots') ? 'Waits for a tag or code' : d.capabilities.includes('buttons') ? 'Waits to be pressed' : d.product), more.length > 0 && el('p.fs-sm.fg-2.mb-0.mt-2', more.join(' · '))),
+    el('div.d-flex.align-items-start.justify-content-between.gap-4', el('div.min-w-0', el('h3.plate-name.text-break', el('a', { href: `#/device/${pathOf(d.key)}` }, d.name)), big !== '–' ? el('p.plate-big.mt-3.mb-0', big) : d.online && el('p.fg-2.mb-0.mt-1', !d.ready ? 'Not known yet' : d.capabilities.includes('codeSlots') ? 'Waits for a tag or code' : d.capabilities.includes('buttons') ? 'Waits to be pressed' : d.product), more.length > 0 && el('p.fs-sm.fg-2.mb-0.mt-2', more.join(' · '))),
       d.online && single ? rocker(d.name, single.value, v => run(d, v ? 'turnOn' : 'turnOff')) : icon(iconOf(d), 'icon-lg')),
-    el('div.plate-foot.vstack.gap-4', controls(d), (!d.online || status.name === 'battery') && el('div.d-flex.gap-3', statusBadge(d))));
+    el('div.plate-foot.vstack.gap-4', controls(d), (!d.online || ['battery', 'reading', 'waiting', 'unread'].includes(status.name)) && el('div.d-flex.gap-3', statusBadge(d))));
 }
 
 // ── The page ────────────────────────────────────────────────────────────
@@ -54,7 +55,10 @@ export function homePage(page) {
     say.replaceChildren(...sentence().map(t => el('span.d-block', t)));
     drawing.replaceChildren(...[drawHouse(go)].filter(Boolean));
     const bad = house.devices.filter(d => ['lost', 'battery'].includes(statusOf(d).name)), lost = house.networks.filter(x => !x.connected);
-    attention.replaceChildren(...(bad.length + lost.length ? [el('ul.list-unstyled.vstack.gap-3.mb-0', lost.map(x => el('li', el('strong', `${x.name} is not connected.`), ` ${x.health}`)),
+    const busy = house.devices.filter(d => isRunning(d) && d.reading.state !== 'waitingToWake'), fresh = house.devices.filter(neverRead);
+    attention.replaceChildren(...(bad.length + lost.length + busy.length + fresh.length ? [el('ul.list-unstyled.vstack.gap-3.mb-0', lost.map(x => el('li', el('strong', `${x.name} is not connected.`), ` ${x.health}`)),
+      busy.length > 0 && el('li.d-flex.flex-wrap.align-items-center.gap-3', el('span.spinner-border', { style: '--bs-spinner-width: 1rem; --bs-spinner-height: 1rem', 'aria-hidden': 'true' }), `Finding out what your devices are: ${busy.length} to go.`, el('a', { href: '#/devices' }, 'Watch')),
+      fresh.length > 0 && el('li.d-flex.flex-wrap.align-items-center.gap-3', statusBadge(fresh[0]), fresh.length === 1 ? fresh[0].name : `${fresh.length} devices`, el('button.link-button', { type: 'button', onclick: () => { readAgain(fresh); location.hash = '#/devices'; } }, 'Read now')),
       bad.map(d => el('li.d-flex.flex-wrap.align-items-center.gap-3', statusBadge(d), el('span', d.name, !d.online && el('span.fg-2', `, last heard ${ago(d.lastSeen)}`)), el('a', { href: `#/device/${pathOf(d.key)}?guide=check` }, 'Find out why'))))] : []));
   }
   // Nothing is connected yet: the first thing to do is the controller.

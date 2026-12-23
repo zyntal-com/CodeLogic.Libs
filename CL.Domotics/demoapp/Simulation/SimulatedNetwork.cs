@@ -212,6 +212,61 @@ internal sealed class SimulatedNetwork(NetworkSetup setup, string plays, bool is
 
     public override async Task<Result> RefreshDeviceAsync(Device device, CancellationToken cancellationToken = default) => await device.Link.PingAsync(cancellationToken);
 
+    // ── Reading devices again ───────────────────────────────────────────────
+
+    private readonly SemaphoreSlim _turn = new(1, 1);
+
+    public override Result ReadDevices(IReadOnlyList<Device>? devices = null)
+    {
+        foreach (var d in devices ?? Devices)
+        {
+            if (!_links.TryGetValue(d.Address, out var link) || link.Now is { IsRunning: true }) continue;
+            Reading(link, new(ReadingState.Queued));
+            _ = ReadAsync(link, _stop.Token);
+        }
+        return Result.Success();
+    }
+
+    private void Reading(SimulatedLink link, DeviceReading now)
+    {
+        link.Now = now;
+        OnReading(link);
+    }
+
+    private async Task ReadAsync(SimulatedLink link, CancellationToken ct)
+    {
+        try
+        {
+            if (link.IsSleeping)
+            {
+                if (!link.IsAwake) Reading(link, new(ReadingState.WaitingToWake));
+                await link.WaitUntilAwakeAsync(ct);
+            }
+            else await _turn.WaitAsync(ct);
+            try
+            {
+                string[] steps = ["What kind of device it is", "Which product it is", "Firmware", "Outputs", "What it can do", "Settings", "Settings", "Settings"];
+                for (var i = 0; i < steps.Length; i++)
+                {
+                    Reading(link, new(ReadingState.Reading, (double)i / steps.Length, steps[i]));
+                    await Task.Delay(link.IsOnline ? 350 : 1500, ct);
+                    if (!link.IsOnline) { Reading(link, new(ReadingState.Failed, 0, null, "It does not answer.")); return; }
+                    if (i != 1 || link.Really is not { } really) continue;
+                    link = Add(link.Address, really()); // now it is known what it is
+                }
+                Reading(link, new(ReadingState.Read, 1));
+                OnReady(link);
+            }
+            finally { if (!link.IsSleeping) _turn.Release(); }
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            Log.Error($"{Name}: reading {link.Address} failed", ex);
+            Reading(link, new(ReadingState.Failed, 0, null, ex.Message));
+        }
+    }
+
     // ── The map ─────────────────────────────────────────────────────────────
 
     public override bool HasMap => true;

@@ -47,6 +47,13 @@ public sealed class ZWaveLink : DeviceLink
     public override bool IsReady => Node.IsReady;
 
     /// <inheritdoc/>
+    public override DeviceReading Reading => Node.Reading is { } r && (r.IsRunning || r.State == ReadingState.Failed || Node.IsReady) ? r : base.Reading;
+
+    /// <inheritdoc/>
+    /// <remarks>Only what has the mains can listen all the time. One that listens in short intervals (FLiRS) has a battery, too.</remarks>
+    public override PowerSource? Power => Node.Protocol is not { } p ? null : p.IsListening ? PowerSource.Mains : PowerSource.Battery;
+
+    /// <inheritdoc/>
     public override bool IsOnline => Node.Status != NodeStatus.Dead;
 
     /// <inheritdoc/>

@@ -60,6 +60,9 @@ public sealed class ZWaveNode(ushort id)
     /// <summary>Whether the interview finished: the node is ready to use.</summary>
     public bool IsReady => InterviewStage == InterviewStage.Complete;
 
+    /// <summary>What the interview does now or how it ended, or null when there was none in this run.</summary>
+    internal DeviceReading? Reading { get; set; }
+
     /// <summary>
     /// Whether the node sleeps (battery powered, neither listening nor FLiRS): commands wait for its Wake Up
     /// Notification.

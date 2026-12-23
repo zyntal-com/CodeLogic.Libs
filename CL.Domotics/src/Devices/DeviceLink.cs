@@ -26,6 +26,12 @@ public abstract class DeviceLink
     /// <summary>Whether it was read completely.</summary>
     public abstract bool IsReady { get; }
 
+    /// <summary>How far reading it is.</summary>
+    public virtual DeviceReading Reading => new(IsReady ? ReadingState.Read : ReadingState.NotRead, IsReady ? 1 : 0);
+
+    /// <summary>What feeds it, as the protocol knows it, or null when that is not known.</summary>
+    public virtual PowerSource? Power => null;
+
     /// <summary>Whether it answers.</summary>
     public abstract bool IsOnline { get; }
 

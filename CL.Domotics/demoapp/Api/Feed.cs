@@ -36,6 +36,12 @@ internal sealed class Feed
         events.Subscribe<FunctionFinishedEvent>(e => Activity(e.Success ? "done" : "failed", e.Device, e.Message));
         events.Subscribe<DeviceAddedEvent>(e => { Send("home", new { }); Activity("added", e.Device, "It joined the network"); });
         events.Subscribe<DeviceRemovedEvent>(e => { Send("home", new { }); Activity("removed", null, $"{e.Name} was removed"); });
+        events.Subscribe<DeviceReadingEvent>(e =>
+        {
+            Send("device", new { key = e.Device.Key });
+            if (e.Reading.State == ReadingState.Read) Activity("done", e.Device, $"It was read. It is a {e.Device.Info.FullName}");
+            else if (e.Reading.State == ReadingState.Failed) Activity("failed", e.Device, $"It could not be read: {e.Reading.Problem}");
+        });
         events.Subscribe<DeviceReadyEvent>(_ => Send("home", new { }));
         events.Subscribe<DeviceRenamedEvent>(_ => Send("home", new { }));
         events.Subscribe<ObjectsChangedEvent>(_ => Send("home", new { }));

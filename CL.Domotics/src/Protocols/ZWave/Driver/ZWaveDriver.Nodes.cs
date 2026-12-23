@@ -504,41 +504,97 @@ public sealed partial class ZWaveDriver
     /// <param name="skipSleeping">Leave battery devices that sleep alone: they are not reset and not interviewed.</param>
     public async Task InterviewAllAsync(CancellationToken cancellationToken = default, bool reinterview = false, bool skipSleeping = false)
     {
-        var interview = new NodeInterview(this);
         bool Skipped(ZWaveNode n) => skipSleeping && n.IsSleeping;
-        if (reinterview)
-            foreach (var n in _nodes.Values.Where(n => n.Id != Context.OwnNodeId && !Skipped(n))) n.InterviewStage = InterviewStage.None;
-        var pending = _nodes.Values.Where(n => n.Id != Context.OwnNodeId && !n.IsReady).OrderBy(n => n.Id).ToList();
+        await InterviewAsync([.. _nodes.Values.Where(n => n.Id != Context.OwnNodeId && (reinterview ? !Skipped(n) : !n.IsReady)).OrderBy(n => n.Id)], reinterview, skipSleeping, cancellationToken).ConfigureAwait(false);
+    }
+
+    // Only one node that can be reached is interviewed at a time, also when several lists of them are on their way.
+    private readonly SemaphoreSlim _interviewTurn = new(1, 1);
+
+    /// <summary>Interviews some nodes: those that can be reached one after the other, the sleeping ones as they wake up.</summary>
+    /// <param name="nodes">The nodes.</param>
+    /// <param name="startOver">From the beginning, also those that are ready. Each stays as it is until its turn, and values stay until they are replaced.</param>
+    /// <param name="skipSleeping">Leave out battery devices that sleep.</param>
+    /// <param name="cancellationToken">Cancels the interviews.</param>
+    internal async Task InterviewAsync(IReadOnlyList<ZWaveNode> nodes, bool startOver, bool skipSleeping, CancellationToken cancellationToken)
+    {
+        var interview = new NodeInterview(this);
+        var mine = nodes.Where(n => !_interviewing.ContainsKey(n.Id) && n.Reading is not { IsRunning: true }).ToList(); // the others are on their way already
+        foreach (var n in mine) ReportReading(n, new(ReadingState.Queued));
         var sleeping = new List<Task>();
-        foreach (var node in pending)
+        try
         {
-            // Protocol info comes from the controller, so it never waits for the node; it tells whether the node sleeps.
-            var info = await interview.EnsureProtocolInfoAsync(node, cancellationToken).ConfigureAwait(false);
-            if (info.IsFailure)
+            foreach (var node in mine)
             {
-                _log.Info($"Z-Wave: node {node.Id} interview stopped: {info.Error!.Message}");
-                continue;
+                // Protocol info comes from the controller, so it never waits for the node; it tells whether the node sleeps.
+                var info = await interview.EnsureProtocolInfoAsync(node, cancellationToken).ConfigureAwait(false);
+                if (info.IsFailure) Stopped(node, info.Error!);
+                else if (skipSleeping && node.IsSleeping)
+                {
+                    _log.Info($"Z-Wave: node {node.Id} is a battery device; left out of the start-up interview");
+                    ReportReading(node, null);
+                }
+                else if (node.IsSleeping) sleeping.Add(WhenAwakeAsync(node));
+                else
+                {
+                    await _interviewTurn.WaitAsync(cancellationToken).ConfigureAwait(false);
+                    try { await RunAsync(node).ConfigureAwait(false); }
+                    finally { _interviewTurn.Release(); }
+                }
             }
-            if (Skipped(node))
-            {
-                _log.Info($"Z-Wave: node {node.Id} is a battery device; left out of the start-up interview");
-                continue;
-            }
-            if (!node.IsSleeping)
-            {
-                var r = await interview.InterviewAsync(node, cancellationToken).ConfigureAwait(false);
-                if (r.IsFailure) _log.Info($"Z-Wave: node {node.Id} interview stopped: {r.Error!.Message}");
-                continue;
-            }
-            sleeping.Add(RunAsync(node));
+            await Task.WhenAll(sleeping).ConfigureAwait(false);
         }
-        await Task.WhenAll(sleeping).ConfigureAwait(false);
+        finally
+        {
+            foreach (var n in mine.Where(n => n.Reading is { IsRunning: true } && !_interviewing.ContainsKey(n.Id))) ReportReading(n, null); // stopped before their turn
+        }
+
+        async Task WhenAwakeAsync(ZWaveNode node)
+        {
+            ReportReading(node, new(ReadingState.WaitingToWake));
+            if (startOver && node.InterviewStage > InterviewStage.ProtocolInfo)
+            {
+                // It works on with what is known until it is awake. It must not fall asleep again before its first question.
+                node.KeepAwake = true;
+                var awake = await WaitForWakeUpAsync(node, cancellationToken).ConfigureAwait(false);
+                if (awake.IsFailure)
+                {
+                    node.KeepAwake = false;
+                    ReportReading(node, null);
+                    return;
+                }
+            }
+            await RunAsync(node).ConfigureAwait(false);
+        }
 
         async Task RunAsync(ZWaveNode node)
         {
+            var before = node.InterviewStage;
+            if (startOver) node.InterviewStage = InterviewStage.None;
             var r = await interview.InterviewAsync(node, cancellationToken).ConfigureAwait(false);
-            if (r.IsFailure) _log.Info($"Z-Wave: node {node.Id} interview stopped: {r.Error!.Message}");
+            if (r.IsSuccess) return;
+            // What was known is still true, so a device that was in use stays in use.
+            if (startOver && before == InterviewStage.Complete) node.InterviewStage = InterviewStage.Complete;
+            Stopped(node, r.Error!);
         }
+
+        void Stopped(ZWaveNode node, Error error)
+        {
+            _log.Info($"Z-Wave: node {node.Id} interview stopped: {error.Message}");
+            ReportReading(node, error.Code == DomoticsErrors.Cancelled ? null : new(ReadingState.Failed, 0, null, error.Message));
+        }
+    }
+
+    /// <summary>The interview of a node got further.</summary>
+    internal event Action<ZWaveNode>? ReadingChanged;
+
+    /// <summary>Tells how far the interview of a node is; null when there is nothing to tell any more.</summary>
+    internal void ReportReading(ZWaveNode node, DeviceReading? reading)
+    {
+        if (Equals(node.Reading, reading)) return;
+        node.Reading = reading;
+        try { ReadingChanged?.Invoke(node); }
+        catch (Exception ex) when (ex is not OutOfMemoryException) { _log.Error($"Z-Wave: telling about the interview of node {node.Id} failed", ex); }
     }
 
     /// <summary>Replaces the known nodes with the ones in the cache file (nodes the controller no longer has are dropped) and restores the controller's associations.</summary>

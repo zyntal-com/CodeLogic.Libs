@@ -1,3 +1,4 @@
+using CL.Domotics.Guides;
 using System.Text.Json;
 using CL.Domotics.Protocols.ZWave;
 using CL.Domotics.Protocols.ZWave.Cc;
@@ -586,5 +587,112 @@ public class HomeAutomationTests
     {
         if (Environment.GetEnvironmentVariable("CL_ZWAVE_TEST_NUGET") != "1") return;
         Assert.True((await NewDevicesCheck.RunAsync(default)).IsSuccess);
+    }
+
+    // ── Reading devices again ──────────────────────────────────────────────
+
+    private static MockNode Sleeper(ushort id, Func<bool>? silent = null) => new(id)
+    {
+        Protocol = new NodeProtocolInfo { IsListening = false, IsRouting = true, SupportedDataRates = DataRates.Rate40k, HasSpecificDeviceClass = true },
+        DeviceClass = new DeviceClass(0x04, 0x07, 0x01),
+        Nif = [CommandClasses.ManufacturerSpecific, CommandClasses.Battery, CommandClasses.WakeUp],
+        Handler = cc => silent?.Invoke() == true ? [] : cc switch
+        {
+            ManufacturerSpecificGet => [new ManufacturerSpecificReport(0x7777, 1, 9)],
+            BatteryGet => [new BatteryReport(80)],
+            WakeUpIntervalGet => [new WakeUpIntervalReport(3600, 1)],
+            _ => [],
+        },
+    };
+
+    private static async Task UntilAsync(Func<bool> so, string what)
+    {
+        for (var i = 0; i < 400 && !so(); i++) await Task.Delay(25);
+        Assert.True(so(), what);
+    }
+
+    [Fact]
+    public async Task Devices_are_read_again_with_progress_and_a_sleeping_one_works_on_until_it_wakes()
+    {
+        var sleeper = Sleeper(6);
+        await using var house = await House.StartAsync(Lamp(5), sleeper);
+        var c = house.Controller;
+        Device At(ushort id) => c.GetDevice(id).ValueOrThrow();
+        Assert.Equal((ReadingState.NotRead, false), (At(6).Reading.State, At(6).IsReady));
+        Assert.Equal(PowerSource.Mains, At(5).Power);
+
+        List<(string Address, DeviceReading Reading)> told = [];
+        house.Bus.Subscribe<DeviceReadingEvent>(e => { lock (told) told.Add((e.Device.Address, e.Reading)); });
+        Assert.True(c.ReadDevices().IsSuccess);
+        await UntilAsync(() => At(5).Reading.State == ReadingState.Read && At(6).Reading.State == ReadingState.WaitingToWake, "5 is read, 6 waits");
+        Assert.Equal(PowerSource.Battery, At(6).Power); // known from the controller, before it was awake
+        sleeper.WakeUp();
+        await UntilAsync(() => At(6).Reading.State == ReadingState.Read, "6 is read");
+
+        List<DeviceReading> five;
+        lock (told) five = [.. told.Where(t => t.Address == "5").Select(t => t.Reading)];
+        Assert.Equal(ReadingState.Queued, five[0].State);
+        Assert.Equal(new DeviceReading(ReadingState.Read, 1), five[^1]);
+        Assert.Contains(five, r => r.Step == "Which product it is");
+        Assert.Equal(five.Skip(1).Select(r => r.Progress).Order(), five.Skip(1).Select(r => r.Progress)); // it never goes back
+
+        // Once it is known it stays in use while it waits.
+        await Task.Delay(500);
+        Assert.True(c.ReadDevices([At(6)]).IsSuccess);
+        await UntilAsync(() => At(6).Reading.State is ReadingState.WaitingToWake or ReadingState.Read, "6 waits again");
+        Assert.True(At(6).IsReady);
+        sleeper.WakeUp();
+        await UntilAsync(() => At(6).Reading.State == ReadingState.Read, "6 is read again");
+    }
+
+    [Fact]
+    public async Task A_device_that_does_not_answer_is_not_forgotten()
+    {
+        await using var house = await House.StartAsync(Lamp(5, on: true));
+        var c = house.Controller;
+        var network = house.Stick.OnRequest!;
+        house.Stick.OnRequest = (m, f) =>
+        {
+            if (m.Function != FunctionType.RequestNodeInfo) return network(m, f);
+            f.SendResponse(m.Function, 1);
+            f.SendRequest(FunctionType.ApplicationUpdateRequest, [0x81, 0x00]);
+            return Task.CompletedTask;
+        };
+        var read = await c.ReadDeviceAsync(c.GetDevice(5).ValueOrThrow());
+        Assert.True(read.IsFailure);
+        var device = c.GetDevice(5).ValueOrThrow();
+        Assert.Equal(ReadingState.Failed, device.Reading.State);
+        Assert.NotNull(device.Reading.Problem);
+        Assert.True(device.IsReady);
+        Assert.True(device.State(StateNames.On)!.Flag);
+
+        house.Stick.OnRequest = network;
+        Assert.Equal("5", (await c.ReadDeviceAsync(device)).ValueOrThrow().Address);
+        Assert.Equal(ReadingState.Read, c.GetDevice(5).ValueOrThrow().Reading.State);
+    }
+
+    [Fact]
+    public async Task The_setup_reads_a_device_first_that_nobody_knows_yet()
+    {
+        var sleeper = Sleeper(6);
+        await using var house = await House.StartAsync(sleeper);
+        var c = house.Controller;
+        var run = c.GetDevice(6).ValueOrThrow().Guides.Start("setup").ValueOrThrow();
+        for (var i = 0; i < 100 && run.Step.Text.Key != "read.wake"; i++) await Task.Delay(25);
+        Assert.True(run.Step.Text.Key == "read.wake", $"{run.Step.Text.Key} {run.Step.Kind} {run.Step.Problem?.Text} {c.GetDevice(6).ValueOrThrow().Reading} ready {c.GetDevice(6).ValueOrThrow().IsReady}");
+        sleeper.WakeUp();
+        await UntilAsync(() => run.Step.Text.Key == "setup.name", $"it asks for the name, but is at {run.Step.Text.Key}: {run.Step.Problem?.Text}");
+        Assert.True(c.GetDevice(6).ValueOrThrow().IsReady);
+        run.Cancel();
+        await run.Completion.WaitAsync(TimeSpan.FromSeconds(10));
+
+        await Task.Delay(500);
+        var again = c.GetDevice(6).ValueOrThrow().Guides.Start("read").ValueOrThrow();
+        await UntilAsync(() => again.Step.Text.Key == "read.start", "it tells what it does");
+        Assert.True(again.Reply(GuideAction.Next, null, again.Step.Number).IsSuccess);
+        await UntilAsync(() => again.Step.Text.Key == "read.wake" || again.IsFinished, "it asks to wake it again");
+        sleeper.WakeUp();
+        var end = await again.Completion.WaitAsync(TimeSpan.FromSeconds(15));
+        Assert.Equal((GuideOutcome.Done, "read.done.unknown"), (end.Outcome, end.Text.Key));
     }
 }

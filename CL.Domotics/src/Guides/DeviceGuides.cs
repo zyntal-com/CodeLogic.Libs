@@ -43,7 +43,7 @@ public class DeviceGuides : DeviceSection, IReadOnlyCollection<Guide>
     private IEnumerable<Guide> All()
     {
         if (!IsAttached) return _own.Values;
-        return _own.Values.Append(new Guide("setup", ("setup", "Set up"), Device.Setup.RunAsync)).Concat(StandardGuides.Of(Device)).DistinctBy(g => g.Name, StringComparer.OrdinalIgnoreCase);
+        return _own.Values.Append(new Guide("setup", ("setup", "Set up"), g => StandardGuides.SetUpAsync(Device, g))).Concat(StandardGuides.Of(Device)).DistinctBy(g => g.Name, StringComparer.OrdinalIgnoreCase);
     }
 }
 
@@ -54,8 +54,73 @@ internal static class StandardGuides
     {
         foreach (var codes in device.All<ICodeSlots>().Where(c => c.CanLearn).Take(1))
             yield return new Guide("learn", ("learn", "Add a tag or code"), g => LearnAsync(device, codes, g));
+        yield return new Guide("read", ("read", "Read it again"), g => ReadAsync(device, g)) { Description = ("read.about", "Asks the device which product it is, what it can do and how it is set.") };
         yield return new Guide("check", ("check", "Find out what is wrong"), g => CheckAsync(device, g));
         foreach (var f in device.Functions) yield return new Guide(f.Name, f.Label, g => RunAsync(device, f, g)) { Description = f.Description is { } about ? new GuideText("", about) : null };
+    }
+
+    /// <summary>The setup of the device. One that was never read is read first: before that it is not known what there is to set up.</summary>
+    public static async Task SetUpAsync(Device device, GuideContext g)
+    {
+        var now = device.IsReady ? device : await ReadNowAsync(device, g).ConfigureAwait(false);
+        await now.Setup.RunAsync(g).ConfigureAwait(false);
+    }
+
+    private static async Task ReadAsync(Device device, GuideContext g)
+    {
+        await g.ShowAsync(new GuideText("read.start", "I ask {device} what it is, what it can do and how it is set.", ("device", device.Name)),
+            ("read.stays", "Its name, its room and its settings stay as they are.")).ConfigureAwait(false);
+        var now = await ReadNowAsync(device, g).ConfigureAwait(false);
+        var settings = now.Settings.Count(s => !s.IsHidden);
+        g.Done(now is UnknownDevice
+            ? new GuideText("read.done.unknown", "I read it. No catalogue knows this product, but it works with everything it can do.")
+            : new GuideText("read.done", "It is a {product}, with {settings}.", ("product", now.Info.FullName), ("settings", settings == 1 ? "1 setting" : $"{settings} settings")), now);
+    }
+
+    // Reads it, and shows what it is asked. The device can be another object afterwards.
+    private static async Task<Device> ReadNowAsync(Device device, GuideContext g)
+    {
+        var (network, address) = (device.Network, device.Address);
+        var started = false;
+        while (true)
+        {
+            var done = await g.WorkAsync(("read.work", "Reading it…"), ReadAsync).ConfigureAwait(false);
+            if (done.Device is { } now) return now;
+            // That it sleeps may only have come out now.
+            await g.WaitForAsync(new GuideText("read.wake", "Wake {device} now. It is asleep to save its battery.", ("device", device.Name)), async ct =>
+            {
+                while (Now()?.Reading.State == ReadingState.WaitingToWake) await Task.Delay(150, ct).ConfigureAwait(false);
+                return Result.Success();
+            }, null, WakeHint(device)).ConfigureAwait(false);
+        }
+
+        Device? Now() => network.Devices.FirstOrDefault(d => d.Address == address);
+
+        // Until it is read, or until it has to be woken: then there is no device in the answer.
+        async Task<Result<(Device? Device, bool Sleeps)>> ReadAsync(CancellationToken ct)
+        {
+            DeviceReading? told = null;
+            if (!started && Now() is { Reading.IsRunning: false } first && network.ReadDevices([first]) is { IsFailure: true } refused) return refused.Error!;
+            started = true;
+            while (true)
+            {
+                if (Now() is not { } d) return Error.NotFound(DomoticsErrors.DeviceNotFound, "The device is not in this network any more.");
+                switch (d.Reading)
+                {
+                    case { State: ReadingState.WaitingToWake }: return (null, true);
+                    case { State: ReadingState.Reading } r when r != told:
+                        told = r;
+                        g.Say(r.Step is { } step ? new GuideText("read.step", "Reading: {step}", ("step", step)) : ("read.work", "Reading it…"));
+                        g.Report(r.Progress);
+                        break;
+                    case { State: ReadingState.Read }: return (d, false);
+                    case { State: ReadingState.Failed or ReadingState.NotRead } r:
+                        started = false; // "try again" starts over
+                        return Error.Unavailable(DomoticsErrors.Unreachable, r.Problem ?? $"{d.Name} could not be read.");
+                }
+                await Task.Delay(150, ct).ConfigureAwait(false);
+            }
+        }
     }
 
     /// <summary>Asks for the arguments, wakes the device and does it.</summary>

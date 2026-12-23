@@ -37,6 +37,11 @@ public sealed record DeviceRemovedEvent(Network Network, string Address, string 
 /// <param name="Device">The device.</param>
 public sealed record DeviceReadyEvent(Device Device) : IEvent;
 
+/// <summary>Reading a device got further, stopped or is done (<see cref="Network.ReadDevices"/>). It may be known now which product it is.</summary>
+/// <param name="Device">The device.</param>
+/// <param name="Reading">How far it is.</param>
+public sealed record DeviceReadingEvent(Device Device, DeviceReading Reading) : IEvent;
+
 /// <summary>A device answers again, or does not answer any more.</summary>
 /// <param name="Device">The device.</param>
 /// <param name="IsOnline">Whether it answers.</param>

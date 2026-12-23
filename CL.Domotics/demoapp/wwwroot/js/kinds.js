@@ -12,6 +12,7 @@ export const Kinds = [
   { name: 'plug', label: 'Switch', theme: 'success', icon: 'plug', is: d => has(d, 'switch') },
   { name: 'sensor', label: 'Sensor', theme: 'info', icon: 'activity', is: d => has(d, 'detector', 'sensor') },
   { name: 'remote', label: 'Button', theme: 'secondary', icon: 'hand-index-thumb', is: d => has(d, 'buttons') },
+  { name: 'unknown', label: 'Not known yet', theme: 'warning', icon: 'question-lg', is: d => !d.ready },
   { name: 'other', label: 'Other', theme: 'secondary', icon: 'cpu', is: () => true },
 ];
 export const kindOf = d => Kinds.find(k => k.is(d));
@@ -21,12 +22,28 @@ export const kindBadge = d => { const k = kindOf(d); return el(`span.badge.badge
 export const Statuses = [
   { name: 'lost', label: 'No answer', theme: 'danger', is: d => !d.online },
   { name: 'battery', label: 'Battery low', theme: 'warning', is: d => state(d, 'batteryLow')?.value === true },
-  { name: 'reading', label: 'Being read', theme: 'info', is: d => !d.ready },
+  { name: 'reading', label: 'Being read', theme: 'info', is: d => ['reading', 'queued'].includes(d.reading?.state) },
+  { name: 'waiting', label: 'Read when it wakes', theme: 'info', is: d => d.reading?.state === 'waitingToWake' },
+  { name: 'unread', label: 'Never read', theme: 'warning', is: d => !d.ready },
   { name: 'asleep', label: 'Asleep', theme: 'secondary', is: d => d.sleeps },
   { name: 'fine', label: 'Works', theme: 'success', is: () => true },
 ];
 export const statusOf = d => Statuses.find(s => s.is(d));
-export const statusBadge = d => { const s = statusOf(d); return badge(s.label, s.theme); };
+export const statusBadge = d => { const s = statusOf(d); return badge(d.reading?.state === 'reading' ? `Reading ${Math.round(d.reading.progress * 100)} %` : s.label, s.theme); };
+
+// What feeds it. One on a battery may listen all the time, or sleep.
+export const Powers = [
+  { name: 'mains', label: 'Mains', theme: 'success', icon: 'plug', is: d => d.power === 'mains' || d.power === 'either' },
+  { name: 'battery', label: 'Battery', theme: 'warning', icon: 'battery-half', is: d => d.power === 'battery' },
+  { name: 'unknown', label: 'Power not known', theme: 'secondary', icon: 'question-lg', is: () => true },
+];
+export const powerOf = d => Powers.find(p => p.is(d));
+export function powerBadge(d) {
+  const p = powerOf(d), level = state(d, 'battery')?.value, low = state(d, 'batteryLow')?.value === true;
+  if (p.name !== 'battery') return el(`span.badge.badge-subtle.theme-${p.name === 'mains' ? 'secondary' : p.theme}.d-inline-flex.align-items-center.gap-2`, icon(p.icon), p.label);
+  return el(`span.badge.badge-subtle.theme-${low ? 'danger' : level === undefined || level === null ? 'secondary' : 'success'}.d-inline-flex.align-items-center.gap-2`, { title: d.sleeps ? 'On a battery. It sleeps most of the time.' : 'On a battery. It listens all the time.' },
+    icon(level === undefined || level === null ? 'battery' : level < 15 ? 'battery' : level < 70 ? 'battery-half' : 'battery-full'), level === undefined || level === null ? 'Battery' : `Battery ${Math.round(level)} %`);
+}
 
 // The one thing that a device says about itself.
 export function mainState(d) {

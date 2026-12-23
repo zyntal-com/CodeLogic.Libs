@@ -1,6 +1,7 @@
 // Settings: one page with everything that can be set. A protocol has a page with its controllers, the mesh and what only it can do; all of them look the same.
 import { act, add, ago, api, ask, badge, card, el, empty, house, icon, newId, on, pathOf, post, protocolLabel, toast, toggle } from './core.js';
-import { kindBadge, mainState, statusBadge } from './kinds.js';
+import { kindBadge, mainState, powerBadge, powerOf, statusBadge } from './kinds.js';
+import { readMenu, syncPanel } from './sync.js';
 import { networkPage } from './network.js';
 import { roomsEditor } from './home.js';
 import { start } from './guide.js';
@@ -76,7 +77,7 @@ export function settingsPage(page, section = 'protocols', what, query) {
         mine.length > 1 && el('nav.nav.nav-pills', { 'aria-label': 'Networks' }, mine.map(n => el('button.nav-link', { type: 'button', class: n === network ? 'active' : '', onclick: () => { network = n; draw(true); } }, n.name))) || '',
         el('div.nav.nav-underline', { role: 'tablist' }, tabs.map(([k, t]) => el('button.nav-link', { type: 'button', role: 'tab', class: k === tab ? 'active' : '', 'aria-selected': String(k === tab), onclick: () => { tab = k; draw(true); } }, t))));
       // The mesh and the form follow by themselves; only another network or tab makes them new.
-      if (!force && now === known && (tab === 'mesh' || tab === 'options')) return;
+      if (!force && now === known && tab !== 'overview') return;
       known = now;
       stop?.(); stop = null;
       body.replaceChildren();
@@ -95,10 +96,22 @@ export function settingsPage(page, section = 'protocols', what, query) {
           if (await ask(`Disconnect ${n.name}?`, 'The app stops using this stick. Nothing on the stick changes, and keys, names and rooms stay here: add it again and everything is back.', 'Disconnect', 'danger') && await act(() => api(`networks/${encodeURIComponent(n.name)}`, 'DELETE'), b)) toast(`${n.name} is disconnected.`);
         } }, 'Disconnect it'))));
     }
+    // Those on the mains and those on a battery apart: they are read, woken and cared for in different ways.
     function devices() {
-      const mine = house.devices.filter(d => d.network === network.name);
-      body.append(mine.length ? el('section.card', el('div.card-body', el('ul.list-unstyled.mb-0', mine.map(d => el('li.want', kindBadge(d), el('a.want-text.link-plain', { href: `#/device/${pathOf(d.key)}` }, d.name), el('span.value.fw-semibold', mainState(d)), statusBadge(d))))))
-        : empty('No devices yet', null, el('button.btn-solid.theme-primary', { type: 'button', onclick: () => start(network.name, null, 'add', { product: '' }) }, 'Add a device')));
+      const n = network.name, of = () => house.devices.filter(d => d.network === n), sync = syncPanel(of), lists = el('div.vstack.gap-7'), tools = el('div');
+      const group = (title, about, all) => all.length > 0 && card(`${title} (${all.length})`, [el('p.fs-sm.fg-2.mb-0', about), el('ul.list-unstyled.mb-0', all.map(d => el('li.device-line', el('div.min-w-0', el('a.link-plain.fw-semibold', { href: `#/device/${pathOf(d.key)}` }, d.name), el('span.d-block.fs-sm.fg-3', `${d.product}, number ${d.address}`)), el('div.d-flex.flex-wrap.gap-3', kindBadge(d), statusBadge(d), powerBadge(d)), el('span.value.fw-semibold', mainState(d)))))]);
+      const fill = () => {
+        const all = of(), battery = all.filter(d => powerOf(d).name === 'battery');
+        tools.replaceChildren(...readMenu(of));
+        lists.replaceChildren();
+        add(lists, group('On the mains', 'They are always there, and pass on messages for others.', all.filter(d => powerOf(d).name === 'mains')), group('On a battery', 'Most of them sleep, and answer when they wake up.', battery), group('Not known yet', 'They were never read.', all.filter(d => powerOf(d).name === 'unknown')));
+        if (!all.length) lists.append(empty('No devices yet', null, el('button.btn-solid.theme-primary', { type: 'button', onclick: () => start(n, null, 'add', { product: '' }) }, 'Add a device')));
+      };
+      fill();
+      body.append(el('div.vstack.gap-7', el('div.d-flex.flex-wrap.align-items-center.justify-content-between.gap-4', el('p.fg-2.mb-0', 'Reading a device again finds out what it is, what it can do and how it is set. Names and rooms stay.'), tools), sync.element, lists));
+      let soon = null;
+      const off = [on('tile', () => { clearTimeout(soon); soon = setTimeout(() => { if (!tools.contains(document.activeElement)) fill(); }, 500); }), on('house', fill)];
+      stop = () => { clearTimeout(soon); sync.stop(); off.forEach(f => f()); };
     }
     async function options() {
       const values = {}, form = el('form.vstack.gap-7', { onsubmit: e => e.preventDefault() }), n = network.name;

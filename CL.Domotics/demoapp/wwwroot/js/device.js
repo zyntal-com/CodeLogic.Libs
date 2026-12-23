@@ -2,7 +2,8 @@
 import { act, add, ago, api, ask, askText, badge, crumbs, device, dialog, el, empty, house, icon, iconOf, newId, on, pathOf, post, protocolLabel, rocker, room, show, state, toast } from './core.js';
 import { controls } from './home.js';
 import { guides as runningGuides, setHost, showGuide, start } from './guide.js';
-import { kindBadge, mainState, statusBadge, statusOf } from './kinds.js';
+import { kindBadge, mainState, powerBadge, statusBadge, statusOf } from './kinds.js';
+import { isRunning, progress } from './sync.js';
 
 export function devicePage(page, key, query) {
   let d = null, stopped = false, allSettings = false, filter = '', first = query.get('guide');
@@ -43,7 +44,7 @@ export function devicePage(page, key, query) {
     next();
     root.replaceChildren(
       crumbs(['Devices', '#/devices'], ...(room(d.object) ? [[room(d.object).name, '#/']] : []), [d.name]),
-      el('header.vstack.gap-4', el('h1.mb-0.text-break', d.name), el('div.d-flex.flex-wrap.align-items-center.gap-3', kindBadge(d), statusBadge(d), badge(protocolLabel(d.protocol)), el('span.fg-2', d.product))),
+      el('header.vstack.gap-4', el('h1.mb-0.text-break', d.name), el('div.d-flex.flex-wrap.align-items-center.gap-3', d.ready && kindBadge(d), statusBadge(d), (d.ready || d.power) && powerBadge(d), badge(protocolLabel(d.protocol)), d.product !== d.name && el('span.fg-2', d.product))),
       el('div.row.g-8', el('div.lg:col-7.vstack.gap-8', stage, wants()), el('div.lg:col-5.order-first.lg:order-last.vstack.gap-7', el('section.card', { 'aria-label': 'Now' }, el('div.card-body.gap-5', live)), d.simulated && simulator())),
       el('div', d.settings.length > 0 && fold('settings', `All settings (${d.settings.length})`, settings()), d.slots && fold('slots', 'Tags and codes', slots()), fold('about', 'About this product', about()), house.networks.find(n => n.name === d.network)?.hasMap && fold('link', 'Connection', link())));
     now();
@@ -54,10 +55,18 @@ export function devicePage(page, key, query) {
     const battery = state(d, 'battery'), n = better().length;
     const say = (title, text, button, onclick, more) => el('section.card', el('div.card-body.gap-5', el('p.guide-text.mb-0', title), text && el('p.fg-2.mb-0', text), button && el('div.d-flex.flex-wrap.gap-3', el('button.btn-solid.theme-primary.btn-lg', { type: 'button', onclick }, button), more)));
     // Done or not, and where to go for those that are open.
-    const steps = [['Answers', d.online, () => guide('check')], ['Has a name', named(), () => guide('setup')], ['In a room', !!d.object, move], ['Settings fit', !n, () => { const f = root.querySelector('[data-name=settings]'); f.open = true; f.scrollIntoView({ behavior: 'smooth' }); }], ['Does something by itself', used, () => { location.hash = ruleLink(); }]];
+    const steps = [d.ready ? ['Answers', d.online, () => guide('check')] : ['Known', false, () => guide('read')], ['Has a name', named(), () => guide('setup')], ['In a room', !!d.object, move], ['Settings fit', d.ready && !n, () => { const f = root.querySelector('[data-name=settings]'); f.open = true; f.scrollIntoView({ behavior: 'smooth' }); }], ['Does something by itself', used, () => { location.hash = ruleLink(); }]];
     const here = steps.findIndex(x => !x[1]);
     const list = el('div.stepper-overflow', el('ol.stepper.stepper-horizontal.w-100', steps.map(([t, done, go], k) => el('li.stepper-item', { class: done ? 'active' : '', 'aria-current': k === here ? 'step' : null }, done ? el('span', t, el('span.visually-hidden', ' (done)')) : el('button.step-open', { type: 'button', onclick: go }, t)))));
-    const card = !d.online ? say('It does not answer.', `It was last heard ${ago(d.lastSeen)}. Let us find out why, one step at a time.`, 'Find out why', () => guide('check'), el('button.btn-outline.theme-secondary.btn-lg', { type: 'button', onclick: () => whole('replace', { device: d.address }) }, 'Replace it'))
+    if (isRunning(d)) {
+      const asleep = d.reading.state === 'waitingToWake';
+      const card = say(asleep ? 'It sleeps. I read it as soon as it wakes up.' : d.ready ? 'I am reading it again.' : 'I am finding out what it is.', asleep ? d.instructions?.wakeUp ?? 'Press its button once to wake it now. Otherwise see its manual.' : 'It tells what it can do and how it is set. This takes a moment.');
+      card.querySelector('.card-body').append(progress(d));
+      stage.replaceChildren(card);
+      return;
+    }
+    const card = !d.ready && d.online ? say(d.reading.state === 'failed' ? 'I could not read it.' : 'I do not know yet what this is.', d.reading.problem ?? 'It was never read. I ask it which product it is, what it can do and how it is set.', 'Read it now', () => guide('read'))
+      : !d.online ? say('It does not answer.', `It was last heard ${ago(d.lastSeen)}. Let us find out why, one step at a time.`, 'Find out why', () => guide('check'), el('button.btn-outline.theme-secondary.btn-lg', { type: 'button', onclick: () => whole('replace', { device: d.address }) }, 'Replace it'))
       : statusOf(d).name === 'battery' ? say(`Its battery is at ${show(battery)}.`, 'Change it soon. Afterwards, check whether it is back.', 'I changed the battery', () => guide('check'))
       : !named() || !d.object ? say('Let us set it up.', 'A name, a room, a few questions, and then we try it out. It takes a minute.', 'Start', () => guide('setup'))
       : n ? say(n === 1 ? 'One setting would work better with another value.' : `${n} settings would work better with other values.`, better().slice(0, 2).map(s => s.recommendedReason).join(' '), n === 1 ? 'Use the better value' : 'Use the better values', async e => { const r = await act(() => post(`devices/${at}/recommended`), e.currentTarget); if (r) { if (!r.queued) toast(r.message); read(); } })
@@ -74,20 +83,21 @@ export function devicePage(page, key, query) {
     if (does('setTemperature')) want('Make it warmer or colder', 'thermometer-half', () => guide('setTemperature'));
     if (does('setLevel')) want('Set how bright it is', 'brightness-high', () => guide('setLevel'));
     if (d.slots) want('Add a tag or a code', 'plus-lg', () => guide('learn'));
-    all.push(el('a.want', { href: ruleLink() }, icon('signpost-split'), el('span.want-text', d.buttons ? 'Choose what its buttons do' : 'Let it start something by itself'), icon('chevron-right')));
+    if (d.ready) all.push(el('a.want', { href: ruleLink() }, icon('signpost-split'), el('span.want-text', d.buttons ? 'Choose what its buttons do' : 'Let it start something by itself'), icon('chevron-right')));
     want(named() && d.object ? 'Go through the setup again' : 'Set it up', 'magic', () => guide('setup'));
+    want(d.ready ? 'Read it again: what it is, what it can do, how it is set' : 'Read it: find out what it is', 'arrow-repeat', () => guide('read'));
     want('Give it another name', 'pencil', rename);
     want(d.object ? 'Move it to another room' : 'Put it in a room', 'house-door', move);
     want('Something is wrong with it', 'search', () => guide('check'));
     if (d.online) want('Remove it', 'trash', () => whole('remove'));
     else { want('Put a new one in its place', 'arrow-left-right', () => whole('replace', { device: d.address })); want('Remove it, without its button', 'trash', forget); }
-    const known = new Set(['setup', 'check', 'learn', 'setTemperature', 'setLevel', 'turnOn', 'turnOff']), others = d.guides.filter(g => !known.has(g.name));
+    const known = new Set(['setup', 'read', 'check', 'learn', 'setTemperature', 'setLevel', 'turnOn', 'turnOff']), others = d.guides.filter(g => !known.has(g.name));
     return el('section.vstack.gap-4', el('h2.h4.mb-0', 'What do you want to do?'), el('div', all), others.length > 0 && el('details.fold', { 'data-name': 'others' }, el('summary', 'More it can do'), el('div', others.map(g => el('button.want', { type: 'button', onclick: () => guide(g.name) }, icon('play'), el('span.want-text', g.label), icon('chevron-right'))))));
   }
 
   function now() {
     const main = mainState(d), outputs = d.states.filter(s => s.name === 'on' && s.endpoint).length > 1, single = d.capabilities.includes('switch') && !outputs && state(d, 'on');
-    live.replaceChildren(el('div.d-flex.align-items-center.justify-content-between.gap-5', el('p.plate-big.mb-0', { style: 'font-size: 2.75rem' }, main === '–' ? (d.online ? 'Ready' : 'No answer') : main), d.online && single ? rocker('On', single.value, v => act(() => post(`devices/${at}/run`, { function: v ? 'turnOn' : 'turnOff' }))) : icon(iconOf(d), 'icon-lg')), ...controls(d, true).filter(Boolean));
+    live.replaceChildren(el('div.d-flex.align-items-center.justify-content-between.gap-5', el('p.plate-big.mb-0', { style: 'font-size: 2.75rem' }, !d.ready ? 'Not known yet' : main === '–' ? (d.online ? 'Ready' : 'No answer') : main), d.online && single ? rocker('On', single.value, v => act(() => post(`devices/${at}/run`, { function: v ? 'turnOn' : 'turnOff' }))) : icon(iconOf(d), 'icon-lg')), ...controls(d, true).filter(Boolean));
     if (d.states.some(s => s !== single && s.name !== 'batteryLow')) live.append(el('table.table.table-sm.align-middle.mb-0', el('thead.visually-hidden', el('tr', ['What', 'Value', 'When'].map(t => el('th', { scope: 'col' }, t)))), el('tbody', d.states.filter(s => s.name !== 'batteryLow' && !(s === single)).map(s =>
       el('tr', el('th.fw-normal.fg-2', { scope: 'row' }, s.label, s.endpoint ? ` (${d.endpoints[s.endpoint] ?? s.endpoint})` : ''), el('td.value.fw-semibold.text-end', s.name === 'color' && s.value ? `#${s.value}` : show(s)), el('td.fg-3.fs-sm.text-end', s.updatedAt ? ago(s.updatedAt) : ''))))));
   }
@@ -168,6 +178,10 @@ export function devicePage(page, key, query) {
   read();
   const off = [on('house', read), on('tile', k => {
     if (k !== key || !d || live.querySelector('[data-busy]')) return;
+    const before = d.reading.state, wasReady = d.ready, product = d.product;
+    if (!device(key)) return;
+    if (device(key).ready !== wasReady || device(key).product !== product || (before !== device(key).reading.state && !isRunning(device(key)))) { read(); return; }
+    if (!stage.querySelector('.guide-here') && (isRunning(device(key)) || before !== device(key).reading.state)) { Object.assign(d, device(key)); next(); }
     Object.assign(d, device(key));
     now();
   })];
