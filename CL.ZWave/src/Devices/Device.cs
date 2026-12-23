@@ -20,13 +20,18 @@ namespace CL.ZWave.Devices;
 public abstract class Device : DeviceHandler
 {
     private readonly List<DeviceAssociation> _associations = [];
-    private readonly Dictionary<ValueId, object> _presets = [];
+    private readonly List<(ValueId Id, object Value, Func<DeviceTraits, bool>? When)> _presets = [];
+    private readonly List<(byte Endpoint, Func<CommandClass, CommandClass?> Answer)> _answers = [];
+    private readonly List<IDeviceCapability> _capabilities = [];
     private readonly List<(ValueId Id, Func<ValueMetadata, ValueMetadata> Change)> _descriptions = [];
     private readonly List<ValueId> _readAtWakeUp = [];
     private readonly List<DevicePoll> _polls = [];
     private readonly List<DeviceFeature> _features = [];
-    private readonly DeviceFunctions _functions = new();
+    private readonly DeviceFunctions _functions;
     private DeviceSettings? _settings;
+
+    /// <summary>Creates the device.</summary>
+    protected Device() => _functions = new DeviceFunctions(() => GenericFunctions.Of(this));
 
     /// <summary>What the device is.</summary>
     public abstract DeviceInfo Info { get; }
@@ -37,33 +42,84 @@ public abstract class Device : DeviceHandler
     /// </summary>
     public virtual DeviceSettings Settings => _settings ??= new DeviceSettings();
 
-    /// <summary>What the device can do, for menus and buttons. Device classes have methods for the same things.</summary>
+    /// <summary>
+    /// What the device can do, for menus and buttons: the functions of its class, and those that follow from its
+    /// <see cref="Capabilities"/>, which have the same names for every device (<c>turnOn</c>, <c>setLevel</c>, <c>setTemperature</c> ...).
+    /// </summary>
     public DeviceFunctions Functions => _functions;
 
     /// <summary>Its parts with a behaviour of their own, e.g. the slots of a keypad.</summary>
     public IReadOnlyList<DeviceFeature> Features => _features;
 
     /// <summary>The association groups that are known.</summary>
-    public IReadOnlyList<DeviceAssociation> Associations => _associations;
+    public IReadOnlyList<DeviceAssociation> Associations => [.. _associations.Where(a => Applies(a.When))];
 
     /// <summary>What an application shows for it. Empty: a view made from the values of the node.</summary>
     public virtual IReadOnlyList<ViewDefinition> Views => [];
 
     /// <summary>The firmware version, or null when it is not known yet.</summary>
-    public Version? Firmware =>
-        Node.GetValue(new ValueId(CommandClasses.Version, 0, "firmwareVersions")) is IEnumerable<string> versions
-        && versions.FirstOrDefault() is { } first && Version.TryParse(first, out var v) ? v : null;
+    public Version? Firmware => Traits.Firmware;
+
+    /// <summary>
+    /// What the device can do, as contracts that are the same for every device. An endpoint that does the same as the device itself
+    /// takes its place, e.g. the outlets of a power strip.
+    /// </summary>
+    public IReadOnlyList<IDeviceCapability> Capabilities
+    {
+        get
+        {
+            var all = AllCapabilities().ToList();
+            return Quirks.KeepsRootValues ? all : [.. all.Where(c => c.Endpoint != 0 || !all.Any(o => o.Endpoint != 0 && o.GetType() == c.GetType()))];
+        }
+    }
+
+    /// <summary>The device as something that it can do, or null when it cannot: <c>device.As&lt;IThermostat&gt;()</c>.</summary>
+    /// <typeparam name="T">The contract, e.g. <see cref="ISwitch"/>.</typeparam>
+    /// <param name="endpoint">The endpoint, or null for the first one that can.</param>
+    public T? As<T>(byte? endpoint = null) where T : class, IDeviceCapability =>
+        AllCapabilities().OfType<T>().FirstOrDefault(c => endpoint is null || c.Endpoint == endpoint);
+
+    /// <summary>Everything of the device that can do something, e.g. every outlet of a power strip.</summary>
+    /// <typeparam name="T">The contract, e.g. <see cref="ISwitch"/>.</typeparam>
+    public IReadOnlyList<T> All<T>() where T : class, IDeviceCapability => [.. Capabilities.OfType<T>()];
+
+    // The class itself first, then what it added, then what every device with these command classes can do.
+    private IEnumerable<IDeviceCapability> AllCapabilities()
+    {
+        List<IDeviceCapability> own = this is IDeviceCapability self ? [self, .. _capabilities] : _capabilities;
+        foreach (var c in own) yield return c;
+        foreach (var endpoint in (byte[])[0, .. Node.EndpointIndexes])
+        {
+            foreach (var c in GenericCapabilities.Of(this, endpoint))
+            {
+                if (!own.Any(o => o.Endpoint == endpoint && Contracts(o).Intersect(Contracts(c)).Any())) yield return c;
+            }
+        }
+    }
+
+    // By hand and not by reflection, so that the library can be trimmed.
+    private static IEnumerable<string> Contracts(IDeviceCapability c)
+    {
+        if (c is ISwitch) yield return nameof(ISwitch);
+        if (c is IColorLight) yield return nameof(IColorLight);
+        if (c is ICover) yield return nameof(ICover);
+        if (c is IThermostat) yield return nameof(IThermostat);
+        if (c is ILock) yield return nameof(ILock);
+        if (c is ISensor) yield return nameof(ISensor);
+        if (c is IMeter) yield return nameof(IMeter);
+        if (c is IDetector) yield return nameof(IDetector);
+        if (c is ISiren) yield return nameof(ISiren);
+        if (c is IButtons) yield return nameof(IButtons);
+        if (c is IBattery) yield return nameof(IBattery);
+    }
+
+    internal static IReadOnlyList<string> NamesOf(IDeviceCapability c) =>
+        [.. Contracts(c).Concat(c is IDimmer ? [nameof(IDimmer)] : []).Select(n => char.ToLowerInvariant(n[1]) + n[2..])];
 
     /// <inheritdoc/>
     public override string? DisplayName => Info.FullName;
 
     // ── For device classes: what the device is like ──────────────────────────
-
-    /// <summary>How Basic Set commands of the device are read. Default: as a report of its state.</summary>
-    protected virtual BasicSetMeaning BasicSet => BasicSetMeaning.State;
-
-    /// <summary>The number encoding the device accepts in setpoints, or null for the smallest one.</summary>
-    protected virtual NumberEncoding? NumberEncoding => null;
 
     /// <summary>
     /// Whether the settings are read after the interview. Devices with Configuration version 1 or 2 cannot list them
@@ -77,7 +133,34 @@ public abstract class Device : DeviceHandler
     /// <param name="maxNodes">How many nodes fit, or null.</param>
     /// <param name="lifeline">Whether the controller must be in it.</param>
     protected void Association(int group, string label, int? maxNodes = null, bool lifeline = false) =>
-        _associations.Add(new DeviceAssociation(group, label, maxNodes, lifeline));
+        Association(new DeviceAssociation(group, label, maxNodes, lifeline));
+
+    /// <summary>Adds an association group.</summary>
+    protected void Association(DeviceAssociation association) => _associations.Add(association);
+
+    /// <summary>
+    /// Adds something the device can do in its own way. It takes the place of what <see cref="Capabilities"/> has by default for
+    /// the same contract and endpoint.
+    /// </summary>
+    protected T AddCapability<T>(T capability) where T : class, IDeviceCapability
+    {
+        ArgumentNullException.ThrowIfNull(capability);
+        _capabilities.Add(capability);
+        return capability;
+    }
+
+    /// <summary>
+    /// Answers a question for the device, which answers it wrongly: it is not sent, and the answer is used as if it came from the
+    /// device. Return null to ask the device after all.
+    /// </summary>
+    /// <typeparam name="TGet">The question.</typeparam>
+    /// <param name="answer">Returns the report.</param>
+    /// <param name="endpoint">The endpoint that is asked.</param>
+    protected void Answer<TGet>(Func<TGet, CommandClass?> answer, byte endpoint = 0) where TGet : CommandClass
+    {
+        ArgumentNullException.ThrowIfNull(answer);
+        _answers.Add((endpoint, q => q is TGet get ? answer(get) : null));
+    }
 
     /// <summary>Adds the association group through which the device reports to the controller.</summary>
     /// <param name="group">The group (1–255).</param>
@@ -88,7 +171,8 @@ public abstract class Device : DeviceHandler
     /// <summary>Sets a value before the interview, which then trusts it instead of asking a device that answers it wrongly.</summary>
     /// <param name="id">The value.</param>
     /// <param name="value">What it is.</param>
-    protected void Preset(ValueId id, object value) => _presets[id] = value;
+    /// <param name="when">The versions of the device that need it, or null for all.</param>
+    protected void Preset(ValueId id, object value, Func<DeviceTraits, bool>? when = null) => _presets.Add((id, value, when));
 
     /// <summary>Corrects what the interview says about a value, e.g. its range.</summary>
     /// <param name="id">The value.</param>
@@ -178,23 +262,41 @@ public abstract class Device : DeviceHandler
 
     /// <inheritdoc/>
     public override IReadOnlyList<int>? LifelineGroups =>
-        _associations.Any(a => a.IsLifeline) ? [.. _associations.Where(a => a.IsLifeline).Select(a => a.Group)] : null;
+        Associations.Where(a => a is { IsLifeline: true, Endpoint: 0 }).Select(a => a.Group).Distinct().Order().ToList() is { Count: > 0 } groups ? groups : null;
 
     /// <inheritdoc/>
-    public override bool IsPreset(ValueId id) => _presets.ContainsKey(id);
+    public override bool UsesNodeAssociation(int group) => Associations.Any(a => a.Group == group && a is { Endpoint: 0, NodeOnly: true });
+
+    /// <inheritdoc/>
+    public override bool IsPreset(ValueId id) => _presets.Any(p => p.Id == id && Applies(p.When));
+
+    /// <inheritdoc/>
+    public override bool CanRead(ValueId id) => !Settings.Any(s => s.IsWriteOnly && s.ValueId == id);
+
+    /// <inheritdoc/>
+    public override CommandClass? AnswerFor(CommandClass question)
+    {
+        foreach (var (endpoint, answer) in _answers)
+        {
+            if (endpoint == question.EndpointIndex && answer(question) is { } report) return report;
+        }
+        return null;
+    }
+
+    private bool Applies(Func<DeviceTraits, bool>? when) => when is null || when(Traits);
 
     /// <inheritdoc/>
     public override IReadOnlyList<DevicePoll> Polls => _polls;
 
     /// <inheritdoc/>
-    public override bool UsesBasicSet => BasicSet != BasicSetMeaning.State;
+    public override bool UsesBasicSet => Quirks.BasicSet != BasicSetMeaning.State;
 
     /// <inheritdoc/>
     public override IReadOnlyList<ValueUpdate>? MapValues(CommandClass command) =>
-        BasicSet == BasicSetMeaning.State ? null : BasicSetMapper.Map(Node, command, BasicSet);
+        Quirks is var quirks && ReferenceEquals(quirks, DeviceQuirks.None) ? null : QuirkMapper.Map(Node, command, quirks);
 
     /// <inheritdoc/>
-    public override void OnSendingCommand(CommandClass command) => NumberEncoding?.Apply(command);
+    public override void OnSendingCommand(CommandClass command) => Quirks.Numbers?.Apply(command);
 
     /// <inheritdoc/>
     public override CcDefinition? GetDefinition(CommandClasses cc) =>
@@ -204,12 +306,18 @@ public abstract class Device : DeviceHandler
     protected override void OnAttached()
     {
         Settings.Attach(this);
-        foreach (var (id, value) in _presets)
+        OnTraitsKnown();
+        foreach (var feature in _features) feature.Attach(this);
+    }
+
+    /// <summary>Called when the IDs are known, and again when the firmware is.</summary>
+    internal override void OnTraitsKnown()
+    {
+        foreach (var (id, value, when) in _presets)
         {
-            if (Node.GetValue(id) is null) Driver.StoreValue(Node, new ValueUpdate(id, value));
+            if (Node.GetValue(id) is null && Applies(when)) Driver.StoreValue(Node, new ValueUpdate(id, value));
         }
         ApplyDescriptions();
-        foreach (var feature in _features) feature.Attach(this);
     }
 
     /// <summary>Called after the interview. Call the base method when you override it.</summary>
@@ -297,6 +405,21 @@ public sealed record DeviceInfo
     /// <summary>Good to know: how to wake it, what it does differently.</summary>
     public IReadOnlyList<string> Notes { get; init; } = [];
 
+    /// <summary>How to include, exclude, reset and wake it.</summary>
+    public DeviceInstructions Instructions { get; init; } = DeviceInstructions.None;
+
+    /// <summary>The address of the manual, or null.</summary>
+    public string? Manual { get; init; }
+
+    /// <summary>Names of its endpoints, e.g. of the outlets of a power strip.</summary>
+    public IReadOnlyDictionary<int, string> Endpoints { get; init; } = new Dictionary<int, string>();
+
+    /// <summary>Endpoints that belong to the same part of the device.</summary>
+    public IReadOnlyList<DevicePart> Parts { get; init; } = [];
+
+    /// <summary>Names of its buttons.</summary>
+    public IReadOnlyList<DeviceButton> Buttons { get; init; } = [];
+
     /// <summary>Where the data comes from.</summary>
     public string? Credits { get; init; }
 
@@ -309,7 +432,45 @@ public sealed record DeviceInfo
 /// <param name="Label">What it is for.</param>
 /// <param name="MaxNodes">How many nodes fit, or null.</param>
 /// <param name="IsLifeline">Whether the controller must be in it.</param>
-public sealed record DeviceAssociation(int Group, string Label, int? MaxNodes, bool IsLifeline);
+public sealed record DeviceAssociation(int Group, string Label, int? MaxNodes, bool IsLifeline)
+{
+    /// <summary>What it is for.</summary>
+    public string? Description { get; init; }
+
+    /// <summary>The endpoint that has it.</summary>
+    public byte Endpoint { get; init; }
+
+    /// <summary>Whether the controller must be in it without an endpoint, although the device takes one.</summary>
+    public bool NodeOnly { get; init; }
+
+    /// <summary>The versions of the device that have it, or null for all.</summary>
+    public Func<DeviceTraits, bool>? When { get; init; }
+}
+
+/// <summary>What to do with a device by hand, as its manufacturer says it.</summary>
+public sealed record DeviceInstructions
+{
+    /// <summary>No instructions.</summary>
+    public static DeviceInstructions None { get; } = new();
+
+    /// <summary>How to add it to a network.</summary>
+    public string? Inclusion { get; init; }
+
+    /// <summary>How to remove it from a network.</summary>
+    public string? Exclusion { get; init; }
+
+    /// <summary>How to set it back to its factory settings.</summary>
+    public string? Reset { get; init; }
+
+    /// <summary>How to wake it.</summary>
+    public string? WakeUp { get; init; }
+}
+
+/// <summary>A part of a device with several endpoints, e.g. a clamp of an energy meter.</summary>
+/// <param name="Label">Its name.</param>
+/// <param name="Endpoints">Its endpoints.</param>
+/// <param name="IsMain">Whether it stands for the device as a whole.</param>
+public sealed record DevicePart(string Label, IReadOnlyList<int> Endpoints, bool IsMain = false);
 
 /// <summary>A recommended setting of a node and its state.</summary>
 /// <param name="Value">The value.</param>

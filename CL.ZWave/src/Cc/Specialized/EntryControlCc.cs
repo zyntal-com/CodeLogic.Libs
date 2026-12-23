@@ -337,6 +337,7 @@ public sealed class EntryControlNotification(byte sequenceNumber, EntryControlDa
         if (length > 0)
         {
             eventData = data.ToArray();
+            var loose = context.GetQuirks(frame.NodeId).LooseKeypadData;
             switch (dataType)
             {
                 case EntryControlDataType.Raw:
@@ -344,17 +345,17 @@ public sealed class EntryControlNotification(byte sequenceNumber, EntryControlDa
                 case EntryControlDataType.Ascii:
                     var end = data.Length;
                     while (end > 0 && data[end - 1] == 0xFF) end--;
-                    if (end == 0) throw new ArgumentException("The ASCII event data contains only padding.");
+                    if (end == 0 && !loose) throw new ArgumentException("The ASCII event data contains only padding.");
                     var chars = new char[end];
                     for (var i = 0; i < end; i++)
                     {
-                        if (data[i] > 0x7F) throw new ArgumentException("The ASCII event data contains non-ASCII characters.");
-                        chars[i] = (char)data[i];
+                        if (data[i] > 0x7F && !loose) throw new ArgumentException("The ASCII event data contains non-ASCII characters.");
+                        chars[i] = (char)(data[i] & 0x7F);
                     }
                     eventData = StripControlCharacters(new string(chars));
                     break;
                 case EntryControlDataType.Md5:
-                    if (length != 16) throw new ArgumentException("MD5 event data must be 16 bytes long.");
+                    if (length != 16 && !loose) throw new ArgumentException("MD5 event data must be 16 bytes long.");
                     break;
                 case EntryControlDataType.None:
                     break;

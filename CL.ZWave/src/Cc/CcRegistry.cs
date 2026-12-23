@@ -68,6 +68,9 @@ public sealed record ValueSetOptions
     /// <summary>Transition duration for CCs that support one.</summary>
     public Duration? TransitionDuration { get; init; }
 
+    /// <summary>How the node differs from the specification. Set by the driver.</summary>
+    internal Devices.DeviceQuirks Quirks { get; init; } = Devices.DeviceQuirks.None;
+
     /// <summary>Volume for Sound Switch and similar.</summary>
     public int? Volume { get; init; }
 

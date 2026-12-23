@@ -43,6 +43,13 @@ implements are here, with the same versions and commands, and 8 more. Product-sp
 - **Devices as classes:** `GetDevice` gives a `Device` for every node, with `Info`, `Settings` (by name, checked before they are
   sent) and `Functions` that an application can list and run. `GenericDevice` is for devices that no class knows. Derive from
   `Device` for your own.
+- **What devices can do, as contracts:** `device.As<IThermostat>()`, and `ISwitch`, `IDimmer`, `IColorLight`, `ICover`, `ILock`, `ISiren`,
+  `IMeter`, `ISensor`, `IDetector`, `IButtons` and `IBattery`. They work for every device, also unknown ones, and each endpoint has its own.
+  `Functions` has the same by name (`turnOn`, `setLevel`, `setTemperature` ...).
+- **Settings** know what they are for (`Settings.For(SettingPurpose.AutoOff)`), which firmware has them (`When`), values with gaps, and
+  whether they are hidden or can destroy something. `DeviceInfo` has the manual, instructions, and names of buttons and endpoints.
+- **`DeviceQuirks`:** 24 options for devices that break the rules, such as missing or faulty command classes, old alarm numbers and swapped
+  endpoints. `Answer` answers a question for a device that answers it wrongly.
 - **Devices as JSON:** `DescribeDevices` gives every device of the network as plain data: what it is, its settings, functions and
   views. With `devicesFile` each controller keeps it in `devices.json`, for applications in other languages. Off by default. No live
   values, no codes.

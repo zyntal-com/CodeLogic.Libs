@@ -173,13 +173,34 @@ public sealed partial class ZWaveDriver
 
     /// <summary>
     /// Attaches the device handler that matches the node's manufacturer and product IDs: <see cref="ZWaveDriverOptions.Devices"/>,
-    /// then <see cref="ZWaveDriverOptions.CatalogDevices"/>. Does nothing when one is attached or none matches.
+    /// then <see cref="ZWaveDriverOptions.CatalogDevices"/>. Does nothing when the right one is attached or none matches.
     /// </summary>
-    internal void AttachDevice(ZWaveNode node)
+    /// <param name="node">The node.</param>
+    /// <param name="firmwareMayFollow">
+    /// Whether the firmware is still to be asked for: a product that is another device with another firmware then waits for it.
+    /// </param>
+    internal void AttachDevice(ZWaveNode node, bool firmwareMayFollow = false)
     {
-        if ((node.Device is not null && !HasDefaultDevice(node)) || DeviceId.Of(node) is not { } id) return;
-        var definition = Options.Devices.Concat(Options.CatalogDevices).FirstOrDefault(d => d.Matches(id));
-        if (definition is not null) Attach(node, definition, id.ToString());
+        if (DeviceId.Of(node) is not { } id) return;
+        var firmware = DeviceTraits.Of(node).Firmware;
+        var known = node.Device is not null && !HasDefaultDevice(node);
+        if (known && (firmware is null || node.Device!.Definition.MatchesFirmware(firmware)))
+        {
+            RunDeviceHook(node, d => d.OnTraitsKnown()); // the firmware may be new
+            return;
+        }
+        if ((Find(Options.Devices) ?? Find(Options.CatalogDevices)) is not { } definition || ReferenceEquals(definition, node.Device?.Definition)) return;
+        Attach(node, definition, id.ToString());
+        if (node.IsReady) NodeInterview.ApplyClassQuirks(node);
+
+        DeviceDefinition? Find(IReadOnlyList<DeviceDefinition> all)
+        {
+            var matches = all.Where(d => d.Matches(id)).ToList();
+            var fitting = matches.Where(d => d.MatchesFirmware(firmware)).ToList();
+            // Without a firmware to go by, any of them is better than none.
+            if (fitting.Count == 0 && firmware is null && !firmwareMayFollow) fitting = matches;
+            return fitting.Find(d => d.IsPreferred) ?? fitting.FirstOrDefault();
+        }
     }
 
     /// <summary>
@@ -339,14 +360,21 @@ public sealed partial class ZWaveDriver
     /// else have a handler with <see cref="DeviceHandler.MapValues"/>.</item>
     /// </list>
     /// </summary>
-    private static List<ValueUpdate>? MapBasic(ZWaveNode node, CommandClass command)
+    private List<ValueUpdate>? MapBasic(ZWaveNode node, CommandClass command)
     {
         if (command.Cc != CommandClasses.Basic) return null;
         var ep = command.EndpointIndex;
+        // Some devices report with a Set (see DeviceQuirks.BasicSet).
+        int? reported = command switch
+        {
+            BasicReport r => r.CurrentValue,
+            BasicSet s when QuirksOf(node).BasicSet == BasicSetMeaning.Mapped => s.TargetValue,
+            _ => null,
+        };
         switch (command)
         {
-            case BasicReport { CurrentValue: { } level }
-                when BasicMappingTarget(ep == 0 ? node.DeviceClass : node.GetValue(MultiChannelCc.EndpointDeviceClass(ep)) as DeviceClass?) is { } target
+            case BasicReport or BasicSet when reported is { } level
+                && BasicMappingTarget(ep == 0 ? node.DeviceClass : node.GetValue(MultiChannelCc.EndpointDeviceClass(ep)) as DeviceClass?) is { } target
                     && node.Supports(target, ep) && node.DefinitionOf(target)?.MapBasicValue is { } map:
                 return target == CommandClasses.BinarySensor
                     ? [Cc.Application.BinarySensorCc.MapBasic(ep, level, id => node.GetMetadata(id) is not null)]
@@ -385,6 +413,7 @@ public sealed partial class ZWaveDriver
             return;
         }
         if (source != ValueSource.Set) OnReported(node, update.Id, update.Value);
+        if (update.Id.CommandClass == CommandClasses.Notification) ScheduleNotificationReset(node, update);
         var before = node.GetState(update.Id);
         var state = ValueState.From(source, Host.Time.GetUtcNow());
         var previous = node.SetValue(update.Id, update.Value, state);
@@ -419,7 +448,7 @@ public sealed partial class ZWaveDriver
         CommandClass? command;
         try
         {
-            command = definition.SetValue(id, value, (options ?? ValueSetOptions.None) with { StoredValues = node.Values });
+            command = definition.SetValue(id, value, (options ?? ValueSetOptions.None) with { StoredValues = node.Values, Quirks = QuirksOf(node) });
         }
         catch (Exception ex) when (ex is ArgumentException or InvalidCastException or FormatException or OverflowException)
         {

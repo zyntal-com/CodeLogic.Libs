@@ -13,6 +13,22 @@ namespace CL.ZWave.Devices;
 /// <param name="Reason">Why, for people.</param>
 public sealed record Recommendation(object Value, string Reason);
 
+/// <summary>Values that a setting takes.</summary>
+/// <param name="From">The lowest one.</param>
+/// <param name="To">The highest one.</param>
+/// <param name="Step">The distance between them.</param>
+public sealed record AllowedValues(long From, long To, long Step = 1)
+{
+    /// <summary>A single value.</summary>
+    public AllowedValues(long value) : this(value, value) { }
+
+    /// <summary>Whether a value is one of them.</summary>
+    public bool Contains(long value) => value >= From && value <= To && (value - From) % Step == 0;
+
+    /// <inheritdoc/>
+    public override string ToString() => From == To ? $"{From}" : Step == 1 ? $"{From} to {To}" : $"{From} to {To} in steps of {Step}";
+}
+
 /// <summary>
 /// One setting of a device: a configuration parameter, a part of one, or another value such as the wake-up interval.
 /// </summary>
@@ -24,13 +40,14 @@ public sealed class DeviceSetting
     /// <param name="parameter">The parameter number.</param>
     /// <param name="name">The name of the setting.</param>
     /// <param name="bitMask">The bits of a part, or null for the whole parameter.</param>
-    public DeviceSetting(int parameter, string name, long? bitMask = null)
+    /// <param name="endpoint">The endpoint that has the parameter.</param>
+    public DeviceSetting(int parameter, string name, long? bitMask = null, byte endpoint = 0)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         Name = name;
         Parameter = parameter;
         BitMask = bitMask;
-        ValueId = ConfigurationCc.ParamValue(parameter, bitMask);
+        ValueId = ConfigurationCc.ParamValue(parameter, bitMask, endpoint);
     }
 
     /// <summary>Another value that can be set.</summary>
@@ -97,6 +114,21 @@ public sealed class DeviceSetting
     /// <summary>The value recommended with CL.ZWave, or null when the factory setting is fine.</summary>
     public Recommendation? Recommended { get; init; }
 
+    /// <summary>What it is for, the same for every device: one of <see cref="SettingPurpose"/>, maybe with a part after a dot. Null when it has none of them.</summary>
+    public string? Purpose { get; init; }
+
+    /// <summary>The values that can be set when that is not simply everything from <see cref="Min"/> to <see cref="Max"/>; else empty.</summary>
+    public IReadOnlyList<AllowedValues> Allowed { get; init; } = [];
+
+    /// <summary>Whether applications should not show it, e.g. calibration data of the factory.</summary>
+    public bool IsHidden { get; init; }
+
+    /// <summary>Whether changing it can destroy something, e.g. reset the device: an application should ask first.</summary>
+    public bool IsDestructive { get; init; }
+
+    /// <summary>The versions of the device that have it, or null for all. When several settings are for the same parameter, the first one that applies counts.</summary>
+    public Func<DeviceTraits, bool>? When { get; init; }
+
     /// <summary>The first firmware that has it, or null.</summary>
     public Version? FirmwareMin { get; init; }
 
@@ -133,11 +165,12 @@ public sealed class DeviceSetting
         {
             if (OnlyOptions) return Invalid($"cannot be {n}; use one of: {string.Join(", ", Options.Select(o => $"{o.Key} ({o.Value})"))}");
             if (n < min || n > max) return Invalid($"must be between {min} and {max}, got {n}");
+            if (Allowed.Count > 0 && !Allowed.Any(a => a.Contains(n))) return Invalid($"cannot be {n}; it must be {string.Join(" or ", Allowed)}");
         }
         // A part is written with the whole parameter: read that first when another part is not known yet.
-        if (BitMask is not null && Device.Settings.PartsOf(number).Any(p => p.Value is null))
+        if (BitMask is not null && Device.Settings.PartsOf(number, ValueId.Endpoint).Any(p => p.Value is null))
         {
-            var read = await Device.DriverOfNode.PollValueAsync(Device.Node.Id, ConfigurationCc.ParamValue(number), cancellationToken).ConfigureAwait(false);
+            var read = await Device.DriverOfNode.PollValueAsync(Device.Node.Id, ConfigurationCc.ParamValue(number, null, ValueId.Endpoint), cancellationToken).ConfigureAwait(false);
             if (read.IsFailure) return Error.Unavailable(read.Error!.Code, $"Parameter {number} could not be read first: {read.Error.Message}");
         }
         return await SendAsync(n is >= int.MinValue and <= int.MaxValue ? (object)(int)n : n, cancellationToken).ConfigureAwait(false);
@@ -156,7 +189,7 @@ public sealed class DeviceSetting
     /// <param name="cancellationToken">Cancels waiting.</param>
     public async Task<Result<object?>> ReadAsync(CancellationToken cancellationToken = default)
     {
-        var id = Parameter is { } number ? ConfigurationCc.ParamValue(number) : ValueId;
+        var id = Parameter is { } number ? ConfigurationCc.ParamValue(number, null, ValueId.Endpoint) : ValueId;
         var r = await Device.DriverOfNode.PollValueAsync(Device.Node.Id, id, cancellationToken).ConfigureAwait(false);
         return r.IsFailure ? r.Error! : Result<object?>.Success(Value);
     }
@@ -176,7 +209,7 @@ public sealed class DeviceSetting
         get
         {
             var (lo, hi) = BitMask is { } mask ? (0, mask >> BitOperations.TrailingZeroCount(mask)) : RangeOf(Size, IsUnsigned);
-            return (Min ?? lo, Max ?? hi);
+            return Allowed.Count > 0 ? (Allowed.Min(a => a.From), Allowed.Max(a => a.To)) : (Min ?? lo, Max ?? hi);
         }
     }
 
@@ -192,8 +225,8 @@ public sealed class DeviceSetting
                 Writeable = !IsReadOnly,
                 Label = Label,
                 Description = Description,
-                Min = Min ?? (BitMask is null ? lo : 0),
-                Max = Max ?? (BitMask is null ? hi : null),
+                Min = Allowed.Count > 0 ? Range.Min : Min ?? (BitMask is null ? lo : 0),
+                Max = Allowed.Count > 0 ? Range.Max : Max ?? (BitMask is null ? hi : null),
                 Unit = Unit,
                 States = Options.Count == 0 ? null : Options,
                 AllowManualEntry = !IsReadOnly && !OnlyOptions,
@@ -253,11 +286,25 @@ public class DeviceSettings : IEnumerable<DeviceSetting>
     protected DeviceSetting Add(DeviceSetting setting)
     {
         ArgumentNullException.ThrowIfNull(setting);
-        if (_all.Any(s => s.Name.Equals(setting.Name, StringComparison.OrdinalIgnoreCase) && Overlap(s, setting)))
+        if (_all.Any(s => s.Name.Equals(setting.Name, StringComparison.OrdinalIgnoreCase) && s.When is null && setting.When is null && Overlap(s, setting)))
             throw new ArgumentException($"The setting {setting.Name} is defined twice.");
         _all.Add(setting);
         return setting;
     }
+
+    /// <summary>
+    /// The setting with a name that this version of the device has, for the properties of settings that differ between versions. When it
+    /// has none of them, the last one: setting that fails on the device.
+    /// </summary>
+    protected DeviceSetting Variant(string name) => Known().FirstOrDefault(s => s.Name == name) ?? _all.Last(s => s.Name == name);
+
+    /// <summary>
+    /// The settings for a purpose, which are the same for every device: <c>For(SettingPurpose.AutoOff)</c>. A purpose with parts, such
+    /// as <see cref="SettingPurpose.ReportingInterval"/>, gives all of them.
+    /// </summary>
+    /// <param name="purpose">One of <see cref="SettingPurpose"/>, maybe with a part after a dot.</param>
+    public IReadOnlyList<DeviceSetting> For(string purpose) =>
+        [.. this.Where(s => s.Purpose is { } p && (p == purpose || p.StartsWith(purpose + ".", StringComparison.Ordinal)))];
 
     /// <summary>A setting by name, in any case.</summary>
     /// <exception cref="KeyNotFoundException">The device has no such setting.</exception>
@@ -281,21 +328,23 @@ public class DeviceSettings : IEnumerable<DeviceSetting>
         foreach (var s in _all) s.Attach(device);
     }
 
-    internal IEnumerable<DeviceSetting> PartsOf(int parameter) => Known().Where(s => s.Parameter == parameter && s.BitMask is not null);
+    internal IEnumerable<DeviceSetting> PartsOf(int parameter, byte endpoint) =>
+        Known().Where(s => s.Parameter == parameter && s.ValueId.Endpoint == endpoint && s.BitMask is not null);
 
     // Those of the class that the device has.
     private IEnumerable<DeviceSetting> Known()
     {
         if (_device is not { } device) return _all;
-        var firmware = device.Firmware;
-        return _all.Where(s => s.AppliesTo(firmware) && (s.Parameter is not null || device.Node.Supports(s.ValueId.CommandClass, s.ValueId.Endpoint)));
+        var traits = device.Traits;
+        var seen = new HashSet<ValueId>(); // the first one that applies counts
+        return _all.Where(s => s.AppliesTo(traits.Firmware) && (s.When is null || s.When(traits)) && seen.Add(s.ValueId) && (s.Parameter is not null || device.Node.Supports(s.ValueId.CommandClass, s.ValueId.Endpoint)));
     }
 
     // Parameters that only the device itself told about.
     private IEnumerable<DeviceSetting> Discovered(IReadOnlyList<DeviceSetting> known)
     {
         if (_device?.Node is not { } node) yield break;
-        var numbers = known.Where(s => s.Parameter is not null).Select(s => s.Parameter!.Value).ToHashSet();
+        var numbers = known.Where(s => s.Parameter is not null && s.ValueId.Endpoint == 0).Select(s => s.Parameter!.Value).ToHashSet();
         var ids = node.Metadata.Keys.Concat(node.Values.Keys).Distinct()
             .Where(k => k.CommandClass == CommandClasses.Configuration && k.Endpoint == 0 && int.TryParse(k.Property, NumberStyles.None, CultureInfo.InvariantCulture, out _))
             .Select(k => (Id: k, Number: int.Parse(k.Property, CultureInfo.InvariantCulture), Mask: long.TryParse(k.PropertyKey, NumberStyles.None, CultureInfo.InvariantCulture, out var m) ? m : (long?)null))
@@ -330,21 +379,25 @@ public class DeviceSettings : IEnumerable<DeviceSetting>
     {
         if (_device is not { } device) return;
         var node = device.Node;
-        var infos = new Dictionary<int, ConfigurationParameterInfo>();
-        if (node.GetValue(ConfigurationCc.ParameterInfoValue()) is IReadOnlyDictionary<int, ConfigurationParameterInfo> known)
+        foreach (var endpoint in Known().Where(s => s.Parameter is not null).GroupBy(s => s.ValueId.Endpoint).ToList())
         {
-            foreach (var (k, v) in known) infos[k] = v;
+            var infoId = ConfigurationCc.ParameterInfoValue(endpoint.Key);
+            var infos = new Dictionary<int, ConfigurationParameterInfo>();
+            if (node.GetValue(infoId) is IReadOnlyDictionary<int, ConfigurationParameterInfo> known)
+            {
+                foreach (var (k, v) in known) infos[k] = v;
+            }
+            foreach (var group in endpoint.GroupBy(s => s.Parameter!.Value))
+            {
+                foreach (var s in group) node.SetMetadata(s.ValueId, s.Metadata);
+                if (infos.ContainsKey(group.Key)) continue;
+                var whole = group.FirstOrDefault(s => s.BitMask is null);
+                infos[group.Key] = new ConfigurationParameterInfo(group.Key, (whole ?? group.First()).Size,
+                    whole?.IsUnsigned ?? true ? ConfigValueFormat.UnsignedInteger : ConfigValueFormat.SignedInteger,
+                    group.Any(s => s.IsAdvanced), null, null, [.. group.Where(s => s.BitMask is not null).Select(s => s.BitMask!.Value)]);
+            }
+            device.DriverOfNode.StoreValue(node, new ValueUpdate(infoId, infos));
         }
-        foreach (var group in Known().Where(s => s.Parameter is not null).GroupBy(s => s.Parameter!.Value))
-        {
-            foreach (var s in group) node.SetMetadata(s.ValueId, s.Metadata);
-            if (infos.ContainsKey(group.Key)) continue;
-            var whole = group.FirstOrDefault(s => s.BitMask is null);
-            infos[group.Key] = new ConfigurationParameterInfo(group.Key, (whole ?? group.First()).Size,
-                whole?.IsUnsigned ?? true ? ConfigValueFormat.UnsignedInteger : ConfigValueFormat.SignedInteger,
-                group.Any(s => s.IsAdvanced), null, null, [.. group.Where(s => s.BitMask is not null).Select(s => s.BitMask!.Value)]);
-        }
-        if (infos.Count > 0) device.DriverOfNode.StoreValue(node, new ValueUpdate(ConfigurationCc.ParameterInfoValue(), infos));
     }
 
     // Reads the parameters that have no value yet.
@@ -352,15 +405,15 @@ public class DeviceSettings : IEnumerable<DeviceSetting>
     {
         if (_device is not { } device) return;
         var node = device.Node;
-        foreach (var group in Known().Where(s => s is { Parameter: not null, IsWriteOnly: false }).GroupBy(s => s.Parameter!.Value).ToList())
+        foreach (var group in Known().Where(s => s is { Parameter: not null, IsWriteOnly: false }).GroupBy(s => (s.ValueId.Endpoint, Number: s.Parameter!.Value)).ToList())
         {
-            var whole = ConfigurationCc.ParamValue(group.Key);
+            var whole = ConfigurationCc.ParamValue(group.Key.Number, null, group.Key.Endpoint);
             var parts = group.Where(s => s.BitMask is not null).ToList();
             if (parts.Count > 0 ? parts.All(p => p.Value is not null) : node.GetValue(whole) is not null) continue;
             var r = await device.DriverOfNode.PollValueAsync(node.Id, whole, ct).ConfigureAwait(false);
             if (r.IsFailure)
             {
-                device.Log.Debug($"Z-Wave: node {node.Id}: reading parameter {group.Key} failed: {r.Error!.Message}");
+                device.Log.Debug($"Z-Wave: node {node.Id}: reading parameter {group.Key.Number} failed: {r.Error!.Message}");
                 continue;
             }
             if (r.Value is null) continue;

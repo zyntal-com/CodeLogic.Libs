@@ -572,15 +572,18 @@ await device.Settings["reportInterval"].SetAsync(30);       // checked before it
 foreach (var s in device.Settings) Show(s.Label, s.Value, s.Unit, s.Options);
 await device.Functions["setTemperature"].InvokeAsync(new() { ["temperature"] = 21 });
 
+if (device.As<IThermostat>() is { } t)                      // any device that can do it
+    await t.SetTemperatureAsync(21);
 if (device is AC301 valve)                                  // a known device has methods and properties of its own
     await valve.SetTemperatureAsync(21);
 ```
 
 | Part | What it is |
 |---|---|
-| `Info` | Name, manufacturer, description, icon, category and notes. |
+| `Info` | Name, manufacturer, description, manual, how to include and reset it, names of buttons and endpoints, notes. |
 | `Settings` | What can be set, with range, options, factory setting and unit. By name, or as properties of a known device. |
-| `Functions` | What it can do, with the arguments it needs, for menus and buttons. |
+| `Capabilities` | What it can do, as [contracts](#what-devices-can-do) that are the same for every device. |
+| `Functions` | The same by name, with the arguments it needs, for menus and buttons, and what only this device can do. |
 | `Recommendations` | Settings that are better than the factory's with CL.ZWave, each with its reason. `ApplyRecommendedAsync` writes them. |
 | `Features` | Parts with a behaviour of their own, such as the slots of a keypad. |
 | `Views` | What an application shows. |
@@ -589,8 +592,37 @@ if (device is AC301 valve)                                  // a known device ha
 - **`GenericDevice`** is a device that no class knows. It works as the specification says. Its settings are the parameters that it
   told about itself.
 - **Which class a node gets:** the first match in `Devices`, then in `CatalogDevices`, by manufacturer, product type and product
-  ID. It is known from the interview, or from the network cache.
+  ID, and for a few products by firmware. It is known from the interview, or from the network cache.
 - **`SetAsync`** takes a number, true or false, an enum member or the name of an option. It refuses what is out of range.
+
+### What devices can do
+
+The contracts work for every device, also for those that no class knows. They follow from its command classes.
+
+| Contract | For | Functions |
+|---|---|---|
+| `ISwitch` | on and off | `turnOn`, `turnOff` |
+| `IDimmer` | brightness, 0 to 100; is an `ISwitch` too | `setLevel` |
+| `IColorLight` | colours | `setColor` |
+| `ICover` | blinds, curtains and garage doors | `open`, `close`, `stop`, `setPosition` |
+| `IThermostat` | temperature and mode | `setTemperature`, `setMode` |
+| `ILock` | locks | `lock`, `unlock` |
+| `ISiren` | tones | `play`, `stopTone` |
+| `IMeter` | power and energy | `resetMeter` |
+| `ISensor`, `IDetector` | readings; motion, doors, water, smoke | |
+| `IButtons`, `IBattery` | buttons that send scenes; battery | |
+
+```csharp
+foreach (var outlet in device.All<ISwitch>()) await outlet.TurnOffAsync();   // every outlet of a power strip
+await device.As<ISwitch>(endpoint: 2)!.TurnOnAsync();
+await device.Functions["turnOn"].InvokeAsync(new() { ["endpoint"] = 2 });    // the same by name
+
+// The same setting on any device, whatever it is called there
+foreach (var s in device.Settings.For(SettingPurpose.AutoOff)) await s.SetAsync(30);
+```
+
+- **No reflection:** a mistake is found when you compile, and trimmed applications work.
+- **A device class** may implement a contract itself, or add one with `AddCapability`, when its device needs something special.
 
 ### Views
 
@@ -618,6 +650,7 @@ functions and views. An application in any language can build its pages from it.
       "category": "climate",
       "ready": true,
       "sleeps": true,
+      "capabilities": [ "thermostat", "battery" ],
       "settings": [ { "name": "WakeUpInterval", "label": "Wake up interval", "value": { "commandClass": "wakeUp", "endpoint": 0, "property": "wakeUpInterval" }, "unit": "seconds", "recommended": 300 } ],
       "functions": [ { "name": "setTemperature", "label": "Set the temperature", "arguments": [ { "name": "temperature", "kind": "number", "min": 4, "max": 28, "unit": "°C" } ] } ],
       "views": [ { "id": "main", "title": "Radiator", "widgets": [ { "type": "thermostat", "label": "Heating" } ] } ]
@@ -671,10 +704,38 @@ To change a device of the collection, derive from its class and add yours to `De
 | `Lifeline`, `Association` | groups; the controller joins the lifeline, also without Z-Wave Plus |
 | `Preset`, `Describe` | values that the device answers wrongly: what it is, or its range and unit |
 | `ReadAtWakeUp`, `PollEvery` | values to read at every wake-up, or every so often |
-| `BasicSet`, `NumberEncoding`, `UseSupervision` | the usual mistakes: Basic Set that means motion or a button, one accepted number encoding, wrong Supervision |
+| `Quirks` | [what the device does differently](#devices-that-break-the-rules) |
+| `Answer` | questions that the device answers wrongly: they are not sent, and your answer is used |
+| `UseSupervision` | devices that answer Supervision wrongly |
+| `AddCapability` | a contract that the device does in its own way |
+| `KnowsAllSettings` | when the class lists every parameter: the device is not asked for them |
+| `When` of a setting, `Traits` | what only some firmware versions or products have |
 | `AddFeature` | a part such as `CredentialSlots`, for keypads that learn tags |
 | `GetDefinition` | [commands and command classes of the manufacturer](#commands-of-the-manufacturer) |
 | the hooks of `DeviceHandler` | everything else, see below |
+
+### Devices that break the rules
+
+`Quirks` says how a device differs from the specification. All of it is off by default:
+
+```csharp
+public override DeviceQuirks Quirks { get; } = new()
+{
+    BasicSet = BasicSetMeaning.Event,                                        // a remote that sends Basic Set
+    RemovedClasses = [new(CommandClasses.Supervision, EndpointSet.All)],     // it says so, but it does not work
+    ReportTimeout = TimeSpan.FromSeconds(5),
+};
+```
+
+| Options | For |
+|---|---|
+| `BasicSet`, `BasicReport`, `SetsAreReports`, `LevelSetIsEvent` | commands that mean something else |
+| `Alarms`, `Notifications`, `NotificationsNeedReset` | old alarm numbers, other meanings, states that never end |
+| `AddedClasses`, `RemovedClasses` | command classes that are missing or do not work |
+| `KeptEndpoints`, `RemovedEndpoints`, `KeepsRootValues`, `RootReportsEndpoint`, `SwapsEndpoints` | endpoints |
+| `Numbers`, `NeedsItsOwnVersion`, `ClockIsUtc`, `LooseKeypadData` | encoding |
+| `ReportTimeout`, `RefreshDelay`, `NoAutoRefresh` | time |
+| `NoParameterNames`, `NoParameterInfo`, `SceneGroups` | parameters and scenes |
 
 ### All hooks
 
@@ -745,7 +806,6 @@ var answer = await driver.SendCommandAsync(new RawCommand(CommandClasses.BinaryS
 
 ## What is not included
 
-- **The device database of zwave-js:** [CodeLogic.ZWave.Devices](zwave-devices.md) has a few devices so far; the others are generic.
 - **Zniffer:** listening to the radio traffic of other networks.
 
 ## Credits

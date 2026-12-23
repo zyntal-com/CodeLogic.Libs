@@ -89,7 +89,7 @@ public class CompatTests
 
     private sealed class Remote : TestDevice
     {
-        protected override BasicSetMeaning BasicSet => BasicSetMeaning.Event;
+        public override DeviceQuirks Quirks { get; } = new() { BasicSet = BasicSetMeaning.Event };
     }
 
     [Fact]

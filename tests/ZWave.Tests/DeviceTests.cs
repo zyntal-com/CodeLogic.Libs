@@ -18,45 +18,29 @@ namespace ZWave.Tests;
 /// <summary>The devices of CL.ZWave.Devices, and what every device has: settings, functions and views.</summary>
 public class DeviceTests
 {
-    public static TheoryData<string> Ids => [.. ZWaveDevices.All.Select(d => New(d).Info.Id!)];
-
-    private static Device New(DeviceDefinition definition) => (Device)definition.Create();
+    /// <summary>The devices written by hand; <see cref="DeviceCatalogTests"/> checks the others.</summary>
+    public static TheoryData<string> Ids =>
+        ["aeotec/zw100-multisensor-6", "danfoss/lc-13", "everspring/ac301", "everspring/an179", "telldus/tzwp-102", "wintop/mini-keypad-rfid"];
 
     // ── The collection ─────────────────────────────────────────────────────
 
-    /// <summary>What a reader of device files would check: here for every device class.</summary>
+    /// <summary>What a reader of device files would check: here for the devices written by hand.</summary>
     [Theory]
     [MemberData(nameof(Ids))]
     public void Every_device_is_complete_and_its_settings_make_sense(string id)
     {
-        var device = New(ZWaveDevices.All.Single(d => New(d).Info.Id == id));
+        var device = DeviceCatalogTests.Devices.Single(d => d.Info.Id == id);
         Assert.False(string.IsNullOrWhiteSpace(device.Info.Manufacturer));
-        Assert.StartsWith("CL.ZWave.Devices.", device.GetType().Namespace);
         Assert.NotEmpty(device.Views);
-        Assert.All(device.Functions, f => Assert.False(string.IsNullOrWhiteSpace(f.Label)));
         foreach (var s in device.Settings.Defined)
         {
-            Assert.False(string.IsNullOrWhiteSpace(s.Label), s.Name);
             Assert.False(string.IsNullOrWhiteSpace(s.Description), s.Name);
-            if (s.Parameter is null) continue;
-            var (lo, hi) = s.BitMask is null ? DeviceSetting.RangeOf(s.Size, s.IsUnsigned) : (int.MinValue, uint.MaxValue); // parts may be signed
-            foreach (var n in new[] { s.Min, s.Max, s.Default }.OfType<long>().Concat(s.Options.Keys))
-                Assert.True(n >= lo && n <= hi, $"{s}: {n} does not fit in {s.Size} byte(s)");
-            Assert.True(!s.OnlyOptions || s.Options.Count > 0, $"{s} has no options");
-            if (s.Recommended is not { } r) continue;
+            if (s.Recommended is not { } r || s.Parameter is null) continue;
             Assert.False(s.IsReadOnly, s.Name);
             var (min, max) = s.Range;
             var value = Convert.ToInt64(r.Value);
             Assert.True(s.Options.ContainsKey(value) || (!s.OnlyOptions && value >= min && value <= max), $"{s}: {value} cannot be set");
         }
-    }
-
-    [Fact]
-    public void Products_belong_to_one_device()
-    {
-        var products = ZWaveDevices.All.SelectMany(d => d.Devices).ToList();
-        Assert.Equal(products.Count, products.Distinct().Count());
-        Assert.Equal(6, ZWaveDevices.All.Count);
     }
 
     [Fact]

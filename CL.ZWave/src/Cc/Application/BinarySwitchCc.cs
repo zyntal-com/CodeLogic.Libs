@@ -79,9 +79,12 @@ public sealed class BinarySwitchSet(bool targetValue, Duration? duration = null)
     public override byte Command => BinarySwitchCc.Set;
 
     /// <inheritdoc/>
-    protected override void WritePayload(PayloadWriter writer, CcContext context) =>
+    protected override void WritePayload(PayloadWriter writer, CcContext context)
+    {
         // zwave-js always sends the duration byte (only a device-config compat flag removes it for v1).
-        writer.Byte(targetValue ? (byte)0xFF : (byte)0x00).Byte((duration ?? global::CL.ZWave.Cc.Duration.Default).Encode());
+        writer.Byte(targetValue ? (byte)0xFF : (byte)0x00);
+        if (!context.LeavesOut(this, 2)) writer.Byte((duration ?? global::CL.ZWave.Cc.Duration.Default).Encode());
+    }
 
     internal static BinarySwitchSet Parse(CcFrame frame, CcContext context)
     {

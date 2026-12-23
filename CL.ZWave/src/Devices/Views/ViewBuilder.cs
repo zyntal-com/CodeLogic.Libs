@@ -73,7 +73,7 @@ public static class ViewBuilder
             case WidgetType.Parameter:
                 return ParameterWidget(device, w.Parameter!.Value, w.Label);
             case WidgetType.Parameters:
-                return ParameterNumbers(device).SelectMany(n => ParameterWidget(device, n, null));
+                return Parameters(device).SelectMany(p => ParameterWidget(device, p.Number, null, p.Endpoint));
             case WidgetType.Recommendations:
                 return RecommendationsWidget(device, w.Label) is { } rw ? [rw] : [];
             case WidgetType.Button:
@@ -192,16 +192,17 @@ public static class ViewBuilder
         }];
     }
 
-    internal static IEnumerable<WidgetModel> ParameterWidget(Device device, int number, string? label)
+    internal static IEnumerable<WidgetModel> ParameterWidget(Device device, int number, string? label, byte endpoint = 0)
     {
         var node = device.Node;
-        var whole = ConfigurationCc.ParamValue(number);
+        var whole = ConfigurationCc.ParamValue(number, null, endpoint);
+        var hidden = device.Settings.Where(s => s.IsHidden).Select(s => s.ValueId).ToHashSet();
         var partials = node.Metadata.Keys.Concat(node.Values.Keys)
-            .Where(k => k.CommandClass == CommandClasses.Configuration && k.Endpoint == 0 && k.Property == whole.Property && k.PropertyKey is not null)
+            .Where(k => k.CommandClass == CommandClasses.Configuration && k.Endpoint == endpoint && k.Property == whole.Property && k.PropertyKey is not null)
             .Distinct().OrderBy(k => long.Parse(k.PropertyKey!, CultureInfo.InvariantCulture)).ToList();
         var ids = partials.Count > 0 ? partials : Exists(node, whole) ? [whole] : [];
         var recommended = device.Recommendations.ToDictionary(r => r.Value);
-        return ids.Select(id =>
+        return ids.Where(id => !hidden.Contains(id)).Select(id =>
         {
             var bound = Bind(node, id);
             var rec = recommended.GetValueOrDefault(id);
@@ -219,8 +220,8 @@ public static class ViewBuilder
         });
     }
 
-    internal static IEnumerable<int> ParameterNumbers(Device device) =>
-        device.Settings.Where(s => s.Parameter is not null).Select(s => s.Parameter!.Value).Distinct().Order();
+    internal static IEnumerable<(byte Endpoint, int Number)> Parameters(Device device) =>
+        device.Settings.Where(s => s is { Parameter: not null, IsHidden: false }).Select(s => (s.ValueId.Endpoint, s.Parameter!.Value)).Distinct().Order();
 
     private static IEnumerable<WidgetModel> ButtonWidget(Device device, WidgetDefinition w)
     {

@@ -16,16 +16,16 @@ namespace CL.ZWave.Cc.Management;
 public static class AssociationLifeline
 {
     /// <summary>
-    /// The lifeline groups: those of the node's device handler, else by spec defaults: group 1 when the node supports
+    /// The lifeline groups: those of the node's device handler, and by spec defaults group 1 when the node supports
     /// Z-Wave Plus Info (zwave-js <c>getLifelineGroupIds</c>).
     /// </summary>
     public static IReadOnlyList<int> LifelineGroupIds(ICcInterviewContext ctx)
     {
         ArgumentNullException.ThrowIfNull(ctx);
-        if (ctx.Device?.LifelineGroups is { Count: > 0 } fromFile) return fromFile;
         // Z-Wave Plus is a property of the node: endpoints may leave the CC out (zwave-js asks the root device).
-        return ctx.Supports(CommandClasses.ZWavePlusInfo)
+        IReadOnlyList<int> standard = ctx.Supports(CommandClasses.ZWavePlusInfo)
             || (ctx.EndpointIndex > 0 && ctx.CcContext.GetSupportedVersion(ctx.NodeId, 0, CommandClasses.ZWavePlusInfo) > 0) ? [1] : [];
+        return ctx.Device?.LifelineGroups is { Count: > 0 } known ? [.. known.Union(standard).Order()] : standard;
     }
 
     /// <summary>
@@ -68,9 +68,9 @@ public static class AssociationLifeline
         foreach (var group in lifelineGroups)
         {
             var groupSupportsMultiChannel = group <= mcGroupCount;
-            var mustUseNodeAssociation = !groupSupportsMultiChannel || !nodeSupportsMultiChannel;
+            var mustUseNodeAssociation = !groupSupportsMultiChannel || !nodeSupportsMultiChannel || ctx.Device?.UsesNodeAssociation(group) == true;
             var mustUseMultiChannelAssociation = false;
-            if (groupSupportsMultiChannel && nodeSupportsMultiChannel && ep == 0)
+            if (!mustUseNodeAssociation && ep == 0)
             {
                 // A multi channel device whose endpoints don't support associations needs an endpoint association on the root.
                 var others = ctx.EndpointIndexes.Where(e => e != 0).ToList();

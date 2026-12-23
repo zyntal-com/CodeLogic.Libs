@@ -15,6 +15,19 @@ public enum BasicSetMeaning
     BinarySensor,
     /// <summary>Something that happened, such as a button press: an event, not stored.</summary>
     Event,
+    /// <summary>A report of what its device class stands for: a switch, a dimmer or a binary sensor.</summary>
+    Mapped,
+}
+
+/// <summary>What a device means with a Basic Report (zwave-js <c>mapBasicReport</c>).</summary>
+public enum BasicReportMeaning
+{
+    /// <summary>A report of what its device class stands for: a switch, a dimmer or a binary sensor (default).</summary>
+    Mapped,
+    /// <summary>Only a Basic value.</summary>
+    Plain,
+    /// <summary>A Binary Sensor report, e.g. motion.</summary>
+    BinarySensor,
 }
 
 /// <summary>
@@ -35,23 +48,38 @@ public sealed record NumberEncoding(int? Precision, int? Size)
     }
 }
 
-internal static class BasicSetMapper
+// What commands of a device mean according to its quirks.
+internal static class QuirkMapper
 {
-    /// <summary>The values a Basic Set stands for, or null for the default handling.</summary>
-    public static IReadOnlyList<ValueUpdate>? Map(ZWaveNode node, CommandClass command, BasicSetMeaning meaning)
+    /// <summary>The values a command stands for, or null for the default handling.</summary>
+    public static IReadOnlyList<ValueUpdate>? Map(ZWaveNode node, CommandClass command, DeviceQuirks quirks)
     {
-        if (command is not BasicSet set) return null;
         var ep = command.EndpointIndex;
-        switch (meaning)
+        switch (command)
         {
-            case BasicSetMeaning.Event:
+            case BasicSet set when quirks.BasicSet == BasicSetMeaning.Event:
                 return [.. set.GetValues()]; // the stateless "event" value, also on nodes that can be switched
-            case BasicSetMeaning.BinarySensor when node.Supports(CommandClasses.BinarySensor, ep):
-                var type = SensorTypeOf(node, ep);
-                return [new ValueUpdate(BinarySensorCc.State(type, ep), set.TargetValue > 0, BinarySensorCc.StateMetadata(type))];
+            case BasicSet set when quirks.BasicSet == BasicSetMeaning.BinarySensor && node.Supports(CommandClasses.BinarySensor, ep):
+                return AsSensor(node, ep, set.TargetValue);
+            case BasicReport { CurrentValue: { } level } when quirks.BasicReport == BasicReportMeaning.BinarySensor && node.Supports(CommandClasses.BinarySensor, ep):
+                return AsSensor(node, ep, level);
+            case BasicReport report when quirks.BasicReport == BasicReportMeaning.Plain:
+                return [.. report.GetValues()];
+            case BinarySwitchSet set when quirks.SetsAreReports.Contains(CommandClasses.BinarySwitch):
+                return [new ValueUpdate(BinarySwitchCc.CurrentValue(ep), set.TargetValue)];
+            case Cc.Specialized.ThermostatModeSet mode when quirks.SetsAreReports.Contains(CommandClasses.ThermostatMode):
+                return [new ValueUpdate(Cc.Specialized.ThermostatModeCc.Mode(ep), (int)mode.Mode)];
+            case MultilevelSwitchSet set when quirks.LevelSetIsEvent:
+                return [new ValueUpdate(MultilevelSwitchCc.EventValue(ep), (int)set.TargetValue, null, IsEvent: true)];
             default:
                 return null;
         }
+    }
+
+    private static IReadOnlyList<ValueUpdate> AsSensor(ZWaveNode node, byte endpoint, int level)
+    {
+        var type = SensorTypeOf(node, endpoint);
+        return [new ValueUpdate(BinarySensorCc.State(type, endpoint), level > 0, BinarySensorCc.StateMetadata(type))];
     }
 
     // The first supported type, else the lowest one that is stored, else "Any" (zwave-js BinarySensorCC.setMappedBasicValue).

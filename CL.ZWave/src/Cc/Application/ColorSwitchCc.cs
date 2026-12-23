@@ -505,7 +505,7 @@ public sealed class ColorSwitchSet(IReadOnlyList<KeyValuePair<ColorComponent, in
     {
         writer.Byte((byte)(colors.Count & 0x1F));
         foreach (var (c, v) in colors) writer.Byte((byte)c).Byte((byte)Math.Clamp(v, 0, 0xFF));
-        writer.Byte((duration ?? global::CL.ZWave.Cc.Duration.Default).Encode());
+        if (!context.LeavesOut(this, 2)) writer.Byte((duration ?? global::CL.ZWave.Cc.Duration.Default).Encode());
     }
 
     internal static ColorSwitchSet Parse(CcFrame frame, CcContext context)
@@ -554,11 +554,11 @@ public sealed class ColorSwitchStartLevelChange(ColorComponent colorComponent, C
     public override byte Command => ColorSwitchCc.StartLevelChange;
 
     /// <inheritdoc/>
-    protected override void WritePayload(PayloadWriter writer, CcContext context) => writer
-        .Byte((byte)(((byte)direction << 6) | (ignoreStartLevel ? 0x20 : 0)))
-        .Byte((byte)colorComponent)
-        .Byte(startLevel)
-        .Byte((duration ?? global::CL.ZWave.Cc.Duration.Default).Encode());
+    protected override void WritePayload(PayloadWriter writer, CcContext context)
+    {
+        writer.Byte((byte)(((byte)direction << 6) | (ignoreStartLevel ? 0x20 : 0))).Byte((byte)colorComponent).Byte(startLevel);
+        if (!context.LeavesOut(this, 3)) writer.Byte((duration ?? global::CL.ZWave.Cc.Duration.Default).Encode());
+    }
 
     internal static ColorSwitchStartLevelChange Parse(CcFrame frame, CcContext context)
     {

@@ -25,7 +25,7 @@ public class RecommendationTests
     [InlineData("wintop/mini-keypad-rfid", 2)]
     public void Devices_recommend_settings_with_a_reason(string id, int count)
     {
-        var device = ZWaveDevices.All.Select(d => d.Create()).Cast<Device>().Single(d => d.Info.Id == id);
+        var device = DeviceCatalogTests.Devices.Single(d => d.Info.Id == id);
         var recommended = device.Settings.Defined.Select(s => s.Recommended).OfType<Recommendation>().ToList();
         Assert.Equal(count, recommended.Count);
         Assert.All(recommended, r => Assert.False(string.IsNullOrWhiteSpace(r.Reason)));

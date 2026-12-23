@@ -1,24 +1,15 @@
 using CL.ZWave.Devices.Aeotec;
-using CL.ZWave.Devices.Danfoss;
-using CL.ZWave.Devices.Everspring;
-using CL.ZWave.Devices.Telldus;
-using CL.ZWave.Devices.Wintop;
 using CL.ZWave.Library;
 
 namespace CL.ZWave.Devices;
 
 /// <summary>The devices of this library, and how to use them.</summary>
-public static class ZWaveDevices
+public static partial class ZWaveDevices
 {
-    /// <summary>Every device. An explicit list, so the library stays trimming- and AOT-friendly.</summary>
-    public static IReadOnlyList<DeviceDefinition> All { get; } =
-    [
-        .. AeotecDevices.All,
-        .. DanfossDevices.All,
-        .. EverspringDevices.All,
-        .. TelldusDevices.All,
-        .. WintopDevices.All,
-    ];
+    private static readonly Lazy<IReadOnlyList<DeviceDefinition>> Loaded = new(LoadAll);
+
+    /// <summary>Every device. A plain list and no reflection, so that the library can be trimmed. It is made at the first use.</summary>
+    public static IReadOnlyList<DeviceDefinition> All => Loaded.Value;
 
     /// <summary>
     /// Makes every controller use these devices. Call it before Start. Devices that you add to

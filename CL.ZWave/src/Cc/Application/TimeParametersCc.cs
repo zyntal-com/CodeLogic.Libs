@@ -60,7 +60,7 @@ public static class TimeParametersCc
     /// node controls Time CC is not known here).
     /// </summary>
     internal static bool UsesLocalTime(CcContext context, ushort nodeId, byte endpoint) =>
-        context.GetSupportedVersion(nodeId, endpoint, CommandClasses.Time) < 2;
+        !context.GetQuirks(nodeId).ClockIsUtc && context.GetSupportedVersion(nodeId, endpoint, CommandClasses.Time) < 2;
 
     internal static DateTimeOffset ParseDate(CcFrame frame, CcContext context)
     {
@@ -92,7 +92,7 @@ public static class TimeParametersCc
         {
             // Synchronize the node's time
             ctx.Log("setting current time...");
-            var local = ShouldUseLocalTime(ctx.VersionOf(CommandClasses.Time), ctx.Controls(CommandClasses.Time), ctx.Supports(CommandClasses.Time));
+            var local = !ctx.CcContext.GetQuirks(ctx.NodeId).ClockIsUtc && ShouldUseLocalTime(ctx.VersionOf(CommandClasses.Time), ctx.Controls(CommandClasses.Time), ctx.Supports(CommandClasses.Time));
             return await ctx.SendAsync(new TimeParametersSet(DateTimeOffset.Now, local), ct).ConfigureAwait(false);
         }
     }

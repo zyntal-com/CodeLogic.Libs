@@ -48,7 +48,7 @@ public class AC301 : Device
     public override AC301Settings Settings { get; } = new();
 
     /// <inheritdoc/>
-    protected override NumberEncoding NumberEncoding { get; } = new(Precision: 1, Size: 2);
+    public override DeviceQuirks Quirks { get; } = new() { Numbers = new(Precision: 1, Size: 2) };
 
     /// <inheritdoc/>
     public override bool UseSupervision => false;

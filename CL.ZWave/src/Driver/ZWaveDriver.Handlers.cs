@@ -383,7 +383,15 @@ public sealed partial class ZWaveDriver
         MarkAwake(node);
         if (!node.IsReady || node.Supports(CommandClasses.ZWavePlusInfo) || SendsUnsolicitedReports(node) || _cts is not { } cts) return;
         _log.Debug($"Z-Wave: node {node.Id} does not report by itself; reading its values");
-        _ = Task.Run(() => RefreshNodeAsync(node, cts.Token), CancellationToken.None);
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                if (QuirksOf(node).RefreshDelay is var delay && delay > TimeSpan.Zero) await Task.Delay(delay, Host.Time, cts.Token).ConfigureAwait(false);
+                await RefreshNodeAsync(node, cts.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) { }
+        }, CancellationToken.None);
     }
 
     // zwave-js doesAnyLifelineSendActuatorOrSensorReports; "not known" counts as no.
@@ -408,6 +416,7 @@ public sealed partial class ZWaveDriver
     private IEnumerable<ValueUpdate> ValuesOf(ZWaveNode node, CommandClass command)
     {
         if (command is not NotificationReport notification) return command.GetValues(node.GetValue);
+        if (EndedStates(node, notification) is { } ended) return ended;
         List<ValueUpdate> updates = [.. notification.ResolveValues(new NodeValueView(node),
             Context.GetSupportedVersion(node.Id, command.EndpointIndex, CommandClasses.Notification)).Select(u => WithUserCode(node, u))];
         // Access Control "all user codes deleted": forget the stored ones.

@@ -51,6 +51,21 @@ public sealed record DeviceDescription(ushort Node, string? Id, string Name)
     /// <summary>Whether it sleeps, and so gets commands only when it wakes up.</summary>
     public bool Sleeps { get; init; }
 
+    /// <summary>What it can do, by the names of the contracts, e.g. <c>switch</c>, <c>thermostat</c> or <c>battery</c>.</summary>
+    public IReadOnlyList<string> Capabilities { get; init; } = [];
+
+    /// <summary>The address of the manual.</summary>
+    public string? Manual { get; init; }
+
+    /// <summary>How to include, exclude, reset and wake it.</summary>
+    public DeviceInstructions? Instructions { get; init; }
+
+    /// <summary>Its buttons, by the number of their scene.</summary>
+    public IReadOnlyList<DeviceButton>? Buttons { get; init; }
+
+    /// <summary>The names of its endpoints.</summary>
+    public IReadOnlyList<OptionDescription>? Endpoints { get; init; }
+
     /// <summary>Good to know.</summary>
     public IReadOnlyList<string> Notes { get; init; } = [];
 
@@ -78,8 +93,13 @@ public sealed record DeviceDescription(ushort Node, string? Id, string Name)
             Category = view.Category,
             Ready = node.IsReady,
             Sleeps = node.IsSleeping,
+            Capabilities = [.. device.Capabilities.SelectMany(Device.NamesOf).Distinct()],
+            Manual = info.Manual,
+            Instructions = info.Instructions == DeviceInstructions.None ? null : info.Instructions,
+            Buttons = info.Buttons.Count == 0 ? null : info.Buttons,
+            Endpoints = OptionDescription.Of(info.Endpoints.ToDictionary(e => (long)e.Key, e => e.Value)),
             Notes = info.Notes,
-            Settings = [.. device.Settings.Select(SettingDescription.Of)],
+            Settings = [.. device.Settings.Where(s => !s.IsHidden).Select(SettingDescription.Of)],
             Functions = [.. device.Functions.Select(FunctionDescription.Of)],
             // "Optimized settings" is about the current values; the recommended ones are with the settings.
             Views = [.. view.Views.Select(v => new ViewDescription(v.Id, v.Title,
@@ -119,6 +139,15 @@ public sealed record SettingDescription(string Name, string Label, ValueIdDescri
     /// <summary>Configuration parameter number, or null.</summary>
     public int? Parameter { get; init; }
 
+    /// <summary>What it is for, the same for every device (see <see cref="SettingPurpose"/>).</summary>
+    public string? Purpose { get; init; }
+
+    /// <summary>Whether changing it can destroy something, so that an application should ask first.</summary>
+    public bool Destructive { get; init; }
+
+    /// <summary>The values that it takes, when that is not everything from the lowest to the highest.</summary>
+    public IReadOnlyList<AllowedValues>? Allowed { get; init; }
+
     /// <summary>Lowest value.</summary>
     public long? Min { get; init; }
 
@@ -156,6 +185,9 @@ public sealed record SettingDescription(string Name, string Label, ValueIdDescri
         {
             Description = s.Description,
             Parameter = s.Parameter,
+            Purpose = s.Purpose,
+            Destructive = s.IsDestructive,
+            Allowed = s.Allowed.Count == 0 ? null : s.Allowed,
             Min = range.Item1,
             Max = range.Item2,
             Default = s.Default,
@@ -178,7 +210,7 @@ public sealed record SettingDescription(string Name, string Label, ValueIdDescri
 public sealed record FunctionDescription(string Name, string Label, string? Description, IReadOnlyList<ArgumentDescription> Arguments)
 {
     internal static FunctionDescription Of(DeviceFunction f) => new(f.Name, f.Label, f.Description,
-        [.. f.Arguments.Select(a => new ArgumentDescription(a.Name, a.Label, DescriptionJson.Name(a.Kind), a.IsOptional, a.Min, a.Max, a.Unit))]);
+        [.. f.Arguments.Select(a => new ArgumentDescription(a.Name, a.Label, DescriptionJson.Name(a.Kind), a.IsOptional, a.Min, a.Max, a.Unit, OptionDescription.Of(a.Options)))]);
 }
 
 /// <summary>An argument of a function in plain data.</summary>
@@ -189,7 +221,9 @@ public sealed record FunctionDescription(string Name, string Label, string? Desc
 /// <param name="Min">Lowest number.</param>
 /// <param name="Max">Highest number.</param>
 /// <param name="Unit">Unit.</param>
-public sealed record ArgumentDescription(string Name, string Label, string Kind, bool Optional, double? Min, double? Max, string? Unit);
+/// <param name="Options">The numbers to choose from, or null.</param>
+public sealed record ArgumentDescription(string Name, string Label, string Kind, bool Optional, double? Min, double? Max, string? Unit,
+    IReadOnlyList<OptionDescription>? Options);
 
 /// <summary>A view in plain data.</summary>
 /// <param name="Id">ID.</param>

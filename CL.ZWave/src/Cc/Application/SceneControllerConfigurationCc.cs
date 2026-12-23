@@ -63,7 +63,7 @@ public static class SceneControllerConfigurationCc
         if (options.StoredValues is not null)
         {
             var groupCount = options.Stored(AssociationGroupCount(id.Endpoint)) is { } count ? Cch.ToInt(count) : 0;
-            if (groupId > groupCount)
+            if (groupId > (options.Quirks.SceneGroups ?? groupCount))
                 throw new ArgumentException($"The group ID must be between 1 and the number of supported groups {groupCount}.");
         }
         if (id.Property == "sceneId")
@@ -96,7 +96,7 @@ public static class SceneControllerConfigurationCc
         public IReadOnlyList<CommandClasses> DependsOn { get; } = [CommandClasses.Association];
 
         private static int GroupCount(ICcInterviewContext ctx) =>
-            ctx.GetValue(AssociationGroupCount(ctx.EndpointIndex)) is { } v ? Cch.ToInt(v) : 0;
+            ctx.CcContext.GetQuirks(ctx.NodeId).SceneGroups ?? (ctx.GetValue(AssociationGroupCount(ctx.EndpointIndex)) is { } v ? Cch.ToInt(v) : 0);
 
         public Task<Result> InterviewAsync(ICcInterviewContext ctx, CancellationToken ct)
         {

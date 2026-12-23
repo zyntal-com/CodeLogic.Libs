@@ -29,7 +29,8 @@
       ],
       "dest": "api",
       "disableGitFeatures": false,
-      "disableDefaultFilter": false
+      "disableDefaultFilter": false,
+      "filter": "api-filter.yml"
     }
   ],
   "build": {

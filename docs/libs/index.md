@@ -33,7 +33,7 @@ your application or from other libraries after `StartAsync()`.
   <a class="lib-card" href="zwave-devices.md">
     <div class="lib-name">CL.ZWave.Devices</div>
     <div class="lib-pkg">CodeLogic.ZWave.Devices</div>
-    <p class="lib-desc">Classes for real Z-Wave devices: settings, functions and fixes.</p>
+    <p class="lib-desc">Classes for 2,375 real Z-Wave devices: settings, instructions and fixes.</p>
   </a>
   <a class="lib-card" href="socialconnect.md">
     <div class="lib-name">CL.SocialConnect</div>

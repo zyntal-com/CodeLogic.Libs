@@ -203,7 +203,7 @@ public sealed partial class ZWaveDriver
     /// <param name="cancellationToken">Cancels the reads.</param>
     public async Task RefreshStaleValuesAsync(ZWaveNode node, CancellationToken cancellationToken = default)
     {
-        if (!node.IsReady || node.Status is NodeStatus.Dead or NodeStatus.Asleep) return;
+        if (!node.IsReady || node.Status is NodeStatus.Dead or NodeStatus.Asleep || QuirksOf(node).NoAutoRefresh) return;
         if (!node.CommandClasses.Any(c => c.Value.IsSupported && IsStale(node, c.Key.Endpoint, c.Key.Cc))) return;
         _log.Debug($"Z-Wave: values of node {node.Id} are old; reading them again");
         await RefreshNodeAsync(node, cancellationToken, (cc, endpoint) => IsStale(node, endpoint, cc)).ConfigureAwait(false);

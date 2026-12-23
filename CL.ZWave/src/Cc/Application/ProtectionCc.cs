@@ -282,8 +282,11 @@ public sealed class ProtectionSet(LocalProtectionState local, RfProtectionState?
     public override byte Command => ProtectionCc.Set;
 
     /// <inheritdoc/>
-    protected override void WritePayload(PayloadWriter writer, CcContext context) =>
-        writer.Byte((byte)((byte)local & 0x0F)).Byte((byte)((byte)(rf ?? RfProtectionState.Unprotected) & 0x0F));
+    protected override void WritePayload(PayloadWriter writer, CcContext context)
+    {
+        writer.Byte((byte)((byte)local & 0x0F));
+        if (!context.LeavesOut(this, 2)) writer.Byte((byte)((byte)(rf ?? RfProtectionState.Unprotected) & 0x0F));
+    }
 
     internal static ProtectionSet Parse(CcFrame frame, CcContext context)
     {

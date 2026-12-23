@@ -226,6 +226,13 @@ public static class MultiChannelCc
         public async Task<Result> InterviewAsync(ICcInterviewContext ctx, CancellationToken ct)
         {
             if (ctx.EndpointIndex != 0) return Result.Success();
+            var quirks = ctx.CcContext.GetQuirks(ctx.NodeId);
+            if (quirks.RemovedEndpoints?.IsAll == true)
+            {
+                ctx.Log("the endpoints of this device are not used");
+                ctx.SetValue(EndpointIndizes, Array.Empty<byte>());
+                return Result.Success();
+            }
             if (ctx.Version == 1) return await InterviewV1Async(ctx, ct).ConfigureAwait(false);
 
             ctx.Log("querying device endpoint information...");
@@ -249,6 +256,7 @@ public static class MultiChannelCc
                 if (found.IsSuccess) all.AddRange(found.Value!.FoundEndpoints);
             }
             if (all.Count == 0) AddSequential();
+            all.RemoveAll(ep => quirks.RemovedEndpoints?.Contains(ep) == true);
 
             var queried = false;
             foreach (var ep in all.ToList())
@@ -273,8 +281,8 @@ public static class MultiChannelCc
 
             if (!info.IdenticalCapabilities && AreEndpointsUnnecessary(all, ep => ctx.GetValue(EndpointDeviceClass(ep)) is DeviceClass dc ? (dc.Generic, dc.Specific) : null))
             {
-                ctx.Log("Endpoints seem unnecessary b/c they have different device classes, ignoring them...");
-                all.Clear();
+                ctx.Log("Endpoints seem unnecessary b/c they have different device classes, ignoring all but those the device handler keeps...");
+                all.RemoveAll(ep => quirks.KeptEndpoints?.Contains(ep) != true);
             }
             ctx.SetValue(EndpointIndizes, all.ToArray());
             return Result.Success();
@@ -301,6 +309,7 @@ public static class MultiChannelCc
             List<byte> all = [];
             for (var ep = 1; ep <= n; ep++)
             {
+                if (ctx.CcContext.GetQuirks(ctx.NodeId).RemovedEndpoints?.Contains((byte)ep) == true) continue;
                 ctx.SetValue(EndpointCcs((byte)ep), counts.Where(kv => kv.Value >= ep).Select(kv => kv.Key).ToArray());
                 all.Add((byte)ep);
             }
@@ -342,7 +351,9 @@ public sealed class MultiChannelEncapsulation(CommandClass encapsulated, byte de
         var dest = destinationMask is { Count: > 0 } m
             ? (byte)(BitMask.Encode(m.Select(e => (int)e), 7)[0] | 0x80)
             : (byte)(destination & 0x7F);
-        writer.Byte((byte)(Source & 0x7F)).Byte(dest).Bytes(encapsulated.Serialize(context));
+        // A device that mixes the two fields up answers from the endpoint that is given as ours.
+        var source = destinationMask is null && context.GetQuirks(NodeId).SwapsEndpoints ? destination : Source;
+        writer.Byte((byte)(source & 0x7F)).Byte(dest).Bytes(encapsulated.Serialize(context));
     }
 
     /// <summary>
@@ -367,6 +378,7 @@ public sealed class MultiChannelEncapsulation(CommandClass encapsulated, byte de
         var r = frame.Reader();
         var source = (byte)(r.ReadByte() & 0x7F);
         var d = r.ReadByte();
+        if (context.GetQuirks(frame.NodeId).SwapsEndpoints) (source, d) = ((byte)(d & 0x7F), 0);
         var inner = CcRegistry.Parse(frame.Payload[2..], frame.NodeId, context, source, frame.FrameType);
         List<byte>? mask = (d & 0x80) != 0 ? [.. BitMask.Parse([(byte)(d & 0x7F)]).Select(x => (byte)x)] : null;
         return new MultiChannelEncapsulation(inner, (byte)(d & 0x7F), mask) { Source = source };

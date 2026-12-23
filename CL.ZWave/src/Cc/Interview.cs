@@ -42,6 +42,15 @@ public interface IDeviceInterviewOverrides
 
     /// <summary>Whether the value was preset by the device handler, so the interviewer must not probe it.</summary>
     bool IsPreset(ValueId id) => false;
+
+    /// <summary>Whether the controller must be in a lifeline group without an endpoint, although the device takes one.</summary>
+    bool UsesNodeAssociation(int group) => false;
+
+    /// <summary>Whether the device handler knows every configuration parameter, so that the device is not asked to list them.</summary>
+    bool KnowsAllSettings => false;
+
+    /// <summary>Whether a value can be read; false for parameters that can only be written.</summary>
+    bool CanRead(ValueId id) => true;
 }
 
 /// <summary>What a CC interview can do: talk to the endpoint and read or write its values.</summary>

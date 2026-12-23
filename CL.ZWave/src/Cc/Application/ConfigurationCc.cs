@@ -322,7 +322,7 @@ public static class ConfigurationCc
         public async Task<Result> InterviewAsync(ICcInterviewContext ctx, CancellationToken ct)
         {
             ctx.Log("Interviewing Configuration...");
-            if (ctx.Version >= 3)
+            if (ctx.Version >= 3 && ctx.Device?.KnowsAllSettings != true)
             {
                 ctx.Log("finding first configuration parameter...");
                 var param0 = await ctx.GetAsync(new ConfigurationPropertiesGet(0), ct).ConfigureAwait(false);
@@ -355,10 +355,18 @@ public static class ConfigurationCc
                     }
                     else
                     {
-                        var nameResult = await ctx.GetAsync(new ConfigurationNameGet(param), ct).ConfigureAwait(false);
-                        var name = nameResult.IsSuccess ? nameResult.Value!.Name : null;
-                        var infoResult = await ctx.GetAsync(new ConfigurationInfoGet(param), ct).ConfigureAwait(false);
-                        var description = infoResult.IsSuccess ? infoResult.Value!.Info : null;
+                        string? name = null, description = null;
+                        var quirks = ctx.CcContext.GetQuirks(ctx.NodeId);
+                        if (!quirks.NoParameterNames)
+                        {
+                            var nameResult = await ctx.GetAsync(new ConfigurationNameGet(param), ct).ConfigureAwait(false);
+                            if (nameResult.IsSuccess) name = nameResult.Value!.Name;
+                        }
+                        if (!quirks.NoParameterInfo)
+                        {
+                            var infoResult = await ctx.GetAsync(new ConfigurationInfoGet(param), ct).ConfigureAwait(false);
+                            if (infoResult.IsSuccess) description = infoResult.Value!.Info;
+                        }
                         infos[param] = StoreParameterMetadata(ctx, props, name, description);
                         ctx.Log($"received information for parameter #{param}: name = {name}, format = {props.ValueFormat}, " +
                                 $"size = {props.ValueSize} bytes, min = {props.MinValue}, max = {props.MaxValue}, default = {props.DefaultValue}");
@@ -384,6 +392,7 @@ public static class ConfigurationCc
                 return Result.Success();
             foreach (var (param, info) in infos.OrderBy(kv => kv.Key))
             {
+                if (ctx.Device?.CanRead(ParamValue(param, null, ctx.EndpointIndex)) == false) continue;
                 ctx.Log($"querying parameter #{param} value...");
                 if (param > 255)
                 {

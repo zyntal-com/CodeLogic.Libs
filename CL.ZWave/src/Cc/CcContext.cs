@@ -43,6 +43,16 @@ public sealed class CcContext
     /// </summary>
     public Func<ushort, CommandClasses, CcDefinition?> GetDefinition { get; set; } = (_, _) => null;
 
+    /// <summary>How a node differs from the specification, from its device handler. Set by the driver.</summary>
+    public Func<ushort, Devices.DeviceQuirks> GetQuirks { get; set; } = _ => Devices.DeviceQuirks.None;
+
+    /// <summary>
+    /// Whether a field that came with <paramref name="version"/> of a command class must be left out of a command. Normally it is sent to
+    /// every node, as the specification asks for: nodes ignore what they do not know.
+    /// </summary>
+    internal bool LeavesOut(CommandClass command, byte version) =>
+        GetQuirks(command.NodeId).NeedsItsOwnVersion && this.VersionFor(command) < version;
+
     /// <summary>The S2 manager for a node: the Long Range one when the node or the controller itself has an ID above 255.</summary>
     public SecurityManager2? SecurityManager2For(ushort nodeId) =>
         NodeIds.IsLongRange(nodeId) || NodeIds.IsLongRange(OwnNodeId) ? SecurityManagerLongRange : SecurityManager2;

@@ -6,7 +6,7 @@ namespace CL.ZWave.Cc.Application;
 
 // Ported from zwave-js cc/src/cc/NotificationCC.ts (implemented version 8), including the report handling of
 // zwave-js/src/lib/node/CCHandlers/NotificationCC.ts (idle handling, door state values, lock status mapping).
-// Left out: everything that needs device config (alarmMapping, remapNotifications, forceNotificationIdleReset),
+// What a device means differently (alarmMapping, remapNotifications, forceNotificationIdleReset) is in ZWaveDriver.Quirks.cs. Left out:
 // clearing cached user codes on "all user codes deleted" (User Code CC state), and the lifeline association.
 
 /// <summary>Notification CC (0x71, formerly Alarm CC): alarms, notification states and events.</summary>
@@ -453,7 +453,7 @@ public sealed class NotificationReport : CommandClass
         var parameters = EventParameters;
 
         // Devices that support Notification CC but send Alarm frames instead (GH#1034)
-        if (alarmType is { } at && alarmLevel is { } al && at != 0 && ccVersion >= 2 && view is not null
+        if (!_isTranslated && alarmType is { } at && alarmLevel is { } al && at != 0 && ccVersion >= 2 && view is not null
             && NotificationCc.ToIntList(view.GetValue(NotificationCc.SupportedNotificationTypes(ep))) is { } types && types.Contains(at)
             && NotificationCc.ToIntList(view.GetValue(NotificationCc.SupportedNotificationEvents(at, ep))) is { } events && events.Contains(al))
         {
@@ -569,6 +569,22 @@ public sealed class NotificationReport : CommandClass
     public NotificationReport AsGetResponse() => NotificationEvent != 0xFE
         ? this
         : AddressedLike(new NotificationReport(AlarmType, AlarmLevel, NotificationType, 0, NotificationStatus, null, SequenceNumber));
+
+    // The alarm type and level stand for something else (see AsNotification).
+    private bool _isTranslated;
+
+    /// <summary>This report as another notification: for devices that mean something else than they send.</summary>
+    /// <param name="to">What it means.</param>
+    /// <param name="parameters">Raw event parameters, or null for those of this report.</param>
+    /// <param name="named">An event parameter with its name, or null.</param>
+    internal NotificationReport AsNotification(Devices.NotificationRef to, byte[]? parameters, KeyValuePair<string, long>? named)
+    {
+        var raw = parameters ?? RawEventParameters;
+        var report = AddressedLike(new NotificationReport(AlarmType, AlarmLevel, to.Type, to.Event, NotificationStatus, raw, SequenceNumber));
+        report._isTranslated = true;
+        report.EventParameters = named is { } one ? new Dictionary<string, long> { [one.Key] = one.Value } : InterpretParameters(to.Type, to.Event, raw, NodeId, null);
+        return report;
+    }
 
     private void HandleKnownNotification(List<ValueUpdate> updates, INotificationValueView? view, int type, int value, object? parameters)
     {

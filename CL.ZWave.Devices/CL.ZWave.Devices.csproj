@@ -14,7 +14,12 @@
   <ItemGroup>
     <ProjectReference Include="../CL.ZWave/CL.ZWave.csproj" />
   </ItemGroup>
+  <!-- Writes the .g.cs files; run by hand. -->
+  <ItemGroup>
+    <Compile Remove="tools/**" />
+  </ItemGroup>
   <ItemGroup>
     <None Include="README.md" Pack="true" PackagePath="/" />
+    <None Include="THIRD-PARTY-NOTICES.md" Pack="true" PackagePath="/" />
   </ItemGroup>
 </Project>

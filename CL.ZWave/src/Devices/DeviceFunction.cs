@@ -38,6 +38,9 @@ public sealed record FunctionArgument(string Name, ArgumentKind Kind, string Lab
 
     /// <summary>Unit.</summary>
     public string? Unit { get; init; }
+
+    /// <summary>The numbers to choose from, with their names; empty when any number between the lowest and the highest will do.</summary>
+    public IReadOnlyDictionary<long, string> Options { get; init; } = new Dictionary<long, string>();
 }
 
 /// <summary>The arguments of a call, by name in any case: <c>new() { ["slot"] = 3 }</c>.</summary>
@@ -122,6 +125,8 @@ public sealed class DeviceFunction(string name, string label, Func<DeviceArgumen
             if (a.Kind == ArgumentKind.Number)
             {
                 if (values.Number(a.Name) is not { } n) return Invalid($"{a.Label} must be a number.");
+                if (a.Options.Count > 0 && !(n == Math.Floor(n) && a.Options.ContainsKey((long)n)))
+                    return Invalid($"{a.Label} must be one of: {string.Join(", ", a.Options.Select(o => $"{o.Key} ({o.Value})"))}.");
                 if (n < a.Min || n > a.Max) return Invalid($"{a.Label} must be between {a.Min?.ToString(CultureInfo.InvariantCulture) ?? "any"} and {a.Max?.ToString(CultureInfo.InvariantCulture) ?? "any"}.");
             }
         }
@@ -137,27 +142,30 @@ public sealed class DeviceFunction(string name, string label, Func<DeviceArgumen
 /// <summary>The functions of a device.</summary>
 public sealed class DeviceFunctions : IReadOnlyCollection<DeviceFunction>
 {
-    private readonly Dictionary<string, DeviceFunction> _all = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, DeviceFunction> _own = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Func<IEnumerable<DeviceFunction>> _generic;
+
+    internal DeviceFunctions(Func<IEnumerable<DeviceFunction>> generic) => _generic = generic;
 
     /// <inheritdoc/>
-    public int Count => _all.Count;
+    public int Count => this.Count<DeviceFunction>();
 
     /// <summary>A function by name, in any case.</summary>
     /// <exception cref="KeyNotFoundException">The device cannot do that.</exception>
     public DeviceFunction this[string name] => Find(name) ?? throw new KeyNotFoundException($"The device has no function \"{name}\".");
 
     /// <summary>A function by name, in any case; null when the device has none.</summary>
-    public DeviceFunction? Find(string name) => _all.GetValueOrDefault(name);
+    public DeviceFunction? Find(string name) => _own.GetValueOrDefault(name) ?? _generic().FirstOrDefault(f => f.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
 
     /// <inheritdoc/>
-    public IEnumerator<DeviceFunction> GetEnumerator() => _all.Values.GetEnumerator();
+    public IEnumerator<DeviceFunction> GetEnumerator() => _own.Values.Concat(_generic().Where(f => !_own.ContainsKey(f.Name))).GetEnumerator();
 
     IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
 
     internal void Add(DeviceFunction function)
     {
         ArgumentNullException.ThrowIfNull(function);
-        if (!_all.TryAdd(function.Name, function)) throw new ArgumentException($"The function {function.Name} is defined twice.");
+        if (!_own.TryAdd(function.Name, function)) throw new ArgumentException($"The function {function.Name} is defined twice.");
     }
 }
 

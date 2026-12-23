@@ -5,6 +5,7 @@ using CL.ZWave.Cc.Encapsulation;
 using CL.ZWave.Cc.Management;
 using CL.ZWave.Controller;
 using CL.ZWave.Core;
+using CL.ZWave.Devices;
 using CL.ZWave.Nodes;
 using CL.ZWave.Security;
 using CL.ZWave.Serial;
@@ -72,6 +73,7 @@ public sealed partial class ZWaveDriver : IAsyncDisposable
             HasSecurityClass = (node, c) => _nodes.TryGetValue(node, out var n) ? n.HasSecurityClass(c) : null,
             SetSecurityClass = (node, c, granted) => GetOrAddNode(node).SetSecurityClass(c, granted),
             GetDefinition = (node, cc) => _nodes.TryGetValue(node, out var n) ? n.Device?.DefinitionFor(cc) : null,
+            GetQuirks = node => _nodes.TryGetValue(node, out var n) ? QuirksOf(n) : DeviceQuirks.None,
         };
         UseNetworkKeys(Options.NetworkKeys, Options.LongRangeNetworkKeys);
         CommandReceived += OnFirmwareUpdateCommand;
@@ -210,6 +212,7 @@ public sealed partial class ZWaveDriver : IAsyncDisposable
     {
         options ??= SendCommandOptions.Default;
         var node = GetOrAddNode(command.NodeId);
+        if (AnswerForDevice(node, command) is { } known) return known;
         BeginActivity(node);
         try
         {
@@ -442,7 +445,7 @@ public sealed partial class ZWaveDriver : IAsyncDisposable
         var sent = await SendFrameAsync(node, frame, options, ct).ConfigureAwait(false);
         if (sent.IsFailure) return sent.Error!;
         if (waiter is null) return (CommandClass?)null;
-        return await waiter.WaitAsync(options.ReportTimeout ?? Options.ReportTimeout, ct).ConfigureAwait(false);
+        return await waiter.WaitAsync(options.ReportTimeout ?? QuirksOf(node).ReportTimeout ?? Options.ReportTimeout, ct).ConfigureAwait(false);
     }
 
     private async Task<Result<CommandClass?>> SendS2Async(ZWaveNode node, CommandClass payload, SecurityClass securityClass,
@@ -481,7 +484,7 @@ public sealed partial class ZWaveDriver : IAsyncDisposable
             if (isAnswer is null && options.SkipS2Verification) return (CommandClass?)null;
 
             // Without an expected report, a resync still has to be noticed: wait briefly for a Nonce Report.
-            var timeout = isAnswer is null ? TimeSpan.FromMilliseconds(250) : options.ReportTimeout ?? Options.ReportTimeout;
+            var timeout = isAnswer is null ? TimeSpan.FromMilliseconds(250) : options.ReportTimeout ?? QuirksOf(node).ReportTimeout ?? Options.ReportTimeout;
             var answer = await waiter.WaitAsync(timeout, ct).ConfigureAwait(false);
             if (answer.IsFailure) return isAnswer is null ? (CommandClass?)null : answer;
             if (answer.Value is Security2NonceReport)
@@ -525,7 +528,7 @@ public sealed partial class ZWaveDriver : IAsyncDisposable
         var sent = await SendFrameAsync(node, new SecurityCommandEncapsulation(payload, nonce, alternativeNetworkKey: options.S0NetworkKeyOverride), options, ct).ConfigureAwait(false);
         if (sent.IsFailure) return sent.Error!;
         if (waiter is null) return (CommandClass?)null;
-        return await waiter.WaitAsync(options.ReportTimeout ?? Options.ReportTimeout, ct).ConfigureAwait(false);
+        return await waiter.WaitAsync(options.ReportTimeout ?? QuirksOf(node).ReportTimeout ?? Options.ReportTimeout, ct).ConfigureAwait(false);
     }
 
     /// <summary>Serializes and sends one frame with SendData, splitting it with Transport Service if it is too large.</summary>
@@ -863,6 +866,12 @@ public sealed partial class ZWaveDriver : IAsyncDisposable
             if (ShouldDiscard(node, command))
             {
                 _log.Debug($"Z-Wave: ignoring {command.GetType().Name} from node {node.Id} endpoint {command.EndpointIndex} ({command.FrameType})");
+                continue;
+            }
+            command = Translate(node, command, cc);
+            if (QuirksOf(node).Removes(command.Cc, command.EndpointIndex) && !IsAwaited(command, cc))
+            {
+                _log.Debug($"Z-Wave: ignoring {command.GetType().Name} from node {node.Id}: {command.Cc} does not work on this device");
                 continue;
             }
             if (command is Security2NonceGet)

@@ -214,9 +214,12 @@ public sealed class MultilevelSwitchSet(byte targetValue, Duration? duration = n
     public override byte Command => MultilevelSwitchCc.Set;
 
     /// <inheritdoc/>
-    protected override void WritePayload(PayloadWriter writer, CcContext context) =>
+    protected override void WritePayload(PayloadWriter writer, CcContext context)
+    {
         // zwave-js always sends the duration byte (only a device-config compat flag removes it for v1).
-        writer.Byte(targetValue).Byte((duration ?? global::CL.ZWave.Cc.Duration.Default).Encode());
+        writer.Byte(targetValue);
+        if (!context.LeavesOut(this, 2)) writer.Byte((duration ?? global::CL.ZWave.Cc.Duration.Default).Encode());
+    }
 
     /// <inheritdoc/>
     /// <remarks>A node that sends a Set does not report its own level, so it is an event (zwave-js <c>handleMultilevelSwitchCommand</c>).</remarks>
@@ -355,10 +358,11 @@ public sealed class MultilevelSwitchStartLevelChange(LevelChangeDirection direct
     public override byte Command => MultilevelSwitchCc.StartLevelChange;
 
     /// <inheritdoc/>
-    protected override void WritePayload(PayloadWriter writer, CcContext context) =>
-        writer.Byte((byte)(((byte)direction << 6) | (ignoreStartLevel ? 0b0010_0000 : 0)))
-            .Byte(startLevel)
-            .Byte((duration ?? global::CL.ZWave.Cc.Duration.Default).Encode());
+    protected override void WritePayload(PayloadWriter writer, CcContext context)
+    {
+        writer.Byte((byte)(((byte)direction << 6) | (ignoreStartLevel ? 0b0010_0000 : 0))).Byte(startLevel);
+        if (!context.LeavesOut(this, 2)) writer.Byte((duration ?? global::CL.ZWave.Cc.Duration.Default).Encode());
+    }
 
     internal static MultilevelSwitchStartLevelChange Parse(CcFrame frame, CcContext context)
     {

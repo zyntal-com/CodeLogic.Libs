@@ -51,6 +51,20 @@ public sealed record DeviceMatch(ushort ManufacturerId, ushort? ProductType = nu
 /// <param name="Create">Creates the handler for one node.</param>
 public sealed record DeviceDefinition(string Name, IReadOnlyList<DeviceMatch> Devices, Func<DeviceHandler> Create)
 {
+    /// <summary>The first firmware it is for, or null. Only for products where another firmware is another device.</summary>
+    public Version? FirmwareMin { get; init; }
+
+    /// <summary>The last firmware it is for, or null.</summary>
+    public Version? FirmwareMax { get; init; }
+
+    /// <summary>Whether it goes before others that match the same product.</summary>
+    public bool IsPreferred { get; init; }
+
+    /// <summary>Whether it is for a firmware version. Without limits it is for all; with limits, an unknown version is not enough.</summary>
+    public bool MatchesFirmware(Version? firmware) =>
+        (FirmwareMin is not { } min || DeviceTraits.Compare(firmware, min.Major, min.Minor, Math.Max(min.Build, 0)) >= 0)
+        && (FirmwareMax is not { } max || DeviceTraits.Compare(firmware, max.Major, max.Minor, Math.Max(max.Build, 0)) <= 0);
+
     /// <summary>Whether the definition applies to <paramref name="id"/>.</summary>
     public bool Matches(DeviceId id) => Devices.Any(d => d.Matches(id));
 }
@@ -70,6 +84,30 @@ public abstract class DeviceHandler : IDeviceInterviewOverrides
 
     /// <inheritdoc/>
     public virtual bool IsPreset(ValueId id) => false;
+
+    /// <inheritdoc/>
+    public virtual bool UsesNodeAssociation(int group) => false;
+
+    /// <inheritdoc/>
+    public virtual bool KnowsAllSettings => false;
+
+    /// <inheritdoc/>
+    public virtual bool CanRead(ValueId id) => true;
+
+    /// <summary>How the device differs from the specification. It is asked all the time, so return the same objects every time.</summary>
+    public virtual DeviceQuirks Quirks => DeviceQuirks.None;
+
+    /// <summary>Its IDs and firmware, for what not every version of it has.</summary>
+    public DeviceTraits Traits => _node is { } node ? DeviceTraits.Of(node) : default;
+
+    /// <summary>
+    /// The answer to a question that would be sent to the device, or null to ask it: for devices that answer wrongly. The driver uses
+    /// the answer as if it came from the device.
+    /// </summary>
+    /// <param name="question">The command about to be sent.</param>
+    public virtual CommandClass? AnswerFor(CommandClass question) => null;
+
+    internal virtual void OnTraitsKnown() { }
 
     private readonly ConcurrentDictionary<CommandClasses, CcDefinition?> _definitions = new();
     private volatile bool _attached;
