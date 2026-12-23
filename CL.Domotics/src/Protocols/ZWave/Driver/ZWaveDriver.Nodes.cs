@@ -524,9 +524,11 @@ public sealed partial class ZWaveDriver
         var sleeping = new List<Task>();
         try
         {
+            // Protocol info comes from the controller, so it never waits for a node. All of them first: then it is known at once what each is fed by, and
+            // those that sleep can wait for their wake-up while the others are read.
+            var reachable = new List<ZWaveNode>();
             foreach (var node in mine)
             {
-                // Protocol info comes from the controller, so it never waits for the node; it tells whether the node sleeps.
                 var info = await interview.EnsureProtocolInfoAsync(node, cancellationToken).ConfigureAwait(false);
                 if (info.IsFailure) Stopped(node, info.Error!);
                 else if (skipSleeping && node.IsSleeping)
@@ -537,10 +539,15 @@ public sealed partial class ZWaveDriver
                 else if (node.IsSleeping) sleeping.Add(WhenAwakeAsync(node));
                 else
                 {
-                    await _interviewTurn.WaitAsync(cancellationToken).ConfigureAwait(false);
-                    try { await RunAsync(node).ConfigureAwait(false); }
-                    finally { _interviewTurn.Release(); }
+                    reachable.Add(node);
+                    ReadingChanged?.Invoke(node); // still in line, but now its power is known
                 }
+            }
+            foreach (var node in reachable)
+            {
+                await _interviewTurn.WaitAsync(cancellationToken).ConfigureAwait(false);
+                try { await RunAsync(node).ConfigureAwait(false); }
+                finally { _interviewTurn.Release(); }
             }
             await Task.WhenAll(sleeping).ConfigureAwait(false);
         }

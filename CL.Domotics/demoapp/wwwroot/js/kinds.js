@@ -51,7 +51,7 @@ export function mainState(d) {
   const outputs = d.states.filter(s => s.name === 'on' && s.endpoint);
   if (outputs.length > 1) return `${outputs.filter(s => s.value).length} of ${outputs.length} on`;
   const s = ['locked', 'level', 'on', 'position', 'temperature', 'door', 'motion', 'water', 'smoke'].map(n => state(d, n)).find(x => x && x.value !== null && x.value !== undefined);
-  if (!s) return '–';
+  if (!s) { const t = state(d, 'targetTemperature'); return t && t.value !== null ? `Set to ${show(t)}` : '–'; }
   if (s.name === 'level') return s.value ? show(s) : 'Off';
   if (s.name === 'on') return s.value ? 'On' : 'Off';
   if (s.name === 'locked') return s.value ? 'Locked' : 'Unlocked';
