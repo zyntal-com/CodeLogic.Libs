@@ -405,7 +405,7 @@ public class ControllerRoleTests
     public async Task A_report_with_the_expected_value_saves_the_read()
     {
         await using var rig = await StartAsync();
-        var node = rig.Network.Add(new MockNode(5) { Handler = cc => cc is BinarySwitchSet ? [new BinarySwitchReport(true)] : [] });
+        var node = rig.Network.Add(new MockNode(5) { AnswerDelay = TimeSpan.FromMilliseconds(20), Handler = cc => cc is BinarySwitchSet ? [new BinarySwitchReport(true)] : [] });
         (await rig.Driver.SetValueAsync(5, BinarySwitchCc.TargetValue(), true)).ThrowIfFailure();
         await Task.Delay(400);
         Assert.Empty(Got<BinarySwitchGet>(node));

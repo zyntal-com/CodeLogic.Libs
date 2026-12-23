@@ -84,8 +84,10 @@ internal sealed class SimulatedRadio() : ZigbeeAdapter(new NoTransport(), CodeLo
     public void Join(SimulatedZigbeeDevice device) { Put(device); OnJoined(device.Address, device.Node); }
     public void Leave(SimulatedZigbeeDevice device) { _devices.TryRemove(device.Node, out _); OnLeft(device.Address, device.Node); }
     public void Pull(string why = "it was unplugged") { _running = false; OnLost(why); }
-    public void Tell(ApsMessage message) => OnMessage(message);
-    public void Tell(ZdoMessage message) => OnZdo(message);
+    // One after the other, as a real stick does.
+    private readonly Lock _telling = new();
+    public void Tell(ApsMessage message) { lock (_telling) OnMessage(message); }
+    public void Tell(ZdoMessage message) { lock (_telling) OnZdo(message); }
 
     private sealed class NoTransport : IByteTransport
     {

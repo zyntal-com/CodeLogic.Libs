@@ -50,6 +50,6 @@ internal static class ZigbeeSticks
             if (opened.Error!.Code is DomoticsErrors.OpenFailed or DomoticsErrors.Cancelled or ZigbeeErrors.FirmwareNotSupported) return opened.Error;
             first ??= opened.Error;
         }
-        return ways.Count > 1 ? Error.Unavailable(DomoticsErrors.Unreachable, "It is there, but it does not answer like a Zigbee stick. Unplug it, wait ten seconds, plug it in again, and try once more.", first?.Message) : first!;
+        return ways.Count > 1 ? Error.Unavailable(DomoticsErrors.Unreachable, "It is there, but it does not answer like a Zigbee stick. Unplug it, wait ten seconds, plug it in again, and try once more. Only sticks with a chip of Silicon Labs (EmberZNet) or Texas Instruments (Z-Stack) work.", first?.Message) : first!;
     }
 }

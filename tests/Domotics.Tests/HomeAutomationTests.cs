@@ -725,8 +725,10 @@ public class HomeAutomationTests
         return house.Controller.GetDevice(sleeper.Id).ValueOrThrow();
     }
 
-    [Fact]
-    public async Task A_keypad_is_no_switch_but_keeps_a_status_and_its_keys_are_buttons()
+    [Theory]
+    [InlineData(0)]
+    [InlineData(100)] // the second key is used while the answer about the first is on its way
+    public async Task A_keypad_is_no_switch_but_keeps_a_status_and_its_keys_are_buttons(int answerMs)
     {
         var armed = true;
         var mock = AnyKeypad(6, armed: () => armed);
@@ -740,6 +742,7 @@ public class HomeAutomationTests
         Assert.Equal((true, "Status", "On", 2), (status.Flag, status.Label, status.Text, status.Options.Count));
         Assert.Equal(["On", "Off"], keypad.Functions.Find("setStatus")!.Arguments.Single().Options.Values);
         Assert.Equal(["Away", "Home"], keypad.As<IButtons>()!.Buttons.Select(b => b.Label));
+        mock.AnswerDelay = TimeSpan.FromMilliseconds(answerMs);
         // It is not one of the things that are on.
         Assert.Equal((1, 1), house.Controller.Summary(null).Single(l => l.State == StateNames.On) is var on ? (on.Count, on.Active) : default);
 

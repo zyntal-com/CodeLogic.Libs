@@ -18,7 +18,7 @@ public sealed class HeavyTests
 [Collection(HeavyTests.Name)]
 public class ZigbeeCatalogTests
 {
-    private static readonly Lazy<IReadOnlyList<(DeviceEntry Entry, Device Device)>> Made = new(() => [.. Entries.Select(e => (e, e.Create()))]);
+    private static readonly Lazy<IReadOnlyList<(DeviceEntry Entry, Device Device)>> Made = new(() => [.. Entries!.Select(e => (e, e.Create()))]);
     private static IReadOnlyList<DeviceEntry> Entries { get; } = [.. Catalog.All.Where(e => e.Speaks(ProtocolNames.Zigbee))];
 
     [Fact]

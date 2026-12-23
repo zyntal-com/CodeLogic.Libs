@@ -278,7 +278,7 @@ public class ZigbeeNetworkTests
         var sw = ZigbeeRig.Make(NodeKind.Router, 0x115F).Named("LUMI", "lumi.switch.n1aeu1").Endpoint(1, 0x0100, [0, 3, 4, 5, 6, 0x12, 0xFCC0]).Has(1, 6, 0, ZclType.Boolean, true)
             .Has(1, 0xFCC0, 0x0201, ZclType.Boolean, false).Has(1, 0xFCC0, 9, ZclType.UInt8, 0L);
         var device = await rig.AddAsync(sw);
-        Assert.StartsWith("aqara/ws-euk03", device.Info.Id);
+        Assert.Equal("aqara/ws-euk03", device.Info.Id);
         var memory = device.Settings["PowerOutageMemory"];
         Assert.Equal("Off", memory.Text);
         sw.Received.Clear();

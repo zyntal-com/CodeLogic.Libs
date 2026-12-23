@@ -143,9 +143,12 @@ internal sealed partial class MockNetwork
         // The host sends the next command as soon as it has the callback; the node still handles this one first.
         lock (node.Delivery)
         {
+            // It has taken the command in before the host hears of it, so that a test can look at the node right after a call. Its answers come after the callback.
+            var answers = node.ReceiveAndHold(bytes);
             if (node.Route is { } route) c.SendRequest(FunctionType.SendData, [callbackId, 0x00, .. route.ToTxReport()]);
             else c.SendRequest(FunctionType.SendData, callbackId, 0x00);
-            node.Receive(bytes);
+            if (answers.Count > 0 && node.AnswerDelay > TimeSpan.Zero) Thread.Sleep(node.AnswerDelay);
+            foreach (var answer in answers) SendToController(nodeId, answer);
         }
         return Task.CompletedTask;
     }
@@ -283,6 +286,9 @@ internal sealed class MockNode
     /// <summary>Whether the node ACKs frames.</summary>
     public bool Acks { get; set; } = true;
 
+    /// <summary>How long it takes to answer after it acknowledged a command.</summary>
+    public TimeSpan AnswerDelay { get; set; }
+
     /// <summary>Whether the node answers anything at all.</summary>
     public bool Silent { get; set; }
 
@@ -409,7 +415,22 @@ internal sealed class MockNode
     public void Send(CommandClass cc)
     {
         cc.NodeId = MockNetwork.ControllerId;
-        Network.SendToController(Id, cc.Serialize(Context));
+        var bytes = cc.Serialize(Context);
+        if (_held.Value is { } held) held.Add(bytes);
+        else Network.SendToController(Id, bytes);
+    }
+
+    // Only what is sent while a command is handled is held back, not what a test sends at the same time.
+    private readonly ThreadLocal<List<byte[]>?> _held = new();
+
+    /// <summary>Handles a command, and gives back what the node answers instead of sending it.</summary>
+    public IReadOnlyList<byte[]> ReceiveAndHold(byte[] bytes)
+    {
+        List<byte[]> held = [];
+        _held.Value = held;
+        try { Receive(bytes); }
+        finally { _held.Value = null; }
+        return held;
     }
 
     /// <summary>Pre-serialized command bytes.</summary>

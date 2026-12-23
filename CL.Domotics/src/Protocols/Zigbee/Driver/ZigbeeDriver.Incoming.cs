@@ -53,11 +53,12 @@ public sealed partial class ZigbeeDriver
         node.LinkQuality = message.LinkQuality;
         node.Signal = message.Signal;
         if (ZclFrame.Read(message.Data) is not { } frame) { _log.Debug($"Zigbee: {node} sent something that is no frame"); return; }
+        // The values are stored before whoever asked for them goes on.
+        if (frame.Header.IsGeneral) OnGeneral(node, message, frame);
         var answered = Offer(new(node, message.SourceEndpoint, message.ClusterId, frame, null));
         // After the answer was handed on, so that what waits for its turn comes after it.
         Heard(node);
-        if (frame.Header.IsGeneral) OnGeneral(node, message, frame);
-        else if (!answered) OnCommand(node, message, frame);
+        if (!frame.Header.IsGeneral && !answered) OnCommand(node, message, frame);
     }
 
     // It has a message for us and is not in the list, e.g. because it was added while the program was off.

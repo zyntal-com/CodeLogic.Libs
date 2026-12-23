@@ -148,20 +148,31 @@ public sealed partial class ZWaveNetwork
         driver.DeviceEvent += e => OnNotice(driver.GetLink(e.Node), e.Name, e.Data);
     }
 
-    private readonly System.Collections.Concurrent.ConcurrentDictionary<ushort, byte> _statusReads = new();
+    // The keypads that are asked now, and whether a key was used again since.
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<ushort, bool> _statusReads = new();
 
     // A key changes the status that a keypad keeps, but not every keypad tells the new one. It is awake now, so it is asked.
     private async Task ReadStatusAsync(ZWaveDriver driver, ZWaveNode node)
     {
-        if (driver.GetLink(node).Capabilities.OfType<IStatus>().FirstOrDefault() is not { } status || !_statusReads.TryAdd(node.Id, 0)) return;
+        if (driver.GetLink(node).Capabilities.OfType<IStatus>().FirstOrDefault() is not { } status) return;
+        // The answer that is on its way can be older than this key: whoever asks now asks once more.
+        if (_statusReads.AddOrUpdate(node.Id, false, (_, _) => true)) return;
         try
         {
-            var r = await driver.PollValueAsync(node.Id, BinarySwitchCc.CurrentValue(status.Endpoint), driver.Stopping).ConfigureAwait(false);
-            if (r.IsFailure) Log.Debug($"Z-Wave {Name}: the status of node {node.Id} was not read after a key was used: {r.Error!.Message}");
+            while (true)
+            {
+                var r = await driver.PollValueAsync(node.Id, BinarySwitchCc.CurrentValue(status.Endpoint), driver.Stopping).ConfigureAwait(false);
+                if (r.IsFailure) Log.Debug($"Z-Wave {Name}: the status of node {node.Id} was not read after a key was used: {r.Error!.Message}");
+                if (_statusReads.TryRemove(new(node.Id, false))) return;
+                _statusReads[node.Id] = false;
+            }
         }
-        catch (OperationCanceledException) { }
-        catch (Exception ex) when (ex is not OutOfMemoryException) { Log.Error($"Z-Wave {Name}: reading the status of node {node.Id} failed", ex); }
-        finally { _statusReads.TryRemove(node.Id, out _); }
+        catch (OperationCanceledException) { _statusReads.TryRemove(node.Id, out _); }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            _statusReads.TryRemove(node.Id, out _);
+            Log.Error($"Z-Wave {Name}: reading the status of node {node.Id} failed", ex);
+        }
     }
 
     private readonly System.Collections.Concurrent.ConcurrentDictionary<ushort, byte> _offline = new();

@@ -3,6 +3,18 @@
 All notable changes to **CodeLogic.ZWave** are documented here. Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## 5.0 Zigbee (unreleased)
+
+- **Zigbee networks**, ported from zigbee-herdsman 11.4.2: sticks of Silicon Labs (EmberZNet 7.4 or later) and Texas Instruments (Z-Stack
+  3.x.0, 3.0.x and 1.2), over USB or TCP. Devices join, are read, sleep, leave and are replaced. Tested against simulated sticks only.
+- The guide "Add a controller" keeps the network on a Zigbee stick, makes a new one, or takes over a backup of Zigbee2MQTT or Home Assistant.
+- Backups of Zigbee networks in the open coordinator backup format, at every start and once a day.
+- `ZigbeeManufacturer`: hooks for what a manufacturer does in its own way. CL.Domotics itself knows none.
+- `IWhiteLight` and the function `setColorTemperature`, for both protocols where a device has it.
+- **Changed:** `IZWaveTransport` is `IByteTransport`, and the transports are in `CL.Domotics.Transport`.
+- **Fixed (Z-Wave):** when a second key of a keypad was used while its status was being read, the old status stayed.
+- Not included: Green Power, touchlink, firmware updates of devices, alarm keypads, PIN codes, weekly schedules.
+
 ## 5.0 command class parity (unreleased)
 
 Every command class was compared with zwave-js, both what it sends and what it does. All 69 classes that zwave-js
