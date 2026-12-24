@@ -82,8 +82,6 @@
   href: mqtt.md
 - name: CL.Domotics
   items:
-    - name: Z-Wave
-      href: zwave.md
     - name: Zigbee
       href: zigbee.md
 - name: CL.Domotics.Devices

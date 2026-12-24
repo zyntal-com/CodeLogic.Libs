@@ -25,7 +25,7 @@ your application or from other libraries after `StartAsync()`.
     <div class="lib-pkg">CodeLogic.Mqtt</div>
     <p class="lib-desc">MQTT clients with automatic reconnect, and an embedded MQTT broker.</p>
   </a>
-  <a class="lib-card" href="zwave.md">
+  <a class="lib-card" href="zigbee.md">
     <div class="lib-name">CL.Domotics</div>
     <div class="lib-pkg">CodeLogic.Domotics</div>
     <p class="lib-desc">Z-Wave and Zigbee with one way to use devices of both: USB sticks and TCP bridges, adding devices step by step, states, buttons, settings and events.</p>

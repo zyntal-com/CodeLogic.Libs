@@ -60,7 +60,7 @@ them. What is special is in [CodeLogic.Domotics.Devices](../CL.Domotics.Devices/
 ## Documentation
 
 - [Zigbee](../docs/libs/zigbee.md)
-- [Z-Wave](../docs/libs/zwave.md)
+- [CL.Domotics.Devices](../docs/libs/zwave-devices.md)
 
 ## Credits
 

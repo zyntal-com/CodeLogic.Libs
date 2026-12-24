@@ -75,8 +75,8 @@ CL.Domotics.Devices/
 ## Changing a device
 
 - **Add to a product:** write `ZEN72.cs` next to `ZEN72.g.cs`, as a `partial class` with `Customize()`. The next update keeps it.
-- **Write one by hand:** a folder with your class and its `DeviceEntry`, see [Zigbee](../docs/libs/zigbee.md#a-product-of-your-own) and
-  [Z-Wave](../docs/libs/zwave.md#writing-a-device).
+- **Write one by hand:** a folder with your class and its `DeviceEntry`, see [Zigbee](../docs/libs/zigbee.md#a-product-of-your-own), and
+  for Z-Wave [Danfoss LC-13](src/Danfoss/LC13/) as an example.
 - **Update Z-Wave:** `dotnet run CL.Domotics.Devices/tools/Generate.cs -- <folder of zwave-js>`.
 - **Update Zigbee:** `npm install zigbee-herdsman-converters` in an empty folder, then in `tools/zigbee`: `probe.cjs` (runs every converter and
   notes what it does), `devices.cjs`, `quirks.py` and `more.cjs`. Each says at its top how to call it.
