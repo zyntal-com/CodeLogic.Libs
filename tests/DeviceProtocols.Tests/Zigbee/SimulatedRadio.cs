@@ -65,8 +65,7 @@ internal sealed class SimulatedRadio() : ZigbeeAdapter(new NoTransport(), CodeLo
         lock (Sent) Sent.Add(request);
         if (request.Delivery != Delivery.Device) return Task.FromResult(Result.Success());
         if (!_devices.TryGetValue(request.Destination, out var d) || !d.CanHear) return Task.FromResult<Result>(Error.Unavailable(DeviceProtocolsErrors.Unreachable, "It does not confirm."));
-        // Later and from another thread, as from a port.
-        _ = Task.Run(() => d.Receive(request), CancellationToken.None);
+        Deliver(() => d.Receive(request));
         return Task.FromResult(Result.Success());
     }
 
@@ -79,8 +78,16 @@ internal sealed class SimulatedRadio() : ZigbeeAdapter(new NoTransport(), CodeLo
             return Task.FromResult(Result.Success());
         }
         if (!_devices.TryGetValue(request.Node, out var d) || !d.CanHear) return Task.FromResult<Result>(Error.Unavailable(DeviceProtocolsErrors.Unreachable, "It does not confirm."));
-        _ = Task.Run(() => d.ReceiveZdo(request), CancellationToken.None);
+        Deliver(() => d.ReceiveZdo(request));
         return Task.FromResult(Result.Success());
+    }
+
+    private Task _air = Task.CompletedTask;
+
+    // Later and from another thread, as from a port, but in the order it was sent: one message cannot overtake another on the air.
+    private void Deliver(Action receive)
+    {
+        lock (Sent) _air = _air.ContinueWith(_ => receive(), CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
     }
 
     public override ValueTask DisposeAsync() { _running = false; return ValueTask.CompletedTask; }
