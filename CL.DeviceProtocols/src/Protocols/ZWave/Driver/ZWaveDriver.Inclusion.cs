@@ -76,6 +76,7 @@ public sealed partial class ZWaveDriver
         }
         finally
         {
+            await ResumeSmartStartAsync().ConfigureAwait(false);
             _networkLock.Release();
         }
     }
@@ -556,6 +557,7 @@ public sealed partial class ZWaveDriver
         }
         finally
         {
+            await ResumeSmartStartAsync().ConfigureAwait(false);
             _networkLock.Release();
         }
     }
@@ -699,12 +701,15 @@ public sealed partial class ZWaveDriver
         finally
         {
             _networkLock.Release();
-            if (_smartStartListening)
-            {
-                var again = await Host.ExecuteAsync(new EnableSmartStartListenRequest()).ConfigureAwait(false);
-                if (again.IsFailure) _log.Debug($"Z-Wave: SmartStart listen not re-enabled: {again.Error!.Message}");
-            }
+            await ResumeSmartStartAsync().ConfigureAwait(false);
         }
+    }
+
+    private async Task ResumeSmartStartAsync()
+    {
+        if (!_smartStartListening) return;
+        var again = await Host.ExecuteAsync(new EnableSmartStartListenRequest()).ConfigureAwait(false);
+        if (again.IsFailure) _log.Debug($"Z-Wave: SmartStart listen not re-enabled: {again.Error!.Message}");
     }
 
     // ── Helpers ─────────────────────────────────────────────────────────────

@@ -159,6 +159,7 @@ public abstract class Device
         if (c is IBattery) yield return nameof(IBattery);
         if (c is ICodeSlots) yield return nameof(ICodeSlots);
         if (c is ILinks) yield return nameof(ILinks);
+        if (c is IIdentify) yield return nameof(IIdentify);
     }
 
     internal static IReadOnlyList<string> NamesOf(IDeviceCapability c) =>

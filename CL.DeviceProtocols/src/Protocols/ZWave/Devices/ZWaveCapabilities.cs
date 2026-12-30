@@ -42,6 +42,7 @@ internal static class ZWaveCapabilities
         if (Has(CommandClasses.CentralScene)) yield return new Buttons(link, endpoint);
         else if (endpoint == 0 && IsKeypad(node)) yield return new Keypad(link);
         if (Has(CommandClasses.Battery)) yield return new Battery(link, endpoint);
+        if (Has(CommandClasses.Indicator) && node.GetMetadata(IndicatorCc.Identify(endpoint)) is not null) yield return new Identifier(link, endpoint);
         if (link.Driver.GetAssociationGroups(node.Id, endpoint).Count > 0) yield return new Links(link, endpoint);
     }
 
@@ -112,6 +113,11 @@ internal static class ZWaveCapabilities
             var m = Node.GetMetadata(id);
             return new Reading(ZWaveStates.NameOf(id), m?.Label ?? id.Property, Number(Node.GetValue(id)), m?.Unit, UpdatedOf(id));
         }
+    }
+
+    private sealed class Identifier(ZWaveLink link, byte endpoint) : Part(link, endpoint), IIdentify
+    {
+        public Task<Result> IdentifyAsync(CancellationToken cancellationToken = default) => SetAsync(IndicatorCc.Identify(Endpoint), true, cancellationToken);
     }
 
     private sealed class Links(ZWaveLink link, byte endpoint) : Part(link, endpoint), ILinks

@@ -1,3 +1,4 @@
+using CL.DeviceProtocols.Protocols.ZWave.Cc.Application;
 using CL.DeviceProtocols.Protocols.ZWave.Cc;
 using CL.DeviceProtocols.Protocols.ZWave.Cc.Management;
 using CL.DeviceProtocols.Protocols.ZWave.Core;
@@ -145,5 +146,18 @@ public class AssociationTests
         (await rig.Driver.RebuildNodeRoutesAsync(5)).ThrowIfFailure();
 
         Assert.Equal([(byte)5, (byte)7], Assert.Single(Routes(rig, FunctionType.AssignReturnRoute)).Take(2));
+    }
+
+    [Fact]
+    public async Task A_sleeping_device_has_its_wake_up_interval_as_a_setting()
+    {
+        await using var rig = await StartAsync();
+        var node = Add(rig, 5, CommandClasses.WakeUp);
+        node.Driver.Protocol = node.Mock.Protocol = node.Mock.Protocol with { IsListening = false };
+        node.Driver.SetValue(WakeUpCc.WakeUpInterval, 3600);
+
+        var setting = rig.Driver.GetDevice(5).ValueOrThrow().Settings.Single(s => s.Name == "WakeUpInterval");
+
+        Assert.Equal("seconds", setting.Unit);
     }
 }

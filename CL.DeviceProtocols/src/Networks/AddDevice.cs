@@ -58,6 +58,11 @@ public sealed record AddDeviceRequest
 /// <param name="IsReady">False when it was not read completely yet, e.g. because it went to sleep. It goes on by itself.</param>
 public sealed record AddedDevice(Device Device, DeviceSecurity Security, bool SecurityFailed, bool IsReady);
 
+/// <summary>A device that was named in advance and joins by itself.</summary>
+/// <param name="Id">What the list knows it by: for Z-Wave its DSK.</param>
+/// <param name="Address">Its address once it joined, else null.</param>
+public sealed record ExpectedDevice(string Id, string? Address);
+
 /// <summary>What <see cref="Network.RunForAllAsync"/> did with one device.</summary>
 /// <param name="Device">The device.</param>
 /// <param name="Result">The result.</param>

@@ -372,6 +372,11 @@ public static class WakeUpCc
                         + $"maximum {c.MaximumInterval} s, steps {c.IntervalSteps} s, wakeup on demand supported: {c.WakeUpOnDemandSupported}");
                     minInterval = c.MinimumInterval;
                     maxInterval = c.MaximumInterval;
+                    ctx.SetMetadata(WakeUpCc.WakeUpInterval, new ValueMetadata
+                    {
+                        Kind = ValueKind.Number, Readable = true, Writeable = true, Label = "Wake up interval", Unit = "seconds",
+                        Min = c.MinimumInterval, Max = c.MaximumInterval, Default = c.DefaultInterval,
+                    });
                 }
             }
 

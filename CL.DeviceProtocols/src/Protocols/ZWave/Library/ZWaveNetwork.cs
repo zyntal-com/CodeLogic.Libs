@@ -229,6 +229,12 @@ public sealed partial class ZWaveNetwork : Network
                 return Result.Success();
             }
             _firmwareUpdateFailed = false;
+            lock (_expectedLock) _expected = null; // read it again
+            if (ExpectedDevices.Count > 0)
+            {
+                var smartStart = await ApplySmartStartAsync(driver, ct).ConfigureAwait(false);
+                if (smartStart.IsFailure) Log.Warning($"Z-Wave {Name}: SmartStart could not be started: {smartStart.Error!.Message}");
+            }
             if (Config.UseCache)
             {
                 var cache = await driver.LoadCacheAsync(CachePath(driver), ct).ConfigureAwait(false);
@@ -278,6 +284,7 @@ public sealed partial class ZWaveNetwork : Network
         };
         driver.JoinNetworkFinished += r => OnJoinNetworkFinished(driver, r);
         WireDevices(driver);
+        WireSmartStart(driver);
         driver.ReadingChanged += n =>
         {
             if (ReferenceEquals(driver, _driver) || _driver is null) OnReading(driver.GetLink(n));

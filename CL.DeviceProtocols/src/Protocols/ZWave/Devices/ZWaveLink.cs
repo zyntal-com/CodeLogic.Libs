@@ -1,3 +1,4 @@
+using CL.DeviceProtocols.Protocols.ZWave.Cc.Management;
 using System.Globalization;
 using CL.DeviceProtocols.Protocols.ZWave.Cc;
 using CL.DeviceProtocols.Protocols.ZWave.Cc.Application;
@@ -140,6 +141,20 @@ public sealed class ZWaveLink : DeviceLink
     public override IEnumerable<DeviceSetting> Discover(IReadOnlyList<DeviceSetting> known)
     {
         ArgumentNullException.ThrowIfNull(known);
+        // How often a sleeping device wakes up: a setting of every device that has it, unless its class already offers it.
+        if (Node.IsSleeping && Node.Supports(CommandClasses.WakeUp) && !known.Any(s => s.Address is ZWaveValue v && v.Id == WakeUpCc.WakeUpInterval))
+        {
+            var wake = Node.GetMetadata(WakeUpCc.WakeUpInterval);
+            yield return new DeviceSetting("WakeUpInterval", new ZWaveValue(WakeUpCc.WakeUpInterval))
+            {
+                Group = SettingGroups.General,
+                Label = "Wake up interval",
+                Description = "Seconds between wake-ups. Changes and readings wait for the next one.",
+                Unit = "seconds",
+                Min = (long?)wake?.Min,
+                Max = (long?)wake?.Max,
+            };
+        }
         var numbers = known.Select(s => s.Address).OfType<ZWaveParameter>().Where(p => p.Endpoint == 0).Select(p => p.Number).ToHashSet();
         var ids = Node.Metadata.Keys.Concat(Node.Values.Keys).Distinct()
             .Where(k => k.CommandClass == CommandClasses.Configuration && k.Endpoint == 0 && int.TryParse(k.Property, NumberStyles.None, CultureInfo.InvariantCulture, out _))

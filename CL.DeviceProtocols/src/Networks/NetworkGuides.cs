@@ -13,12 +13,14 @@ public sealed class NetworkGuides : IReadOnlyCollection<Guide>
     internal NetworkGuides(Network network)
     {
         _network = network;
-        _all =
+        List<Guide> all =
         [
             new("add", ("add", "Add a device"), AddAsync),
             new("replace", ("replace", "Replace a broken device"), ReplaceAsync),
             new("remove", ("remove", "Remove a device"), RemoveAsync),
         ];
+        if (network.CanExpectDevices) all.Add(new("expect", ("expect", "Add by the code on the box"), ExpectAsync));
+        _all = [.. all];
     }
 
     /// <inheritdoc/>
@@ -44,6 +46,15 @@ public sealed class NetworkGuides : IReadOnlyCollection<Guide>
         var entry = asked?.Text("product") is { } id ? _network.KnownProduct(id) : null;
         var added = await JoinAsync(g, entry?.Create().Info.Instructions.Add, (request, ct) => _network.AddDeviceAsync(request, ct)).ConfigureAwait(false);
         await added.Device.Setup.RunAsync(g).ConfigureAwait(false);
+    }
+
+    private async Task ExpectAsync(GuideContext g)
+    {
+        var asked = await g.AskAsync(("expect.code", "Type the code of the QR code on the device or its box, or the 40 digits next to it."),
+            [new FunctionArgument("code", ArgumentKind.Text, "Code")]).ConfigureAwait(false);
+        var expected = await _network.ExpectDeviceAsync(asked!.Text("code")!).ConfigureAwait(false);
+        if (expected.IsFailure) g.Fail(expected.Error!);
+        g.Done(("expect.done", "Give the device power now. It joins by itself, which can take some minutes. It stays on the list until then."));
     }
 
     private async Task ReplaceAsync(GuideContext g)

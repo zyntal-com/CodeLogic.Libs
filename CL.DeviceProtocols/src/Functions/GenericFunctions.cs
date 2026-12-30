@@ -74,6 +74,8 @@ internal static class GenericFunctions
                 slot, new FunctionArgument("code", ArgumentKind.Text, "Code") { IsSecret = true });
             yield return Make(device, codes, "clear", "Clear a slot", "The slot is empty.", (c, a, ct) => c.ClearAsync(a.Whole("slot")!.Value, ct), slot);
         }
+        if (device.All<IIdentify>() is { Count: > 0 } identify)
+            yield return Make(device, identify, "identify", "Show which one it is", "It blinks or beeps.", (i, _, ct) => i.IdentifyAsync(ct));
         if (device.All<IMeter>() is { Count: > 0 } meters)
             yield return Make(device, meters, "resetMeter", "Set the meter to zero", "The meter counts from zero.", (m, _, ct) => m.ResetAsync(ct));
     }

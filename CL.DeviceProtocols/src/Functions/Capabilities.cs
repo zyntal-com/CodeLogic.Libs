@@ -365,3 +365,11 @@ public interface ILinks : IDeviceCapability
     /// <param name="cancellationToken">Cancels waiting.</param>
     Task<Result> UnlinkAsync(int group, LinkTarget target, CancellationToken cancellationToken = default);
 }
+
+/// <summary>Can show which one it is, by blinking or beeping.</summary>
+public interface IIdentify : IDeviceCapability
+{
+    /// <summary>Makes it show itself for a few seconds.</summary>
+    /// <param name="cancellationToken">Cancels waiting.</param>
+    Task<Result> IdentifyAsync(CancellationToken cancellationToken = default);
+}

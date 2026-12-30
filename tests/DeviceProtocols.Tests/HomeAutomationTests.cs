@@ -113,6 +113,55 @@ public class HomeAutomationTests
         (await device.MoveAsync(item)).ThrowIfFailure();
     }
 
+    [Fact]
+    public async Task An_expected_device_is_still_expected_after_a_restart()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"zwave-house-{Guid.NewGuid():N}");
+        var dsk = string.Join('-', Enumerable.Repeat("12344", 8));
+        try
+        {
+            await using (var first = new House(root))
+            {
+                (await first.Controller.StartAsync()).ThrowIfFailure();
+                Assert.True(first.Controller.CanExpectDevices);
+                Assert.True((await first.Controller.ExpectDeviceAsync("123")).IsFailure);
+                var expected = (await first.Controller.ExpectDeviceAsync(dsk.Replace("-", " "))).ValueOrThrow();
+                Assert.Equal((dsk, (string?)null), (expected.Id, expected.Address));
+                Assert.Contains(first.Controller.Driver!.ProvisioningEntries, e => e.Dsk == dsk);
+                Assert.Contains(first.Controller.Guides, g => g.Name == "expect");
+            }
+            await using var second = new House(root);
+            (await second.Controller.StartAsync()).ThrowIfFailure();
+            Assert.Equal(dsk, Assert.Single(second.Controller.ExpectedDevices).Id);
+            Assert.Contains(second.Controller.Driver!.ProvisioningEntries, e => e.Dsk == dsk);
+
+            (await second.Controller.ForgetExpectedDeviceAsync(dsk)).ThrowIfFailure();
+            Assert.Empty(second.Controller.ExpectedDevices);
+            Assert.Empty(second.Controller.Driver!.ProvisioningEntries);
+        }
+        finally
+        {
+            Directory.Delete(root, true);
+        }
+    }
+
+    [Fact]
+    public async Task A_device_that_can_show_itself_has_identify()
+    {
+        var lamp = Lamp(5);
+        await using var house = await House.StartAsync(lamp);
+        var node = house.Controller.Driver!.Nodes[5];
+        var device = house.Controller.GetDevice(5).ValueOrThrow();
+        Assert.Null(device.As<IIdentify>());
+
+        node.SetCc(CommandClasses.Indicator, new CcSupport(true, Version: 3));
+        node.SetMetadata(IndicatorCc.Identify(), IndicatorCc.IdentifyMetadata);
+
+        Assert.NotNull(device.As<IIdentify>());
+        (await device.RunAsync("identify")).ThrowIfFailure();
+        Assert.Contains(lamp.Received, c => c is IndicatorSet);
+    }
+
     // ── Objects of the home ────────────────────────────────────────────────
 
     [Fact]
@@ -304,7 +353,8 @@ public class HomeAutomationTests
     [Fact]
     public async Task States_have_the_same_names_whatever_reports_them()
     {
-        await using var house = await House.StartAsync(Lamp(5));
+        var lamp = Lamp(5);
+        await using var house = await House.StartAsync(lamp);
         var node = house.Controller.Driver!.Nodes[5];
         foreach (var cc in new[] { CommandClasses.MultilevelSensor, CommandClasses.Meter, CommandClasses.BinarySensor, CommandClasses.Notification, CommandClasses.Battery })
             node.SetCc(cc, new CcSupport(true, Version: 1));

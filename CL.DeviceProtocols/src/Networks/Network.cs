@@ -145,6 +145,24 @@ public abstract class Network : IAsyncDisposable
     /// <summary>Adds a device; names and places are done afterwards.</summary>
     protected abstract Task<Result<AddedDevice>> AddAsync(AddDeviceRequest request, CancellationToken cancellationToken);
 
+    /// <summary>Whether devices can be named in advance, by the code on them, and then join by themselves (Z-Wave SmartStart).</summary>
+    public virtual bool CanExpectDevices => false;
+
+    /// <summary>The devices that were named in advance.</summary>
+    public virtual IReadOnlyList<ExpectedDevice> ExpectedDevices => [];
+
+    /// <summary>Names a device in advance, by the code on it or its box; see <see cref="CanExpectDevices"/>.</summary>
+    /// <param name="code">The text of its QR code, or the digits next to it.</param>
+    /// <param name="cancellationToken">Cancels waiting.</param>
+    public virtual Task<Result<ExpectedDevice>> ExpectDeviceAsync(string code, CancellationToken cancellationToken = default) =>
+        Task.FromResult<Result<ExpectedDevice>>(Error.Validation(DeviceProtocolsErrors.NotSupported, "This network cannot expect devices."));
+
+    /// <summary>Takes a device off the list of expected ones. One that joined already stays in the network.</summary>
+    /// <param name="id">Its <see cref="ExpectedDevice.Id"/>.</param>
+    /// <param name="cancellationToken">Cancels waiting.</param>
+    public virtual Task<Result> ForgetExpectedDeviceAsync(string id, CancellationToken cancellationToken = default) =>
+        Task.FromResult<Result>(Error.Validation(DeviceProtocolsErrors.NotSupported, "This network cannot expect devices."));
+
     /// <summary>Replaces a device; names and places are done afterwards.</summary>
     protected abstract Task<Result<AddedDevice>> ReplaceAsync(Device old, AddDeviceRequest request, CancellationToken cancellationToken);
 
