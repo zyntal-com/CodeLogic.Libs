@@ -101,6 +101,22 @@ public class InclusionTests
         Assert.True(result.Node.Supports(CommandClasses.BinarySwitch));
         Assert.Same(result, await added.Task.WaitAsync(TimeSpan.FromSeconds(1)));
         Assert.Contains(rig.Fake.Requests, m => m.Function == FunctionType.AddNodeToNetwork && (m.Payload.Span[0] & 0x0F) == 0x05);
+        // Without a route to the controller the new node is only heard in direct range.
+        Assert.Contains(rig.Fake.Requests, m => m.Function == FunctionType.AssignSucReturnRoute && m.Payload.Span[0] == 7);
+    }
+
+    [Theory]
+    [InlineData(false, false, true, 0, true)]   // a new network without a SUC
+    [InlineData(false, false, false, 0, false)] // nodes there already: left as it is
+    [InlineData(false, false, false, 9, true)]  // the SUC it names is not part of the network
+    [InlineData(false, false, false, 5, false)] // another node has the role
+    [InlineData(true, false, true, 0, false)]   // a secondary controller never takes it
+    [InlineData(false, true, true, 0, false)]   // it has it already
+    public void The_controller_takes_the_SUC_role_only_when_the_network_has_none(bool secondary, bool isSuc, bool noNodes, int suc, bool expected)
+    {
+        var capabilities = new CL.DeviceProtocols.Protocols.ZWave.Serial.Api.Capability.GetControllerCapabilitiesResponse(
+            null!, secondary, false, false, false, isSuc, noNodes);
+        Assert.Equal(expected, ZWaveDriver.ShouldBecomeSuc(capabilities, (ushort)suc, 1, [1, 5]));
     }
 
     [Fact]

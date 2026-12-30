@@ -1,3 +1,4 @@
+using CL.DeviceProtocols.Protocols.ZWave.Serial.Api.Capability;
 using System.Collections.Concurrent;
 using CL.DeviceProtocols.Protocols.ZWave.Cc;
 using CL.DeviceProtocols.Protocols.ZWave.Cc.Application;
@@ -126,7 +127,28 @@ public sealed partial class ZWaveDriver : IAsyncDisposable
         Start(id.Value!.HomeId, id.Value.OwnNodeId);
         foreach (var n in id.Value.AllNodeIds) GetOrAddNode(n);
         await ConfigureControllerAsync(cancellationToken).ConfigureAwait(false);
+        await BecomeSucWhenThereIsNoneAsync(cancellationToken).ConfigureAwait(false);
         return Result.Success();
+    }
+
+    // zwave-js identify: a network needs a SUC/SIS, which hands out routes and lets nodes be added. A primary controller takes
+    // the role when the network has none yet, or when the one it names is not part of it.
+    private async Task BecomeSucWhenThereIsNoneAsync(CancellationToken ct)
+    {
+        if (Identity is not { } id || !Host.Context.Supports(FunctionType.SetSucNodeId)) return;
+        if (!ShouldBecomeSuc(id.Capabilities, id.SucNodeId, id.OwnNodeId, id.AllNodeIds)) return;
+        _log.Info("Z-Wave: the network has no SUC/SIS, taking the role");
+        var r = await SetSucNodeIdAsync(id.OwnNodeId, enableSuc: true, enableSis: true, ct).ConfigureAwait(false);
+        if (r.IsFailure) _log.Warning($"Z-Wave: the controller did not become SUC/SIS: {r.Error!.Message}");
+        else Identity = id with { SucNodeId = id.OwnNodeId };
+    }
+
+    internal static bool ShouldBecomeSuc(GetControllerCapabilitiesResponse capabilities, ushort sucNodeId, ushort ownNodeId, IEnumerable<ushort> nodeIds)
+    {
+        if (capabilities.IsSecondary || capabilities.IsStaticUpdateController) return false;
+        var none = sucNodeId == 0 && capabilities.NoNodesIncluded && !capabilities.IsSisPresent;
+        var missing = sucNodeId != 0 && sucNodeId != ownNodeId && !nodeIds.Contains(sucNodeId);
+        return none || missing;
     }
 
     /// <summary>Starts receiving with a known home ID and own node ID.</summary>

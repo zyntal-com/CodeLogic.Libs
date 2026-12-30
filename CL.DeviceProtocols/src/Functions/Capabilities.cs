@@ -321,3 +321,47 @@ public interface ICodeSlots : IDeviceCapability
     /// <param name="cancellationToken">Cancels waiting.</param>
     Task<Result> ClearAsync(int slot, CancellationToken cancellationToken = default);
 }
+
+/// <summary>A device that another one controls by itself.</summary>
+/// <param name="Address">Its address in the network of the protocol.</param>
+/// <param name="Device">The device, or null when it is the controller or is not known.</param>
+/// <param name="Endpoint">The endpoint, or null for the device itself.</param>
+/// <param name="Name">What to call it.</param>
+public sealed record LinkTarget(string Address, Device? Device, byte? Endpoint, string Name);
+
+/// <summary>Something a device tells others, e.g. "On/Off": who is told can be chosen.</summary>
+/// <param name="Id">The number of the group.</param>
+/// <param name="Label">What it is for.</param>
+/// <param name="MaxTargets">How many fit, or 0 when not known.</param>
+/// <param name="IsLifeline">Whether it reports to the controller.</param>
+/// <param name="Targets">Who is told now.</param>
+public sealed record LinkGroup(int Id, string Label, int MaxTargets, bool IsLifeline, IReadOnlyList<LinkTarget> Targets);
+
+/// <summary>
+/// Controls other devices directly, without the application in between: a wall switch that dims a lamp also while the application is stopped.
+/// In Z-Wave these are association groups. What it controls on one that sleeps reaches it when it wakes up.
+/// </summary>
+public interface ILinks : IDeviceCapability
+{
+    /// <summary>The groups, with who is in each.</summary>
+    IReadOnlyList<LinkGroup> Groups { get; }
+
+    /// <summary>Whether a device can be added to a group; the error says why not.</summary>
+    /// <param name="group">The group.</param>
+    /// <param name="target">The device to control.</param>
+    /// <param name="targetEndpoint">Its endpoint, or null for the device itself.</param>
+    Result CanLink(int group, Device target, byte? targetEndpoint = null);
+
+    /// <summary>Lets this device control another. When this one sleeps, it is waited for.</summary>
+    /// <param name="group">The group.</param>
+    /// <param name="target">The device to control.</param>
+    /// <param name="targetEndpoint">Its endpoint, or null for the device itself.</param>
+    /// <param name="cancellationToken">Cancels waiting.</param>
+    Task<Result> LinkAsync(int group, Device target, byte? targetEndpoint = null, CancellationToken cancellationToken = default);
+
+    /// <summary>Takes a target out of a group.</summary>
+    /// <param name="group">The group.</param>
+    /// <param name="target">One of the <see cref="LinkGroup.Targets"/>.</param>
+    /// <param name="cancellationToken">Cancels waiting.</param>
+    Task<Result> UnlinkAsync(int group, LinkTarget target, CancellationToken cancellationToken = default);
+}

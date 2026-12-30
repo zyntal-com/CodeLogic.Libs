@@ -404,7 +404,7 @@ public sealed partial class ZWaveDriver
             }
 
             // 4. Return routes to the association destinations.
-            var destinations = (associatedNodeIds ?? [])
+            var destinations = (associatedNodeIds ?? AssociatedNodeIds(_nodes[nodeId]))
                 .Where(id => id != Context.OwnNodeId && id != nodeId && id is >= 1 and <= NodeIds.MaxClassic && _nodes.ContainsKey(id))
                 .Distinct().Order().ToList();
             foreach (var destination in destinations)

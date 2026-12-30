@@ -283,6 +283,7 @@ public sealed partial class ZWaveNetwork : Network
             if (ReferenceEquals(driver, _driver) || _driver is null) OnReading(driver.GetLink(n));
         };
         if (Events is not { } events) return;
+        driver.AssociationsChanged += n => events.Publish(new LinksChangedEvent(driver.GetDevice(n)));
         driver.NetworkLeft += () => events.Publish(new ZWaveNetworkLeftEvent(Name, true));
         driver.LeavingNetworkFailed += () => events.Publish(new ZWaveNetworkLeftEvent(Name, false));
         driver.ModeChanged += m => events.Publish(new ZWaveControllerModeEvent(Name, m, driver.Host.Bootloader?.Version));

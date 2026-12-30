@@ -96,6 +96,10 @@ public sealed record DeviceNoticeEvent(Device Device, string Name, object? Data)
 /// <param name="Message">What to tell.</param>
 public sealed record FunctionFinishedEvent(Device Device, string Function, bool Success, string Message) : IEvent;
 
+/// <summary>Who a device controls directly changed (<see cref="ILinks"/>).</summary>
+/// <param name="Device">The device.</param>
+public sealed record LinksChangedEvent(Device Device) : IEvent;
+
 /// <summary>Something about the objects of the home changed (<see cref="HomeObjects"/>).</summary>
 public sealed record ObjectsChangedEvent : IEvent;
 

@@ -118,7 +118,7 @@ public abstract class Device
         get
         {
             var all = AllCapabilities().ToList();
-            return _link?.KeepsRoot == true ? all : [.. all.Where(c => c.Endpoint != 0 || !all.Any(o => o.Endpoint != 0 && NamesOf(o).SequenceEqual(NamesOf(c))))];
+            return _link?.KeepsRoot == true ? all : [.. all.Where(c => c.Endpoint != 0 || c is ILinks || !all.Any(o => o.Endpoint != 0 && NamesOf(o).SequenceEqual(NamesOf(c))))];
         }
     }
 
@@ -158,6 +158,7 @@ public abstract class Device
         if (c is IButtons) yield return nameof(IButtons);
         if (c is IBattery) yield return nameof(IBattery);
         if (c is ICodeSlots) yield return nameof(ICodeSlots);
+        if (c is ILinks) yield return nameof(ILinks);
     }
 
     internal static IReadOnlyList<string> NamesOf(IDeviceCapability c) =>

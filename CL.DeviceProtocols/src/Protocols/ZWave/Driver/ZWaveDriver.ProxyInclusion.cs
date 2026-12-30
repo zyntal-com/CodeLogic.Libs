@@ -49,6 +49,7 @@ public sealed partial class ZWaveDriver
         if (_addedByOthers.TryRemove(nodeId, out var wait)) wait.Cancel();
         _log.Info($"Z-Wave: node {nodeId} was removed by another controller");
         ForgetNode(nodeId);
+        RemoveFromAssociationsInBackground(nodeId);
     }
 
     /// <summary>Another controller asks us to secure a node it added or replaced.</summary>

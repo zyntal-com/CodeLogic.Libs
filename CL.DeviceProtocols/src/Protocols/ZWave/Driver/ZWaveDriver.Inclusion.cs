@@ -126,6 +126,12 @@ public sealed partial class ZWaveDriver
         NodeInterview.ApplyNodeInfo(node, info);
         SetStatus(node, NodeStatus.Alive);
         _log.Info($"Z-Wave: node {node.Id} joined the network");
+        if (!node.IsLongRange)
+        {
+            // Where the node learns its routes to the controller from; without one it is only heard in direct range.
+            var suc = await AssignSucReturnRoutesCoreAsync(node.Id, ct).ConfigureAwait(false);
+            if (suc.IsFailure) _log.Warning($"Z-Wave: no return route to the controller for node {node.Id}: {suc.Error!.Message}");
+        }
 
         var (failure, low) = await BootstrapSecurityAsync(node, options, isController, provisioning, ct).ConfigureAwait(false);
         var result = new InclusionResult(node, low, failure);
@@ -535,7 +541,11 @@ public sealed partial class ZWaveDriver
                         await Host.ExecuteAsync(new RemoveNodeFromNetworkRequest(RemoveNodeType.Stop, waitForCallback: false)).ConfigureAwait(false);
                         if (removed is not { } id) return Error.Conflict(DeviceProtocolsErrors.RemoveFailed, "The controller did not report the removed node.");
                         // Node ID 0 means the node was not part of this network (reset to factory defaults).
-                        if (id != 0) ForgetNode(id);
+                        if (id != 0)
+                        {
+                            ForgetNode(id);
+                            RemoveFromAssociationsInBackground(id);
+                        }
                         _log.Info($"Z-Wave: node {id} left the network");
                         return id;
                     case RemoveNodeStatus.Failed:
@@ -574,6 +584,7 @@ public sealed partial class ZWaveDriver
             if (r.Value!.Status != RemoveFailedNodeStatus.NodeRemoved)
                 return Error.Conflict(DeviceProtocolsErrors.RemoveFailed, $"The controller did not remove node {nodeId} ({r.Value.Status}).");
             ForgetNode(nodeId);
+            RemoveFromAssociationsInBackground(nodeId);
             _log.Info($"Z-Wave: failed node {nodeId} was removed");
             return Result.Success();
         }

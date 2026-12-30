@@ -62,8 +62,34 @@ public static class DeviceJson
         if (buttons.Count > 0) o["buttons"] = new JsonArray([.. buttons.Select(b => (JsonNode)new JsonObject { ["number"] = b.Number, ["label"] = b.Label })]);
         o["settings"] = new JsonArray([.. device.Settings.Where(s => !s.IsHidden).Select(s => Setting(s, false))]);
         o["functions"] = new JsonArray([.. device.Functions.Select(Function)]);
+        var links = device.All<ILinks>();
+        if (links.Count > 0) o["links"] = new JsonArray([.. links.Select(Links)]);
         o["guides"] = new JsonArray([.. device.Guides.Select(g => (JsonNode)new JsonObject { ["name"] = g.Name, ["label"] = g.Label.Text })]);
         return o;
+    }
+
+    /// <summary>Who an endpoint of a device controls directly, group by group.</summary>
+    public static JsonObject Links(ILinks links)
+    {
+        ArgumentNullException.ThrowIfNull(links);
+        return new JsonObject
+        {
+            ["endpoint"] = links.Endpoint,
+            ["groups"] = new JsonArray([.. links.Groups.Select(g => (JsonNode)new JsonObject
+            {
+                ["id"] = g.Id,
+                ["label"] = g.Label,
+                ["max"] = g.MaxTargets,
+                ["lifeline"] = g.IsLifeline,
+                ["targets"] = new JsonArray([.. g.Targets.Select(t =>
+                {
+                    var target = new JsonObject { ["address"] = t.Address, ["name"] = t.Name };
+                    if (t.Device is { } d) target["key"] = d.Key;
+                    if (t.Endpoint is { } e) target["endpoint"] = e;
+                    return (JsonNode)target;
+                })]),
+            })]),
+        };
     }
 
     /// <summary>How a device is right now: its states with their values.</summary>

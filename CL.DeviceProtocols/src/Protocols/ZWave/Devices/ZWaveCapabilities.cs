@@ -5,6 +5,7 @@ using CL.DeviceProtocols.Protocols.ZWave.Cc.Encapsulation;
 using CL.DeviceProtocols.Protocols.ZWave.Cc.Management;
 using CL.DeviceProtocols.Protocols.ZWave.Cc.Specialized;
 using CL.DeviceProtocols.Protocols.ZWave.Core;
+using CL.DeviceProtocols.Protocols.ZWave.Driver;
 using CL.DeviceProtocols.Protocols.ZWave.Nodes;
 using CodeLogic.Core.Results;
 
@@ -41,6 +42,7 @@ internal static class ZWaveCapabilities
         if (Has(CommandClasses.CentralScene)) yield return new Buttons(link, endpoint);
         else if (endpoint == 0 && IsKeypad(node)) yield return new Keypad(link);
         if (Has(CommandClasses.Battery)) yield return new Battery(link, endpoint);
+        if (link.Driver.GetAssociationGroups(node.Id, endpoint).Count > 0) yield return new Links(link, endpoint);
     }
 
     // Notification type Access Control, and what a keypad says with it.
@@ -85,6 +87,7 @@ internal static class ZWaveCapabilities
         protected virtual ValueId? Main => null;
         public byte Endpoint => endpoint;
         public DateTimeOffset? UpdatedAt => Main is { } id ? UpdatedOf(id) : null;
+        protected ZWaveLink Link => link;
         protected Device Device => link.Device;
         protected ZWaveNode Node => link.Node;
         protected DateTimeOffset? UpdatedOf(ValueId id) => Node.GetState(id) is { } s && s.UpdatedAt != DateTimeOffset.MinValue ? s.UpdatedAt : null;
@@ -108,6 +111,63 @@ internal static class ZWaveCapabilities
         {
             var m = Node.GetMetadata(id);
             return new Reading(ZWaveStates.NameOf(id), m?.Label ?? id.Property, Number(Node.GetValue(id)), m?.Unit, UpdatedOf(id));
+        }
+    }
+
+    private sealed class Links(ZWaveLink link, byte endpoint) : Part(link, endpoint), ILinks
+    {
+        public IReadOnlyList<LinkGroup> Groups =>
+            [.. Link.Driver.GetAssociationGroups(Node.Id, Endpoint).Select(g =>
+            {
+                var known = Link.Part.Associations.FirstOrDefault(a => a.Group == g.Group && a.Endpoint == Endpoint);
+                var lifeline = known?.IsLifeline ?? (g.Group == 1 && Node.Supports(CommandClasses.ZWavePlusInfo));
+                var label = known?.Label ?? g.Name ?? (lifeline ? "Lifeline" : $"Group {g.Group}");
+                return new LinkGroup(g.Group, label, g.MaxDestinations > 0 ? g.MaxDestinations : known?.MaxNodes ?? 0, lifeline,
+                    [.. g.Destinations.Select(TargetOf)]);
+            })];
+
+        private LinkTarget TargetOf(AssociationDestination d)
+        {
+            Device? device = null;
+            if (d.NodeId != Link.Driver.Context.OwnNodeId && Link.Driver.Nodes.TryGetValue(d.NodeId, out var node)) device = Link.Driver.GetDevice(node);
+            var name = d.NodeId == Link.Driver.Context.OwnNodeId ? "This controller" : device?.Name ?? $"Node {d.NodeId}";
+            if (device is not null && d.Endpoint is > 0 and { } e) name = $"{name}, {device.NameOfEndpoint(e)}";
+            return new LinkTarget(d.NodeId.ToString(CultureInfo.InvariantCulture), device, d.Endpoint, name);
+        }
+
+        private Result<AssociationDestination> DestinationOf(Device target, byte? targetEndpoint)
+        {
+            ArgumentNullException.ThrowIfNull(target);
+            return target.Link is ZWaveLink other && ReferenceEquals(other.Driver, Link.Driver) && other.Node.Id <= AssociationCc.MaxNodeId
+                ? new AssociationDestination((byte)other.Node.Id, targetEndpoint)
+                : Error.Validation(DeviceProtocolsErrors.Invalid, $"{Device.Name} can only control devices of its own Z-Wave network.");
+        }
+
+        public Result CanLink(int group, Device target, byte? targetEndpoint = null)
+        {
+            var destination = DestinationOf(target, targetEndpoint);
+            if (destination.IsFailure) return destination.Error!;
+            var check = Link.Driver.CheckAssociation(Node.Id, Endpoint, group, destination.Value!);
+            if (check.IsFailure) return check.Error!;
+            return check.Value == AssociationCheck.Ok
+                ? Result.Success()
+                : Error.Validation(DeviceProtocolsErrors.Invalid, $"{Device.Name} cannot control {target.Name}: {ZWaveDriver.Why(check.Value)}");
+        }
+
+        public async Task<Result> LinkAsync(int group, Device target, byte? targetEndpoint = null, CancellationToken cancellationToken = default)
+        {
+            var destination = DestinationOf(target, targetEndpoint);
+            if (destination.IsFailure) return destination.Error!;
+            return await Link.Driver.AddAssociationsAsync(Node.Id, Endpoint, group, [destination.Value!], cancellationToken).ConfigureAwait(false);
+        }
+
+        public async Task<Result> UnlinkAsync(int group, LinkTarget target, CancellationToken cancellationToken = default)
+        {
+            ArgumentNullException.ThrowIfNull(target);
+            if (!byte.TryParse(target.Address, NumberStyles.None, CultureInfo.InvariantCulture, out var id))
+                return Error.Validation(DeviceProtocolsErrors.Invalid, $"\"{target.Address}\" is no Z-Wave node.");
+            return await Link.Driver.RemoveAssociationsAsync(Node.Id, Endpoint, group, [new AssociationDestination(id, target.Endpoint)], cancellationToken)
+                .ConfigureAwait(false);
         }
     }
 
