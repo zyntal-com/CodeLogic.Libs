@@ -21,8 +21,8 @@ on:
       - 'CL.Storage/**'
       - 'CL.SystemStats/**'
       - 'CL.TwoFactorAuth/**'
-      - 'CL.Domotics/**'
-      - 'CL.Domotics.Devices/**'
+      - 'CL.DeviceProtocols/**'
+      - 'CL.DeviceProtocols.Catalog/**'
 
   workflow_dispatch:
 
@@ -65,7 +65,7 @@ jobs:
       - name: Build all projects (generates XML docs)
         shell: bash
         run: |
-          for proj in CL.Common CL.GameNetQuery CL.GitHelper CL.Data CL.Data.Design CL.Data.MySql CL.Data.PostgreSql CL.Data.SqlServer CL.Data.Sqlite CL.Imaging CL.Mail CL.Mqtt CL.NetUtils CL.SocialConnect CL.Storage CL.SystemStats CL.TwoFactorAuth CL.Domotics CL.Domotics.Devices; do
+          for proj in CL.Common CL.GameNetQuery CL.GitHelper CL.Data CL.Data.Design CL.Data.MySql CL.Data.PostgreSql CL.Data.SqlServer CL.Data.Sqlite CL.Imaging CL.Mail CL.Mqtt CL.NetUtils CL.SocialConnect CL.Storage CL.SystemStats CL.TwoFactorAuth CL.DeviceProtocols CL.DeviceProtocols.Catalog; do
             dotnet build $proj/$proj.csproj --configuration Release
           done
 

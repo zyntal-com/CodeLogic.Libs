@@ -24,6 +24,6 @@ For task-oriented guides and examples, start with the [Libraries](../libs/index.
 | CL.Storage | `CL.Storage` | `CodeLogic.Storage` |
 | CL.SystemStats | `CL.SystemStats` | `CodeLogic.SystemStats` |
 | CL.TwoFactorAuth | `CL.TwoFactorAuth` | `CodeLogic.TwoFactorAuth` |
-| CL.Domotics | `CL.Domotics` | `CodeLogic.Domotics` |
-| CL.Domotics.Devices | `CL.Domotics.Devices` | `CodeLogic.Domotics.Devices` |
+| CL.DeviceProtocols | `CL.DeviceProtocols` | `CodeLogic.DeviceProtocols` |
+| CL.DeviceProtocols.Catalog | `CL.DeviceProtocols.Catalog` | `CodeLogic.DeviceProtocols.Catalog` |
 | CL.GameNetQuery | `CL.GameNetQuery` | `CodeLogic.GameNetQuery` |

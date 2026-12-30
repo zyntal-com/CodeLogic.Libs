@@ -80,12 +80,12 @@
       href: mail/receiving-templates.md
 - name: CL.Mqtt
   href: mqtt.md
-- name: CL.Domotics
+- name: CL.DeviceProtocols
   items:
     - name: Zigbee
       href: zigbee.md
-- name: CL.Domotics.Devices
-  href: zwave-devices.md
+- name: CL.DeviceProtocols.Catalog
+  href: device-catalog.md
 - name: CL.SocialConnect
   href: socialconnect.md
 

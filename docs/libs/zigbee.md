@@ -1,4 +1,4 @@
-# Zigbee in CL.Domotics
+# Zigbee in CL.DeviceProtocols
 
 > Zigbee networks with a USB stick or a TCP bridge: devices join, are read, and are used like those of every other protocol.
 
@@ -55,8 +55,9 @@ await garden.ChangeChannelAsync(20);
 
 Devices with a battery sleep. What you send them waits until they wake up, as with Z-Wave.
 
-A device that follows the standard works without a class. `UseDevices()` of [CodeLogic.Domotics.Devices](zwave-devices.md) adds 5,941 products
+A device that follows the standard works without a class. `UseCatalog()` of [CodeLogic.DeviceProtocols.Catalog](device-catalog.md) adds 5,941 products
 with their settings, states and buttons. When something of a product is missing, `Info.Notes` says what.
+Use `device.Settings.Groups` to list the populated settings sections in display order. Each setting in JSON includes the group key, label and sort order.
 
 ## A product of your own
 
@@ -80,7 +81,7 @@ public sealed class PondZigbee : ZigbeePart
 
 ## A manufacturer with ways of its own
 
-CL.Domotics knows no manufacturer. When all devices of one do something that the standard does not have, derive from `ZigbeeManufacturer` and add it
+CL.DeviceProtocols knows no manufacturer. When all devices of one do something that the standard does not have, derive from `ZigbeeManufacturer` and add it
 to `ZigbeeSupport.Manufacturers`. The driver asks it at these points:
 
 | Hook | When |
@@ -94,7 +95,7 @@ to `ZigbeeSupport.Manufacturers`. The driver asks it at these points:
 | `ButtonsOf`, `ButtonOf` | how its buttons are counted and pressed |
 | `SenderOf`, `CoordinatorCodeFor` | who sent a message, and as whose stick it wants to see ours |
 
-`TuyaManufacturer`, `XiaomiManufacturer`, `IkeaManufacturer`, `HueManufacturer` and `LegrandManufacturer` in CL.Domotics.Devices are examples.
+`TuyaManufacturer`, `XiaomiManufacturer`, `IkeaManufacturer`, `HueManufacturer` and `LegrandManufacturer` in CL.DeviceProtocols.Catalog are examples.
 
 ## What is not included
 

@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>CL.DeviceProtocols</RootNamespace>
+    <AssemblyName>CL.DeviceProtocols</AssemblyName>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>false</AllowUnsafeBlocks>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <PackageId>CodeLogic.DeviceProtocols</PackageId>
+    <PackageTags>zwave;z-wave;zigbee;s2;ember;z-stack;iot;home-automation</PackageTags>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <Authors>Zyntal.com</Authors>
+    <Description>Z-Wave and Zigbee for CodeLogic 5 applications, with one way to use devices of both: USB sticks and TCP bridges, adding devices step by step, states, buttons, settings and events (ported from zwave-js and zigbee-herdsman)</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="System.IO.Ports" Version="11.0.1" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="DeviceProtocols.Tests" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="README.md" Pack="true" PackagePath="/" />
+    <None Include="THIRD-PARTY-NOTICES.md" Pack="true" PackagePath="/" />
+  </ItemGroup>
+  <!-- The demo app lives next to the library but is not part of it. -->
+  <ItemGroup>
+    <Compile Remove="demoapp/**" />
+    <None Remove="demoapp/**" />
+    <Content Remove="demoapp/**" />
+    <EmbeddedResource Remove="demoapp/**" />
+  </ItemGroup>
+</Project>

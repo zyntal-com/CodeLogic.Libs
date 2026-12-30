@@ -57,13 +57,13 @@ var mail = Libraries.Get<CL.Mail.MailLibrary>();
     <p class="lib-desc">MQTT 3.1.1/5 clients with automatic reconnect and resubscribe, plus an embedded broker with users, topic permissions and persistent retained messages.</p>
   </a>
   <a class="lib-card" href="libs/zigbee.md">
-    <div class="lib-name">CL.Domotics</div>
-    <div class="lib-pkg">CodeLogic.Domotics</div>
+    <div class="lib-name">CL.DeviceProtocols</div>
+    <div class="lib-pkg">CodeLogic.DeviceProtocols</div>
     <p class="lib-desc">Z-Wave and Zigbee with one way to use devices of both: USB sticks and TCP bridges, adding devices step by step, states, buttons, settings and events.</p>
   </a>
-  <a class="lib-card" href="libs/zwave-devices.md">
-    <div class="lib-name">CL.Domotics.Devices</div>
-    <div class="lib-pkg">CodeLogic.Domotics.Devices</div>
+  <a class="lib-card" href="libs/device-catalog.md">
+    <div class="lib-name">CL.DeviceProtocols.Catalog</div>
+    <div class="lib-pkg">CodeLogic.DeviceProtocols.Catalog</div>
     <p class="lib-desc">Classes for 8,316 real Zigbee and Z-Wave devices: settings, instructions and fixes.</p>
   </a>
   <a class="lib-card" href="libs/socialconnect.md">
