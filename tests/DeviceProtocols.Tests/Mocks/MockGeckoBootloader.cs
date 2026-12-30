@@ -142,7 +142,8 @@ internal sealed class MockGeckoBootloader : IByteTransport
             // Looked at first: the last byte may start the application, which ends the loop.
             var idle = !_running;
             foreach (var b in data.Span) _rx.Writer.TryWrite(b);
-            if (idle) _ = Task.Run(RunAsync, CancellationToken.None);
+            // Like the real one, it prints its menu once for what was sent, not once more for having been asked.
+            if (idle) _ = Task.Run(() => RunAsync(printMenu: false), CancellationToken.None);
         }
         else if (Cli)
         {
@@ -289,7 +290,7 @@ internal sealed class MockGeckoBootloader : IByteTransport
         Print($"\r\n{prefix} error 0x\0{code:X2}\r\n");
     }
 
-    private async Task RunAsync()
+    private async Task RunAsync(bool printMenu = true)
     {
         lock (_gate)
         {
@@ -297,7 +298,7 @@ internal sealed class MockGeckoBootloader : IByteTransport
             _running = true;
         }
         await Task.Delay(10);
-        PrintMenu();
+        if (printMenu) PrintMenu();
         while (!_destroyed.IsCancellationRequested && InBootloader)
         {
             if (await ReadAsync(1, TimeSpan.FromMilliseconds(500)) is not [var c]) continue;

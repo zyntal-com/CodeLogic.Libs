@@ -48,6 +48,7 @@ jobs:
               --configuration Release \
               -p:CodeLogicFromNuGet=true \
               --logger "console;verbosity=normal" \
+              --blame-hang-timeout 3m --blame-hang-dump-type none \
               || fail=1
             echo "::endgroup::"
           done
