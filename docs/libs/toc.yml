@@ -80,14 +80,42 @@
       href: mail/receiving-templates.md
 - name: CL.Mqtt
   href: mqtt.md
-- name: CL.DeviceProtocols
-  items:
-    - name: Zigbee
-      href: zigbee.md
-- name: CL.DeviceProtocols.Catalog
-  href: device-catalog.md
 - name: CL.SocialConnect
   href: socialconnect.md
+
+- name: Smart Home
+- name: CL.DeviceProtocols
+  items:
+    - name: Overview & Quick Start
+      href: device-protocols/index.md
+    - name: Configuration & Data
+      href: device-protocols/configuration.md
+    - name: Devices
+      items:
+        - name: The Device Contract
+          href: device-protocols/devices.md
+        - name: Home, Events & Rules
+          href: device-protocols/events.md
+        - name: Adding Devices & Guides
+          href: device-protocols/guides.md
+        - name: Your Own Device Classes
+          href: device-protocols/own-devices.md
+    - name: Z-Wave
+      items:
+        - name: Setup & Security
+          href: device-protocols/zwave.md
+        - name: Devices & Direct Control
+          href: device-protocols/zwave-devices.md
+        - name: Mesh, Firmware & Maintenance
+          href: device-protocols/zwave-maintenance.md
+        - name: Driver & Command Classes
+          href: device-protocols/zwave-advanced.md
+    - name: Zigbee
+      href: zigbee.md
+    - name: Coming from CodeLogic.ZWave
+      href: device-protocols/migration.md
+- name: CL.DeviceProtocols.Catalog
+  href: device-catalog.md
 
 - name: Storage
 - name: CL.Storage

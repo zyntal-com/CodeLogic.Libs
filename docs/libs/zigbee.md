@@ -59,47 +59,15 @@ A device that follows the standard works without a class. `UseCatalog()` of [Cod
 with their settings, states and buttons. When something of a product is missing, `Info.Notes` says what.
 Use `device.Settings.Groups` to list the populated settings sections in display order. Each setting in JSON includes the group key, label and sort order.
 
-## A product of your own
+## Products and manufacturers
 
-A product is a `Device` with a `ZigbeePart` for what is not standard. Put it in `home.OwnDevices` before the start.
-
-```csharp
-public sealed class PondSensor : Device
-{
-    public static DeviceEntry Entry { get; } = new("my/pond", "Pond sensor", () => new PondSensor(), new ZigbeeConnection([ZigbeeMatch.Named("POND-1")]));
-
-    public override DeviceInfo Info { get; } = new() { Id = "my/pond", Vendor = new Vendor("Me"), Name = "Pond sensor", Category = DeviceCategory.Sensors };
-
-    public override IReadOnlyList<ProtocolPart> Protocols { get; } = [new PondZigbee()];
-}
-
-public sealed class PondZigbee : ZigbeePart
-{
-    public PondZigbee() => Add(new ZigbeeReading("level", "Water level", new ZigbeeAttribute(0xFC10, 0x0001, ZclType.UInt16)) { Unit = "cm", Divisor = 10 });
-}
-```
-
-## A manufacturer with ways of its own
-
-CL.DeviceProtocols knows no manufacturer. When all devices of one do something that the standard does not have, derive from `ZigbeeManufacturer` and add it
-to `ZigbeeSupport.Manufacturers`. The driver asks it at these points:
-
-| Hook | When |
-|---|---|
-| `Includes` | which devices it is about |
-| `Clusters` | clusters of its own |
-| `BeforeReadingAsync`, `Accept` | a device joins: wake it up in its way, or take it although it did not answer everything |
-| `ConfigureAsync`, `RefreshAsync`, `RefreshesWhenAnnounced` | after it was read, and when its values are asked for |
-| `ReadAttribute`, `Unpack` | values in a form of its own, or several in one |
-| `AnswerRead`, `OnCommand` | the device asks or tells something |
-| `ButtonsOf`, `ButtonOf` | how its buttons are counted and pressed |
-| `SenderOf`, `CoordinatorCodeFor` | who sent a message, and as whose stick it wants to see ours |
-
-`TuyaManufacturer`, `XiaomiManufacturer`, `IkeaManufacturer`, `HueManufacturer` and `LegrandManufacturer` in CL.DeviceProtocols.Catalog are examples.
+See [Your own device classes](device-protocols/own-devices.md#a-zigbee-product) for a product, and for
+[manufacturers with ways of their own](device-protocols/own-devices.md#a-manufacturer-with-ways-of-its-own-zigbee).
 
 ## What is not included
 
 - Green Power (switches without a battery) and touchlink
 - Firmware updates of devices
+- Direct control between devices (bindings), and identify
 - Keypads that arm and disarm an alarm, PIN codes of locks, weekly schedules of thermostats
 - The gradient of Philips Hue lamps
