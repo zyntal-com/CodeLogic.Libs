@@ -92,6 +92,9 @@ Devices that can show which one they are have the function `identify`, and batte
 
 ## Documentation
 
+- [Overview and quick start](https://github.com/zyntal-com/CodeLogic.Libs/blob/main/docs/libs/device-protocols/index.md)
+- [The device contract](https://github.com/zyntal-com/CodeLogic.Libs/blob/main/docs/libs/device-protocols/devices.md)
+- [Z-Wave](https://github.com/zyntal-com/CodeLogic.Libs/blob/main/docs/libs/device-protocols/zwave.md)
 - [Zigbee](https://github.com/zyntal-com/CodeLogic.Libs/blob/main/docs/libs/zigbee.md)
 - [CL.DeviceProtocols.Catalog](https://github.com/zyntal-com/CodeLogic.Libs/blob/main/docs/libs/device-catalog.md)
 

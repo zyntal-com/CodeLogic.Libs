@@ -2,7 +2,7 @@
 
 > Classes for 8,316 real devices of 963 brands: 5,941 for Zigbee and 2,375 for Z-Wave, with their settings, instructions and fixes.
 
-[`CL.DeviceProtocols`](zigbee.md) speaks the protocols and has everything that is generic. `CL.DeviceProtocols.Catalog` only has what is special about a device or
+[`CL.DeviceProtocols`](device-protocols/index.md) speaks the protocols and has everything that is generic. `CL.DeviceProtocols.Catalog` only has what is special about a device or
 a manufacturer. All manufacturers and protocols are in this one package.
 
 ## Startup
@@ -78,8 +78,8 @@ CL.DeviceProtocols.Catalog/
 ## Changing a device
 
 - **Add to a product:** write `ZEN72.cs` next to `ZEN72.g.cs`, as a `partial class` with `Customize()`. The next update keeps it.
-- **Write one by hand:** a folder with your class and its `DeviceEntry`, see [Zigbee](zigbee.md#a-product-of-your-own), and
-  for Z-Wave `src/Danfoss/LC13/` as an example.
+- **Write one by hand:** a folder with your class and its `DeviceEntry`, see
+  [Your own device classes](device-protocols/own-devices.md), and `src/Danfoss/LC13/` as an example.
 - **Update Z-Wave:** `dotnet run CL.DeviceProtocols.Catalog/tools/Generate.cs -- <folder of zwave-js>`.
 - **Update Zigbee:** `npm install zigbee-herdsman-converters` in an empty folder, then in `tools/zigbee`: `probe.cjs` (runs every converter and
   notes what it does), `devices.cjs`, `quirks.py` and `more.cjs`. Each says at its top how to call it.
