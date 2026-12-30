@@ -160,4 +160,23 @@ public class AssociationTests
 
         Assert.Equal("seconds", setting.Unit);
     }
+
+    [Fact]
+    public async Task The_groups_of_a_known_product_have_their_names_from_the_catalogue()
+    {
+        await using var rig = await StartAsync();
+        var wall = Add(rig, 5, CommandClasses.BinarySwitch, CommandClasses.ManufacturerSpecific);
+        Add(rig, 7, CommandClasses.BinarySwitch);
+        wall.Driver.SetValue(ManufacturerSpecificCc.ManufacturerId, 0x027A);
+        wall.Driver.SetValue(ManufacturerSpecificCc.ProductType, 0x7000);
+        wall.Driver.SetValue(ManufacturerSpecificCc.ProductId, 0xA002);
+
+        var device = rig.Driver.GetDevice(5).ValueOrThrow();
+        var groups = device.As<ILinks>()!.Groups;
+
+        Assert.Equal("Zooz", device.Info.Manufacturer);
+        Assert.Equal([("Lifeline", true), ("On/Off Control", false)], groups.Select(g => (g.Label, g.IsLifeline)));
+        (await device.As<ILinks>()!.LinkAsync(2, rig.Driver.GetDevice(7).ValueOrThrow())).ThrowIfFailure();
+        Assert.Equal([(byte)7], wall.Groups[2]);
+    }
 }

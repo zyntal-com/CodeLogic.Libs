@@ -1,5 +1,5 @@
 // One device, as a guide: the one thing worth doing next, what people want to do in plain words, and everything else folded away.
-import { act, add, ago, api, ask, askText, badge, crumbs, device, dialog, el, empty, house, icon, iconOf, newId, on, pathOf, post, protocolLabel, rocker, room, show, state, toast } from './core.js';
+import { act, add, ago, api, ask, askText, badge, crumbs, device, dialog, el, empty, house, icon, iconOf, newId, on, pathOf, post, protocolLabel, rocker, room, show, state, toast, upload } from './core.js';
 import { controls } from './home.js';
 import { guides as runningGuides, setHost, showGuide, start } from './guide.js';
 import { kindBadge, mainState, powerBadge, statusBadge, statusOf } from './kinds.js';
@@ -48,7 +48,7 @@ export function devicePage(page, key, query) {
       crumbs(['Devices', '#/devices'], ...(room(d.object) ? [[room(d.object).name, '#/']] : []), [d.name]),
       el('header.vstack.gap-4', el('h1.mb-0.text-break', d.name), el('div.d-flex.flex-wrap.align-items-center.gap-3', d.ready && kindBadge(d), statusBadge(d), (d.ready || d.power) && powerBadge(d), badge(protocolLabel(d.protocol)), d.product !== d.name && el('span.fg-2', d.product))),
       el('div.row.g-8', el('div.lg:col-7.vstack.gap-8', stage, wants()), el('div.lg:col-5.order-first.lg:order-last.vstack.gap-7', el('section.card', { 'aria-label': 'Now' }, el('div.card-body.gap-5', live)), d.simulated && simulator())),
-      el('div', d.settings.length > 0 && fold('settings', `All settings (${d.settings.length})`, settings()), d.slots && fold('slots', 'Tags and codes', slots()), fold('about', 'About this product', about()), house.networks.find(n => n.name === d.network)?.hasMap && fold('link', 'Connection', link())));
+      el('div', d.settings.length > 0 && fold('settings', `All settings (${d.settings.length})`, settings()), groups().length > 0 && fold('controls', 'Controls', controlled()), d.slots && fold('slots', 'Tags and codes', slots()), fold('about', 'About this product', about()), house.networks.find(n => n.name === d.network)?.hasMap && fold('link', 'Connection', link())));
     now();
   }
 
@@ -85,12 +85,15 @@ export function devicePage(page, key, query) {
     if (does('setTemperature')) want('Make it warmer or colder', 'thermometer-half', () => guide('setTemperature'));
     if (does('setLevel')) want('Set how bright it is', 'brightness-high', () => guide('setLevel'));
     if (d.slots) want('Add a tag or a code', 'plus-lg', () => guide('learn'));
+    if (groups().length) want('Let it control another device directly', 'diagram-3', link1);
     if (d.ready) all.push(el('a.want', { href: ruleLink() }, icon('signpost-split'), el('span.want-text', d.buttons ? 'Choose what its buttons do' : 'Let it start something by itself'), icon('chevron-right')));
     want(named() && d.object ? 'Go through the setup again' : 'Set it up', 'magic', () => guide('setup'));
     want(d.ready ? 'Read it again: what it is, what it can do, how it is set' : 'Read it: find out what it is', 'arrow-repeat', () => guide('read'));
     want('Give it another name', 'pencil', rename);
     want(d.object ? 'Move it to another room' : 'Put it in a room', 'house-door', move);
     want('Something is wrong with it', 'search', () => guide('check'));
+    if (d.capabilities.includes('identify')) want('Show me which one it is', 'lightbulb', () => act(() => post(`devices/${at}/run`, { function: 'identify' })));
+    if (d.capabilities.includes('firmwareUpdate')) want('Update its firmware', 'arrow-repeat', update);
     if (d.online) want('Remove it', 'trash', () => whole('remove'));
     else { want('Put a new one in its place', 'arrow-left-right', () => whole('replace', { device: d.address })); want('Remove it, without its button', 'trash', forget); }
     const known = new Set(['setup', 'read', 'check', 'learn', 'setTemperature', 'setLevel', 'turnOn', 'turnOff']), others = d.guides.filter(g => !known.has(g.name));
@@ -152,6 +155,53 @@ export function devicePage(page, key, query) {
     };
     fill();
     return [d.settings.length > 0 && el('div.form-field', { style: 'max-width: 20rem' }, el('label.form-label', { for: 'find-setting' }, 'Find a setting'), el('input.form-control', { type: 'search', id: 'find-setting', value: filter, oninput: e => { filter = e.target.value; fill(); } })), list];
+  }
+
+  // ── Controls: who follows it, without the computer ────────────────────
+  // The group that reports to the controller is the network's own, and left as it is.
+  const groups = () => (d.links ?? []).flatMap(l => l.groups.filter(g => !g.lifeline).map(g => ({ ...g, endpoint: l.endpoint, key: `${l.endpoint}/${g.id}`, name: l.endpoint ? `${g.label} (${d.endpoints[l.endpoint] ?? l.endpoint})` : g.label })));
+  function controlled() {
+    const row = (g, t) => el('li.d-flex.align-items-center.justify-content-between.gap-3', el('span', t.key ? el('a', { href: `#/device/${pathOf(t.key)}` }, t.name) : t.name, t.endpoint !== undefined && ` (part ${t.endpoint})`),
+      el('button.btn-outline.theme-secondary.btn-sm', { type: 'button', 'aria-label': `Stop controlling ${t.name}`, onclick: async e => { if (await act(() => post(`devices/${at}/unlink`, { endpoint: g.endpoint, group: g.id, address: t.address, targetEndpoint: t.endpoint }), e.currentTarget)) read(); } }, 'Stop'));
+    return [el('p.fg-2.mb-0', 'What is listed here follows this device by radio, also when this computer is off.'),
+      ...groups().map(g => el('div.vstack.gap-3', el('h3.h6.mb-0', g.name), g.targets.length ? el('ul.list-unstyled.vstack.gap-3.mb-0', { style: 'max-width: 30rem' }, g.targets.map(t => row(g, t))) : el('p.fs-sm.fg-3.mb-0', 'Nothing yet.'))),
+      el('div', el('button.btn-outline.theme-primary', { type: 'button', onclick: link1 }, 'Add a device'))];
+  }
+  // Two questions: what should follow, and which one.
+  function link1() {
+    const all = groups(), what = newId(), who = newId(), why = el('div');
+    const group = el('select.form-control', { id: what, onchange: () => fill() }, all.map(g => el('option', { value: g.key }, g.max ? `${g.name} (${g.targets.length} of ${g.max})` : g.name)));
+    const target = el('select.form-control', { id: who });
+    const save = el('button.btn-solid.theme-primary', { type: 'button', onclick: async () => {
+      const g = all.find(x => x.key === group.value);
+      if (await act(() => post(`devices/${at}/link`, { endpoint: g.endpoint, group: g.id, target: target.value }), save)) { x.close(); read(); }
+    } }, 'Connect them');
+    async function fill() {
+      const g = all.find(x => x.key === group.value), full = g.max && g.targets.length >= g.max;
+      const list = await act(() => api(`devices/${at}/links/${g.endpoint}/${g.id}`)) ?? [];
+      const can = list.filter(t => !t.refused && !g.targets.some(o => o.key === t.key));
+      target.replaceChildren(...can.map(t => el('option', { value: t.key }, t.name)));
+      save.disabled = target.disabled = full || !can.length;
+      const no = list.filter(t => t.refused);
+      why.replaceChildren(...(full ? [el('p.fg-2.mb-0', 'This group is full. Remove one first.')] : no.length ? [el('details.fs-sm.fg-2', el('summary', no.length === 1 ? 'Why is one device missing?' : `Why are ${no.length} devices missing?`), el('ul.mb-0.mt-2', no.map(t => el('li', `${t.name}: ${t.refused}`))))] : []));
+    }
+    const x = dialog('Control another device', el('div.vstack.gap-5',
+      el('p.mb-0', `The other device follows ${d.name} by itself, without a rule. It keeps working when this computer is off.`),
+      el('div.form-field', el('label.form-label', { for: what }, 'What should happen'), group),
+      el('div.form-field', el('label.form-label', { for: who }, 'With which device'), target), why,
+      d.sleeps && el('p.fg-2.mb-0', `${d.name} sleeps. It learns this when it wakes up next: press its button to wake it now.`)),
+    [el('button.btn-outline.theme-secondary', { type: 'button', 'data-bs-dismiss': 'dialog' }, 'Cancel'), save]);
+    fill();
+  }
+  function update() {
+    const id = newId(), input = el('input.form-control', { type: 'file', id });
+    const x = dialog('Update its firmware', el('div.vstack.gap-5',
+      el('p.mb-0', 'Only take a file that the manufacturer made for exactly this product and region. A wrong one can leave it unusable.'),
+      el('div.form-field', el('label.form-label', { for: id }, 'Firmware file'), input, el('small.form-text', `It runs ${d.firmware ?? 'an unknown version'} now.`))),
+    [el('button.btn-outline.theme-secondary', { type: 'button', 'data-bs-dismiss': 'dialog' }, 'Cancel'), el('button.btn-solid.theme-danger', { type: 'button', onclick: async e => {
+      const file = input.files[0];
+      if (file && await act(() => upload(`devices/${at}/firmware?file=${encodeURIComponent(file.name)}`, file), e.currentTarget)) x.close();
+    } }, 'Update')]);
   }
 
   // ── The side ──────────────────────────────────────────────────────────

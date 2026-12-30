@@ -366,6 +366,21 @@ public interface ILinks : IDeviceCapability
     Task<Result> UnlinkAsync(int group, LinkTarget target, CancellationToken cancellationToken = default);
 }
 
+/// <summary>A device whose firmware can be replaced over the radio.</summary>
+public interface IFirmwareUpdate : IDeviceCapability
+{
+    /// <summary>
+    /// Sends a firmware file of the manufacturer to the device and returns once the device has taken it. This takes many
+    /// minutes. <b>A file that is not made for exactly this device can leave it unusable.</b>
+    /// </summary>
+    /// <param name="fileName">The name of the file: it says which format it has.</param>
+    /// <param name="content">Its content.</param>
+    /// <param name="target">Which of the chips of the device, when it has several (0 is the main one); null takes what the file says.</param>
+    /// <param name="progress">How far it is, from 0 to 1.</param>
+    /// <param name="cancellationToken">Stops the update.</param>
+    Task<Result> UpdateAsync(string fileName, byte[] content, byte? target = null, IProgress<double>? progress = null, CancellationToken cancellationToken = default);
+}
+
 /// <summary>Can show which one it is, by blinking or beeping.</summary>
 public interface IIdentify : IDeviceCapability
 {

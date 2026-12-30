@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using CL.DeviceProtocols;
 using CodeLogic.Core.Results;
 
@@ -145,6 +146,50 @@ internal sealed class SimulatedButtons(int count, IReadOnlyList<DeviceButton>? n
 {
     public byte Endpoint => 0;
     public IReadOnlyList<DeviceButton> Buttons { get; } = names is { Count: > 0 } ? names : [.. Enumerable.Range(1, count).Select(n => new DeviceButton(n, count == 1 ? "the button" : $"Button {n}"))];
+}
+
+/// <summary>The groups of a wall switch or remote, which other devices can be put in.</summary>
+internal sealed class SimulatedLinks(SimulatedLink link) : ILinks
+{
+    private readonly ConcurrentDictionary<int, List<Device>> _targets = new();
+
+    public byte Endpoint => 0;
+
+    public IReadOnlyList<LinkGroup> Groups =>
+    [
+        new(2, "Switched on and off with it", 5, false, Targets(2)),
+        new(3, "Dimmed with it", 5, false, Targets(3)),
+    ];
+
+    private List<LinkTarget> Targets(int group)
+    {
+        var list = _targets.GetOrAdd(group, _ => []);
+        lock (list) return [.. list.Select(d => new LinkTarget(d.Address, d, null, d.Name))];
+    }
+
+    public Result CanLink(int group, Device target, byte? targetEndpoint = null) =>
+        group is not (2 or 3) ? Error.NotFound(DeviceProtocolsErrors.DeviceNotFound, "It has no such group.")
+        : target.Key == link.Device.Key ? Error.Validation(DeviceProtocolsErrors.Invalid, "A device cannot control itself.")
+        : target.As<ISwitch>() is null ? Error.Validation(DeviceProtocolsErrors.Invalid, "It has nothing that can be switched.")
+        : group == 3 && target.As<IDimmer>() is null ? Error.Validation(DeviceProtocolsErrors.Invalid, "It cannot be dimmed.")
+        : Result.Success();
+
+    public async Task<Result> LinkAsync(int group, Device target, byte? targetEndpoint = null, CancellationToken cancellationToken = default)
+    {
+        if (CanLink(group, target) is { IsFailure: true } no) return no;
+        return await link.SendAsync($"control {target.Name}", () =>
+        {
+            var list = _targets.GetOrAdd(group, _ => []);
+            lock (list) if (!list.Contains(target)) list.Add(target);
+        }, cancellationToken);
+    }
+
+    public Task<Result> UnlinkAsync(int group, LinkTarget target, CancellationToken cancellationToken = default) =>
+        link.SendAsync($"no longer control {target.Name}", () =>
+        {
+            var list = _targets.GetOrAdd(group, _ => []);
+            lock (list) list.RemoveAll(d => d.Address == target.Address);
+        }, cancellationToken);
 }
 
 internal sealed class SimulatedBattery(SimulatedLink link, int level) : IBattery

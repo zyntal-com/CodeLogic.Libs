@@ -8,6 +8,15 @@ All notable changes to **CodeLogic.DeviceProtocols** are documented here. Versio
 - **Breaking for users of `CodeLogic.ZWave`:** new package, namespaces (`CL.DeviceProtocols`), configuration file and data folder.
   Nothing is moved for you: copy the network keys before the first start, see "Coming from CodeLogic.ZWave" in the README.
 
+### Everyday Z-Wave
+
+- `ILinks`: the association groups of a device, to let it control others directly, with the names from the catalog.
+- **Fixed:** after adding a device it gets a route back to the controller; a stick takes the SUC role when the network has none; repairing
+  routes keeps those between linked devices; a removed device is taken out of the others' groups.
+- SmartStart is saved in the data folder, and offered by the network (`ExpectDeviceAsync`) and the guide "expect".
+- `IFirmwareUpdate` and `IIdentify`, and the wake-up interval of every battery device as the setting `WakeUpInterval`.
+- Routes, the SUC role and association groups are tested against simulated devices only.
+
 ### Zigbee and one device model
 
 - Zigbee closes the join window before reporting a join, including when a device arrives as the timeout expires.

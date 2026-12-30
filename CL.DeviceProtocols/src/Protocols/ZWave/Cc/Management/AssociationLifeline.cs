@@ -8,10 +8,10 @@ namespace CL.DeviceProtocols.Protocols.ZWave.Cc.Management;
 /// Assigns the controller to the lifeline association group of a node or endpoint, by spec defaults only.
 /// </summary>
 /// <remarks>
-/// Ported from zwave-js cc/src/lib/utils.ts (<c>getLifelineGroupIds</c>, <c>configureLifelineAssociations</c>), without
-/// device config: group 1 is the lifeline when the node supports Z-Wave Plus Info, or when AGI reports the "General:
-/// Lifeline" profile for group 1. Not ported: lifeline groups and the node/multi channel strategy from device config
-/// files.
+/// Ported from zwave-js cc/src/lib/utils.ts (<c>getLifelineGroupIds</c>, <c>configureLifelineAssociations</c>). The
+/// lifeline groups and whether a group takes node or endpoint associations come from the class of the product; group 1
+/// is also the lifeline when the node supports Z-Wave Plus Info, or when AGI reports the "General: Lifeline" profile
+/// for it.
 /// </remarks>
 public static class AssociationLifeline
 {

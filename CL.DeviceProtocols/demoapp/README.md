@@ -23,6 +23,9 @@ Then open <http://localhost:5080>. `--urls http://localhost:5081` takes another 
 | Activity | What happens, the log, and what the radio sends and hears. |
 | Settings | Protocols: for Z-Wave and Zigbee each a page with its controller, mesh, devices and options. Also rooms and appearance. |
 
+The page of a device that can control others has **Controls**: which ones follow it by radio, without a rule. In the simulated house it is
+the Hall light. Identify and firmware update show up for real devices that can do it.
+
 ## Adding a controller
 
 Settings, Protocols, *Add a controller*. It finds the stick by its USB IDs, asks it what it is without changing anything, and takes over a network that is on it already. The keys of that network can be a file or a text from the PC Controller, zwave-js-ui or Home Assistant. The guide is part of the library (`library.Guides.Start("addNetwork")`), so every application has it.

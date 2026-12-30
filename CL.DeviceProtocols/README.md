@@ -69,6 +69,27 @@ foreach (var section in device.Settings.Groups)
 CL.DeviceProtocols has what is generic and nothing that belongs to one manufacturer. It runs devices that follow the standard also when no class knows
 them. What is special is in [CodeLogic.DeviceProtocols.Catalog](https://github.com/zyntal-com/CodeLogic.Libs/tree/main/CL.DeviceProtocols.Catalog), or in your application.
 
+## Direct control, firmware and SmartStart
+
+```csharp
+// The kitchen switch also works the ceiling light, by radio, when this computer is off too.
+var wall = network.Devices.First(d => d.Name == "Kitchen switch");
+var lamp = network.Devices.First(d => d.Name == "Ceiling light");
+if (wall.As<ILinks>() is { } links)
+{
+    var group = links.Groups.First(g => !g.IsLifeline);   // e.g. "On/Off Control"; the lifeline is the controller's own
+    var linked = await links.LinkAsync(group.Id, lamp);    // links.CanLink(...) says why one is refused
+}
+
+// A Z-Wave device that joins by itself as soon as it gets power: the text of its QR code, or its 40 digit DSK.
+if (network.CanExpectDevices) await network.ExpectDeviceAsync(qrText);
+
+// New firmware, from a file of the manufacturer. A wrong file can leave the device unusable.
+if (lamp.As<IFirmwareUpdate>() is { } firmware) await firmware.UpdateAsync("lamp_2.10.gbl", bytes);
+```
+
+Devices that can show which one they are have the function `identify`, and battery devices have the setting `WakeUpInterval`.
+
 ## Documentation
 
 - [Zigbee](https://github.com/zyntal-com/CodeLogic.Libs/blob/main/docs/libs/zigbee.md)

@@ -23,7 +23,7 @@ internal static class SimulatedHome
         ("5", () => Known("danfoss/lc-13", l => [new SimulatedThermostat(l), new SimulatedBattery(l, 12)]) with { Sleeps = true }),
         ("6", () => Known("wintop/mini-keypad-rfid", l => [new SimulatedSlots(l), new SimulatedBattery(l, 78)]) with { Sleeps = true }),
         ("7", () => Known("fibaro/fgr-223", l => [new SimulatedCover(l)])),
-        ("8", () => Known("zooz/zen72", l => [new SimulatedDimmer(l), new SimulatedButtons(2, [new(1, "Upper paddle"), new(2, "Lower paddle")])])),
+        ("8", () => Known("zooz/zen72", l => [new SimulatedDimmer(l), new SimulatedButtons(2, [new(1, "Upper paddle"), new(2, "Lower paddle")]), new SimulatedLinks(l)])),
         ("9", () => Known("everspring/an179", l => [new SimulatedSwitch(l)]) with { IsBroken = true }),
         ("10", () => new(new UnknownDevice(), l => [new SimulatedSwitch(l)]) { Weak = true, Unknown = new() { Name = "Node 10", Description = "Unknown device 0x7777:0x0001:0x0001" } }),
         ("11", () => new(new UnknownDevice(), _ => []) { Unknown = new() { Name = "Node 11" }, Really = () => Known("fibaro/fgwp-101", l => Metered(l, new(l), 30)) }),

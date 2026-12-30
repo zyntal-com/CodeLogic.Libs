@@ -6,6 +6,8 @@ using DeviceProtocols.Demo.Simulation;
 
 namespace DeviceProtocols.Demo.Api;
 
+internal sealed record LinkBody(byte Endpoint, int Group, string Target);
+internal sealed record UnlinkBody(byte Endpoint, int Group, string Address, byte? TargetEndpoint = null);
 internal sealed record RunBody(string Function, JsonElement? Arguments);
 internal sealed record SettingBody(string Name, JsonElement Value);
 internal sealed record NameBody(string? Name, byte Endpoint = 0);
@@ -90,6 +92,38 @@ internal static class HomeApi
             _ = d.Network.RefreshDeviceAsync(d);
             return Task.FromResult(Results.Json(new { ok = true, queued = true, message = $"{d.Name} is asked when it wakes up." }));
         }));
+        // Who it controls directly. The reasons why one cannot be chosen come from the library.
+        app.MapGet("/api/devices/{network}/{address}/links/{endpoint}/{group:int}", (string network, string address, byte endpoint, int group) => With(home, network, address, d =>
+            d.As<ILinks>(endpoint) is not { } links ? Answers.Of(NoLinks()) : Results.Json(d.Network.Devices.Where(t => t.Key != d.Key).Select(t =>
+                new { key = t.Key, name = t.Name, refused = links.CanLink(group, t) is { IsFailure: true } no ? no.Error!.Message : null }))));
+        app.MapPost("/api/devices/{network}/{address}/link", (string network, string address, LinkBody body, CancellationToken ct) => WithAsync(home, network, address, d =>
+            d.As<ILinks>(body.Endpoint) is not { } links ? Task.FromResult(Answers.Of(NoLinks()))
+            : home.Devices.FirstOrDefault(t => t.Key == body.Target) is not { } target ? Task.FromResult(Answers.Of(Error.NotFound(DeviceProtocolsErrors.DeviceNotFound, "The device is not there.")))
+            : LaterAsync(d, links.LinkAsync(body.Group, target, cancellationToken: ct), feed, $"{d.Name} now controls {target.Name}")));
+        app.MapPost("/api/devices/{network}/{address}/unlink", (string network, string address, UnlinkBody body, CancellationToken ct) => WithAsync(home, network, address, d =>
+            d.As<ILinks>(body.Endpoint) is not { } links ? Task.FromResult(Answers.Of(NoLinks()))
+            : links.Groups.FirstOrDefault(g => g.Id == body.Group)?.Targets.FirstOrDefault(t => t.Address == body.Address && t.Endpoint == body.TargetEndpoint) is not { } target
+                ? Task.FromResult(Answers.Of(Error.NotFound(DeviceProtocolsErrors.DeviceNotFound, "It does not control that one.")))
+            : LaterAsync(d, links.UnlinkAsync(body.Group, target, ct), feed, $"{d.Name} no longer controls {target.Name}")));
+        // The file is the body of the request. The update takes long, so it is only started here.
+        app.MapPost("/api/devices/{network}/{address}/firmware", async (string network, string address, string file, HttpRequest request) =>
+        {
+            using var content = new MemoryStream();
+            await request.Body.CopyToAsync(content);
+            return await WithAsync(home, network, address, d =>
+            {
+                if (d.As<IFirmwareUpdate>() is not { } firmware) return Task.FromResult(Answers.Of(Error.Validation(DeviceProtocolsErrors.NotSupported, "Its firmware cannot be replaced.")));
+                var told = 0;
+                var progress = new Progress<double>(p =>
+                {
+                    var quarter = (int)(p * 4);
+                    if (quarter > told) feed.Tell("update", $"{d.Name}: {(told = quarter) * 25}% of the new firmware is sent");
+                });
+                _ = UpdateAsync(firmware.UpdateAsync(Path.GetFileName(file), content.ToArray(), progress: progress), d, feed);
+                return Task.FromResult(Results.Json(new { ok = true, queued = true, message = $"{d.Name} is being updated. This takes many minutes: keep it powered, and see Activity." }));
+            });
+        });
+
         app.MapPost("/api/devices/{network}/{address}/forget", (string network, string address) => WithAsync(home, network, address, d => Answers.OfAsync(d.Network.RemoveDeadDeviceAsync(d))));
 
         // Reads devices from the beginning: which product each is, what it can do, how it is set.
@@ -136,6 +170,31 @@ internal static class HomeApi
                 protocols = entry.Connections.Select(c => c.Protocol).Distinct(), settings = d.Settings.Defined.Select(s => s.Name).Distinct().Count(), status = d.Info.Status, source = d.Info.Source?.Url,
             });
         });
+    }
+
+    private static Error NoLinks() => Error.Validation(DeviceProtocolsErrors.NotSupported, "It cannot control other devices directly.");
+
+    // One that sleeps is told when it wakes up: the answer does not wait for that.
+    private static async Task<IResult> LaterAsync(Device d, Task<Result> work, Feed feed, string done)
+    {
+        if (!d.Link.IsAwake && !work.IsCompleted)
+        {
+            _ = Task.Run(async () =>
+            {
+                var r = await work;
+                feed.Send("device", new { key = d.Key });
+                feed.Tell(r.IsSuccess ? "done" : "failed", r.IsSuccess ? done : $"{d.Name}: {r.Error!.Message}");
+            });
+            return Results.Json(new { ok = true, queued = true, message = $"{d.Name} is told when it wakes up." });
+        }
+        return await work is { IsFailure: true } bad ? Answers.Of(bad.Error!) : Results.Json(new { ok = true });
+    }
+
+    private static async Task UpdateAsync(Task<Result> updating, Device d, Feed feed)
+    {
+        var r = await updating;
+        feed.Send("device", new { key = d.Key });
+        feed.Tell(r.IsSuccess ? "done" : "failed", r.IsSuccess ? $"{d.Name} has its new firmware" : $"{d.Name} was not updated. {r.Error!.Message}");
     }
 
     private static async Task Report(Task<Result> sending, Device d, DeviceSetting setting, Feed feed)

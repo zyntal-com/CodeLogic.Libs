@@ -44,6 +44,13 @@ export async function api(path, method = 'GET', body) {
   return data;
 }
 export const post = (path, body) => api(path, 'POST', body);
+// A file as it is.
+export async function upload(path, file) {
+  const r = await fetch(`/api/${path}`, { method: 'POST', headers: { 'X-DeviceProtocols': '1', 'Content-Type': 'application/octet-stream' }, body: file });
+  const data = await r.json().catch(() => null);
+  if (!r.ok) throw new Refused(data, r.status);
+  return data;
+}
 export const pathOf = key => { const i = key.indexOf('/'); return `${encodeURIComponent(key.slice(0, i))}/${encodeURIComponent(key.slice(i + 1))}`; };
 
 // Does something and tells how it ended. A button that is given cannot be pressed twice meanwhile.

@@ -32,6 +32,7 @@ internal sealed class Feed
         });
         events.Subscribe<ButtonEvent>(e => Activity("button", e.Device, $"{e.Button.Label}: {e.Action.ToString().ToLowerInvariant()}{(e.Presses > 1 ? $" {e.Presses} times" : "")}{(e.Slot is { } slot ? $" with the tag or code in slot {slot}" : "")}"));
         events.Subscribe<DeviceNoticeEvent>(e => { Send("device", new { key = e.Device.Key }); Activity("notice", e.Device, e.Name switch { "credentialUsed" => "A known tag or code was used", "credentialRead" => "It read a tag or code that it does not know", _ => e.Name }); });
+        events.Subscribe<LinksChangedEvent>(e => Send("device", new { key = e.Device.Key }));
         events.Subscribe<DeviceOnlineEvent>(e => { Send("home", new { }); Activity(e.IsOnline ? "online" : "offline", e.Device, e.IsOnline ? "It answers again" : "It does not answer any more"); });
         events.Subscribe<FunctionFinishedEvent>(e => Activity(e.Success ? "done" : "failed", e.Device, e.Message));
         events.Subscribe<DeviceAddedEvent>(e => { Send("home", new { }); Activity("added", e.Device, "It joined the network"); });

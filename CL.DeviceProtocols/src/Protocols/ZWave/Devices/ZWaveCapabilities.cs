@@ -44,6 +44,8 @@ internal static class ZWaveCapabilities
         if (Has(CommandClasses.Battery)) yield return new Battery(link, endpoint);
         if (Has(CommandClasses.Indicator) && node.GetMetadata(IndicatorCc.Identify(endpoint)) is not null) yield return new Identifier(link, endpoint);
         if (link.Driver.GetAssociationGroups(node.Id, endpoint).Count > 0) yield return new Links(link, endpoint);
+        if (endpoint == 0 && Has(CommandClasses.FirmwareUpdateMetaData) && link.Driver.GetFirmwareUpdateCapabilitiesCached(node.Id).FirmwareUpgradable)
+            yield return new FirmwareUpdate(link);
     }
 
     // Notification type Access Control, and what a keypad says with it.
@@ -118,6 +120,32 @@ internal static class ZWaveCapabilities
     private sealed class Identifier(ZWaveLink link, byte endpoint) : Part(link, endpoint), IIdentify
     {
         public Task<Result> IdentifyAsync(CancellationToken cancellationToken = default) => SetAsync(IndicatorCc.Identify(Endpoint), true, cancellationToken);
+    }
+
+    private sealed class FirmwareUpdate(ZWaveLink link) : Part(link, 0), IFirmwareUpdate
+    {
+        public async Task<Result> UpdateAsync(string fileName, byte[] content, byte? target = null, IProgress<double>? progress = null, CancellationToken cancellationToken = default)
+        {
+            var image = FirmwareFile.Load(fileName, content);
+            if (image.IsFailure) return image.Error!;
+            var node = Node;
+            void Report(ZWaveNode of, FirmwareUpdateProgress p)
+            {
+                if (of == node) progress?.Report(p.Progress);
+            }
+            Link.Driver.FirmwareUpdateProgressed += Report;
+            try
+            {
+                var done = await Link.Driver.UpdateFirmwareAsync(node.Id, image.Value! with { FirmwareTarget = target ?? image.Value!.FirmwareTarget }, null, cancellationToken).ConfigureAwait(false);
+                if (done.IsFailure) return done.Error!;
+                return done.Value!.Success ? Result.Success()
+                    : Error.Internal(DeviceProtocolsErrors.DeviceFailed, $"The device did not take the firmware: {done.Value.Status}.");
+            }
+            finally
+            {
+                Link.Driver.FirmwareUpdateProgressed -= Report;
+            }
+        }
     }
 
     private sealed class Links(ZWaveLink link, byte endpoint) : Part(link, endpoint), ILinks
