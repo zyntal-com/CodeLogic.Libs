@@ -25,15 +25,15 @@ your application or from other libraries after `StartAsync()`.
     <div class="lib-pkg">CodeLogic.Mqtt</div>
     <p class="lib-desc">MQTT clients with automatic reconnect, and an embedded MQTT broker.</p>
   </a>
-  <a class="lib-card" href="zwave.md">
-    <div class="lib-name">CL.ZWave</div>
-    <div class="lib-pkg">CodeLogic.ZWave</div>
-    <p class="lib-desc">Z-Wave controller with Security S2/S0, node interview, values, events and SmartStart.</p>
+  <a class="lib-card" href="zigbee.md">
+    <div class="lib-name">CL.DeviceProtocols</div>
+    <div class="lib-pkg">CodeLogic.DeviceProtocols</div>
+    <p class="lib-desc">Z-Wave and Zigbee with one way to use devices of both: USB sticks and TCP bridges, adding devices step by step, states, buttons, settings and events.</p>
   </a>
-  <a class="lib-card" href="zwave-devices.md">
-    <div class="lib-name">CL.ZWave.Devices</div>
-    <div class="lib-pkg">CodeLogic.ZWave.Devices</div>
-    <p class="lib-desc">Classes for 2,375 real Z-Wave devices: settings, instructions and fixes.</p>
+  <a class="lib-card" href="device-catalog.md">
+    <div class="lib-name">CL.DeviceProtocols.Catalog</div>
+    <div class="lib-pkg">CodeLogic.DeviceProtocols.Catalog</div>
+    <p class="lib-desc">Classes for 8,316 real Zigbee and Z-Wave devices: settings, instructions and fixes.</p>
   </a>
   <a class="lib-card" href="socialconnect.md">
     <div class="lib-name">CL.SocialConnect</div>

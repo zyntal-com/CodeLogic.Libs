@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>CL.DeviceProtocols.Catalog</RootNamespace>
+    <AssemblyName>CL.DeviceProtocols.Catalog</AssemblyName>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <PackageId>CodeLogic.DeviceProtocols.Catalog</PackageId>
+    <PackageTags>zwave;z-wave;zigbee;tuya;devices;iot;home-automation;codelogic</PackageTags>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <Description>Z-Wave and Zigbee devices of all manufacturers for CodeLogic.DeviceProtocols: a class per device with its settings, functions and fixes</Description>
+  </PropertyGroup>
+  <!-- No InternalsVisibleTo from CL.DeviceProtocols on purpose: anyone can write a library like this one. -->
+  <ItemGroup>
+    <ProjectReference Include="../CL.DeviceProtocols/CL.DeviceProtocols.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="DeviceProtocols.Tests" />
+  </ItemGroup>
+  <!-- Writes the .g.cs files; run by hand. -->
+  <ItemGroup>
+    <Compile Remove="tools/**" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="README.md" Pack="true" PackagePath="/" />
+    <None Include="THIRD-PARTY-NOTICES.md" Pack="true" PackagePath="/" />
+  </ItemGroup>
+</Project>

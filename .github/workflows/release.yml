@@ -60,7 +60,7 @@ jobs:
           $allProjects = @(
             'CL.Common', 'CL.GameNetQuery', 'CL.GitHelper', 'CL.Imaging', 'CL.Mail',
             'CL.Mqtt', 'CL.NetUtils',
-            'CL.SocialConnect', 'CL.Storage', 'CL.SystemStats', 'CL.TwoFactorAuth', 'CL.ZWave', 'CL.ZWave.Devices',
+            'CL.SocialConnect', 'CL.Storage', 'CL.SystemStats', 'CL.TwoFactorAuth', 'CL.DeviceProtocols', 'CL.DeviceProtocols.Catalog',
             'CL.Data', 'CL.Data.MySql', 'CL.Data.PostgreSql', 'CL.Data.SqlServer', 'CL.Data.Sqlite', 'CL.Data.Design', 'CL.Data.Tools'
           )
 
@@ -68,8 +68,8 @@ jobs:
           # never points at a CodeLogic.Data version that was not published.
           $packageGroups = @(
             ,@('CL.Data', 'CL.Data.MySql', 'CL.Data.PostgreSql', 'CL.Data.SqlServer', 'CL.Data.Sqlite', 'CL.Data.Design', 'CL.Data.Tools')
-            # The device classes are compiled against CL.ZWave: an older build of them could miss a member of a newer CL.ZWave.
-            ,@('CL.ZWave', 'CL.ZWave.Devices')
+            # The device classes are compiled against CL.DeviceProtocols: an older build of them could miss a member of a newer CL.DeviceProtocols.
+            ,@('CL.DeviceProtocols', 'CL.DeviceProtocols.Catalog')
           )
 
           $buildAll = '${{ github.event.inputs.build_all }}' -eq 'true'
@@ -337,7 +337,7 @@ jobs:
 
       - name: Create GitHub release
         if: steps.changes.outputs.has_changes == 'True'
-        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3
+        uses: softprops/action-gh-release@b8fc24e13ab96efed5a0dd7ec0e96411a26065e3 # v3
         with:
           # Tag the commit that was built. Without this a new tag lands on the default branch.
           target_commitish: ${{ github.sha }}
