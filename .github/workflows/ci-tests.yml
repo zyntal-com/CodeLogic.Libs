@@ -48,6 +48,7 @@ jobs:
               --configuration Release \
               -p:CodeLogicFromNuGet=true \
               --logger "console;verbosity=normal" \
+              --blame-hang-timeout 3m --blame-hang-dump-type none \
               || fail=1
             echo "::endgroup::"
           done
@@ -64,7 +65,7 @@ jobs:
 
       # It needs a stick to run.
       - name: Build the Z-Wave home automation sample
-        run: dotnet build samples/ZWave.HomeAutomation -c Release -p:CodeLogicFromNuGet=true
+        run: dotnet build samples/DeviceProtocols.HomeAutomation -c Release -p:CodeLogicFromNuGet=true
 
       - name: Verify SQLite reflection mapping
         env:

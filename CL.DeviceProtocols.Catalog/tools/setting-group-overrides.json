@@ -1,0 +1,1378 @@
+{
+  "ABUSSecurityCenter/SHHA10000": {
+    "PowerWattReportInterval": "Metering",
+    "CurrentAReportInterval": "Metering"
+  },
+  "ADEO/LDSENK08": {
+    "Sensitivity": "Vibration"
+  },
+  "AOYAN/AY204Z": {
+    "Sensitivity": "Motion",
+    "KeepTime": "Motion"
+  },
+  "AVATTO/ME168AVATTO": {
+    "ChildLock": "General",
+    "Preset": "Climate",
+    "BoostTime": "Climate",
+    "ComfortTemperature": "Climate"
+  },
+  "AVATTO/TRV26": {
+    "ChildLock": "General",
+    "ComfortTemperature": "Climate",
+    "Preset": "Climate"
+  },
+  "AVATTO/TRV60Thermostat": {
+    "ChildLock": "General"
+  },
+  "AVATTO/TS0601Thermostat14": {
+    "Preset": "Climate",
+    "ChildLock": "General",
+    "ComfortTemperature": "Climate"
+  },
+  "AVATTO/ZSD20": {
+    "SelfChecking": "Smoke",
+    "Muffling": "Smoke"
+  },
+  "AVATTO/ZWT100": {
+    "ChildLock": "General"
+  },
+  "Aeotec/MultiSensor6": {
+    "ResetReportGroups": "Additional",
+    "ResetReportIntervals": "Additional"
+  },
+  "Aeotec/ZWA037": {
+    "BrightnessOnSingleTap": "Lighting",
+    "BrightnessOnDoubleTap": "Lighting"
+  },
+  "Aeotec/ZWA066": {
+    "AutomaticReportChecklist1Brightness": "Light",
+    "AutomaticReportChecklist2Brightness": "Light",
+    "SendBinarySensorReports": "Motion",
+    "AccelerationReportsChangeThreshold": "Vibration",
+    "ReportIndicatorPeriodicReport": "General",
+    "ReportIndicatorWakeUpReport": "General",
+    "ReportIndicatorMoldDetection": "General",
+    "ReportIndicatorMotionReport": "General",
+    "ReportIndicatorTamperDetection": "General",
+    "ReportIndicatorAccelerationReport": "General",
+    "ReportIndicatorExceedingThreshold": "General",
+    "ReportIndicatorLEDActivity": "General",
+    "AutomaticReportChecklist1Temperature": "Temperature",
+    "AutomaticReportChecklist2Temperature": "Temperature",
+    "AutomaticReportChecklist1DewPoint": "Humidity",
+    "AutomaticReportChecklist2DewPoint": "Humidity"
+  },
+  "Alecto/SMARTHEAT10": {
+    "ChildLock": "General"
+  },
+  "Alecto/SMARTSMOKE10": {
+    "SelfChecking": "Smoke",
+    "Silence": "Smoke"
+  },
+  "Appartme/APRM04_005": {
+    "Preset": "Climate",
+    "ChildLock": "General"
+  },
+  "Aqara/DJT11LM": {
+    "Sensitivity": "Vibration"
+  },
+  "Aqara/DJT12LM": {
+    "SensitivityAdjustment": "Vibration"
+  },
+  "Aqara/DWZTCGQ11LM": {
+    "Sensitivity": "Vibration"
+  },
+  "Aqara/FP1E": {
+    "AiInterferenceSourceSelfidentification": "Motion",
+    "AiSensitivityAdaptive": "Motion"
+  },
+  "Aqara/FP310": {
+    "AiInterferenceSourceSelfidentification": "Motion",
+    "AiSensitivityAdaptive": "Motion"
+  },
+  "Aqara/FP400": {
+    "InstallationHeight": "Motion",
+    "DetectionDirection": "Motion",
+    "AiAdaptiveSensitivity": "Motion",
+    "AiInterferenceRecognition": "Motion"
+  },
+  "Aqara/JTBZ01AQA": {
+    "GasSensitivity": "Gas",
+    "Selftest": "Gas",
+    "LinkageAlarm": "Gas"
+  },
+  "Aqara/JYGZ01AQ": {
+    "Selftest": "Smoke",
+    "LinkageAlarm": "Smoke"
+  },
+  "Aqara/KDR01D": {
+    "Sensitivity": "Controls"
+  },
+  "Aqara/PSS04D": {
+    "AiInterferenceSourceSelfidentification": "Motion",
+    "AiSensitivityAdaptive": "Motion"
+  },
+  "Aqara/SRTSA01": {
+    "Preset": "Climate",
+    "ChildLock": "General"
+  },
+  "Aqara/UTA01E": {
+    "Preset": "Climate",
+    "ChildLock": "General"
+  },
+  "Aqara/WTA03E": {
+    "ChildLock": "General",
+    "AntiFreezeTemperature": "Climate"
+  },
+  "Aqara/ZNXNKG02LM": {
+    "Sensitivity": "Controls"
+  },
+  "AxisCommunications/T8341": {
+    "SensitivityLevel": "Motion",
+    "ReTriggerInterval": "Motion"
+  },
+  "BeNext/BuiltInDimmer": {
+    "ResetToFactorySettings": "Additional"
+  },
+  "BeNext/DOORSENSOR": {
+    "ResetToFactorySettings": "Additional"
+  },
+  "BeNext/Molite": {
+    "Sensitivity": "Motion",
+    "ResetToFactorySettings": "Additional"
+  },
+  "BeNext/PlugInDimmer": {
+    "ResetToFactorySettings": "Additional"
+  },
+  "Beca/BHT209GCZB": {
+    "ChildLock": "General"
+  },
+  "Beca/BHT209WMGCZB": {
+    "ChildLock": "General"
+  },
+  "Beca/BVRFL001": {
+    "ChildLock": "General"
+  },
+  "Beok/BOTR9VZB": {
+    "Preset": "Climate",
+    "ChildLock": "General",
+    "Frost": "Climate"
+  },
+  "Bosch/BTHRA": {
+    "DisplayBrightness": "General"
+  },
+  "Bosch/BTHRM": {
+    "DisplayBrightness": "General"
+  },
+  "Bosch/BTHRM230Z": {
+    "DisplayBrightness": "General"
+  },
+  "Bosch/Model8750001213": {
+    "Sensitivity": "Smoke"
+  },
+  "Boundary/MotionSensor": {
+    "DetectionLED": "Motion"
+  },
+  "CBE/Model1443ZK": {
+    "ChildLock": "General",
+    "Preset": "Climate"
+  },
+  "CTL/CTLMiniDTPTYZAC": {
+    "Sensitivity": "Motion",
+    "DetectionMethod": "Motion",
+    "InstallationHeight": "Motion",
+    "DetectionRadius": "Motion",
+    "BreathingIndicator": "Motion"
+  },
+  "CTMLyng/MTouchOne": {
+    "ChildLock": "General",
+    "Preset": "Climate",
+    "FrostGuard": "Climate"
+  },
+  "Candeo/CZBSEMO": {
+    "Sensitivity": "Motion",
+    "KeepTime": "Motion"
+  },
+  "ChromagicTechnologies/HSP02": {
+    "SensitivityLevel": "Motion",
+    "ReTriggerIntervalSetting": "Motion"
+  },
+  "DEFARO/DAT101": {
+    "TurboModeDuration": "Climate"
+  },
+  "DIYRuZ/DIYRuZGeiger": {
+    "Sensitivity": "Safety"
+  },
+  "DongguanPinjiaTechnology/PJ3201A": {
+    "RestoreFactory": "Additional"
+  },
+  "EFEKTA/EFEKTAPSTPOWV1LR": {
+    "Range": "Water"
+  },
+  "EFEKTA/EFEKTAPSTV1": {
+    "Range": "Water"
+  },
+  "EFEKTA/EFEKTAPSTV1LR": {
+    "Range": "Water"
+  },
+  "ELECTSMART/PRO900Z": {
+    "ChildLock": "General",
+    "Preset": "Climate",
+    "DisplayBrightness": "General"
+  },
+  "ENGO/E25BATB": {
+    "Preset": "Climate",
+    "ChildLock": "General",
+    "FrostSet": "Climate",
+    "ValveProtection": "Climate"
+  },
+  "ENGO/E25_230": {
+    "Preset": "Climate",
+    "ChildLock": "General",
+    "ValveProtection": "Climate",
+    "FrostSet": "Climate"
+  },
+  "ENGO/E40": {
+    "Preset": "Climate",
+    "ChildLock": "General",
+    "FrostSet": "Climate",
+    "ValveProtection": "Climate"
+  },
+  "ENGO/EONE230": {
+    "Preset": "Climate",
+    "ChildLock": "General",
+    "FrostSet": "Climate",
+    "ValveProtection": "Climate"
+  },
+  "ENGO/EONEBAT": {
+    "Preset": "Climate",
+    "ChildLock": "General",
+    "FrostSet": "Climate",
+    "ValveProtection": "Climate"
+  },
+  "ETOP/HT08": {
+    "ChildLock": "General"
+  },
+  "ETOP/HT10": {
+    "ChildLock": "General"
+  },
+  "Eaton/RF96PIRBMS": {
+    "SensitivityLevel": "Motion",
+    "ReTriggerInterval": "Motion"
+  },
+  "EcobuyWell/ME173": {
+    "ChildLock": "General",
+    "Preset": "Climate",
+    "ComfortTemperature": "Climate",
+    "BoostTime": "Climate"
+  },
+  "Essentials/TZE200I48qyn9s": {
+    "ChildLock": "General",
+    "ComfortTemperature": "Climate"
+  },
+  "Eurotronics/CometZ_0004_0003": {
+    "ValveOpeningReportChangeThreshold": "Climate"
+  },
+  "Eurotronics/Spirit": {
+    "ValveOpeningPercentageReport": "Climate"
+  },
+  "Evanell/EZ200": {
+    "ChildLock": "General"
+  },
+  "Everspring/HSP02SP103": {
+    "SensitivityLevel": "Motion",
+    "ReTriggerIntervalSetting": "Motion"
+  },
+  "Everspring/SP814": {
+    "SensitivityLevel": "Motion",
+    "ReTriggerInterval": "Motion"
+  },
+  "Everspring/SP816": {
+    "SensitivityLevel": "Motion",
+    "ReTriggerInterval": "Motion"
+  },
+  "Everspring/SP817": {
+    "SensitivityLevel": "Motion",
+    "ReTriggerInterval": "Motion"
+  },
+  "ExpressControls/EZMotionExpress": {
+    "Sensitivity": "Motion"
+  },
+  "Fakro/AMZSolar": {
+    "Sensitivity": "Covers"
+  },
+  "Fantem/ZB003X": {
+    "Sensitivity": "Motion",
+    "KeepTime": "Motion"
+  },
+  "Fibaro/FGSD002": {
+    "AlarmBroadcast": "Smoke"
+  },
+  "Fibaro/FGSS001": {
+    "AlarmAcousticAndVisualSignals": "Smoke",
+    "AlarmFrameSentTo1stAssociationGroup": "Smoke",
+    "AlarmBroadcast": "Smoke"
+  },
+  "Fontastic/TYST11Yfmeg60f": {
+    "ChildLock": "General"
+  },
+  "Futurehome/TS0601FuturehomeThermostat": {
+    "Preset": "Climate",
+    "ChildLock": "General"
+  },
+  "GE/Model34193ZW6302": {
+    "LEDIndication": "General"
+  },
+  "GE/Model35211ZW6302B": {
+    "LEDIndication": "General"
+  },
+  "GEEnbrighten/Model26931ZW4006": {
+    "TimeoutDuration": "Motion"
+  },
+  "GEEnbrighten/Model26933ZW3008": {
+    "TimeoutDuration": "Motion"
+  },
+  "Gluon/ST001": {
+    "Preset": "Climate",
+    "ChildLock": "General"
+  },
+  "HANKElectronics/HKZWSO08": {
+    "PowerWReportInterval": "Metering",
+    "CurrentAReportInterval": "Metering"
+  },
+  "HELTUN/HEFT01": {
+    "HeatingValveRelayLoadPower": "Climate",
+    "CoolingValveRelayLoadPower": "Climate"
+  },
+  "HOBEIAN/ZG102ZM": {
+    "Sensitivity": "Vibration"
+  },
+  "HOBEIAN/ZG204Z": {
+    "Sensitivity": "Motion",
+    "KeepTime": "Motion"
+  },
+  "HOBEIAN/ZG204ZE": {
+    "FadingTime": "Motion",
+    "Indicator": "General"
+  },
+  "HOBEIAN/ZG204ZH": {
+    "FadingTime": "Motion",
+    "Indicator": "General",
+    "StaticDetectionSensitivity": "Motion"
+  },
+  "HOBEIAN/ZG204ZK": {
+    "FadingTime": "Motion",
+    "StaticDetectionSensitivity": "Motion",
+    "Indicator": "General"
+  },
+  "HOBEIAN/ZG204ZL": {
+    "Sensitivity": "Motion",
+    "KeepTime": "Motion"
+  },
+  "HOBEIAN/ZG204ZM": {
+    "FadingTime": "Motion",
+    "StaticDetectionSensitivity": "Motion",
+    "Indicator": "General"
+  },
+  "HOBEIAN/ZG204ZQ": {
+    "FadingTime": "Motion"
+  },
+  "HOBEIAN/ZG204ZV": {
+    "FadingTime": "Motion",
+    "Indicator": "General"
+  },
+  "HOBEIAN/ZG205ZA": {
+    "FadingTime": "Motion",
+    "MinimumRange": "Motion",
+    "Indicator": "General"
+  },
+  "HOBEIAN/ZG205ZL": {
+    "FadingTime": "Motion",
+    "StaticDetectionSensitivity": "Motion"
+  },
+  "HOBEIAN/ZG223Z": {
+    "Sensitivity": "Water"
+  },
+  "HOBEIAN/ZG225Z": {
+    "Sensitivity": "Gas"
+  },
+  "HOBEIAN/ZG228Z": {
+    "Sensitivity": "Vibration"
+  },
+  "HOBEIAN/ZG302ZL": {
+    "Sensitivity": "Motion"
+  },
+  "HOBEIAN/ZG302ZM": {
+    "Sensitivity": "Motion",
+    "Distance": "Motion"
+  },
+  "HYSYIOT/HS207Z": {
+    "Indicator": "General"
+  },
+  "HYSYIOT/HS208Z": {
+    "StaticSensitivity": "Motion",
+    "DetectionSensitivity": "Motion",
+    "Indicator": "General"
+  },
+  "HYSYIOT/HS209Z": {
+    "StaticSensitivity": "Motion",
+    "DetectionSensitivity": "Motion",
+    "Indicator": "General"
+  },
+  "HZCElectric/T000RZG": {
+    "BoostSwitch": "Climate",
+    "BoostCountdown": "Climate",
+    "Frost": "Climate",
+    "FrostTemp": "Climate"
+  },
+  "HeatDecor/HDT1000": {
+    "ChildLock": "General",
+    "WindowDetectionRecoveryTime": "Climate"
+  },
+  "HeatHUB/HHST001": {
+    "ChildLock": "General"
+  },
+  "Heatit/ZMDIMMER": {
+    "BrightnessAfterPowerFailure": "Lighting"
+  },
+  "Heiman/HM636THVACM": {
+    "TemporaryMute": "Smoke",
+    "SirenForAutomationOnly": "Smoke"
+  },
+  "Heiman/HS1SAELover": {
+    "SirenForAutomationOnly": "Smoke"
+  },
+  "Heiman/HS1SAEPLUS": {
+    "TemporaryMute": "Smoke",
+    "SirenForAutomationOnly": "Smoke"
+  },
+  "Heiman/HS2FDEF1_3_0": {
+    "Sensitivity": "Safety"
+  },
+  "Heiman/HS2SA1": {
+    "Silence": "Smoke"
+  },
+  "Heiman/HS8MISEF1_3_0": {
+    "Sensitivity": "Motion"
+  },
+  "Heiman/HS8MLSEF1_3_0": {
+    "Sensitivity": "Motion"
+  },
+  "Heiman/HS8OSEF1_3_0": {
+    "Sensitivity": "Motion"
+  },
+  "Heiman/M1PE": {
+    "SensitivityLevel": "Motion"
+  },
+  "Heiman/S1E": {
+    "TemporaryMute": "Smoke",
+    "SirenForAutomationOnly": "Smoke",
+    "ShieldingSensorDetection": "Smoke"
+  },
+  "Heiman/S1M": {
+    "TemporaryMute": "Smoke",
+    "SirenForAutomationOnly": "Smoke"
+  },
+  "Heiman/S1TL": {
+    "TemporaryMute": "Smoke",
+    "SirenForAutomationOnly": "Smoke",
+    "ShieldingSensorDetection": "Smoke"
+  },
+  "Heiman/S1TLAI": {
+    "TemporaryMute": "Smoke",
+    "SirenForAutomationOnly": "Smoke"
+  },
+  "Heiman/S2EEdge": {
+    "TemporaryMute": "Smoke",
+    "SirenForAutomationOnly": "Smoke",
+    "ShieldingSensorDetection": "Smoke"
+  },
+  "Heiman/SC6": {
+    "SensitivityLevel": "Smoke",
+    "TemporaryMute": "Smoke",
+    "SirenForAutomationOnly": "Smoke"
+  },
+  "Heiwa/HPZERADV1": {
+    "DisplayBrightness": "General"
+  },
+  "HomeSeerTechnologies/HSWD200": {
+    "RampRateZWave": "Lighting"
+  },
+  "HomeSeerTechnologies/HSWX300": {
+    "RampRateZWave": "Lighting"
+  },
+  "Honeywell/Model39351_39458ZW3010": {
+    "MaximumBrightnessThreshold": "Lighting"
+  },
+  "Honeywell/Model39357_39464ZW3011": {
+    "MaximumBrightnessThreshold": "Lighting"
+  },
+  "IHseno/TS0601HumanPresence": {
+    "Sensitivity": "Motion",
+    "DelayTime": "Motion"
+  },
+  "Immax/Model07502L": {
+    "Sensitivity": "Motion",
+    "KeepTime": "Motion"
+  },
+  "Immax/Model07703L": {
+    "ChildLock": "General"
+  },
+  "Inovelli/LZW31": {
+    "RampRateZWave": "Lighting"
+  },
+  "Inovelli/LZW31SN": {
+    "RampRateZWave": "Lighting",
+    "BrightnessAfterPowerFailure": "Lighting"
+  },
+  "Inteset/INTSMMDN1": {
+    "BrightnessMeasuringInterval": "Light"
+  },
+  "Jasco/Model24770ZW4006": {
+    "TimeoutDuration": "Motion"
+  },
+  "Jasco/Model26932ZW3008": {
+    "TimeoutDuration": "Motion"
+  },
+  "Jasco/Model34194ZW6302": {
+    "LEDIndication": "General"
+  },
+  "Jasco/Model35530ZW6302B": {
+    "LEDIndication": "General"
+  },
+  "Jasco/Model52251ZW6307": {
+    "LEDIndication": "General"
+  },
+  "Jikaida/JKD839Z": {
+    "Silence": "Gas"
+  },
+  "LeapMMW/MTD085ZB": {
+    "EntrySensitivity": "Motion",
+    "EntryDistance": "Motion"
+  },
+  "Lidl/Model368308_2010": {
+    "ChildLock": "General"
+  },
+  "Lightpro/Model227A": {
+    "Sensitivity": "Motion",
+    "KeepTime": "Motion"
+  },
+  "Lincukoo/B08LRTZ10T": {
+    "HoldTime": "Controls"
+  },
+  "Lincukoo/R12LMZ10T": {
+    "FadingTime": "Motion"
+  },
+  "Lincukoo/R12LMZ20T": {
+    "FadingTime": "Motion"
+  },
+  "Lincukoo/SZLM04U": {
+    "FadingTime": "Motion"
+  },
+  "Lincukoo/SZLMR10": {
+    "FadingTime": "Motion",
+    "Indicator": "General"
+  },
+  "Lincukoo/SZLR08": {
+    "InstallationHeight": "Motion",
+    "FadingTime": "Motion",
+    "Indicator": "General"
+  },
+  "Lincukoo/SZLR08T": {
+    "InstallationHeight": "Motion",
+    "FadingTime": "Motion",
+    "Indicator": "General"
+  },
+  "Lincukoo/SZR07": {
+    "FadingTime": "Motion",
+    "Indicator": "General"
+  },
+  "Linptech/ES1ZZTY": {
+    "FadingTime": "Motion",
+    "StaticDetectionSensitivity": "Motion"
+  },
+  "MAZDA/TRM2Z": {
+    "ChildLock": "General",
+    "ComfortTemperature": "Climate",
+    "Preset": "Climate"
+  },
+  "McoHome/MH3901Z": {
+    "HeatingCycleDuration": "Climate"
+  },
+  "McoHome/MH5_2A": {
+    "DisplayBrightness": "General"
+  },
+  "McoHome/MH5_2D": {
+    "DisplayBrightness": "General"
+  },
+  "McoHome/MH5_4A": {
+    "DisplayBrightness": "General"
+  },
+  "McoHome/MH9CO2": {
+    "ResetToFactorySettings": "Additional"
+  },
+  "McoHome/MHC221": {
+    "PowerWReportInterval": "Metering"
+  },
+  "McoHome/MHC321": {
+    "PowerWReportInterval": "Metering"
+  },
+  "McoHome/MHC421": {
+    "PowerWReportInterval": "Metering"
+  },
+  "McoHome/MHC521": {
+    "PowerWReportInterval": "Metering"
+  },
+  "McoHome/MHC621": {
+    "PowerWReportInterval": "Metering"
+  },
+  "Merrytek/MSA201Z": {
+    "Sensitivity": "Motion",
+    "Indicator": "General"
+  },
+  "Moes/BHT002": {
+    "ChildLock": "General"
+  },
+  "Moes/BRT100TRV": {
+    "ChildLock": "General",
+    "Preset": "Climate",
+    "BoostHeatingCountdownTimeSet": "Climate"
+  },
+  "Moes/SH4ZB": {
+    "ChildLock": "General",
+    "Preset": "Climate",
+    "ComfortTemperature": "Climate"
+  },
+  "Moes/ZHT002": {
+    "ChildLock": "General"
+  },
+  "Moes/ZHTPT01MMS": {
+    "Preset": "Climate",
+    "ChildLock": "General",
+    "BoostDuration": "Climate"
+  },
+  "Moes/ZHTS01": {
+    "ChildLock": "General",
+    "SystemMode": "Climate",
+    "Preset": "Climate"
+  },
+  "Moes/ZHTS03": {
+    "ChildLock": "General",
+    "Preset": "Climate"
+  },
+  "Moes/ZHTSR": {
+    "Preset": "Climate",
+    "ChildLock": "General"
+  },
+  "Moes/ZSSHMSSD01": {
+    "Silence": "Smoke"
+  },
+  "Mowe/MW833P": {
+    "Sensitivity": "Motion"
+  },
+  "Mowe/MW836P": {
+    "StaticSensitivity": "Motion"
+  },
+  "MultIR/HE300ZB": {
+    "Sensitivity": "Motion"
+  },
+  "MultIR/MIRIR100": {
+    "Sensitivity": "Motion"
+  },
+  "Namron/Model4512744": {
+    "DisplayBrightness": "General"
+  },
+  "Namron/Model4512745": {
+    "DisplayBrightness": "General"
+  },
+  "Namron/Model4512752_4512753": {
+    "Preset": "Climate",
+    "ChildLock": "General"
+  },
+  "Namron/Model4512757": {
+    "Frost": "Climate",
+    "ChildLock": "General",
+    "FrostCelsius": "Climate",
+    "FrostFahrenheit": "Climate"
+  },
+  "Namron/Model4566702": {
+    "Frost": "Climate"
+  },
+  "Nedis/ZBHTR20WT": {
+    "ChildLock": "General"
+  },
+  "Ness/ZA216001": {
+    "PowerWReportInterval": "Metering",
+    "CurrentAReportInterval": "Metering"
+  },
+  "NortekSecurityControl/WAPIRZ1": {
+    "ReTriggerWaitTime": "Motion"
+  },
+  "Novato/ZIS01P": {
+    "DelayTime": "Motion"
+  },
+  "Novato/ZIS03": {
+    "Sensitivity": "Motion",
+    "DetectionArea": "Motion",
+    "FadingTime": "Motion",
+    "Indicator": "General"
+  },
+  "ONENUO/Model288WZ": {
+    "Sensitivity": "Smoke",
+    "Silence": "Smoke"
+  },
+  "Philips/Model9290012607": {
+    "LedIndication": "General"
+  },
+  "Philips/Model9290019758": {
+    "LedIndication": "General"
+  },
+  "Philips/Model9290030674": {
+    "LedIndication": "General"
+  },
+  "Philips/Model9290030675": {
+    "LedIndication": "General"
+  },
+  "Popp/Model004001": {
+    "SirenAlarmSequenceDuration": "Smoke",
+    "SirenAlarmToneLength": "Smoke"
+  },
+  "Popp/Model009402": {
+    "SirenAlarmSequenceDuration": "Smoke",
+    "SirenAlarmToneLength": "Smoke"
+  },
+  "Powernity/POTHCOEAU": {
+    "ChildLock": "General",
+    "ComfortTemperature": "Climate",
+    "Preset": "Climate",
+    "BoostTime": "Climate"
+  },
+  "Qolsys/QZ2142_840": {
+    "BrightnessOnSingleTap": "Lighting",
+    "BrightnessOnDoubleTap": "Lighting"
+  },
+  "Qubino/ZMNHTD": {
+    "PowerWReportingInternal": "Metering"
+  },
+  "Qubino/ZMNKID": {
+    "HysteresisUpperTemperatureOffset": "Climate",
+    "HysteresisLowerTemperatureOffset": "Climate"
+  },
+  "RadioThermostatCompanyOfAmericaRTC/CT100": {
+    "HeatingDifferentialTemperature": "Climate",
+    "CoolingDifferentialTemperature": "Climate"
+  },
+  "RadioThermostatCompanyOfAmericaRTC/CT101": {
+    "HeatingDifferentialTemperature": "Climate",
+    "CoolingDifferentialTemperature": "Climate"
+  },
+  "Resideo/Model39458ZW3010": {
+    "MaximumBrightnessThreshold": "Lighting"
+  },
+  "RtiTek/ETRVZB01": {
+    "ChildLock": "General",
+    "ValveSwitchingDifference": "Climate",
+    "BoostDuration": "Climate"
+  },
+  "SODA/S8": {
+    "Sensitivity": "Controls"
+  },
+  "SONOFF/MINIZBDIM": {
+    "MinBrightnessThreshold": "Lighting",
+    "MaxBrightnessThreshold": "Lighting"
+  },
+  "SONOFF/TPWGZBA": {
+    "ChildLock": "General"
+  },
+  "SONOFF/TRVZB": {
+    "ChildLock": "General"
+  },
+  "SONOFF/TRVZBL": {
+    "ChildLock": "General"
+  },
+  "SONOFF/TRVZBT": {
+    "ChildLock": "General"
+  },
+  "STEINEL/MotionSwitchLED": {
+    "BrightnessMeasuringInterval": "Light"
+  },
+  "STEINEL/RSLEDD2ZWave": {
+    "BrightnessMeasuringInterval": "Light"
+  },
+  "STEINEL/XLEDHome2": {
+    "BrightnessMeasuringInterval": "Light"
+  },
+  "SalusControls/FC600": {
+    "Preset": "Climate"
+  },
+  "Saswell/SEA801ZigbeeSEA802Zigbee": {
+    "ChildLock": "General"
+  },
+  "SchneiderElectric/CCT595011": {
+    "SensitivityLevel": "Motion"
+  },
+  "SchneiderElectric/EKO07259": {
+    "HeatingOutputMode": "Climate"
+  },
+  "SchneiderElectric/WDE002497": {
+    "HeatingOutputMode": "Climate"
+  },
+  "ShenZhenSunricherTechnology/SRZV9092A": {
+    "DisplayBrightness": "General"
+  },
+  "ShinaSystem/HPM300WZ": {
+    "EntrySensitivity": "Motion"
+  },
+  "Siterwell/GS361AH04": {
+    "ChildLock": "General"
+  },
+  "SlackyDIY/THERMSLACKYDIYR02": {
+    "FrostProtect": "Climate"
+  },
+  "SlackyDIY/THERMSLACKYDIYR03": {
+    "FrostProtect": "Climate",
+    "EcoModeHeatTemperature": "Climate"
+  },
+  "SlackyDIY/THERMSLACKYDIYR04": {
+    "FrostProtect": "Climate",
+    "EcoModeHeatTemperature": "Climate"
+  },
+  "SlackyDIY/THERMSLACKYDIYR06": {
+    "FrostProtectOnOff": "Climate"
+  },
+  "SlackyDIY/THERMSLACKYDIYR07": {
+    "EcoModeCoolTemperature": "Climate",
+    "EcoModeHeatTemperature": "Climate"
+  },
+  "SlackyDIY/THERMSLACKYDIYR09": {
+    "FrostProtect": "Climate",
+    "EcoModeHeatTemperature": "Climate"
+  },
+  "SlackyDIY/THERMSLACKYDIYR0C": {
+    "FrostProtect": "Climate",
+    "EcoModeHeatTemperature": "Climate"
+  },
+  "SlackyDIY/THERMSLACKYDIYR0D": {
+    "FrostProtect": "Climate",
+    "EcoModeCoolTemperature": "Climate"
+  },
+  "Sunricher/SRZG9030AMW": {
+    "MotionSensorLightSensitivity": "Motion"
+  },
+  "Sunricher/SRZG9030FPS": {
+    "DetectionArea": "Motion"
+  },
+  "TECH/VNTHT2V1": {
+    "ChildLock": "General",
+    "Preset": "Climate",
+    "ComfortTemperature": "Climate"
+  },
+  "TECH/VNTHT2V2": {
+    "ChildLock": "General",
+    "Preset": "Climate",
+    "ComfortTemperature": "Climate"
+  },
+  "THALEOS/THAH202001": {
+    "Preset": "Climate"
+  },
+  "TKBHome/TZ88": {
+    "PowerWReportInterval": "Metering"
+  },
+  "Tervix/Model119710": {
+    "Preset": "Climate",
+    "ChildLock": "General",
+    "ComfortTemperature": "Climate",
+    "BoostTime": "Climate"
+  },
+  "Tervix/TZE284_6kijc7nd": {
+    "ChildLock": "General"
+  },
+  "Tesla/SV60TVR": {
+    "ChildLock": "General",
+    "BoostDuration": "Climate",
+    "ComfortSetTemp": "Climate"
+  },
+  "ThirdReality/Model3RMS26Z": {
+    "Sensitivity": "Motion"
+  },
+  "ThirdReality/Model3RPS01083Z": {
+    "SensorSensitivity": "Motion"
+  },
+  "Tuya/AE5503SHZIGBEE": {
+    "ChildLock": "General"
+  },
+  "Tuya/AR331": {
+    "ChildLock": "General",
+    "Preset": "Climate"
+  },
+  "Tuya/AR331Pro": {
+    "ChildLock": "General",
+    "Preset": "Climate",
+    "ComfortTemperature": "Climate",
+    "BoostTime": "Climate",
+    "DisplayBrightness": "General"
+  },
+  "Tuya/BAB1413Pro": {
+    "ChildLock": "General",
+    "ComfortTemperature": "Climate",
+    "Preset": "Climate"
+  },
+  "Tuya/BAC002ALZB": {
+    "Preset": "Climate",
+    "ChildLock": "General"
+  },
+  "Tuya/BOTR15W": {
+    "ChildLock": "General",
+    "Preset": "Climate"
+  },
+  "Tuya/CTLR1TYZigbee": {
+    "DetectionMethod": "Motion"
+  },
+  "Tuya/IH012RT01": {
+    "Sensitivity": "Motion",
+    "KeepTime": "Motion"
+  },
+  "Tuya/IH012RT02": {
+    "Sensitivity": "Motion",
+    "KeepTime": "Motion"
+  },
+  "Tuya/JKD816COMZ": {
+    "Silence": "Gas"
+  },
+  "Tuya/L2TFMF": {
+    "ChildLock": "General"
+  },
+  "Tuya/MTG075ZBRL": {
+    "EntrySensitivity": "Motion",
+    "EntryDistanceIndentation": "Motion"
+  },
+  "Tuya/Model228WZH": {
+    "Silence": "Smoke"
+  },
+  "Tuya/Model872WZ": {
+    "InstallationHeight": "Water"
+  },
+  "Tuya/PA44Z": {
+    "Silence": "Smoke"
+  },
+  "Tuya/RD24G01": {
+    "NearDetection": "Motion",
+    "FarDetection": "Motion",
+    "StaticSensitivity": "Motion"
+  },
+  "Tuya/RTZCZ03Z": {
+    "FadingTime": "Motion",
+    "Indicator": "General"
+  },
+  "Tuya/Rtsc11r": {
+    "Sensitivity": "Motion",
+    "KeepTime": "Motion",
+    "MinimumRange": "Motion",
+    "MaximumRange": "Motion"
+  },
+  "Tuya/SA12IZL": {
+    "Alarm": "Smoke",
+    "SilenceSiren": "Smoke"
+  },
+  "Tuya/SP107EZigbee": {
+    "Sensitivity": "Sound"
+  },
+  "Tuya/SZR07U": {
+    "FadingTime": "Motion",
+    "Indicator": "General"
+  },
+  "Tuya/TE1Z": {
+    "Preset": "Climate",
+    "ChildLock": "General"
+  },
+  "Tuya/TGM50ZB": {
+    "ChildLock": "General",
+    "Preset": "Climate"
+  },
+  "Tuya/TLC2206": {
+    "InstallationHeight": "Water"
+  },
+  "Tuya/TRM3Z": {
+    "ChildLock": "General",
+    "Preset": "Climate",
+    "ComfortTemperature": "Climate"
+  },
+  "Tuya/TRV601": {
+    "ChildLock": "General",
+    "Preset": "Climate",
+    "DisplayBrightness": "General"
+  },
+  "Tuya/TRV602": {
+    "ChildLock": "General",
+    "Preset": "Climate",
+    "DisplayBrightness": "General"
+  },
+  "Tuya/TRV602Z": {
+    "ChildLock": "General",
+    "BoostTimesetCountdown": "Climate",
+    "Preset": "Climate",
+    "ComfortTemperature": "Climate",
+    "DisplayBrightness": "General"
+  },
+  "Tuya/TRV603WZ": {
+    "ChildLock": "General",
+    "Preset": "Climate",
+    "ComfortTemperature": "Climate",
+    "BoostTime": "Climate"
+  },
+  "Tuya/TS020C": {
+    "Sensitivity": "Motion",
+    "HoldTime": "Motion"
+  },
+  "Tuya/TS0210": {
+    "Sensitivity": "Vibration"
+  },
+  "Tuya/TS0601BedPresenceSensor": {
+    "Sensitivity": "Motion",
+    "IntervalTime": "Motion"
+  },
+  "Tuya/TS0601FloorThermostat": {
+    "Preset": "Climate",
+    "ChildLock": "General"
+  },
+  "Tuya/TS0601FloorThermostat006": {
+    "Preset": "Climate",
+    "ChildLock": "General"
+  },
+  "Tuya/TS0601FloorThermostatJrtvxwvy": {
+    "Preset": "Climate",
+    "ChildLock": "General"
+  },
+  "Tuya/TS0601GTZ10": {
+    "ChildLock": "General",
+    "Preset": "Climate",
+    "BoostTimesetCountdown": "Climate"
+  },
+  "Tuya/TS0601GasSensor1": {
+    "SelfTest": "Gas",
+    "Silence": "Gas"
+  },
+  "Tuya/TS0601GasSensor2": {
+    "SelfTest": "Gas",
+    "Silence": "Gas",
+    "AlarmRingtone": "Gas",
+    "AlarmTime": "Gas"
+  },
+  "Tuya/TS0601GasSensor4": {
+    "AlarmSwitch": "Gas",
+    "Silence": "Gas"
+  },
+  "Tuya/TS0601HumanPresenceSensor": {
+    "LedState": "General"
+  },
+  "Tuya/TS0601PIRSensor": {
+    "FadingTime": "Motion",
+    "StaticDetectionSensitivity": "Motion"
+  },
+  "Tuya/TS0601SmartHumanPresenceSensor1": {
+    "MinimumRange": "Motion",
+    "MaximumRange": "Motion",
+    "FadingTime": "Motion"
+  },
+  "Tuya/TS0601Smoke5": {
+    "Silence": "Smoke",
+    "Alarm": "Smoke"
+  },
+  "Tuya/TS0601SmokeCo": {
+    "AlarmVolume": "Smoke",
+    "Silence": "Smoke",
+    "AlarmSwitch": "Smoke"
+  },
+  "Tuya/TS0601TZE284Gnpflcoq": {
+    "Sensitivity": "Motion",
+    "FadingTime": "Motion"
+  },
+  "Tuya/TS0601Thermostat": {
+    "ChildLock": "General",
+    "Preset": "Climate",
+    "BoostTime": "Climate",
+    "ComfortTemperature": "Climate"
+  },
+  "Tuya/TS0601Thermostat1": {
+    "ChildLock": "General",
+    "Preset": "Climate",
+    "DisplayBrightness": "General",
+    "BoostTime": "Climate"
+  },
+  "Tuya/TS0601Thermostat2": {
+    "ChildLock": "General",
+    "Preset": "Climate"
+  },
+  "Tuya/TS0601Thermostat3": {
+    "ChildLock": "General"
+  },
+  "Tuya/TS0601Thermostat4": {
+    "ChildLock": "General",
+    "Preset": "Climate",
+    "ComfortTemperature": "Climate"
+  },
+  "Tuya/TS0601Thermostat5": {
+    "ChildLock": "General"
+  },
+  "Tuya/TS0601Thermostat6": {
+    "ChildLock": "General",
+    "Preset": "Climate",
+    "ComfortTemperature": "Climate"
+  },
+  "Tuya/TS0601ThermostatFancoil": {
+    "ChildLock": "General",
+    "Preset": "Climate"
+  },
+  "Tuya/TS0601ThermostatThermosphere": {
+    "Boost": "Climate",
+    "DisplayBrightness": "General"
+  },
+  "Tuya/TS0601VibrationAlarmSensor": {
+    "Sensitivity": "Vibration"
+  },
+  "Tuya/TV02Zigbee": {
+    "ChildLock": "General",
+    "ComfortTemperature": "Climate",
+    "Preset": "Climate",
+    "BoostTimesetCountdown": "Climate"
+  },
+  "Tuya/TYBAC006": {
+    "ChildLock": "General"
+  },
+  "Tuya/TZE204_3regm3h6": {
+    "ChildLock": "General",
+    "Preset": "Climate",
+    "ComfortTemperature": "Climate"
+  },
+  "Tuya/TZE28C1000000Jaunkx9g": {
+    "Sensitivity": "Motion"
+  },
+  "Tuya/TZE28C1000000Jlbsptkl": {
+    "Sensitivity": "Motion"
+  },
+  "Tuya/TZE28C1000000Usmqzgdm": {
+    "Sensitivity": "Motion"
+  },
+  "Tuya/X5HGBB": {
+    "Preset": "Climate",
+    "ChildLock": "General",
+    "HeatingTempLimit": "Climate"
+  },
+  "Tuya/Y1IN": {
+    "TriggerSensitivity": "Motion",
+    "FadingTime": "Motion"
+  },
+  "Tuya/YXZBRB58": {
+    "MinimumRange": "Motion",
+    "MaximumRange": "Motion",
+    "FadingTime": "Motion"
+  },
+  "Tuya/ZD24PresenceSensor": {
+    "FadingTime": "Motion",
+    "StaticDetectionSensitivity": "Motion"
+  },
+  "Tuya/ZF24": {
+    "MoveSensitivity": "Motion"
+  },
+  "Tuya/ZF24Pro": {
+    "MoveSensitivity": "Motion"
+  },
+  "Tuya/ZG103Z": {
+    "Sensitivity": "Vibration"
+  },
+  "Tuya/ZG205Z": {
+    "MoveSensitivity": "Motion",
+    "Indicator": "General",
+    "SmallMoveDetectionMax": "Motion",
+    "SmallMoveDetectionMin": "Motion",
+    "SmallMoveSensitivity": "Motion"
+  },
+  "Tuya/ZGWKDAWhZigbee": {
+    "ChildLock": "General",
+    "Preset": "Climate"
+  },
+  "Tuya/ZM35HQ": {
+    "Sensitivity": "Motion",
+    "KeepTime": "Motion"
+  },
+  "Tuya/ZP01": {
+    "Sensitivity": "Motion",
+    "KeepTime": "Motion"
+  },
+  "Tuya/ZSSQYSSDAEN": {
+    "Silence": "Smoke",
+    "SelfTest": "Smoke"
+  },
+  "Tuya/ZWT07": {
+    "Preset": "Climate",
+    "Frost": "Climate"
+  },
+  "Tuya/ZWT198ZWT100BH": {
+    "ChildLock": "General",
+    "Preset": "Climate"
+  },
+  "Tuya/ZYHPS01": {
+    "MoveSensitivity": "Motion",
+    "BreathMinimumRange": "Motion",
+    "BreathMaximumRange": "Motion"
+  },
+  "Tuya/ZYM100S3": {
+    "Sensitivity": "Motion",
+    "KeepTime": "Motion"
+  },
+  "Tuya/ZYM100_24GV2": {
+    "MoveSensitivity": "Motion"
+  },
+  "Tuya/ZYM100_24GV3": {
+    "MoveSensitivity": "Motion"
+  },
+  "Tuya/ZYZHPS01_24G": {
+    "Breathsensitivity": "Motion",
+    "BreathdistanceMax": "Motion",
+    "BreathdistanceMin": "Motion",
+    "RestoreFactorySetting": "Additional"
+  },
+  "Vareo/HYT001ZB": {
+    "Preset": "Climate"
+  },
+  "Vemmio/MT100": {
+    "RetriggerIntervalSetting": "Motion"
+  },
+  "VersaWireless/LAMPZW2": {
+    "RampRateButtonOn": "Lighting",
+    "RampRateButtonOff": "Lighting"
+  },
+  "Wenzhi/MTD285ZB": {
+    "MinDistance": "Motion",
+    "MaxDistance": "Motion",
+    "MoveSensitivity": "Motion",
+    "DelayTime": "Motion"
+  },
+  "Wenzhi/WZM100": {
+    "Sensitivity": "Motion",
+    "MinimumRange": "Motion",
+    "MaximumRange": "Motion",
+    "FadingTime": "Motion"
+  },
+  "WiDom/WPS104": {
+    "VariationInstantaneousPower": "Metering"
+  },
+  "Wink/MotionSensor": {
+    "SensitivityLevel": "Motion",
+    "RetriggerInterval": "Motion"
+  },
+  "Woox/R7049": {
+    "TestAlarm": "Smoke",
+    "Alarm": "Smoke",
+    "SilenceSiren": "Smoke"
+  },
+  "Woox/R7067": {
+    "ComfortTemperature": "Climate",
+    "ChildLock": "General"
+  },
+  "Xiaomi/JTQJBF01LMBW": {
+    "Sensitivity": "Gas",
+    "Selftest": "Gas"
+  },
+  "Xiaomi/JTYJGD01LMBW": {
+    "Sensitivity": "Smoke",
+    "Selftest": "Smoke"
+  },
+  "Yandex/YNDX00528": {
+    "Sensitivity": "Motion"
+  },
+  "ZVIDAR/ZTRVV01": {
+    "ValveOpeningLevelReportThreshold": "Climate",
+    "ChildLock": "General"
+  },
+  "ZWaveMe/ZMEFT": {
+    "BoostDryModeDuration": "Climate"
+  },
+  "Zipato/NENASPD01Z": {
+    "SensitivityLevel": "Motion",
+    "ReTriggerInterval": "Motion"
+  },
+  "Zooz/ZEN04": {
+    "PowerWReporting": "Metering",
+    "PowerWReportThreshold": "Metering",
+    "PowerWReportInterval": "Metering",
+    "CurrentAReporting": "Metering",
+    "CurrentAReportThreshold": "Metering",
+    "CurrentAReportInterval": "Metering"
+  },
+  "Zooz/ZEN05": {
+    "PowerWReporting": "Metering",
+    "PowerWReportThreshold": "Metering",
+    "PowerWReportInterval": "Metering",
+    "CurrentAReporting": "Metering",
+    "CurrentAReportThreshold": "Metering",
+    "CurrentAReportInterval": "Metering"
+  },
+  "Zooz/ZEN06": {
+    "PowerWReportFrequency": "Metering",
+    "CurrentAReportFrequency": "Metering"
+  },
+  "Zooz/ZEN12": {
+    "RampRateOnZWave": "Lighting",
+    "RampRateOffZWave": "Lighting",
+    "BrightnessReportingChangeThreshold": "Lighting",
+    "BrightnessReportingInterval": "Lighting",
+    "BrightnessCalibration": "Lighting"
+  },
+  "Zooz/ZEN15": {
+    "LEDPowerConsumptionIndicator": "Metering",
+    "PowerWReportInterval": "Metering",
+    "CurrentAReportInterval": "Metering"
+  },
+  "Zooz/ZEN20_A000_A004": {
+    "PowerWReportThreshold": "Metering",
+    "PowerWReportInterval": "Metering",
+    "CurrentAReportInterval": "Metering"
+  },
+  "Zooz/ZEN25": {
+    "PowerWReportThreshold": "Metering",
+    "PowerWReportFrequency": "Metering",
+    "CurrentAReportFrequency": "Metering"
+  },
+  "Zooz/ZEN31": {
+    "PowerWReportInterval": "Metering",
+    "RampRateSwitch": "Lighting",
+    "RampRateZWave": "Lighting"
+  },
+  "Zooz/ZEN35": {
+    "RampRateOnZWave": "Lighting",
+    "RampRateOffZWave": "Lighting"
+  },
+  "Zooz/ZEN54LR": {
+    "RampRateOnZWave": "Lighting",
+    "RampRateOffZWave": "Lighting"
+  },
+  "Zooz/ZEN56": {
+    "RampRateOnZWave": "Lighting",
+    "RampRateOffZWave": "Lighting"
+  },
+  "Zooz/ZEN72": {
+    "RampRateOnZWave": "Lighting",
+    "RampRateOffZWave": "Lighting"
+  },
+  "Zooz/ZEN74": {
+    "RampRateOnZWave": "Lighting",
+    "RampRateOffZWave": "Lighting"
+  },
+  "Zooz/ZEN77": {
+    "RampRateOnZWave": "Lighting",
+    "RampRateOffZWave": "Lighting"
+  },
+  "Zooz/ZEN78": {
+    "PowerWReportThreshold": "Metering",
+    "PowerWReportInterval": "Metering",
+    "CurrentAReportThreshold": "Metering",
+    "CurrentAReportInterval": "Metering"
+  },
+  "Zooz/ZSE09": {
+    "ReTriggerInterval": "Motion"
+  },
+  "Zooz/ZSE29": {
+    "ReTriggerInterval": "Motion"
+  }
+}

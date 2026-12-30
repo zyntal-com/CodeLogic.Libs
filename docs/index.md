@@ -56,15 +56,15 @@ var mail = Libraries.Get<CL.Mail.MailLibrary>();
     <div class="lib-pkg">CodeLogic.Mqtt</div>
     <p class="lib-desc">MQTT 3.1.1/5 clients with automatic reconnect and resubscribe, plus an embedded broker with users, topic permissions and persistent retained messages.</p>
   </a>
-  <a class="lib-card" href="libs/zwave.md">
-    <div class="lib-name">CL.ZWave</div>
-    <div class="lib-pkg">CodeLogic.ZWave</div>
-    <p class="lib-desc">Z-Wave controller for USB sticks or serial-over-TCP: Security S2 and S0, generic node interview, values and events, inclusion with PIN and SmartStart. Ported from zwave-js.</p>
+  <a class="lib-card" href="libs/zigbee.md">
+    <div class="lib-name">CL.DeviceProtocols</div>
+    <div class="lib-pkg">CodeLogic.DeviceProtocols</div>
+    <p class="lib-desc">Z-Wave and Zigbee with one way to use devices of both: USB sticks and TCP bridges, adding devices step by step, states, buttons, settings and events.</p>
   </a>
-  <a class="lib-card" href="libs/zwave-devices.md">
-    <div class="lib-name">CL.ZWave.Devices</div>
-    <div class="lib-pkg">CodeLogic.ZWave.Devices</div>
-    <p class="lib-desc">Classes for 2,375 real Z-Wave devices: settings, instructions and fixes.</p>
+  <a class="lib-card" href="libs/device-catalog.md">
+    <div class="lib-name">CL.DeviceProtocols.Catalog</div>
+    <div class="lib-pkg">CodeLogic.DeviceProtocols.Catalog</div>
+    <p class="lib-desc">Classes for 8,316 real Zigbee and Z-Wave devices: settings, instructions and fixes.</p>
   </a>
   <a class="lib-card" href="libs/socialconnect.md">
     <div class="lib-name">CL.SocialConnect</div>
